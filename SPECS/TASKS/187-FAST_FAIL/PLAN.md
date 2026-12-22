@@ -5,6 +5,16 @@
 The logic is in [ALGORITHM.md](ALGORITHM.md); the code is written by its rules after the owner
 approves them.
 
+## Contents
+
+- [1. Where the refusal is made: the router, not sing-tun](#1-where-the-refusal-is-made-the-router-not-sing-tun)
+- [2. New files](#2-new-files)
+- [3. Edits of upstream files](#3-edits-of-upstream-files)
+- [4. Build tag](#4-build-tag)
+- [5. Tests](#5-tests)
+- [6. Documentation at implementation](#6-documentation-at-implementation)
+- [7. The 1.15 line: `auto` and `ipv6_probe`](#7-the-115-line-auto-and-ipv6_probe)
+
 ## 1. Where the refusal is made: the router, not sing-tun
 
 The sing-tun fork submodule is not touched. Every stack already carries a reject verdict of

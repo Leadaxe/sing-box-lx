@@ -2,7 +2,17 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-> **Superseded.** The `watchDialContext` guard (level 2a below) was removed by [task 077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md); the current design is in [SPEC.md](SPEC.md), requirement R2.
+> ⚠️ The plan is partly outdated. The `watchDialContext` guard (level 2a below) was removed by [task 077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md); the current design is in [SPEC.md](SPEC.md), requirement R2.
+
+## Contents
+
+- [The order of fixes is set by dependency, not by convenience](#the-order-of-fixes-is-set-by-dependency-not-by-convenience)
+- [Level 1 — deadlines on the XHTTP conn (the root)](#level-1--deadlines-on-the-xhttp-conn-the-root)
+- [Level 2 — ctx cancellation on dial breaks the handshake](#level-2--ctx-cancellation-on-dial-breaks-the-handshake)
+- [Level 3 — the group's `Close()` cancels the run](#level-3--the-groups-close-cancels-the-run)
+- [Files changed](#files-changed)
+- [Stand](#stand)
+- [Risks](#risks)
 
 ## The order of fixes is set by dependency, not by convenience
 
@@ -106,7 +116,7 @@ will break an already working user connection when the dial context is
 cancelled (this is requirement R4).
 
 **2b. `protocol/vless/lx_encryption.go` — a deadline around `Handshake`.**
-`ClientInstance.Handshake` does not take a ctx (we do not touch the SPEC 032
+`ClientInstance.Handshake` does not take a ctx (we do not touch the [SPEC 032](../032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)
 wire), but the conn under it now supports deadlines — so the handshake can be
 bounded from outside:
 
@@ -127,7 +137,7 @@ func (h *vlessDialer) wrapEncryption(ctx context.Context, conn net.Conn) (net.Co
 
 The signature of `wrapEncryption` gets `ctx` — the call in
 `protocol/vless/outbound.go:190` is changed by one line (the file is
-upstream-owned, the touch is minimal, as intended by the SPEC 032 split).
+upstream-owned, the touch is minimal, as intended by the [SPEC 032](../032-VLESS_ENCRYPTION_MLKEM768/SPEC.md) split).
 
 ## Level 3 — the group's `Close()` cancels the run
 

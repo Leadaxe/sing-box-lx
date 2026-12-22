@@ -1,4 +1,4 @@
-# SPEC 170 — NAT type detection waits longer than the client's timeout
+# SPEC: 170 — STUN_NAT_TYPE_RTO_CAP
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
@@ -7,15 +7,15 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — upstream: the wait interval in `common/stun` has no upper bound |
-| Status | I (implemented) — loopback test; not run through a node against a live server |
+| Status | I (implemented) — shipped in `v1.14.6-lx.43`; loopback test; not run through a node against a live server |
 | Source | L×Box check on the emulator 2026-12-01: the NAT type through a node with the VPN off breaks off with "timeout" after ~32 s |
 | Related | [SPEC 139](../139-CONNECTION_TEST/SPEC.md) §3.5 (the STUN test through the router) |
 
 ## Problem
 
 A STUN test with NAT type detection (`StartSTUNTest`, a server with `OTHER-ADDRESS`)
-through a node whose connection is not up yet: a temporary core session with the
-VPN off, a VLESS or WG node. The first response arrives, then the test hangs
+is cut off by the client's timeout if the node's connection is not up yet: a temporary
+core session with the VPN off, a VLESS or WG node. The first response arrives, then the test hangs
 on the filtering check for about 30 s. The client breaks it off by its own timeout
 (30 s for L×Box and the launcher) and loses the address and latency already received. With
 the tunnel up, the same node and the same server answer in 10–12 s.
@@ -25,7 +25,7 @@ the tunnel up, the same node and the same server answer in 10–12 s.
 The code is upstream: `common/stun/stun.go` matches `upstream/stable`.
 
 - The retry interval is computed once: `RTO = max(250 ms, 3 × latency)`
-  of the first request, **with no upper bound**.
+  of the first request, with no upper bound.
 - The first request through a cold node includes the proxy handshake, and its
   latency is many times the latency of the path.
 - A step with no response waits `RTO + 2·RTO + 4·RTO = 7·RTO` (two retries with
@@ -77,4 +77,4 @@ upstream code.
 2. `TestClampRTO_LX`: the bounds of 250 ms and 1 s.
 3. A live run (L×Box on the emulator, on the pin with this change): VPN off,
    a VLESS or WG node, `stunserver2025.stunprotocol.org:3478`, an explicit node and
-   the path by rules — the NAT type is determined, the test is shorter than 20 s. **Not done.**
+   the path by rules — the NAT type is determined, the test is shorter than 20 s. Not done.

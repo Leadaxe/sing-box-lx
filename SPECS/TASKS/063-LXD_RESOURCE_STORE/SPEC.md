@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — a second payload of the admin plane: a REST CRUD over the file resources (`.srs` rule-sets, geo databases) that the config references |
-| Status | C (complete) — in the tree, units green (`go test -tags with_lxd ./lxd/`), the binary is built with `make -f Makefile.lx lx-build`, an end-to-end demo on macOS was run live (a real `.srs` → PUT → apply `type:local` → 409 guard → release → delete → sanitization) |
+| Status | C (complete) — in the tree, units green (`go test -tags with_lxd ./lxd/`), the binary is built with `make -f Makefile.lx lx-build`, an end-to-end demo on macOS was run live (a compiled `.srs` → PUT → apply `type:local` → 409 guard → release → delete → sanitization) |
 | Branch | `lx` |
 | Base | `25f82921a` |
 | Related | [SPEC 056](../056-LXD_APPLY_ROLLBACK/SPEC.md) (apply/rollback/store), [SPEC 057](../057-LXD_MTLS_SERVICE/SPEC.md) (mTLS pin, operator routes), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) |
@@ -18,23 +18,28 @@ from [lxd/store.go](../../../lxd/store.go) and `contentSHA` from
 [lxd/apply.go](../../../lxd/apply.go). The reference guard reads `activeContent` and
 last-good through `controller`. Upstream files are not touched.
 
+## Contents
+
+- [Why](#why)
+- [Design](#design)
+- [Out of scope](#out-of-scope)
+- [Acceptance](#acceptance)
+
 ## Why
 
-The admin plane currently knows exactly one payload — the config body
-(`POST /admin/apply`, one JSON string). But a config very often references
-external files: compiled `.srs` rule-sets (`type: local`, `format:
-binary`), geo databases. Today there is nowhere to put them through the daemon — only around it
-(scp/rsync straight into `state_dir`), and that breaks the model "manage the setup
-from outside through one channel".
+A config references external files — compiled `.srs` rule-sets (`type: local`,
+`format: binary`), geo databases — while the admin plane accepted only the config
+body (`POST /admin/apply`, one JSON string). The files had to be put around the
+daemon (scp/rsync straight into `state_dir`), although the setup is meant to be
+managed from outside through one channel.
 
 `type: remote` (the core itself pulls by URL) does not fit: the source of truth for
-resources is the **operator outside**, not a public HTTP host. Running our own `.srs`
-through an intermediate web server so that the core downloads them from there is a detour, not
-management.
+resources is the operator outside, not a public HTTP host. For their own `.srs` they
+would have to keep an intermediate web server.
 
 A second delivery channel is needed: upload a resource by name, ask "what is there and with
 what hash", get the path for the config. The hash is mandatory — the client uses it to diff
-before uploading (is mine fresher or the daemon's) and does not move bytes for nothing.
+before uploading and does not upload what the daemon already has.
 
 ## Design
 
@@ -45,9 +50,8 @@ into the config once, then only re-uploads the content under the same name.
 what changed. (Model B per the owner's discussion: named from outside, not
 content-addressed.)
 
-**`path` in the response is absolute.** Every response that has `path` returns an
-**absolute** path equal to `<info.state_dir>/resources/<name>`, where
-`info.state_dir` is the very absolute `controller.infoStateDir` (already passed
+**`path` in the response is absolute.** Every response that has `path` returns an absolute path equal to `<info.state_dir>/resources/<name>`, where
+`info.state_dir` is the absolute `controller.infoStateDir` (already passed
 through `filepath.Abs` in [daemon.go](../../../lxd/daemon.go)) that
 `GET /admin/info` returns. The client copies it into the config as is and does not build the path itself —
 the same principle "clients use it instead of hard-coding the daemon's paths" that
@@ -56,18 +60,18 @@ resolves a relative path from the cwd of the core process, and a relative `path`
 the config under a different cwd. The owner's decision: absolute only.
 
 **Endpoints** (the same authentication as the other admin routes: mTLS pin, or
-Bearer in dev/loopback — registered on the main `mux`, NOT on the operator
+Bearer in dev/loopback — registered on the main `mux`, not on the operator
 loopback-only one; the launcher must reach them over the network):
 
 | Endpoint | Semantics |
 |---|---|
 | `GET /admin/resources` | list: `[{name, sha256, size, path}]` — the client takes it all at once, diffs hashes |
 | `PUT /admin/resources/{name}` | upload/overwrite; the body = raw bytes; response `{name, sha256, size, path}`; a busy name (referenced by the active or last-good config): a rule set `.srs`/`.json` is replaced after a check, with the previous copy kept until the core confirms; an unfit one — **422**, other files — **409** (guard B2, [SPEC 159](../159-LXD_RESOURCE_REPLACE/SPEC.md)) |
-| `GET /admin/resources/{name}` | metadata of one name `{name, sha256, size, path}`; 404 if absent — "give me the hash by name" |
+| `GET /admin/resources/{name}` | metadata of one name `{name, sha256, size, path}`; 404 if absent |
 | `GET /admin/resources/{name}/content` | download the raw bytes (check/backup); `Content-Type: application/octet-stream`; 404 if absent |
 | `DELETE /admin/resources/{name}` | delete; **409** if `name` is referenced by the active or last-good config; 404 if absent |
 
-**The client cycle** (what the feature is for):
+**The client cycle:**
 
 ```
 GET /admin/resources          → list with hashes
@@ -79,10 +83,11 @@ POST /admin/apply             → a config where path points to <state_dir>/reso
 
 **Reference guard (B2) — integrity instead of atomicity.** The named store is mutable:
 overwriting a name destroys the previous version. If `PUT`/`DELETE` were allowed for
-a name referenced by the active or last-good config, the core's rollback would become
-leaky — the config text would roll back, while the `.srs` under the name is already a different one. So
-`PUT` and `DELETE` for a "busy" name are rejected with **409**. The natural order
-of operations does not suffer from this: a resource is uploaded first, then referenced;
+a name referenced by the active or last-good config, the core's rollback would bring
+back a mismatched state: the config text would roll back, while the `.srs` under the
+name is already a different one. So
+`PUT` and `DELETE` for a "busy" name are rejected with **409**. The usual order
+of operations is kept: a resource is uploaded first, then referenced;
 to replace a busy resource — first `apply` a config without that reference, then
 touch the file.
 
@@ -95,9 +100,9 @@ The exception is a rule set ([SPEC 159](../159-LXD_RESOURCE_REPLACE/SPEC.md)):
   `/resources/<name>` — the final form of the check is up to the implementation) in
   `controller.activeContent` **or** in last-good from `store.LoadLastGood()`.
   Separators are normalized to `/` before comparison: a Windows path in the config text
-  is written as `\\resources\\<name>` (SPEC 159).
-  A cheap text check; it is deliberately conservative (better falsely busy and
-  409 than falsely free and a leaky rollback).
+  is written as `\\resources\\<name>` ([SPEC 159](../159-LXD_RESOURCE_REPLACE/SPEC.md)).
+  A cheap text check; it is conservative: a false "busy" gives an extra
+  409, while a false "free" would break the rollback.
 - The check is serialized by the same `applyAccess` mutex as apply: the race
   "apply references ↔ DELETE deletes" is excluded.
 
@@ -137,11 +142,11 @@ outside `resources/`.
   identical to those uploaded; absence → 404.
   (`TestResourcePutThenStatThenContent`, `TestResourceStatNotFound`)
 - [x] `apply` of a config with `type: local, path: <state_dir>/resources/<name>` →
-  the core sees the file, validation passes. **(live on macOS: a real `.srs` from
-  `rule-set compile`, apply → `applied:true`, `status:started`; release +
-  delete + traversal-400 were checked on a live daemon)**
+  the core sees the file, validation passes. (Live on macOS: an `.srs` from
+  `rule-set compile`, apply → `applied:true`, `status:started`; release, delete and
+  traversal-400 were checked on a live daemon)
 - [x] `DELETE` of any and `PUT` of a non-rule-set for a name referenced by the active
-  OR last-good config → 409; the file is untouched. `PUT` of a rule set — SPEC 159.
+  OR last-good config → 409; the file is untouched. `PUT` of a rule set — [SPEC 159](../159-LXD_RESOURCE_REPLACE/SPEC.md).
   (`TestResourcePutConflictWhenReferenced`, `TestResourceDeleteConflictWhenReferenced`,
   `TestResourceReferencedByActiveConfig`, `TestResourceReferencedByLastGood`)
 - [x] `PUT`/`DELETE` for a free name → success.
@@ -153,4 +158,4 @@ outside `resources/`.
 - [x] Overwriting an existing free name is atomic (writeAtomic); the hash
   is updated. (`TestResourceStoreOverwriteUpdatesHash`)
 - [x] The `resources_test.go` units are green. An end-to-end demo on macOS live (upload
-  `.srs`, reference it from the config, apply, diff the hash) — **debt**.
+  `.srs`, reference it from the config, apply, diff the hash) is done.

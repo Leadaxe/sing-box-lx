@@ -7,7 +7,7 @@
 ### Аудит (основание спеки) — ✅ сделано
 - [x] Аудит Xray-core `transport/internet/splithttp` + sing-box-extended `transport/v2rayxhttp`/`option`
 - [x] Adversarial-верификация каждого из 16 параметров против исходника
-- [x] Карта параметров → [PARAM_MAP.md](PARAM_MAP.ru.md) (клиент/сервер, дефолты, on-wire, impl-заметки)
+- [x] Карта параметров → [PARAM_MAP.ru.md](PARAM_MAP.ru.md) (клиент/сервер, дефолты, on-wire, impl-заметки)
 - [x] Классификация: 12 клиентских + 2 tuning-бонуса реализуем; 4 server-only — accept-but-ignore
 
 ### Спека (ветка `lx-1.14`) — ✅ сделано
@@ -34,7 +34,7 @@
 
 ### Лайв-верификация
 - [x] **Дефолтный путь лайв-подтверждён** на реальных нодах (igareck/vpn-configs): 4 живых XHTTP-сервера,
-  packet-up + stream-one(reality), скачивание 1 МБ через IP сервера — закрывает stream-one-TODO из §011
+  packet-up + stream-one(reality), скачивание 1 МБ через IP сервера — закрывает stream-one-TODO из [SPEC 011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.ru.md)
 - [x] **Лайв obfs/placement** против сервера, *настроенного* на obfs (публичные ноды на дефолте — не закрывают) — не проводился, снят владельцем 2026-09-24: obfs в поле без жалоб
 
 ### Закрытие
@@ -52,5 +52,5 @@
 ### Опции / константа / клиент — ✅
 - [x] `V2RayTransportTypeXHTTP="xhttp"` — `2d97ff56`
 - [x] lean-native клиент (`client.go`/`conn.go`/`register.go`) — `d1b434fc`
-- [x] padding в Referer, sessionId path-layout, stream-one bare-path fix (задача 011) — `5a398a5e`
+- [x] padding в Referer, sessionId path-layout, stream-one bare-path fix ([задача 011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.ru.md)) — `5a398a5e`
 - [x] Лайв packet-up/auto против Xray/3x-ui (см. IMPLEMENTATION_REPORT v1)

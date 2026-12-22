@@ -11,7 +11,7 @@ through the app's Debug API pprof passthrough.
 - **Before** (`route.lx_idle_suspend` absent → feature OFF): [`README.md`](README.md) + files in this folder.
 - **After** (`route.lx_idle_suspend: "30s"` → feature ON, endpoints slept): [`after/`](after/).
 
-## The headline — CPU collapses by ~76×
+## CPU drops by ~76×
 
 | Metric | OFF (before) | ON (after) | Δ |
 |---|---|---|---|

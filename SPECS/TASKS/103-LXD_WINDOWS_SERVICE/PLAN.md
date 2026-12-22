@@ -13,7 +13,7 @@
 | `lxd/execcopy.go` | `with_lxd` | name decoupling: `execCopyBase = "sing-box-lxd"`, `execCopyName` = base + the platform's exe suffix, `installMarkerName = execCopyBase + ".install.json"`; on darwin the values stay as they were |
 | `lxd/execcopy_test.go` | `with_lxd` | golden test of the macOS sidecar JSON |
 | `lxd/execsafe.go` | `with_lxd` | `selfCheckEnv` is generalized: `privileged`, `serviceContext`, `serviceLabel`, `check func(path) error` instead of `euid`/`ppid`/`xpcService`; `evaluateSelfCheck` also returns an `INFO` line for a check passed in service context; `ServiceVerdict`, severity, codes — unchanged |
-| `lxd/execsafe_unix.go` | `with_lxd && unix` | `lstatOwner` as is; builds `selfCheckEnv` from euid, ppid, `XPC_SERVICE_NAME` (the semantics of SPEC 100 §2.8 do not change) |
+| `lxd/execsafe_unix.go` | `with_lxd && unix` | `lstatOwner` as is; builds `selfCheckEnv` from euid, ppid, `XPC_SERVICE_NAME` (the semantics of [SPEC 100 §2.8](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) do not change) |
 | `lxd/execsafe_windows.go` | `with_lxd && windows` | reads the owner and DACL from a handle without following links, translates them into predicate input; chain from the volume root; volume check (`GetDriveType`, `GetVolumeInformation`); enabling token privileges; `selfCheckEnv` from `IsElevated()` and `svc.IsWindowsService()` |
 | `lxd/execsafe_other.go` | `with_lxd && !unix && !windows` | stub as it is now |
 | `lxd/privilege_unix.go`, `lxd/privilege_windows.go`, `lxd/privilege_other.go` | `with_lxd` + platform | `ServiceActionPrivileged() bool` and the hint text (`sudo` / `run as administrator`) |
@@ -30,7 +30,7 @@
 | `cmd/sing-box/cmd_lxd_lx.go` | `with_lxd` | flags `--invite-out`, `--invite-name` (on `lxd`) and `--invite-out` (on `client add`); `ServiceActionPrivileged` instead of `os.Getuid()`; `PrepareServiceHome` before `prepareServiceConfig`; `log_file` by `ServiceDefaultLogFile`; the restart line and the mint hint by platform; exit code 1 when minting with `--invite-out` fails; an SCM branch in `lxdMain` (`RunService`); an access error on `daemon.json` in `clientStateDir`; `install-user` on Windows is an error |
 | `cmd/sing-box/cmd_lxd_lx_test.go` | `with_lxd` | invite flags, name selection, print decisions |
 | `cmd/sing-box/dllsearch_windows_lx.go` | `with_lxd && windows` | `init()`: `SetDefaultDllDirectories` with a prior `Find()` of the procedure |
-| `cmd/sing-box/cronetpin_windows_lx.go` | `with_lxd && windows && with_purego && with_naive_outbound` | §4.2 item 2: pinning the `cronet.LoadLibrary` failure when `libcronet.dll` is missing next to the exe |
+| `cmd/sing-box/cronetpin_windows_lx.go` | `with_lxd && windows && with_purego && with_naive_outbound` | §4.2 item 2: remembering the `cronet.LoadLibrary` failure when `libcronet.dll` is missing next to the exe |
 | `.github/workflows/lx-ci.yml` | | a `GOOS=windows go vet` step in lint; a `test-windows` job on `windows-latest` (§4.2 item 9) |
 | `docs-lx/lxd-daemon.md`, `docs-lx/lxd-daemon.ru.md`, `SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md`, `docs-lx/lx-changelog.md` (section `v1.14.2-lx.2`) | | documentation (TASKS item 9) |
 
@@ -39,7 +39,7 @@ v0.47.0`, used by `experimental/boxdd`); there are no new dependencies. Token pr
 are enabled through `x/sys/windows` (`LookupPrivilegeValue`, `AdjustTokenPrivileges`), without
 `go-winio`.
 
-## Key decisions
+## Implementation decisions
 
 - **A separate sidecar for Windows.** A shared structure with `omitempty` on the new fields
   would keep the macOS JSON unchanged, but the Windows sidecar would carry empty `sha256`,
@@ -49,7 +49,7 @@ are enabled through `x/sys/windows` (`LookupPrivilegeValue`, `AdjustTokenPrivile
   tested on Linux. The price is two parallel branches of uninstall decisions; they share
   `sha256File`, the temp+rename write and the line texts.
 - **The ACL predicate works on strings.** SIDs are strings, masks are our own constants. The
-  test runs on Linux without Windows, like the predicate of SPEC 100. Reading the ACL and
+  test runs on Linux without Windows, like the predicate of [SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md). Reading the ACL and
   translating it into these types lives in `execsafe_windows.go`, covered by a Windows test.
 - **`windowsServiceEnv`** repeats the darwin `serviceEnv`: the SCM and ACL reading are
   interfaces, file operations are real, in a temporary directory. The table test of the

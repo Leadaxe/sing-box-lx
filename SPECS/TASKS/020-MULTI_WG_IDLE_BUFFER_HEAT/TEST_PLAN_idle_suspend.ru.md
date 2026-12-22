@@ -1,391 +1,405 @@
-# SPEC 020 — Idle-suspend live test plan (Down/Up model)
+# SPEC 020 — план живой проверки idle-suspend (модель Down/Up)
 
 > 🌐 English version: **[TEST_PLAN_idle_suspend.md](TEST_PLAN_idle_suspend.md)**.
 
-Branch: `lx-spec020-idle-suspend`. This validates the **shipped** idle-suspend
-(commits `c55cf11e` core, `ace08f7a` event cache, `239c0515` tests). Goal: on a
-real run, confirm an idle + unreachable WG/AWG endpoint is brought `Down`
-(freeing its recv-worker `bufsArrs`), logged, and woken on the next dial.
+Ветка: `lx-spec020-idle-suspend`. План проверяет отгруженный idle-suspend
+(коммиты `c55cf11e` — ядро, `ace08f7a` — событийный кэш, `239c0515` — тесты). Цель: на
+реальном прогоне убедиться, что простаивающий и недостижимый WG/AWG-эндпоинт уходит в `Down`
+(освобождая `bufsArrs` своих recv-воркеров), пишет об этом в лог и просыпается на следующем дайле.
 
-Companion design: [SPEC.md](SPEC.ru.md).
-Authoritative root-cause: [RESEARCH.md](RESEARCH.ru.md) (heap A/B: holder = `bufsArrs`).
+Дизайн: [SPEC.ru.md](SPEC.ru.md).
+Первопричина: [RESEARCH.ru.md](RESEARCH.ru.md) (heap A/B: держатель = `bufsArrs`).
 
----
+## Оглавление
 
-## What is being verified
-
-1. **Suspend fires.** A WG/AWG endpoint that is idle past `lx_idle_suspend` AND
-   unreachable from the active routing tree goes `Down`. Observable as an INFO log
-   `lx idle: suspend <tag> idle=<dur>` (edge-triggered — one line per transition).
-2. **Reachable endpoints are NEVER suspended.** The `final` outbound and any rule
-   target / active selector choice / active urltest pool member stay up — no
-   suspend log for them, ever.
-3. **Wake on dial.** Routing traffic through a suspended endpoint wakes it:
-   INFO `lx idle: wake <tag> by=dial`, then traffic flows (a fresh handshake is
-   expected — this is the Down model).
-4. **Memory drop.** With many WG endpoints, suspending the idle/unreachable ones
-   reduces `bufsArrs` live bytes (the §208 holder). Measure via pprof heap if the
-   build exposes a debug/pprof endpoint; otherwise RSS as a coarse proxy.
-5. **No flapping.** Over a few minutes idle, an endpoint should suspend once and
-   stay suspended (no suspend/wake churn in the log). Count suspend↔wake pairs.
+- [Что проверяем](#что-проверяем)
+- [Сборка (изолированная — работающий лаунчер не трогать)](#сборка-изолированная--работающий-лаунчер-не-трогать)
+- [Реальные ноды (даны пользователем — WARP/AWG + обычный WG)](#реальные-ноды-даны-пользователем--warpawg--обычный-wg)
+- [Форма тестового конфига (основной сценарий)](#форма-тестового-конфига-основной-сценарий)
+- [Прогон и снятие данных](#прогон-и-снятие-данных)
+- [Критерии прохождения](#критерии-прохождения)
+- [Что ожидаемо и оговорки](#что-ожидаемо-и-оговорки)
+- [Что прислать в отчёте](#что-прислать-в-отчёте)
+- [РЕЗУЛЬТАТЫ — живой прогон 2026-07-01 (macOS desktop, все 8 нод пользователя)](#результаты--живой-прогон-2026-07-01-macos-desktop-все-8-нод-пользователя)
+- [РЕЗУЛЬТАТЫ — прогон на Android-устройстве 2026-07-01 (CPH2411, Android 15, rc.18)](#результаты--прогон-на-android-устройстве-2026-07-01-cph2411-android-15-rc18)
+- [§NEW — live-план ревизии 2026-07-15](#new--live-план-ревизии-2026-07-15)
+- [§L3 — live-план третьего уровня (lx_idle_teardown)](#l3--live-план-третьего-уровня-lx_idle_teardown)
 
 ---
 
-## Build (isolated — do not touch any running launcher)
+## Что проверяем
+
+1. **Suspend срабатывает.** WG/AWG-эндпоинт, который простаивает дольше `lx_idle_suspend` И
+   недостижим из активного дерева маршрутизации, уходит в `Down`. Видно по INFO-строке
+   `lx idle: suspend <tag> idle=<dur>` (edge-triggered — одна строка на переход).
+2. **Достижимые эндпоинты не гасятся НИКОГДА.** Аутбаунд `final`, цель любого правила,
+   активный выбор селектора и активный член пула urltest остаются подняты — строки suspend
+   для них нет.
+3. **Пробуждение по дайлу.** Трафик через усыплённый эндпоинт будит его:
+   INFO `lx idle: wake <tag> by=dial`, затем трафик идёт (новый handshake
+   ожидаем — это модель Down).
+4. **Падение памяти.** При многих WG-эндпоинтах усыпление простаивающих и недостижимых
+   уменьшает живые байты `bufsArrs` (держатель из §208). Мерить pprof heap, если
+   сборка отдаёт debug/pprof; иначе — RSS как грубая оценка.
+5. **Нет флапа.** За несколько минут простоя эндпоинт засыпает один раз и
+   остаётся спать (в логе нет чередования suspend/wake). Считать пары suspend↔wake.
+
+---
+
+## Сборка (изолированная — работающий лаунчер не трогать)
 
 ```
 cd /Users/macbook/projects/sing-box-lx
 go build -tags "with_gvisor,with_wireguard,with_quic" \
   -o /tmp/sing-box-lx-test ./cmd/sing-box
 ```
-(The `-lobjc` linker warning on macOS is benign.)
+(Предупреждение линкера про `-lobjc` на macOS безвредно.)
 
-Generate keys if needed: `/tmp/sing-box-lx-test generate wg-keypair`.
+Ключи при необходимости: `/tmp/sing-box-lx-test generate wg-keypair`.
 
 ---
 
-## Real nodes available (provided by user — WARP/AWG + plain WG)
+## Реальные ноды (даны пользователем — WARP/AWG + обычный WG)
 
-These are live subscription URLs to convert into sing-box `endpoints`. Mix of
-`wireguard://` (plain WG + WARP-AWG via `jc/jmin/jmax/s1/s2/h1..h4/i1..` query
-params → AmneziaWG) and `awg://`:
+Это живые URL подписки, их надо перевести в `endpoints` sing-box. Здесь есть и
+`wireguard://` (обычный WG и WARP-AWG через query-параметры `jc/jmin/jmax/s1/s2/h1..h4/i1..`
+→ AmneziaWG), и `awg://`:
 
 - WARP AWG 1.5 — `188.114.97.5:891` (id=gosuslugi.ru, ip=quic, jc=4 …)
-- wg-parnas (plain WG) — `212.232.78.237:51820`
-- awg2-home (AWG) — `93.100.173.230:51821` (jc=10, i1/i2 magic headers, presharedkey)
+- wg-parnas (обычный WG) — `203.0.113.40:51820`
+- awg2-home (AWG) — `203.0.113.20:51821` (jc=10, magic headers i1/i2, presharedkey)
 - WARP AWG 1.5 #2 — `188.114.97.4:4177`
 - WARP AWG 1.5 #4 — `188.114.96.4:891`
 - WARP AWG 1.5 #5 — `162.159.195.5:928`
 - WARP AWG 1.5 #6 — `188.114.98.10:1014`
 - WARP AWG 1.5 #7 — `162.159.195.8:1387`
 
-(Full URLs are in the chat that produced this plan; each carries
-privatekey@host:port plus query params: address, publickey, allowedips, mtu,
-keepalive/presharedkey for WG; jc/jmin/jmax/s1..s4/h1..h4/i1..i4/ib/id/ip for AWG.)
+(Полные URL — в чате, из которого появился этот план; каждый несёт
+privatekey@host:port и query-параметры: address, publickey, allowedips, mtu,
+keepalive/presharedkey для WG; jc/jmin/jmax/s1..s4/h1..h4/i1..i4/ib/id/ip для AWG.)
 
-Convert each URL → a `wireguard` endpoint object:
-- `private_key` = the userinfo before `@`
+Каждый URL → объект эндпоинта `wireguard`:
+- `private_key` = часть userinfo до `@`
 - `server` / `server_port` = host:port
-- `peer_public_key` = `publickey` param
-- `local_address` = `address` param (split on comma)
-- `pre_shared_key` = `presharedkey` (awg2-home only)
+- `peer_public_key` = параметр `publickey`
+- `local_address` = параметр `address` (разделить по запятой)
+- `pre_shared_key` = `presharedkey` (только awg2-home)
 - `persistent_keepalive_interval` = `keepalive`
 - `mtu` = `mtu`
-- AmneziaWG block (when jc/etc present): `jc, jmin, jmax, s1, s2, s3, s4,
-  h1, h2, h3, h4, i1, i2, i3, i4` → under the endpoint's amnezia/awg options
-  (check `option/wireguard*.go` for exact field names in this fork).
+- блок AmneziaWG (если есть jc и прочие): `jc, jmin, jmax, s1, s2, s3, s4,
+  h1, h2, h3, h4, i1, i2, i3, i4` → в amnezia/awg-опции эндпоинта
+  (точные имена полей в этом форке — в `option/wireguard*.go`).
 
 ---
 
-## Test config shape (the key scenario)
+## Форма тестового конфига (основной сценарий)
 
-Build an `endpoints` array with ALL ~8 nodes, then make MOST of them
-**unreachable** so the tick suspends them, and ONE reachable so it must NOT be:
+Собрать массив `endpoints` из ВСЕХ ~8 нод, затем сделать БОЛЬШИНСТВО
+**недостижимыми**, чтобы тик их усыпил, а ОДНУ — достижимой, чтобы она не уснула:
 
 ```jsonc
 {
   "log": { "level": "info", "timestamp": true },
-  "endpoints": [ /* wg-1 ... wg-8 from the URLs above, tags "wg-1".."wg-8" */ ],
+  "endpoints": [ /* wg-1 ... wg-8 из URL выше, теги "wg-1".."wg-8" */ ],
   "outbounds": [
     { "type": "direct", "tag": "direct" }
   ],
   "route": {
-    "lx_idle_suspend": "8s",          // SHORT threshold for a fast test
-    "final": "wg-1",                  // wg-1 is reachable; wg-2..wg-8 are NOT
-    "rules": []                       // no rule targets → only wg-1 reachable
+    "lx_idle_suspend": "8s",          // КОРОТКИЙ порог для быстрого теста
+    "final": "wg-1",                  // wg-1 достижима; wg-2..wg-8 — НЕТ
+    "rules": []                       // целей правил нет → достижима только wg-1
   }
 }
 ```
 
-Tick period = `max(8s/2, 5s)` = **5s**. So within ~8–13s of startup, `wg-2..wg-8`
-(idle + unreachable) must each emit one `lx idle: suspend` line; `wg-1` must not.
+Период тика = `max(8s/2, 5s)` = **5s**. Поэтому за ~8–13 с после старта `wg-2..wg-8`
+(простаивают и недостижимы) должны дать по одной строке `lx idle: suspend`; `wg-1` — нет.
 
-Variations to also run:
-- **Selector scenario:** put `wg-1..wg-3` in a `selector` outbound, `final` = the
-  selector. Only the selector's `Now()` (default = first member) is reachable; the
-  other two members must suspend. Then switch the selector (via clash/command API
-  or by editing default) → confirm the cache invalidates (newly-deselected node
-  becomes suspendable, newly-selected wakes on its next dial).
-- **urltest scenario:** put several in a `urltest` group (round_robin if this fork
-  supports `mode`); confirm the WHOLE active pool stays reachable (no suspend) and
-  only out-of-pool nodes suspend.
-- **Disabled kill-switch:** set `lx_idle_suspend` to `0` / omit it → confirm the
-  tick never runs (zero suspend logs, current behaviour).
+Прогнать также варианты:
+- **Сценарий с селектором:** положить `wg-1..wg-3` в аутбаунд `selector`, `final` =
+  селектор. Достижим только `Now()` селектора (по умолчанию — первый член); два
+  других члена должны уснуть. Затем переключить селектор (через clash/command API
+  или правкой default) → убедиться, что кэш инвалидируется (снятая с выбора нода
+  становится кандидатом на сон, выбранная просыпается на следующем дайле).
+- **Сценарий с urltest:** положить несколько нод в группу `urltest` (round_robin, если форк
+  поддерживает `mode`); убедиться, что ВЕСЬ активный пул остаётся достижимым (без suspend), а
+  засыпают только ноды вне пула.
+- **Kill-switch:** поставить `lx_idle_suspend` в `0` или убрать ключ → убедиться, что
+  тик не запускается (ноль строк suspend, прежнее поведение).
 
 ---
 
-## Run + capture
+## Прогон и снятие данных
 
 ```
 /tmp/sing-box-lx-test run -c /tmp/idle-test.json 2>&1 | tee /tmp/idle-run.log
 ```
 
-Let it sit **idle for ~60s** (do not route traffic), then:
+Оставить **в простое на ~60 с** (трафик не гонять), затем:
 
-1. **grep the transitions:**
+1. **Выбрать переходы grep'ом:**
    ```
    grep "lx idle:" /tmp/idle-run.log
    ```
-   Expect: one `suspend wg-N` per unreachable node, none for `wg-1`.
+   Ожидается: по одной строке `suspend wg-N` на недостижимую ноду, для `wg-1` — ни одной.
 
-2. **Wake test:** drive a request through a suspended endpoint. Easiest: add a
-   temporary rule routing some domain to `wg-2`, `curl --proxy` via a mixed inbound,
-   or use the command/clash API to select it. Expect `lx idle: wake wg-2 by=dial`
-   in the log, followed by traffic (handshake then data).
+2. **Проверка пробуждения:** прогнать запрос через усыплённый эндпоинт. Проще всего добавить
+   временное правило, ведущее какой-нибудь домен на `wg-2`, и `curl --proxy` через mixed-inbound
+   либо выбрать ноду через command/clash API. Ожидается `lx idle: wake wg-2 by=dial`
+   в логе, затем трафик (handshake, потом данные).
 
-3. **Memory (if pprof available):** add `"experimental": { "debug": { "listen":
-   "127.0.0.1:8965" } }` (check this fork's debug option name) and capture heap
-   before/after the suspend window:
+3. **Память (если есть pprof):** добавить `"experimental": { "debug": { "listen":
+   "127.0.0.1:8965" } }` (имя debug-опции сверить в этом форке) и снять heap
+   до и после окна suspend:
    ```
-   curl -s 'http://127.0.0.1:8965/debug/pprof/heap?gc=1' > /tmp/heap-before.pb.gz  # ~T+3s, before suspends
-   # wait past the 8s threshold + a tick
-   curl -s 'http://127.0.0.1:8965/debug/pprof/heap?gc=1' > /tmp/heap-after.pb.gz   # ~T+20s, after suspends
+   curl -s 'http://127.0.0.1:8965/debug/pprof/heap?gc=1' > /tmp/heap-before.pb.gz  # ~T+3s, до suspend
+   # дождаться порога 8s и ещё одного тика
+   curl -s 'http://127.0.0.1:8965/debug/pprof/heap?gc=1' > /tmp/heap-after.pb.gz   # ~T+20s, после suspend
    go tool pprof -top -inuse_space /tmp/heap-after.pb.gz | grep -i "PopulatePools\|RoutineReceiveIncoming\|bufsArrs"
    ```
-   Expect `RoutineReceiveIncoming` / `PopulatePools` inuse_space to drop roughly in
-   proportion to the number of suspended endpoints (each recv-worker frees ~8 MB
-   bufsArrs on Down → recv-worker exit; 2 workers/device).
-   If no pprof: record process RSS (`ps -o rss= -p <pid>`) before/after as a coarse signal.
+   Ожидается, что inuse_space у `RoutineReceiveIncoming` / `PopulatePools` упадёт примерно
+   пропорционально числу усыплённых эндпоинтов (каждый recv-воркер на Down выходит и отдаёт ~8 МБ
+   bufsArrs; 2 воркера на устройство).
+   Без pprof: записать RSS процесса (`ps -o rss= -p <pid>`) до и после как грубый сигнал.
 
 ---
 
-## Pass criteria
+## Критерии прохождения
 
-- [x] Unreachable + idle endpoints log exactly one `suspend` each within ~2 ticks.
-- [x] `final` / reachable endpoints log NO suspend.
-- [x] Dialing a suspended endpoint logs `wake by=dial` and then passes traffic.
-- [x] No suspend↔wake flapping over a 2-minute idle hold (≤ the expected count).
-- [x] (If pprof) recv-worker / PopulatePools inuse_space drops after suspends —
-      measured as **recv-worker goroutine count 16→0** + **RSS −31%** (see §RESULTS).
-- [x] `lx_idle_suspend: 0` → zero `lx idle:` lines (kill-switch).
+- [x] Недостижимые простаивающие эндпоинты дают ровно по одному `suspend` в пределах ~2 тиков.
+- [x] `final` и достижимые эндпоинты НЕ дают suspend.
+- [x] Дайл усыплённого эндпоинта пишет `wake by=dial`, затем трафик проходит.
+- [x] Нет флапа suspend↔wake за 2 минуты простоя (≤ ожидаемого числа).
+- [x] (При pprof) inuse_space recv-воркеров / PopulatePools падает после suspend —
+      измерено как **число горутин recv-воркеров 16→0** и **RSS −31%** (см. §РЕЗУЛЬТАТЫ).
+- [x] `lx_idle_suspend: 0` → ноль строк `lx idle:` (kill-switch).
 
-**All pass criteria met on a live macOS run (2026-07-01). See §RESULTS below. A
-pre-existing bug — the idle tick iterated the wrong manager and never reached any
-endpoint — was found by this very run and fixed; see SPEC.md §11.**
-
----
-
-## Known expectations / caveats
-
-- **Handshake on wake is EXPECTED** (Down zeroes the crypto session — see §13.2).
-  A small latency on the first packet after wake is correct, not a bug.
-- **WARP nodes may not complete a handshake** without the right client identity;
-  that does NOT affect the suspend test — an endpoint that never handshakes is
-  still `Up` with live recv-workers/bufsArrs until suspended, which is exactly the
-  idle case we want to suspend. Suspend/wake logging is independent of whether the
-  tunnel data-plane works.
-- **AWG over WireGuard guard** (`SPEC 007`) is orthogonal: if any AWG endpoint
-  detours through a WG one, it is guard-suspended (started=false) and must NOT be
-  idle-woken — verify no `wake` line resurrects a guard-suspended endpoint.
-- Reduced-bind urltest wake (8-buffer, no GRO) is **deferred** (§13.3/13.4) — not
-  in this build; do not test for it.
+**Все критерии выполнены на живом прогоне macOS (2026-07-01). См. §РЕЗУЛЬТАТЫ ниже.
+Этот же прогон нашёл давний баг: idle-тик обходил не тот менеджер и не доходил ни до одного
+эндпоинта. Баг исправлен; см. SPEC.ru.md §11.**
 
 ---
 
-## Report back
+## Что ожидаемо и оговорки
 
-Paste: the `grep "lx idle:"` output, the suspend/wake counts, and (if captured)
-the pprof before/after `RoutineReceiveIncoming` numbers. That closes the
-device-verification gap noted in RESEARCH.md and tells us whether to build the
-reduced-bind / no-handshake iteration (only if flapping is observed).
+- **Handshake при пробуждении ОЖИДАЕМ** (Down зануляет криптосессию — см. §13.2).
+  Небольшая задержка первого пакета после пробуждения — норма, не баг.
+- **WARP-ноды могут не завершить handshake** без верной клиентской идентичности;
+  на проверку suspend это НЕ влияет: эндпоинт без handshake всё равно
+  `Up` с живыми recv-воркерами и bufsArrs, пока его не усыпят, — это и есть
+  простой, который мы хотим гасить. Лог suspend/wake не зависит от того,
+  работает ли data-plane туннеля.
+- **Guard AWG-over-WireGuard** (`SPEC 007`) ортогонален: если AWG-эндпоинт
+  ходит через WG по detour, guard гасит его (started=false), и idle-логика НЕ
+  должна его будить — проверить, что ни одна строка `wake` не воскрешает погашенный guard'ом эндпоинт.
+- Пробуждение urltest с уменьшенным bind'ом (8 буферов, без GRO) **отложено** (§13.3/13.4) —
+  в этой сборке его нет; не проверять.
 
 ---
 
-## RESULTS — live run 2026-07-01 (macOS desktop, all 8 user nodes)
+## Что прислать в отчёте
 
-Binary: `with_gvisor,with_wireguard,with_quic,with_awg,with_utls,with_clash_api`.
-Node liveness (probed via clash `/proxies`): **wg-1** (WARP, ~100–300 ms),
-**wg-2** (parnas plain-WG, ~60 ms), **wg-3** (home AWG, ~70 ms) are live; **wg-4…wg-8**
-(WARP) never handshake (n/a) — expected, no client identity. Suspend/wake logging is
-independent of data-plane liveness, so dead WARP nodes are still valid suspend subjects.
+Вставить: вывод `grep "lx idle:"`, число suspend/wake и (если снято)
+числа pprof `RoutineReceiveIncoming` до и после. Это закрывает
+пробел device-проверки из RESEARCH.ru.md и показывает, нужна ли
+итерация с уменьшенным bind'ом без handshake (только если виден флап).
 
-### ⚠️ Bug found & fixed by this run
+---
 
-The first run produced **0 `lx idle:` lines** — the feature was inert. Root cause:
-the idle tick iterated `outbound.Outbounds()`, which never lists WG/AWG endpoints
-(they live in the endpoint manager). Fixed by iterating the endpoint manager too
-(SPEC.md §11). A regression test (`route/idle_tick_endpoints_lx_test.go`) now covers
-this seam. All results below are post-fix.
+## РЕЗУЛЬТАТЫ — живой прогон 2026-07-01 (macOS desktop, все 8 нод пользователя)
 
-### Reachability matrix (each = its own live config, `lx_idle_suspend: 8s`, tick 5 s)
+Бинарь: `with_gvisor,with_wireguard,with_quic,with_awg,with_utls,with_clash_api`.
+Живость нод (проба через clash `/proxies`): **wg-1** (WARP, ~100–300 мс),
+**wg-2** (parnas, обычный WG, ~60 мс), **wg-3** (домашний AWG, ~70 мс) живы; **wg-4…wg-8**
+(WARP) не делают handshake (n/a) — ожидаемо, клиентской идентичности нет. Лог suspend/wake
+от живости data-plane не зависит, поэтому мёртвые WARP-ноды годятся для проверки suspend.
 
-| Scenario | Config | Reachable (NOT suspended) | Suspended | Verdict |
+### ⚠️ Баг, найденный и исправленный этим прогоном
+
+Первый прогон дал **0 строк `lx idle:`** — фича не работала. Первопричина:
+idle-тик обходил `outbound.Outbounds()`, где WG/AWG-эндпоинтов нет
+(они живут в endpoint-менеджере). Исправлено: тик обходит и endpoint-менеджер
+(SPEC.ru.md §11). Этот шов покрыт регрессионным тестом (`route/idle_tick_endpoints_lx_test.go`).
+Все результаты ниже — после фикса.
+
+### Матрица достижимости (каждая строка — свой живой конфиг, `lx_idle_suspend: 8s`, тик 5 с)
+
+| Сценарий | Конфиг | Достижимы (НЕ усыплены) | Усыплены | Вердикт |
 |---|---|---|---|---|
-| **selector** | `select:[wg-1,wg-2,wg-3]`, final=select | wg-1 (`Now()`) | wg-2..wg-8 (7) | ✅ |
-| selector switch | clash select → wg-2 | wg-2 (new `Now()`) wakes by=dial | wg-1 (old `Now()`) re-sleeps next tick | ✅ dynamic invalidation |
-| **rule target** | rule `→ wg-3`, final=other | wg-3 (rule seed) | non-targets | ✅ |
-| **detour chain** | `http` ob `detour:wg-2`, final=that | wg-2 (`Dependencies()`) | others | ✅ |
-| **urltest round_robin pool** | `ut` pool:2 over [wg-1,wg-2,wg-3] | active pool (2 nodes) | evicted member + out-of-group | ✅ whole pool, not just Now |
-| urltest probe-wake | force `/proxies/wg-1/delay` on a sleeping out-of-pool node | — | wg-1: suspend → **wake by=dial** (delay=189) → **re-suspend** | ✅ probe wakes, idle-tick re-sleeps (§4.3) |
-| **legacy urltest** | `ut-legacy:[wg-5,wg-6]` least_test | wg-6 (`Now()`, by delay) | wg-5 (non-selected member) | ✅ |
-| **cycle** | `sel-A:[sel-B,..]`, `sel-B:[sel-A,..]` | — | — | ✅ config validator rejects (`circular outbound dependency`); walk cycle-guard also unit-tested (`TestReachableCycleGuard`) |
+| **селектор** | `select:[wg-1,wg-2,wg-3]`, final=select | wg-1 (`Now()`) | wg-2..wg-8 (7) | ✅ |
+| переключение селектора | clash select → wg-2 | wg-2 (новый `Now()`) просыпается by=dial | wg-1 (старый `Now()`) снова засыпает на следующем тике | ✅ динамическая инвалидация |
+| **цель правила** | правило `→ wg-3`, final=other | wg-3 (сид от правила) | не-цели | ✅ |
+| **detour-цепочка** | `http` ob `detour:wg-2`, final=он же | wg-2 (`Dependencies()`) | остальные | ✅ |
+| **пул urltest round_robin** | `ut` pool:2 из [wg-1,wg-2,wg-3] | активный пул (2 ноды) | вытесненный член и ноды вне группы | ✅ весь пул, не только Now |
+| пробуждение пробой urltest | принудительный `/proxies/wg-1/delay` на спящей ноде вне пула | — | wg-1: suspend → **wake by=dial** (delay=189) → **снова suspend** | ✅ проба будит, idle-тик усыпляет обратно (§4.3) |
+| **legacy urltest** | `ut-legacy:[wg-5,wg-6]` least_test | wg-6 (`Now()`, по delay) | wg-5 (невыбранный член) | ✅ |
+| **цикл** | `sel-A:[sel-B,..]`, `sel-B:[sel-A,..]` | — | — | ✅ валидатор конфига отвергает (`circular outbound dependency`); защита обхода от циклов покрыта и юнитом (`TestReachableCycleGuard`) |
 
-### Suspend / wake / flap
+### Suspend / wake / флап
 
-- **suspend fires** once per unreachable+idle endpoint, edge-triggered (`idle=10s` =
-  2nd tick past the 8 s threshold).
-- **reachable never suspends** (verified per scenario above).
-- **wake by=dial** confirmed two ways: (a) selector switch → real HTTP 204 through the
-  woken tunnel in 0.068 s; (b) urltest force-probe → `delay=189`, `wake … by=dial`.
-- **no flapping**: +30 s idle hold → still N suspend / 0 wake, no new lines.
-- **kill-switch**: `lx_idle_suspend: 0s` → **zero** `lx idle:` lines (tick never starts).
+- **suspend срабатывает** один раз на недостижимый простаивающий эндпоинт, edge-triggered (`idle=10s` =
+  2-й тик после порога 8 с).
+- **достижимые не засыпают** (проверено по каждому сценарию выше).
+- **wake by=dial** подтверждён двумя способами: (а) переключение селектора → реальный HTTP 204 через
+  разбуженный туннель за 0,068 с; (б) принудительная проба urltest → `delay=189`, `wake … by=dial`.
+- **флапа нет**: ещё +30 с простоя → по-прежнему N suspend / 0 wake, новых строк нет.
+- **kill-switch**: `lx_idle_suspend: 0s` → **ноль** строк `lx idle:` (тик не стартует).
 
-### Resource A/B (the headline) — 8 endpoints, final=direct, all unreachable → all suspend
+### Ресурсы A/B (главное) — 8 эндпоинтов, final=direct, все недостижимы → все засыпают
 
-| Metric | Before (8 Up) | After (8 Down) | Δ |
+| Метрика | До (8 Up) | После (8 Down) | Δ |
 |---|---|---|---|
-| `RoutineReceiveIncoming` goroutines | **16** (2/dev × 8) | **0** | −16 (the `bufsArrs` holder, freed) |
-| total goroutines | 344 | 312 | −32 |
-| process RSS | 39.3 MB | **27.0 MB** | **−12.3 MB (−31%)** |
+| горутины `RoutineReceiveIncoming` | **16** (2/устройство × 8) | **0** | −16 (держатель `bufsArrs`, освобождён) |
+| всего горутин | 344 | 312 | −32 |
+| RSS процесса | 39,3 МБ | **27,0 МБ** | **−12,3 МБ (−31%)** |
 
-Captured via `experimental.debug.listen` pprof: `/debug/pprof/goroutine` (recv-worker
-count) + `ps -o rss`. The recv-workers exit on `device.Down()` exactly as designed
-(SPEC §13.1), releasing their `bufsArrs`. `RoutineDecryption` stays 64 (the crypto
-WaitPool survives Down/Up by design, §7.0). The gvisor netstack (~5.9 MB/dev, the
-largest single heap holder in inuse_space) is **not** freed by Down — that is Tier-B
-territory (§7.5), out of scope. On Android, where `BatchSize=128` makes each
-`bufsArrs` ~8 MB, this recv-worker delta is far larger than the desktop figure here
-(RESEARCH.md heap A/B), so −31% RSS on desktop is a conservative lower bound on the win.
+Снято через pprof `experimental.debug.listen`: `/debug/pprof/goroutine` (число recv-воркеров)
+и `ps -o rss`. Recv-воркеры выходят на `device.Down()`, как задумано
+(SPEC §13.1), и отдают `bufsArrs`. `RoutineDecryption` остаётся 64 (крипто-WaitPool
+переживает Down/Up by design, §7.0). gvisor netstack (~5,9 МБ на устройство,
+крупнейший одиночный держатель кучи в inuse_space) Down **не** освобождает — это Tier B
+(§7.5), вне скоупа. На Android, где при `BatchSize=128` каждый
+`bufsArrs` ~8 МБ, выигрыш от recv-воркеров намного больше десктопного
+(RESEARCH.ru.md, heap A/B), поэтому −31% RSS на десктопе — нижняя граница выигрыша.
 
-**Conclusion: every reachability node type (final, rule, detour, selector Now,
-urltest pool, legacy Now), suspend, probe-wake, dial-wake, re-sleep, no-flap, and the
-kill-switch are confirmed live; and suspend measurably frees recv-workers / RAM. The
-device-verification gap from RESEARCH.md is closed (desktop). An Android heap A/B per
-[[lxbox-207-pprof-capture]] remains the only stronger evidence, and is not required to
-ship.**
+**Вывод: каждый тип узла достижимости (final, правило, detour, Now селектора,
+пул urltest, legacy Now), suspend, пробуждение пробой и дайлом, повторное засыпание, отсутствие флапа и
+kill-switch подтверждены вживую; suspend измеримо освобождает recv-воркеры и RAM.
+Пробел device-проверки из RESEARCH.ru.md закрыт (desktop). Более сильным доказательством остаётся только
+heap A/B на Android по снятию pprof (LxBox §207), для отгрузки он не
+обязателен.**
 
-### Edge-case matrix (additional live runs)
+### Матрица краевых случаев (дополнительные живые прогоны)
 
-| Edge case | Setup | Result |
+| Краевой случай | Постановка | Результат |
 |---|---|---|
-| **AWG-over-WG guard ↔ idle** | AWG endpoint `detour:` a plain-WG one (guard fires at Start, `started=false`) | guard-suspended node **never appears** in any `lx idle:` line — not suspended (already down), not idle-woken (§8 invariant). Others suspend normally. ✅ |
-| **nested selector→urltest→endpoints** | `sel-top` Now=`ut-mid` (round_robin pool:2) | walk descends 2 levels; whole active pool reachable; non-selected `sel-side` branch members suspend. ✅ |
-| **dual-path reachability** | a node = selector `Now()` AND a rule target simultaneously | reachable (visited-set dedup), never suspends; non-Now sibling suspends. ✅ |
-| **flap stress** | single node, repeated probe→wake→re-sleep | clean 1:1 suspend↔wake alternation over 6 cycles; goroutine baseline 50 unchanged after cycles, recv 0→2→0 each cycle → **no leak**. ✅ |
-| **cyclic groups** | `sel-A↔sel-B` mutual reference | rejected at start by the config validator (`circular outbound dependency`); walk's own visited-set cycle-guard is unit-tested. ✅ |
+| **guard AWG-over-WG ↔ idle** | AWG-эндпоинт с `detour:` на обычный WG (guard срабатывает на Start, `started=false`) | погашенная guard'ом нода **не появляется** ни в одной строке `lx idle:` — не усыпляется (уже down) и не будится idle-логикой (инвариант §8). Остальные засыпают как обычно. ✅ |
+| **вложенность селектор→urltest→эндпоинты** | `sel-top` Now=`ut-mid` (round_robin pool:2) | обход спускается на 2 уровня; весь активный пул достижим; члены невыбранной ветки `sel-side` засыпают. ✅ |
+| **достижимость двумя путями** | нода = `Now()` селектора И одновременно цель правила | достижима (дедуп по visited-set), не засыпает; соседка вне Now засыпает. ✅ |
+| **стресс флапа** | одна нода, повтор проба→wake→засыпание | ровное чередование suspend↔wake 1:1 за 6 циклов; базовое число горутин 50 после циклов не изменилось, recv 0→2→0 в каждом цикле → **утечки нет**. ✅ |
+| **циклические группы** | взаимная ссылка `sel-A↔sel-B` | отвергается на старте валидатором конфига (`circular outbound dependency`); собственная защита обхода по visited-set покрыта юнитом. ✅ |
 
-### Production config (the user's real LxBox config, desktop-adapted)
+### Продакшен-конфиг (реальный конфиг LxBox пользователя, адаптирован под десктоп)
 
-The user's actual config — 11 WG/AWG endpoints, 5 groups including **a selector
-(`vpn-1`, the `final`) that contains a round_robin urltest (`vpn-1-auto`, pool:4) as a
-member**, a selector with `default` (`vpn-3`), `cache_file` sticky selection — run with
-`lx_idle_suspend: 8s` (TUN→mixed, on-device rule-set paths inlined; topology untouched):
+Настоящий конфиг пользователя — 11 WG/AWG-эндпоинтов, 5 групп, среди них **селектор
+(`vpn-1`, он же `final`) с round_robin urltest (`vpn-1-auto`, pool:4) в качестве
+члена**, селектор с `default` (`vpn-3`), sticky-выбор через `cache_file` — запущен с
+`lx_idle_suspend: 8s` (TUN→mixed, пути rule-set с устройства встроены; топология не тронута):
 
-- **Base state**: `vpn-1` Now()=`🔥⛈️ WARP (AWG 1.5)` (first member) and `vpn-3`
-  default = the same node, so **exactly that one endpoint is reachable**; the other
-  **10 suspend**. The nested `vpn-1-auto` pool is dormant (it is a non-selected member
-  of `vpn-1`). ✅
-- **Switch `vpn-1` → `vpn-1-auto`** (nested urltest) via clash: cache invalidates, walk
-  descends into the urltest's active pool, and **exactly 4 endpoints wake by=dial**
-  (= `pool:4`) via the health-check. ✅
+- **Исходное состояние**: `vpn-1` Now()=`🔥⛈️ WARP (AWG 1.5)` (первый член), а у `vpn-3`
+  default — та же нода, поэтому **достижим ровно один эндпоинт**; остальные
+  **10 засыпают**. Вложенный пул `vpn-1-auto` не активен (он — невыбранный член
+  `vpn-1`). ✅
+- **Переключение `vpn-1` → `vpn-1-auto`** (вложенный urltest) через clash: кэш инвалидируется, обход
+  спускается в активный пул urltest, и **ровно 4 эндпоинта просыпаются by=dial**
+  (= `pool:4`) от health-check. ✅
 
-This is the strongest single test — the real nested-group topology behaves exactly as
-the reachability model specifies.
+Это самая сильная одиночная проверка: реальная вложенная топология групп ведёт себя так, как
+задаёт модель достижимости.
 
-### Unit coverage added (locks the live findings into the suite)
+### Добавленное юнит-покрытие (находки живого прогона покрыты тестами)
 
-- `route/reachability_lx_test.go`: `TestReachableSelectorToURLTestPool` (nested
-  selector→urltest whole pool), `TestReachableDualPathDedup`,
-  `TestReachableSelectorMemberIsURLTestNotSelected` (dormant nested subtree).
-- `route/idle_tick_endpoints_lx_test.go`: `TestIdleTick_scansBothManagers` (tick
-  visits both endpoint + outbound managers).
+- `route/reachability_lx_test.go`: `TestReachableSelectorToURLTestPool` (вложенность
+  селектор→urltest, весь пул), `TestReachableDualPathDedup`,
+  `TestReachableSelectorMemberIsURLTestNotSelected` (неактивное вложенное поддерево).
+- `route/idle_tick_endpoints_lx_test.go`: `TestIdleTick_scansBothManagers` (тик
+  обходит менеджеры эндпоинтов и аутбаундов).
 - `protocol/wireguard/endpoint_idle_lx_test.go`:
-  `TestSuspendIfIdle_guardSuspendedNotTouched` (§8 AWG-guard invariant),
-  `TestResumeOnDial_wakeFailureKeepsAsleep` (a failed `device.Up()` keeps the
-  endpoint asleep and not-dialable, every later dial retries the wake, and the
-  endpoint wakes for real once the bind recovers — the zombie-wake regression).
+  `TestSuspendIfIdle_guardSuspendedNotTouched` (инвариант AWG-guard, §8),
+  `TestResumeOnDial_wakeFailureKeepsAsleep` (упавший `device.Up()` оставляет
+  эндпоинт спящим и недоступным для дайла, каждый следующий дайл повторяет пробуждение, и
+  эндпоинт просыпается, когда bind восстановился, — регрессия «зомби-пробуждения»).
 
-All adversarially checked: breaking the selector walk (`Now()`→`All()`) fails the new
-dedup/dormant-subtree tests; the both-managers test fails on the pre-fix
-outbounds-only loop.
+Всё проверено от противного: поломка обхода селектора (`Now()`→`All()`) роняет новые
+тесты дедупа и неактивного поддерева; тест двух менеджеров падает на цикле до
+фикса, который обходил только аутбаунды.
 
-### Wake-latency series (does sleep hurt the user? — 50 dials, 2 analysts + 2 skeptics)
+### Серия по задержке пробуждения (мешает ли сон пользователю? — 50 дайлов, 2 аналитика + 2 скептика)
 
-Single live node (parnas WG, ICMP RTT floor 4.8 ms). 25 COLD dials (node
-idle-suspended — `recv-workers=0` confirmed before each — then woken by a selector
-switch, first dial timed) vs 25 WARM dials (node already live). curl-total through the
-tunnel to an HTTP-204 endpoint. Two independent statistical re-analyses + two hostile
-skeptics (workflow `verify-idle-suspend-claims`).
+Одна живая нода (parnas WG, минимум ICMP RTT 4,8 мс). 25 ХОЛОДНЫХ дайлов (нода
+усыплена — перед каждым подтверждено `recv-workers=0`, — затем разбужена переключением
+селектора, замерен первый дайл) против 25 ТЁПЛЫХ (нода уже жива). Полное время curl через
+туннель до HTTP-204. Два независимых статистических разбора + два враждебных
+скептика (workflow `verify-idle-suspend-claims`).
 
-| | median | min | p90 (no outliers) |
+| | медиана | мин | p90 (без выбросов) |
 |---|---|---|---|
-| COLD (first dial after wake) | **50–57 ms** | 33 ms | ~82 ms |
-| WARM (already live) | **36 ms** | 25 ms | — |
+| ХОЛОДНЫЙ (первый дайл после пробуждения) | **50–57 мс** | 33 мс | ~82 мс |
+| ТЁПЛЫЙ (уже жива) | **36 мс** | 25 мс | — |
 
-- **Wake cost = median(cold) − median(warm) ≈ +14–21 ms ≈ ~3 RTTs** = one fresh WG
-  handshake (Down zeroed the session, §13.2). Statistically real (Mann-Whitney
-  p≈0.0002, bootstrap CI excludes 0) but **imperceptible** on a near server.
-- Cold spikes of 0.35–0.79 s are gstatic HTTP/network jitter, **not** the tunnel — the
-  WARM arm threw its own 7.14 s spike, proving the HTTP path injects that noise
-  independently. Median (not mean) is the honest central estimate.
-- suspend/wake events stayed **perfectly paired** (15/15, 22/22) — no flapping.
+- **Цена пробуждения = медиана(холодный) − медиана(тёплый) ≈ +14–21 мс ≈ ~3 RTT** = один новый WG
+  handshake (Down занулил сессию, §13.2). Статистически значимо (Манн — Уитни
+  p≈0,0002, bootstrap CI не включает 0), но на близком сервере **незаметно**.
+- Холодные выбросы 0,35–0,79 с — HTTP/сетевой джиттер gstatic, **не** туннель: в ТЁПЛОЙ
+  серии был свой выброс 7,14 с, то есть HTTP-путь даёт этот шум
+  сам по себе. Центральная оценка — медиана, не среднее.
+- события suspend/wake остались **полностью парными** (15/15, 22/22) — флапа нет.
 
-**Honest caveat (skeptic-forced):** because Down() zeroes keys, the wake handshake
-scales with server RTT. On this 4.8 ms node it is a free +14 ms; on a routine
-intercontinental node (~150 ms RTT) the same handshake projects to roughly **+450 ms on
-the first packet** — a one-time perceptible stall, paid once per wake, latency only
-(throughput is untouched: the active node's batch size never changes). The keys-safe
-BindUpdate path (§13.3 path A) would remove even that far-server spike, but it is not the
-shipped Down/Up mechanism. So: "wake is fast" is true on near servers; on far ones it is
-"one sub-second first-packet handshake, then full speed."
+**Оговорка:** Down() зануляет ключи, поэтому handshake пробуждения
+растёт с RTT сервера. На этой ноде с 4,8 мс он стоит +14 мс; на обычной
+межконтинентальной ноде (RTT ~150 мс) тот же handshake по расчёту даёт около **+450 мс на
+первый пакет** — разовая заметная пауза, один раз на пробуждение, только задержка
+(пропускная способность не меняется: размер батча активной ноды прежний). Путь keys-safe
+BindUpdate (§13.3, путь A) убрал бы и этот всплеск на далёком сервере, но в отгруженном
+механизме Down/Up его нет. Итог: на близких серверах пробуждение быстрое; на далёких —
+один handshake короче секунды на первом пакете, дальше полная скорость.
 
 ---
 
-## RESULTS — Android device run 2026-07-01 (CPH2411, Android 15, rc.18)
+## РЕЗУЛЬТАТЫ — прогон на Android-устройстве 2026-07-01 (CPH2411, Android 15, rc.18)
 
-This closes the **device-verification gap** flagged in RESEARCH.md §"what is NOT done"
-(the desktop A/B was −31% RSS; the Android heap A/B, where `BatchSize=128` makes each
-`bufsArrs` ~8 MB, was projected but unmeasured). It is now measured.
+Прогон закрывает **пробел device-проверки** из RESEARCH.ru.md §«что НЕ сделано»
+(десктопный A/B дал −31% RSS; heap A/B на Android, где при `BatchSize=128` каждый
+`bufsArrs` ~8 МБ, был расчётным, без замера). Теперь он измерен.
 
-Setup: LxBox app (2.8.0-dev.2) with the rc.18 AAR (`Libbox.version()` =
-`1.14.0-lx.1-rc.18`, confirmed via the app's Debug API `/device`). Test config pushed
-over the Debug API `PUT /config`: **9 WireGuard endpoints** — `wg-1` = a real WARP-AWG
-node (reachable, `route.final`), `wg-2`..`wg-9` = 8 synthetic plain-WG (valid X25519
-keys, peer at TEST-NET-1 `192.0.2.x` → never handshakes → live recv-workers until
-suspended = exactly the idle case). `lx_idle_suspend: "30s"` (tick 15 s). pprof via the
-app's libbox PProfServer (`/diag/pprof`), core logs via `/logs/core`.
+Постановка: приложение LxBox (2.8.0-dev.2) с AAR rc.18 (`Libbox.version()` =
+`1.14.0-lx.1-rc.18`, подтверждено через Debug API приложения `/device`). Тестовый конфиг отправлен
+через Debug API `PUT /config`: **9 WireGuard-эндпоинтов** — `wg-1` = реальная нода WARP-AWG
+(достижима, `route.final`), `wg-2`..`wg-9` = 8 синтетических обычных WG (валидные X25519-
+ключи, пир в TEST-NET-1 `192.0.2.x` → handshake не проходит → recv-воркеры живы до
+усыпления = нужный нам простой). `lx_idle_suspend: "30s"` (тик 15 с). pprof — через
+libbox PProfServer приложения (`/diag/pprof`), логи ядра — через `/logs/core`.
 
-> Gotcha (unrelated to this feature): on rc.18 a DNS server with `detour` to a
-> settings-less `direct` outbound now fails start (`detour to an empty direct outbound
-> makes no sense`). Simplified the test DNS to a plain UDP resolver.
+> ⚠️ Ловушка (к фиче не относится): на rc.18 DNS-сервер с `detour` на
+> `direct` без настроек роняет старт (`detour to an empty direct outbound
+> makes no sense`). Тестовый DNS упрощён до обычного UDP-резолвера.
 
-### Reachability + suspend/wake/flap/kill-switch
+### Достижимость + suspend/wake/флап/kill-switch
 
-| Check | Result |
+| Проверка | Результат |
 |---|---|
-| **suspend fires** | `wg-2`..`wg-9` (8 nodes) each logged one `lx idle: suspend wg-N idle=30s`, edge-triggered (all within the same tick). ✅ |
-| **reachable never suspends** | `wg-1` (the `final`, carrying real traffic) never appears in any `lx idle:` line. ✅ |
-| **wake by=dial** | `POST /action/urltest?tag=wg-2` (a dial through the sleeping node) → `lx idle: wake wg-2 by=dial`; recv-workers 2→4. ✅ |
-| **no flapping** | suspend/wake pairs stayed balanced; no churn over the idle hold. ✅ |
-| **kill-switch** | `lx_idle_suspend: "0"` → **zero** `lx idle:` lines over 48 s idle (tick never starts). ✅ |
+| **suspend срабатывает** | `wg-2`..`wg-9` (8 нод) дали по одной строке `lx idle: suspend wg-N idle=30s`, edge-triggered (все в одном тике). ✅ |
+| **достижимые не засыпают** | `wg-1` (`final`, несёт реальный трафик) не появляется ни в одной строке `lx idle:`. ✅ |
+| **wake by=dial** | `POST /action/urltest?tag=wg-2` (дайл через спящую ноду) → `lx idle: wake wg-2 by=dial`; recv-воркеры 2→4. ✅ |
+| **нет флапа** | пары suspend/wake остались сбалансированы; за время простоя лишних переходов нет. ✅ |
+| **kill-switch** | `lx_idle_suspend: "0"` → **ноль** строк `lx idle:` за 48 с простоя (тик не стартует). ✅ |
 
-### Resource A/B — the headline (9 endpoints, final=wg-1, 8 idle+unreachable → suspend)
+### Ресурсы A/B — главное (9 эндпоинтов, final=wg-1, 8 простаивают и недостижимы → suspend)
 
-Clean stop→start (fresh 18 recv-workers), heap+goroutine at T+5 s (all up), then again
-after the 8 suspended (recv-workers 18→2).
+Чистый stop→start (свежие 18 recv-воркеров), heap и горутины на T+5 с (все подняты), затем ещё раз
+после усыпления 8 нод (recv-воркеры 18→2).
 
-| Metric | Before (9 up) | After (8 Down) | Δ |
+| Метрика | До (9 подняты) | После (8 Down) | Δ |
 |---|---|---|---|
-| `RoutineReceiveIncoming` goroutines | **18** (2/dev × 9) | **2** (wg-1 only) | −16 |
-| total goroutines | 417 | 389 | −32 |
-| **`PopulatePools.func3` inuse_space** (the `bufsArrs` holder) | **223.93 MB** | **89.89 MB** | **−134 MB (−60%)** |
-| total process `inuse_space` (kernel heap) | 232.75 MB | 99.21 MB | −133.5 MB |
+| горутины `RoutineReceiveIncoming` | **18** (2/устройство × 9) | **2** (только wg-1) | −16 |
+| всего горутин | 417 | 389 | −32 |
+| **inuse_space `PopulatePools.func3`** (держатель `bufsArrs`) | **223,93 МБ** | **89,89 МБ** | **−134 МБ (−60%)** |
+| весь `inuse_space` процесса (куча ядра) | 232,75 МБ | 99,21 МБ | −133,5 МБ |
 
-`PopulatePools.func3` is the exact `make([]*[65535]byte, BatchSize)` allocation
-identified in RESEARCH.md as the GC-heat / RAM holder. Suspending 8 idle+unreachable
-endpoints freed **134 MB** of live heap. That is 16 freed recv-workers × ~8.4 MB/worker
-(`BatchSize=128`) — matching the model exactly, and **~10× the desktop RSS delta** (where
-`BatchSize` is small). This is the strongest single piece of evidence for the memory win,
-and it now exists.
+`PopulatePools.func3` — та самая аллокация `make([]*[65535]byte, BatchSize)`,
+которую RESEARCH.ru.md назвал держателем RAM и источником GC-нагрева. Усыпление 8 простаивающих недостижимых
+эндпоинтов освободило **134 МБ** живой кучи. Это 16 освобождённых recv-воркеров × ~8,4 МБ на воркер
+(`BatchSize=128`) — совпадает с моделью и **в ~10 раз больше десктопной дельты RSS** (там
+`BatchSize` мал). Это самое сильное одиночное доказательство выигрыша по памяти.
 
-**Conclusion (Android):** every idle-suspend behavior confirmed on-device on rc.18 —
-suspend, reachability (final stays up), wake-by-dial, no-flap, kill-switch — and the
-headline memory saving is directly measured in `bufsArrs` inuse_space. The
-RESEARCH.md device gap is closed on Android, not just desktop.
+**Вывод (Android):** все поведения idle-suspend подтверждены на устройстве на rc.18 —
+suspend, достижимость (final остаётся поднят), wake по дайлу, отсутствие флапа, kill-switch, — а
+главная экономия памяти измерена напрямую в inuse_space `bufsArrs`. Пробел
+из RESEARCH.ru.md закрыт и на Android, не только на десктопе.
 
 ---
 
-## §NEW — live-план ревизии 2026-07-15 (НЕ прогнан)
+## §NEW — live-план ревизии 2026-07-15
 
 Юнит-тесты зелёные (`go test -race` route/, protocol/wireguard/, protocol/group/,
 transport/wireguard/ с тегами и без); на устройстве проверить:
@@ -413,7 +427,7 @@ transport/wireguard/ с тегами и без); на устройстве пр�
    ревизии transfer-гейта голая проверка «счётчики сдвинулись» не дала бы ей уснуть
    никогда. Отдельно: живая TCP-закачка через вытесненный узел (established>0) —
    узел НЕ гаснет до закрытия потока, независимо от объёма.
-8. **`passive_check: true` (SPEC 019).** Активный браузинг через least_test-группу:
+8. **`passive_check: true` ([SPEC 019](../019-URLTEST/SPEC.ru.md)).** Активный браузинг через least_test-группу:
    в логе НЕТ periodic probe-циклов (выбранный узел пассивно подтверждён), спящие
    члены не будятся; убить выбранный узел → пробы возобновляются в ближайший тик
    после лапса сигнала (< interval), группа переключается.
@@ -422,7 +436,7 @@ transport/wireguard/ с тегами и без); на устройстве пр�
 (LxBox v2.15.4, ядро v1.14.0-lx.4-rc.2, дефолты клиента: 30s/5m/passive on) —
 «всё работает, и прошлое, и текущее». rc.2 промоутнут в стабильный v1.14.0-lx.5.
 
-## §L3 — live-план третьего уровня (lx_idle_teardown), НЕ прогнан
+## §L3 — live-план третьего уровня (lx_idle_teardown)
 
 Юнит-покрытие есть (teardown-окно от засыпания, guard-инвариант, цикл
 teardown→rebuild на ЖИВОМ gVisor-стеке, идемпотентный Close, шов тика). На

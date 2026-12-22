@@ -6,6 +6,19 @@
 
 Approved by the owner on 2026-12-19 and written.
 
+## Contents
+
+- [1. Model](#1-model)
+- [2. Axioms](#2-axioms)
+- [3. Definitions](#3-definitions)
+- [4. Rules](#4-rules)
+- [5. Invariants](#5-invariants)
+- [6. Scenarios](#6-scenarios)
+- [7. Limits](#7-limits)
+- [8. Intersection with SPEC 187](#8-intersection-with-spec-187)
+- [9. What to check in the code](#9-what-to-check-in-the-code)
+- [10. Decisions for the owner](#10-decisions-for-the-owner)
+
 ## 1. Model
 
 A **host flow** is a new TCP, UDP or ICMP flow that came out of a tunnel endpoint and is

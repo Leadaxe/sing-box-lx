@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — upstream (sing-tun) fragility, fixed on our side |
-| Status | C (complete) — shipped in `v1.14.0-lx.17-rc.4`, device-verified (two live recoveries); the resource-exhaustion branch (item 2a, item 3) is in the code, not shipped, verified by the fork's tests |
+| Status | D (done) — shipped in `v1.14.0-lx.17-rc.4`, device-verified (two live recoveries); the resource-exhaustion branch (item 2a, item 3) shipped in `v1.14.7-lx.44`, verified by the fork's tests |
 | Branch | `lx` (no separate branch — owner's decision) |
 | Base | `311eb0f9f` (v1.14.0-lx.17-rc.3) |
 | History | [HISTORY.md](HISTORY.md) |
@@ -15,7 +15,17 @@
 
 **Touches:** the HOTFIXES register (a new row). Promises of other features are not affected.
 
+## Contents
+
+- [Why](#why)
+- [What to build](#what-to-build)
+- [Acceptance criteria](#acceptance-criteria)
+- [Out of scope](#out-of-scope)
+
 ## Why
+
+After a fast VPN restart all new TCP from the TUN could get an instant `ECONNREFUSED` until the
+next restart: the sing-tun accept loop exited silently.
 
 In the sing-tun system stack, all new TCP from the TUN goes through a local
 TCP listener (`stack_system.go` `start()`: bind to the TUN address, an ephemeral port,
@@ -29,13 +39,13 @@ if err != nil {
 ```
 
 If the listener is closed "from under" the stack (LxBox and libbox live in one
-Android process — a shared fd space; a foreign close of a reused number hits a Go socket), the loop exits **without a single log line**, while the stack
+Android process — a shared fd space; a foreign close of a reused number hits a Go socket), the loop exits without a single log line, while the stack
 keeps living: `tunLoop` NAT-rewrites every new SYN to the cached `s.tcpPort` of the dead listener,
-the OS kernel answers RST, and the RST is de-NATed back to the application. The result: **all new TCP gets an instant `ECONNREFUSED` (~16 ms) until
-the VPN is restarted**; UDP/QUIC/DNS stay alive (a listener-free path), QUIC applications
+the OS kernel answers RST, and the RST is de-NATed back to the application. The result: all new TCP gets an instant `ECONNREFUSED` (~16 ms) until
+the VPN is restarted; UDP/QUIC/DNS stay alive (a listener-free path), QUIC applications
 mask the failure, the browser is dead on non-QUIC sites.
 
-Facts from a live device (OnePlus CPH2411, Android 15, core
+Data from the device (OnePlus CPH2411, Android 15, core
 v1.14.0-lx.17-rc.3, LxBox 2.18.2-dev.13, 2026-07-31):
 
 - goroutine dump of the broken state: `tunLoop`/`TCPNat`/`UDPNat` alive,
@@ -49,23 +59,22 @@ v1.14.0-lx.17-rc.3, LxBox 2.18.2-dev.13, 2026-07-31):
   nature (§047: "each degradation cycle is shorter").
 
 The verified workflow audit of the Go side (14 agents, 2026-07-31):
-there is no listener closer inside sing-tun/sing-box/the LX delta;
+there is no code that closes the listener inside sing-tun/sing-box/the LX delta;
 the daemon restart path (`StartOrReloadService`/`CloseService`) is strictly
 sequential and clean. The trigger is at the Java boundary of the AAR (LxBox), the prime
 suspect is the protect path (the bare int fd of every outgoing socket goes
-into Kotlin `protect()`). Clarification of the mechanics: a bare foreign `close(fd)` does NOT wake
+into Kotlin `protect()`). Clarification of the mechanics: a bare foreign `close(fd)` does not wake
 a goroutine parked in netpoll `Accept` (it would remain visible in the dump) —
 since the loop disappeared, `Accept` returned a real error: `ErrNetClosing`
 (closing through a Go object with the same poll.FD) or `EBADF`/`ENOTSOCK`
 (close/reuse at the moment of an active `accept4`). So the patch's log
 must keep the error text — the errno names the kill path.
 
-The core half of the bug is **silent unrecoverability**: a single external failure
-turns into a permanent TCP outage. We fix that here; the trigger is fixed
-on the LxBox side.
+The core half of the bug: a single external failure turns into a permanent TCP outage with no
+line in the log. We fix it here; the trigger is fixed on the LxBox side.
 
 The second workflow audit (the Kotlin side of LxBox, 14 agents, 2026-07-31): all
-16 static scenarios of closing a reused fd were **refuted**
+16 static scenarios of closing a reused fd were refuted
 by reading the code — the trigger cannot be proven statically. The catch plan is dynamic,
 on the device: `android_fdsan_set_error_level(FATAL)` (abort with the offender's
 stack on a foreign close) + logging fd numbers (pfd in `openTun`,
@@ -74,7 +83,7 @@ of the same instrumentation. The task is in the LxBox repo.
 
 ### Live run of the patch on the device (2026-08-01, core rc.4)
 
-Two self-healing firings, both **right after a `reload`** (`[vpn] reload → ok=true`
+Two self-healing firings, both right after a `reload` (`[vpn] reload → ok=true`
 in the app log ~1 s before the warn):
 
 ```
@@ -88,17 +97,17 @@ in the app log ~1 s before the warn):
 After the recovery the listener listens on the new port, the TCP probe is green,
 and the user does not notice the failure. The first firing — 23:51:42 (`42557 → 38293`).
 
-**Two conclusions that change the picture of the trigger:**
+The run gives two conclusions about the trigger:
 
-1. **errno = `EINVAL` (`accept4: invalid argument`)**, NOT `EBADF`/`ENOTSOCK`.
+1. errno = `EINVAL` (`accept4: invalid argument`), not `EBADF`/`ENOTSOCK`.
    This refutes the original version "a foreign close of a reused number":
    with it the descriptor would be closed or occupied by a non-socket. `EINVAL` from `accept4`
-   means that **the fd is alive and still a socket, but stopped being a listening one** —
+   means that the fd is alive and still a socket, but stopped being a listening one —
    a typical source of such a state is `shutdown()` on a listening socket.
    The search in LxBox narrows: look not for a stray `close`, but for `shutdown`/loss of
    the listen state in the reload path (`startOrReloadService`).
-2. **The trigger is `reload`, confirmed** (both cases). But **not every** reload
-   kills it: 10 in a row gave one firing (`recoveries: 1`) — an
+2. The trigger is `reload`, confirmed in both cases. Not every reload
+   kills the listener: 10 in a row gave one firing (`recoveries: 1`) — an
    additional simultaneous operation is needed, hence the "floating nature" of §047.
 
 ## What to build
@@ -110,13 +119,13 @@ that self-heals `acceptLoop`:
 1. **A regular close stays quiet**: `System.Close()` sets a flag before
    closing the listeners; the loop, seeing the flag, exits without noise (the current
    behaviour).
-2. **An abnormal `Accept` error** (the flag is not set) splits into two classes.
+2. **An `Accept` error without the stack being closed** (the flag is not set) splits into two classes.
 
    **2a. Resource shortage** — `EMFILE`, `ENFILE`, `ENOBUFS`, `ENOMEM`,
    `ECONNABORTED` (on Windows `WSAEMFILE`, `WSAENOBUFS`, `WSAECONNABORTED`).
    The listener is intact: the connection stayed in the kernel queue, and the next `Accept`
-   immediately returns the same error. The loop waits and repeats `Accept` **on the same
-   listener**: a 5 ms pause, doubled up to 1 s, reset after the first
+   immediately returns the same error. The loop waits and repeats `Accept` on the same
+   listener: a 5 ms pause, doubled up to 1 s, reset after the first
    accepted connection. The listener is not recreated, the port does not change,
    the recovery counter does not grow. The log gets one warn line per series of
    failures and one when accepting resumed, with the number of failed attempts.
@@ -160,10 +169,10 @@ acceptable (a few); new SYNs go to the new port.
 - [x] neighbours untouched: the fork's diff against upstream `2d9b8aed5fe2` —
       only the patch files; the core builds with `replace` without other changes;
 - [x] verification grade: **device** — confirmed 2026-08-01 on core rc.4
-      (OnePlus CPH2411 / Android 15 / LxBox 2.18.2-dev.13): **two live
-      firings** of self-healing on the real trigger (`reload`), both with
+      (OnePlus CPH2411 / Android 15 / LxBox 2.18.2-dev.13): two live
+      firings of self-healing on the real trigger (`reload`), both with
       the listener recovered and a green TCP probe right after —
-      `42557 → 38293` and `42813 → 37443` (see the facts in Why); plus
+      `42557 → 38293` and `42813 → 37443` (see the data in Why); plus
       series of fast `reconnect` 120/120 and 30/30 without a single red probe;
 - [x] descriptor exhaustion (the lex incident 2026-12-01, [HISTORY.md](HISTORY.md)):
       `TestSystemAcceptLoopTransientErrorKeepsListener` — a series of
@@ -193,5 +202,5 @@ acceptable (a few); new SYNs go to the new port.
   "started" for 9 hours with dead TCP;
 - the cause of the fd spike on lex (who took ~3500 descriptors in 5 minutes after
   the reboot) and the `nofile` limit of 4096 in the lxd init script;
-- an upstream PR to sagernet/sing-tun (decided separately, after burn-in);
+- an upstream PR to sagernet/sing-tun (contributions to upstream are not available to the fork);
 - a release tag (owner's decision: the release is not in this session).

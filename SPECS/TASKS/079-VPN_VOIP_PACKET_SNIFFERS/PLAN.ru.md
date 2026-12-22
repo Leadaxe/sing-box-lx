@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
-> План первой реализации. На линии 1.15 сниффер Tailscale disco апстримный, `tailscale-disco`; `tailscale_lx.go` и `ProtocolTailscale` сняты ([SPEC.ru.md](SPEC.ru.md)).
+> 🔀 План первой реализации. На линии 1.15 сниффер Tailscale disco апстримный, `tailscale-disco`; `tailscale_lx.go` и `ProtocolTailscale` сняты ([SPEC.ru.md](SPEC.ru.md)).
 
 ## Файлы
 
@@ -53,5 +53,6 @@ Stream — тот же разбор через `bufio.Peek`, недобор → 
 ## Риски
 
 - tls-auth с нестандартной длиной HMAC (напр. `auth none` или whirlpool) не распознается — принимаем.
-- OpenVPN за `tls-crypt-v2` при `--tls-crypt-v2-verify` не меняет первый пакет — ок.
-- SIP over TLS (5061) — это `tls`, не наш случай.
+- OpenVPN за `tls-crypt-v2` при `--tls-crypt-v2-verify` не меняет первый пакет —
+  ничего не меняется.
+- SIP over TLS (5061) распознаётся как `tls`.

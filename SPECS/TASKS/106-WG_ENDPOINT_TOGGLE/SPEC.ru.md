@@ -14,11 +14,11 @@
 
 ## 1. Назначение
 
-Клиент (лаунчер через `lxd`) выключает WG/AWG-узел без правки конфига и перезагрузки ядра: устройство опускается, дайлы через узел отвергаются, пока узел не включат обратно. Решение владельца, дизайн зафиксирован.
+Клиент (лаунчер через `lxd`) выключает WG/AWG-узел без правки конфига и перезагрузки ядра: устройство опускается, дайлы через узел отвергаются, пока узел не включат обратно. Решение владельца.
 
 ## 2. Семантика
 
-Выключение переиспользует сон SPEC 020: бодрый узел усыпляется так же, как это делает тик простоя, а флаг `disabled` не даёт дайлу его разбудить.
+Выключение переиспользует сон [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md): бодрый узел усыпляется так же, как это делает тик простоя, а флаг `disabled` не даёт дайлу его разбудить.
 
 | Состояние до | `SetEnabled(false)` | `SetEnabled(true)` |
 |---|---|---|
@@ -33,7 +33,7 @@
 - Дайл по выключенному узлу (`DialContext`, `ListenPacket`, L3-форвард `WritePackets`) получает `WireGuard endpoint is disabled`; прежняя ошибка `WireGuard is not ready yet` остаётся для остальных отказов.
 - Тик простоя: `SuspendIfIdle` выходит сразу, `TeardownIfSlept` работает — выключенный узел спит и может быть освобождён полностью. Бюджет (`lx.wg.idle.build_max`) может выбрать выключенный узел с собранным устройством жертвой, как любой спящий.
 - `IdleState()` отдаёт `disabled` поверх любого уровня сна; приоритет выше только у `building` и `down` при закрытии.
-- **Не сохраняется.** Новый бокс (reload, `/admin/apply`) создаёт все endpoint'ы включёнными.
+- Состояние между боксами не сохраняется: новый бокс (reload, `/admin/apply`) создаёт все endpoint'ы включёнными.
 
 ## 3. RPC
 
@@ -76,9 +76,9 @@ message SetEndpointEnabledResponse {
 
 ## 5. Границы
 
-- Обработчик общий для `lxd` и libbox. LxBox вызывает `CommandClient.SetEndpointEnabled`; ответ — объект, не голая строка (SPEC 037). Клиентский файл без тега: против сборки без `with_lx_command` метод получает `Unimplemented` от сервера.
+- Обработчик общий для `lxd` и libbox. LxBox вызывает `CommandClient.SetEndpointEnabled`; ответ — объект, не голая строка ([SPEC 037](../037-RUNNING_CONFIG_RPC/SPEC.ru.md)). Клиентский файл без тега: против сборки без `with_lx_command` метод получает `Unimplemented` от сервера.
 - Без `with_lx_idle_suspend` (десктоп) тика нет: выключенный узел остаётся в Down с собранным устройством, пока его не включат или не закроют.
-- Выключенный узел для групп = мёртвый узел (решение владельца 2026-09-26): urltest уводит трафик штрафом и failover-дайлом SPEC 054, selector с выбранным выключенным узлом отдаёт ошибку на каждом дайле, пока выбор не сменят или узел не включат. Ядро не предупреждает и не переключает; клиент при желании проверяет `GetGroups` сам.
+- Для групп выключенный узел — то же, что мёртвый (решение владельца 2026-09-26): urltest уводит трафик штрафом и failover-дайлом [SPEC 054](../019-URLTEST/HISTORY.md#task-054), selector с выбранным выключенным узлом отдаёт ошибку на каждом дайле, пока выбор не сменят или узел не включат. Ядро не предупреждает и не переключает; клиент при желании проверяет `GetGroups` сам.
 
 ## 6. За чем следить на мерже
 
@@ -90,4 +90,4 @@ message SetEndpointEnabledResponse {
 
 - `protocol/wireguard/endpoint_toggle_lx_test.go`: выключение бодрого (Suspend, `disabled`, отказ дайла/listen/L3 с новой ошибкой, тик не трогает), спящего и разобранного; включение (Resume, `up`); ошибка Resume (узел спит, следующий дайл будит); идемпотентность; `SetEnabled` после `Close`; `TeardownIfSlept` по выключенному; включение разобранного и `never_built` без сборки, сборка следующим дайлом; жертва бюджета.
 - `daemon/started_service_endpoint_lx_test.go`: коды `NotFound`/`InvalidArgument`/`FailedPrecondition`/`Unavailable`, `state` в ответе; `_stub_lx_test.go`: `Unimplemented`.
-- `experimental/libbox/command_client_endpoint_lx_test.go`: запрос и `State` через подменённый `StartedServiceClient`, gRPC-код ошибки доходит до вызывающего; форма `EndpointToggleResult` (только экспортируемые скаляры). Страж SPEC 037 `TestCommandClientNoPointerBearingCValueReturns` покрывает новый метод.
+- `experimental/libbox/command_client_endpoint_lx_test.go`: запрос и `State` через подменённый `StartedServiceClient`, gRPC-код ошибки доходит до вызывающего; форма `EndpointToggleResult` (только экспортируемые скаляры). Страж [SPEC 037](../037-RUNNING_CONFIG_RPC/SPEC.ru.md) `TestCommandClientNoPointerBearingCValueReturns` покрывает новый метод.

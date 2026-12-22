@@ -10,7 +10,20 @@ written by these rules, every rule has a test with its number in the name. A fin
 a review first edits this document.
 
 §10 — the 1.15 line: the form `{auto, ipv6_probe}`, the `auto` checks and the IPv6 probe of
-nodes. Status of §10: approved by the owner on 2026-12-22; the implementation is under way. On the 1.14 line §10 does not apply.
+nodes. Status of §10: approved by the owner on 2026-12-22; the code is in `lx-1.15`, not released. On the 1.14 line §10 does not apply.
+
+## Contents
+
+- [1. Model](#1-model)
+- [2. Axioms](#2-axioms)
+- [3. Definitions](#3-definitions)
+- [4. Rules](#4-rules)
+- [5. Invariants](#5-invariants)
+- [6. Scenarios](#6-scenarios)
+- [7. What to check in the code](#7-what-to-check-in-the-code)
+- [8. Decisions and open points](#8-decisions-and-open-points)
+- [9. Constants](#9-constants)
+- [10. The 1.15 line: `auto` and `ipv6_probe`](#10-the-115-line-auto-and-ipv6_probe)
 
 ## 1. Model
 
@@ -578,7 +591,7 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   of `route/route.go`): today the early pass accepts such a UDP flow and the application gets
   silence. By the code of the 1.15 line without UDP: `shadowtls`, `ssh`, `tor`; `naive` without
   `udp_over_tcp`; `socks` 4 always, `udp_over_tcp` included, and `socks` 4a without
-  `udp_over_tcp` (the declared list, after SPEC 200); any protocol with `network: tcp`.
+  `udp_over_tcp` (the declared list, after [SPEC 200](../200-SOCKS4_UDP_NETWORK/SPEC.md)); any protocol with `network: tcp`.
   A protocol with `network: udp` refuses TCP the same way. `http` on the 1.15 line declares UDP
   (CONNECT-UDP) and is not refused: `network` judges by what the outbound declares, the same fact
   as the main pass (Q3).

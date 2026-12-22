@@ -10,10 +10,10 @@
 
 REALITY, Vision, XHTTP and VLESS `encryption` were invented and are
 developed by the Xray project. They are proxy protocols (not VPN): they carry
-connections, not IP packets. The servers in subscriptions almost always run
-Xray. Vanilla sing-box supports this set incompletely and with a delay: some
-parts are missing entirely, others exist but do not work against a recent
-Xray server. `sing-box-lx` closes this gap on the client side.
+connections, not IP packets. The servers in subscriptions usually run Xray.
+Vanilla sing-box supports this set incompletely: it has no XHTTP and no VLESS
+`encryption`, and its REALITY does not connect to every server. `sing-box-lx`
+closes this gap on the client side.
 
 For each protocol the document answers three questions:
 
@@ -47,16 +47,62 @@ Callouts in the text are marked by type:
 - 🧭 TL;DR: the section's conclusion in a few sentences;
 - 📖 normative source.
 
+## Contents
+
+- [A proxy carries connections, a VPN carries IP packets](#a-proxy-carries-connections-a-vpn-carries-ip-packets)
+- [0. Each layer guards against its own middlebox](#0-each-layer-guards-against-its-own-middlebox)
+- [1. Foundation: TLS, ClientHello and the fingerprint](#1-foundation-tls-clienthello-and-the-fingerprint)
+  - [1.1 The ClientHello travels in plaintext](#11-the-clienthello-travels-in-plaintext)
+  - [1.2 uTLS builds the ClientHello from a browser preset](#12-utls-builds-the-clienthello-from-a-browser-preset)
+  - [1.3 Browsers send a hybrid key share](#13-browsers-send-a-hybrid-key-share)
+  - [1.4 Fragmentation cuts the SNI into chunks](#14-fragmentation-cuts-the-sni-into-chunks)
+  - [1.5 Example: Xray and sing-box-lx](#15-example-xray-and-sing-box-lx)
+- [2. REALITY](#2-reality)
+  - [2.1 A certificate on the server gives a middlebox three clues](#21-a-certificate-on-the-server-gives-a-middlebox-three-clues)
+  - [2.2 REALITY passes itself off as someone else's site](#22-reality-passes-itself-off-as-someone-elses-site)
+  - [2.3 The server recognises its own clients by the session id](#23-the-server-recognises-its-own-clients-by-the-session-id)
+  - [2.4 The server silently forwards a rejected handshake to dest](#24-the-server-silently-forwards-a-rejected-handshake-to-dest)
+  - [2.5 The client recognises its server by the HMAC in the certificate](#25-the-client-recognises-its-server-by-the-hmac-in-the-certificate)
+  - [2.6 The Xray server accepts a ClientHello by five rules](#26-the-xray-server-accepts-a-clienthello-by-five-rules)
+  - [2.7 Typical failures](#27-typical-failures)
+  - [2.8 Example: Xray and sing-box-lx](#28-example-xray-and-sing-box-lx)
+  - [2.9 The fork differs from vanilla REALITY in the client version and two settings](#29-the-fork-differs-from-vanilla-reality-in-the-client-version-and-two-settings)
+- [3. Vision](#3-vision)
+  - [3.1 TLS inside TLS is recognisable by the shape of its records](#31-tls-inside-tls-is-recognisable-by-the-shape-of-its-records)
+  - [3.2 Vision pads the handshake and drops the second encryption layer](#32-vision-pads-the-handshake-and-drops-the-second-encryption-layer)
+  - [3.3 Vision works over bare TCP or VLESS encryption](#33-vision-works-over-bare-tcp-or-vless-encryption)
+  - [3.4 Example: Xray and sing-box-lx](#34-example-xray-and-sing-box-lx)
+- [4. XHTTP](#4-xhttp)
+  - [4.1 XHTTP looks like ordinary GET and POST requests](#41-xhttp-looks-like-ordinary-get-and-post-requests)
+  - [4.2 Uplink and downlink travel in different HTTP requests](#42-uplink-and-downlink-travel-in-different-http-requests)
+  - [4.3 The HTTP version is derived, not set](#43-the-http-version-is-derived-not-set)
+  - [4.4 Session, sequence numbers, padding](#44-session-sequence-numbers-padding)
+  - [4.5 xmux keeps a connection pool the way a browser does](#45-xmux-keeps-a-connection-pool-the-way-a-browser-does)
+  - [4.6 A mismatch with the server shows up as silence, not as an error](#46-a-mismatch-with-the-server-shows-up-as-silence-not-as-an-error)
+  - [4.7 Example: Xray and sing-box-lx](#47-example-xray-and-sing-box-lx)
+  - [4.8 Upstream refused XHTTP](#48-upstream-refused-xhttp)
+- [5. VLESS encryption: the post-quantum layer](#5-vless-encryption-the-post-quantum-layer)
+  - [5.1 The threat: record now, decrypt later](#51-the-threat-record-now-decrypt-later)
+  - [5.2 ML-KEM is used only in a hybrid with X25519](#52-ml-kem-is-used-only-in-a-hybrid-with-x25519)
+  - [5.3 The layer sits between VLESS and the transport](#53-the-layer-sits-between-vless-and-the-transport)
+  - [5.4 Handshake: two keys, one secret](#54-handshake-two-keys-one-secret)
+  - [5.5 A 0-RTT ticket replaces the PFS exchange on reconnect](#55-a-0-rtt-ticket-replaces-the-pfs-exchange-on-reconnect)
+  - [5.6 The string sets the wire appearance and padding](#56-the-string-sets-the-wire-appearance-and-padding)
+  - [5.7 Four misconceptions about the `encryption` layer](#57-four-misconceptions-about-the-encryption-layer)
+  - [5.8 Example: Xray and sing-box-lx](#58-example-xray-and-sing-box-lx)
+- [6. How the layers stack](#6-how-the-layers-stack)
+- [7. Differences from vanilla sing-box](#7-differences-from-vanilla-sing-box)
+  - [7.1 sing-box is a platform, Xray is a protocol core](#71-sing-box-is-a-platform-xray-is-a-protocol-core)
+  - [7.2 The fork delta is isolated by files and build tags](#72-the-fork-delta-is-isolated-by-files-and-build-tags)
+  - [7.3 Summary by protocol](#73-summary-by-protocol)
+- [8. Glossary](#8-glossary)
+- [See also](#see-also)
+
 ## A proxy carries connections, a VPN carries IP packets
 
-Users find the word VPN easier, and that is the word in the app name, the
-stores and the descriptions. Technically REALITY, Vision, XHTTP and VLESS are
-proxy protocols, and this text calls them that. How a proxy differs from a
-VPN is covered below.
-
-> 🧭 **TL;DR:** the difference is the level at which traffic is intercepted
-> and what travels inside the tunnel: a VPN carries IP packets, a proxy
-> carries connections.
+A VPN carries IP packets, a proxy carries connections. REALITY, Vision, XHTTP
+and VLESS are proxy protocols, and this text calls them that, although app
+names usually say VPN.
 
 | | VPN | Proxy |
 |---|---|---|
@@ -91,57 +137,6 @@ What follows from this:
   for a proxy it is SNI, fingerprints and request shapes
   ([§1](#1-foundation-tls-clienthello-and-the-fingerprint), [§4](#4-xhttp)).
 
-## Contents
-
-- [A proxy carries connections, a VPN carries IP packets](#a-proxy-carries-connections-a-vpn-carries-ip-packets)
-- [0. Each layer guards against its own middlebox](#0-each-layer-guards-against-its-own-middlebox)
-- [1. Foundation: TLS, ClientHello and the fingerprint](#1-foundation-tls-clienthello-and-the-fingerprint)
-  - [1.1 The ClientHello travels in plaintext](#11-the-clienthello-travels-in-plaintext)
-  - [1.2 uTLS builds the ClientHello from a browser preset](#12-utls-builds-the-clienthello-from-a-browser-preset)
-  - [1.3 Browsers send a hybrid key share](#13-browsers-send-a-hybrid-key-share)
-  - [1.4 Fragmentation cuts the SNI into chunks](#14-fragmentation-cuts-the-sni-into-chunks)
-  - [1.5 Example: Xray and sing-box-lx](#15-example-xray-and-sing-box-lx)
-- [2. REALITY](#2-reality)
-  - [2.1 A certificate on the server gives a middlebox three hooks](#21-a-certificate-on-the-server-gives-a-middlebox-three-hooks)
-  - [2.2 REALITY passes itself off as someone else's site](#22-reality-passes-itself-off-as-someone-elses-site)
-  - [2.3 The server recognises its own clients by the session id](#23-the-server-recognises-its-own-clients-by-the-session-id)
-  - [2.4 The server silently forwards a rejected handshake to dest](#24-the-server-silently-forwards-a-rejected-handshake-to-dest)
-  - [2.5 The client recognises its server by the HMAC in the certificate](#25-the-client-recognises-its-server-by-the-hmac-in-the-certificate)
-  - [2.6 The fork follows the Xray server's acceptance rules, upstream lags behind](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind)
-  - [2.7 Typical failures](#27-typical-failures)
-  - [2.8 Example: Xray and sing-box-lx](#28-example-xray-and-sing-box-lx)
-  - [2.9 Upstream does not reject REALITY but does not follow the server](#29-upstream-does-not-reject-reality-but-does-not-follow-the-server)
-- [3. Vision](#3-vision)
-  - [3.1 TLS inside TLS is recognisable by the shape of its records](#31-tls-inside-tls-is-recognisable-by-the-shape-of-its-records)
-  - [3.2 Vision pads the handshake and drops the second encryption layer](#32-vision-pads-the-handshake-and-drops-the-second-encryption-layer)
-  - [3.3 Vision works over bare TCP or VLESS encryption](#33-vision-works-over-bare-tcp-or-vless-encryption)
-  - [3.4 Example: Xray and sing-box-lx](#34-example-xray-and-sing-box-lx)
-- [4. XHTTP](#4-xhttp)
-  - [4.1 XHTTP looks like ordinary GET and POST requests](#41-xhttp-looks-like-ordinary-get-and-post-requests)
-  - [4.2 Uplink and downlink travel in different HTTP requests](#42-uplink-and-downlink-travel-in-different-http-requests)
-  - [4.3 The HTTP version is derived, not set](#43-the-http-version-is-derived-not-set)
-  - [4.4 Session, sequence numbers, padding](#44-session-sequence-numbers-padding)
-  - [4.5 xmux keeps a connection pool the way a browser does](#45-xmux-keeps-a-connection-pool-the-way-a-browser-does)
-  - [4.6 A mismatch with the server shows up as silence, not as an error](#46-a-mismatch-with-the-server-shows-up-as-silence-not-as-an-error)
-  - [4.7 Example: Xray and sing-box-lx](#47-example-xray-and-sing-box-lx)
-  - [4.8 Upstream refused XHTTP](#48-upstream-refused-xhttp)
-- [5. VLESS encryption: the post-quantum layer](#5-vless-encryption-the-post-quantum-layer)
-  - [5.1 The threat: record now, decrypt later](#51-the-threat-record-now-decrypt-later)
-  - [5.2 ML-KEM is used only in a hybrid with X25519](#52-ml-kem-is-used-only-in-a-hybrid-with-x25519)
-  - [5.3 The layer sits between VLESS and the transport](#53-the-layer-sits-between-vless-and-the-transport)
-  - [5.4 Handshake: two keys, one secret](#54-handshake-two-keys-one-secret)
-  - [5.5 A 0-RTT ticket replaces the PFS exchange on reconnect](#55-a-0-rtt-ticket-replaces-the-pfs-exchange-on-reconnect)
-  - [5.6 The string sets the wire appearance and padding](#56-the-string-sets-the-wire-appearance-and-padding)
-  - [5.7 Four misconceptions about the `encryption` layer](#57-four-misconceptions-about-the-encryption-layer)
-  - [5.8 Example: Xray and sing-box-lx](#58-example-xray-and-sing-box-lx)
-- [6. How the layers stack](#6-how-the-layers-stack)
-- [7. Differences from vanilla sing-box](#7-differences-from-vanilla-sing-box)
-  - [7.1 sing-box is a platform, Xray is a protocol core](#71-sing-box-is-a-platform-xray-is-a-protocol-core)
-  - [7.2 The fork delta is isolated by build tags](#72-the-fork-delta-is-isolated-by-build-tags)
-  - [7.3 Summary by protocol](#73-summary-by-protocol)
-- [8. Glossary](#8-glossary)
-- [See also](#see-also)
-
 ---
 
 # 0. Each layer guards against its own middlebox
@@ -168,11 +163,11 @@ TCP or QUIC → network
 
 Each layer answers its own middlebox. There are three middleboxes:
 
-| Middlebox | How it acts | Which layer answers |
+| Middlebox and what it does | Where and when | Which layer answers |
 |---|---|---|
 | **Passive classifier** (DPI) looks at the shape of the traffic: packet lengths, timing, SNI, the cipher set in the ClientHello, characteristic sequences | Network equipment on the path, in real time | uTLS fingerprint ([§1](#1-foundation-tls-clienthello-and-the-fingerprint)), Vision ([§3](#3-vision)), XHTTP ([§4](#4-xhttp)), padding everywhere |
 | **Active server probing** connects to the server itself and looks at what it answers | Against a list of addresses flagged by the classifier | REALITY ([§2](#2-reality)) |
-| **Traffic recording for future decryption** by a quantum computer | Anyone with a large disk | VLESS `encryption` ([§5](#5-vless-encryption-the-post-quantum-layer)), hybrid key share in TLS ([§1.3](#13-browsers-send-a-hybrid-key-share)) |
+| **Traffic recording for future decryption** by a quantum computer | Any node on the path that stores traffic | VLESS `encryption` ([§5](#5-vless-encryption-the-post-quantum-layer)), hybrid key share in TLS ([§1.3](#13-browsers-send-a-hybrid-key-share)) |
 
 > 🧭 **TL;DR:** REALITY and VLESS `encryption` do not replace each
 > other. REALITY makes sure the server accepts the connection at all and that
@@ -186,8 +181,8 @@ Each layer answers its own middlebox. There are three middleboxes:
 
 ## 1.1 The ClientHello travels in plaintext
 
-TLS 1.3 encrypts almost everything except the client's first message. The
-ClientHello travels in plaintext and carries:
+TLS 1.3 starts encrypting only after the hello exchange. The client's first
+message, the ClientHello, travels in plaintext and carries:
 
 - **SNI**: the name of the server the client wants to connect to;
 - the **cipher list** and **extensions** in a specific order;
@@ -208,18 +203,17 @@ browser. The uTLS library builds the ClientHello from a preset: `chrome`,
 `firefox`, `safari`, `edge`, `ios` and so on. The `tls.utls.fingerprint` key
 selects the preset.
 
-> ⚠️ The core never silently substitutes the fingerprint, under any
-> conditions: what was requested is what goes out (rule of the
-> [REALITY feature](../SPECS/FEATURES/017-REALITY/FEATURE.md)).
-> A node with a preset without the hybrid key share dies on a new Xray server in
-> our core the same way as in the Xray client itself, and this is not a
-> core defect ([§1.3](#13-browsers-send-a-hybrid-key-share), [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind)).
+> ⚠️ The core does not substitute the fingerprint: what `fingerprint` says is
+> what goes out (rule of the
+> [REALITY feature](../SPECS/FEATURES/017-REALITY/FEATURE.md)). A REALITY node
+> with a preset without the hybrid key share does not connect to a server on
+> Xray ≥ v26.9.8. Choose `chrome`, `firefox` or `safari` ([§1.3](#13-browsers-send-a-hybrid-key-share), [§2.6](#26-the-xray-server-accepts-a-clienthello-by-five-rules)).
 
-Our uTLS is the fork submodule `Leadaxe/utls-lx` on top of `metacubex/utls`.
-The presets with the hybrid key share ([§1.3](#13-browsers-send-a-hybrid-key-share)) —
-`chrome` (Chrome 133), `firefox` (Firefox 148) and `safari` (Safari 26.3) —
-come from `metacubex/utls` itself. The fork adds Chrome 155 under the explicit
-name `chrome_155`.
+The `chrome` preset is Chrome 133, `firefox` is Firefox 148, `safari` is
+Safari 26.3. Our uTLS is the fork submodule `Leadaxe/utls-lx` on top of
+`metacubex/utls`. The fork adds the `chrome_155` preset (Chrome 155), which is
+enabled only by its explicit name, and frees the handshake memory once the
+connection is established.
 
 ## 1.3 Browsers send a hybrid key share
 
@@ -231,19 +225,27 @@ The goal is post-quantum protection of the key exchange of TLS itself.
 For resistance to middleboxes this has two consequences.
 
 1. **A fingerprint without the hybrid does not look like a browser.** The
-   presets `edge`, `ios`, `android`, `360`, `qq` carry only X25519. Live
+   presets `edge`, `ios`, `android`, `360`, `qq` carry only X25519. Modern
    browsers do not send such ClientHellos. The hybrid is present in
-   `chrome`, `firefox`, `safari`.
+   `chrome`, `chrome_155`, `firefox`, `safari`, and also in `random` and
+   `randomized`.
 2. **A ClientHello with the hybrid is three times larger**: 1720 bytes for
-   `chrome` instead of 594. It does not fit into one TCP segment and goes out as two. Some
-   networks lose the second segment, and the handshake never completes.
+   `chrome` instead of 594. It does not fit into one TCP segment and goes out as two.
+   There are networks that lose the second segment, and the handshake then
+   does not complete.
 
-> 🔀 **Only in sing-box-lx:** the per-node key `tls.reality.key_share`
-> ([the `key_share` option](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089)).
-> `classical` strips the hybrid and returns a single-segment ClientHello. `hybrid`
-> requires the hybrid and fails with a clear error on a preset that lacks it.
-> An empty value keeps what the fingerprint carries. Why this matters for
-> REALITY specifically is in [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind).
+For REALITY the node key `tls.reality.key_share` selects the form of the
+ClientHello
+([the `key_share` option](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089)):
+
+- an empty value (default) keeps what the fingerprint carries;
+- `classical` strips the hybrid, and the ClientHello is single-segment again.
+  It suits only servers on Xray before v26.9.8;
+- `hybrid` makes the hybrid mandatory: on a preset that lacks it the handshake
+  ends with the error `carries no X25519MLKEM768 key share`.
+
+> 🔀 Vanilla sing-box has no `key_share` key: the ClientHello is always what
+> the preset carries.
 
 ## 1.4 Fragmentation cuts the SNI into chunks
 
@@ -252,24 +254,20 @@ one piece. Equipment that matches plaintext against a pattern usually looks
 at each packet separately and does not reassemble the TCP stream. If the
 server name is split across packets, the pattern does not match.
 
-In Xray fragmentation is configured by hand. It is a property of the `freedom`
-outbound (`settings.fragment`) or of a `finalmask.tcp` element. The user sets
-three numbers: which packets to split (`packets: "tlshello"` or a range of
-packet numbers), the chunk length (`length: "100-200"`), and the pause
-between chunks (`interval` / `delay: "10-20"` ms). The new form also has
-`maxSplit`. Lengths are picked randomly from the range, without regard to
-the content. Where a boundary falls relative to the SNI is a matter of
-chance, and with an unlucky range the whole name can go into one chunk. The
-pauses are fixed. If a pause is too short, the OS kernel merges the chunks
-back into one segment. If it is too long, every handshake slows down. Tuning for a specific
-network is trial and error.
+In Xray fragmentation is configured by hand: through `settings.fragment` of
+the `freedom` outbound or through a `finalmask.tcp` element. The user sets
+which packets to split (`packets: "tlshello"` or a range of packet numbers),
+the chunk length (`length: "100-200"`), the pause between chunks (`interval` /
+`delay: "10-20"` ms) and, if needed, the limit on the number of chunks,
+`maxSplit`. Lengths and pauses are picked randomly from the range, without
+regard to the content, so with an unlucky range the whole name goes into one
+chunk. Tuning for a specific network is trial and error.
 
-sing-box cuts by content. The `common/tlsfragment` package
-(upstream, since 1.12) parses the first packet as a ClientHello and finds the
-SNI extension in it. The packet is cut in two at a random position inside the
-first label of the server name (for `www.example.com` that is `www`). So the
-first chunk never contains the whole name, whatever network this runs in.
-There are no manual lengths: the structure of the ClientHello defines the
+sing-box cuts by content. The upstream package `common/tlsfragment` parses the
+first packet as a ClientHello and finds the SNI in it. The packet is cut in
+two at a random position inside the first label of the server name (for
+`www.example.com` that is `www`), so the first chunk never contains the whole
+name. There are no manual lengths: the structure of the ClientHello defines the
 boundary.
 
 The `tls.fragment` key selects one of three methods:
@@ -279,33 +277,35 @@ The `tls.fragment` key selects one of three methods:
   ACK from the server by reading the socket state (`TCP_INFO` on Linux,
   equivalents on Apple and Windows), and only then sends the second one. This
   way the chunks are not merged either in the OS kernel or on the path, and
-  the pause is as long as the network needs, not picked at random. If the ACK arrives faster than 20 ms, the target is considered
-  local or a transparent proxy, and the core switches to the fixed pause
-  `fragment_fallback_delay` (500 ms by default). The same happens on
-  platforms without access to the socket state. The cost is a delay of one
-  round trip. That is why upstream advises enabling this
-  method only for names known to be filtered.
+  the network itself sets the length of the pause. If the ACK arrives within
+  20 ms, the target is considered local or a transparent proxy, and the core
+  adds the `fragment_fallback_delay` pause (500 ms by default). The same pause
+  applies where the socket state cannot be read. The cost is one round
+  trip.
 - **`"disorder"`**: the segments arrive out of order. One byte at the start of
   the ClientHello goes out with a TTL of 1 and dies on the first hop, the rest
-  goes out as usual, and the OS then retransmits the missing byte. It works
-  against a classifier that does not reorder TCP segments. The node needs its
-  own TCP socket: under a `detour` the connection fails with `TLS disorder
+  goes out as usual, and the OS then retransmits the missing byte. The method
+  works against a classifier that does not reorder TCP segments. The node needs
+  its own TCP socket: under a `detour` the connection fails with `TLS disorder
   requires a direct TCP connection`.
-- **`"record"`**: the same cut point as `segment`, but each chunk is wrapped
-  into its own TLS record with a header, and both records go out as a
-  single TCP write. One packet, no pauses, no delay. The method works against a
-  classifier that parses TLS records one at a time and expects the SNI in
-  the first one. It does not work against one that reassembles the stream.
-  This is the first thing to try.
+- **`"record"`**: the same cut point as in `segment`, but each chunk gets its own
+  TLS record header, and both records go out in a single socket write. There
+  are no pauses and no delay. The method works against a classifier that parses
+  TLS records one at a time and expects the SNI in the first one. It does not
+  work against one that reassembles the stream. Start with this method.
 
 The earlier form still loads with a deprecation warning in the log:
 `fragment: true` means `"segment"`, `record_fragment: true` means `"record"`.
 Setting both is a load error.
 
-Every method touches only the ClientHello. Traffic after the
-handshake does not change. Xray has no equivalent of `record` as a
-separate mode: splitting into TLS records happens there only as a side
-effect, when a chunk boundary coincides with a record boundary.
+Every method splits only the ClientHello: the first one and, if the server asked
+for a repeat, the second. Traffic after the handshake does not change.
+
+> 🔀 In the fork the ACK wait is limited to 10 seconds per connection and ends
+> when the connection is closed. In vanilla sing-box, on a network that
+> accepted the connection and then stopped answering, it does not end until
+> the core stops
+> ([`tls.fragment` and a server that does not acknowledge](../SPECS/TASKS/163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.md)).
 
 ### Under `detour`, a relay can reroute the connection by SNI
 
@@ -322,7 +322,8 @@ outside the node looks dead.
 
 Xray's TLS sniffer parses only the first TLS record. A ClientHello split into
 several records is "not a ClientHello" to it on the first try, and the
-connection keeps its original destination. Measured through a sniffing leg:
+connection keeps its original destination. Measured through a relay with
+sniffing ([test plan](../SPECS/TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/TEST_PLAN.md)):
 
 | Mode | Result |
 |---|---|
@@ -330,8 +331,8 @@ connection keeps its original destination. Measured through a sniffing leg:
 | `segment` | 0.6 s |
 | `record` | 0.1 s |
 
-> 🔀 **In vanilla sing-box** `fragment` is a manual node
-> key, and nodes behind sniffing relays have to be protected by hand.
+> 🔀 **In vanilla sing-box** `fragment` is a manual node key. In the fork
+> one block turns on protection for nodes behind relays.
 
 In `sing-box-lx` the protection is configured by the root `lx.sniff_guard`
 block ([feature `sniff_guard`](../SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.md)). The
@@ -377,7 +378,7 @@ Plain VLESS + TLS over bare TCP, without REALITY: a browser fingerprint, ALPN
 and ClientHello fragmentation. In Xray fragmentation exists in two forms, and
 in our core both reduce to one `tls` block.
 
-Xray, new form (`finalmask`, Xray ≥ 25.x):
+Xray, new form (`finalmask`):
 
 ```jsonc
 {
@@ -461,12 +462,12 @@ Key mapping:
 | empty `serverName` | `tls.disable_sni: true` | [`disable_sni`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#disable_sni); an empty `server_name` in our core does not remove the SNI, it substitutes the address |
 | `tlsSettings.fingerprint` | `tls.utls.enabled: true` + `tls.utls.fingerprint` | [`utls`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#utls), [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset); the hybrid key share is carried by `chrome`, `firefox`, `safari` ([§1.3](#13-browsers-send-a-hybrid-key-share)) |
 | `tlsSettings.alpn` | `tls.alpn` | [`alpn`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#alpn); for XHTTP it decides the HTTP version ([§4.3](#43-the-http-version-is-derived-not-set)) |
-| `tlsSettings.allowInsecure` | `tls.insecure` | [`insecure`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#insecure) |
+| `tlsSettings.allowInsecure` | `tls.insecure` | [`insecure`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#insecure); in current Xray the value `true` is a load error, `pinnedPeerCertSha256` replaces it |
 | `tlsSettings.minVersion`, `cipherSuites` | `tls.min_version`, `tls.cipher_suites` | [`min_version`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#min_version), [`cipher_suites`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#cipher_suites); in Xray `cipherSuites` is a colon-separated string, in our core an array |
 | `tlsSettings.echConfigList` | `tls.ech.enabled: true` + `tls.ech.config` | [ECH Fields](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#ech-fields); incompatible with REALITY ([§6](#6-how-the-layers-stack)) |
-| `finalmask.tcp[type=fragment]` | `tls.fragment: "segment"` (TCP segments) or `tls.fragment: "record"` (TLS records) | [`fragment`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment), [§1.4](#14-fragmentation-cuts-the-sni-into-chunks) |
+| `finalmask.tcp[type=fragment]` with `packets: "tlshello"` | `tls.fragment: "record"` (TLS records), and with a non-zero pause `tls.fragment: "segment"` (TCP segments): Xray gives each chunk its own TLS record header and with a zero pause sends them together; our core takes one method | [`fragment`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment), [§1.4](#14-fragmentation-cuts-the-sni-into-chunks) |
 | `freedom` + `settings.fragment` + `sockopt.dialerProxy` | the same `tls.fragment` on the node that goes out directly | [§1.4](#14-fragmentation-cuts-the-sni-into-chunks); the helper `freedom` does not become a separate outbound |
-| `length`, `delay` / `interval`, `maxSplit` | none | the core finds boundaries by SNI and pauses by ACK ([§1.4](#14-fragmentation-cuts-the-sni-into-chunks)); there is nothing to carry over except the fact that fragmentation is on |
+| `length`, `delay` / `interval`, `maxSplit` | none | the core finds boundaries by SNI and pauses by ACK ([§1.4](#14-fragmentation-cuts-the-sni-into-chunks)); the numbers do not carry over |
 | n/a | `tls.fragment_fallback_delay` | [`fragment_fallback_delay`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment_fallback_delay): the wait time used when the core cannot compute it itself; 500 ms by default |
 | n/a | `lx.sniff_guard`: protection against a relay that reroutes by SNI, learnt per path | [lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni), [§9](lx-config.md#9-clienthello-under-detour--no-default) |
 | n/a | `tls.reality.key_share` | ours only, [§1.3](#13-browsers-send-a-hybrid-key-share); applies to REALITY, example in [§2.8](#28-example-xray-and-sing-box-lx) |
@@ -478,10 +479,10 @@ Key mapping:
 
 # 2. REALITY
 
-## 2.1 A certificate on the server gives a middlebox three hooks
+## 2.1 A certificate on the server gives a middlebox three clues
 
 Classic VLESS + TLS requires a domain and a certificate on the server itself.
-This gives a middlebox three hooks:
+This gives a middlebox three clues:
 
 - the certificate shows a fresh domain issued for a cheap VPS;
 - the SNI in the ClientHello is matched to the IP address, and the address
@@ -489,8 +490,8 @@ This gives a middlebox three hooks:
 - active probing: the middlebox connects by itself, gets the certificate and
   sees an empty placeholder site.
 
-ECH would close the first two hooks, but it needs a DNS record and server
-support. ECH does not close the third hook.
+ECH would hide the SNI, but it needs a DNS record and server support. ECH does
+not protect against active probing.
 
 ## 2.2 REALITY passes itself off as someone else's site
 
@@ -498,8 +499,7 @@ REALITY (RPRX, Xray 1.8, 2023) removes the certificate from the server. The
 server pretends to be someone else's large site. In Xray these are `dest` and
 `serverNames`, for example `www.microsoft.com`. Anyone who connects without
 presenting the secret gets the TLS response of that site itself: the server
-forwards the bytes both ways. To a prober the server is
-indistinguishable from a proxy in front of Microsoft.
+forwards the bytes both ways. A prober sees Microsoft's certificate and pages.
 
 A genuine client presents the secret in a way that keeps the ClientHello,
 seen from the outside, an ordinary browser ClientHello to that same site.
@@ -548,27 +548,26 @@ ClientHello ──► REALITY server
         ▼                       ▼
   server finishes          server forwards everything
   TLS itself with a        to dest; the client talks
-  temporary cert           to the real site
-  under AuthKey (§2.5)     and gets real
+  temporary cert           to the cover site
+  under AuthKey (§2.5)     and gets its
         │                  pages
         ▼                       │
   proxy connection              ▼
                         "reality verification failed"
 ```
 
-> ⚠️ The right-hand outcome is the main property of REALITY and its main
-> diagnostic trap. The server does not report why it rejected the client.
-> A stale clock, a wrong `short_id`, an outdated version and an unsuitable
-> `key_share` all end the same way: with a page of someone else's site. The
-> client sees this as a certificate verification error.
+> ⚠️ The server does not report why it rejected the client. A wrong clock, a
+> wrong `short_id`, a version below the threshold and an unsuitable
+> `key_share` all end the same way: with the error `reality verification
+> failed` on the client. Look for the cause in the table in
+> [§2.7](#27-typical-failures).
 
 ## 2.5 The client recognises its server by the HMAC in the certificate
 
 A genuine server answers with a temporary certificate with an ed25519 public
-key. The signature of this certificate is not a real signature but
-`HMAC-SHA512(AuthKey, public key)`. An ordinary TLS client would reject such a
-certificate, but an ordinary client never gets here: it does not know
-`AuthKey`.
+key. In place of the signature there is `HMAC-SHA512(AuthKey, public key)`. An
+ordinary TLS client would reject such a certificate, but it never gets here:
+it does not know `AuthKey`.
 
 Our client does two things in `VerifyPeerCertificate` (`realityVerifier`):
 
@@ -576,54 +575,48 @@ Our client does two things in `VerifyPeerCertificate` (`realityVerifier`):
    the HMAC, this is a genuine server, and the connection is marked
    `verified`.
 2. Otherwise the chain is verified as usual, against the SNI. A valid chain
-   means the client is talking to the real cover site: the server rejected
+   means the client is talking to the cover site itself: the server rejected
    it, or someone sits between them. Proxy data does not go into such a
-   connection, and the error surfaces as `reality verification failed`.
+   connection, and the error surfaces as `reality verification failed`. With
+   an invalid chain the handshake ends with an ordinary certificate error.
 
 So that a rejected client does not stand out among browsers, the Xray client
-then browses the cover site (spider). Our core does this in a simplified
-form: one GET with the fingerprint's User-Agent and a random cookie. A full
-`spiderX` is intentionally not implemented.
+then browses the cover site (spider). Our core, like vanilla sing-box, makes a
+single GET of the main page with a cookie of random length. It has no
+`spiderX` setting.
 
-## 2.6 The fork follows the Xray server's acceptance rules, upstream lags behind
+## 2.6 The Xray server accepts a ClientHello by five rules
 
-> 🔀 The REALITY server evolves together with Xray and periodically tightens
-> which ClientHello it accepts as its own. Upstream sing-box does not keep up
-> with this, and subscription nodes silently end up on the cover site.
+The REALITY server treats a client as its own when all five conditions hold:
 
-[The REALITY feature](../SPECS/FEATURES/017-REALITY/FEATURE.md) keeps the client
-side compatible:
+| Server rule | What the core sends |
+|---|---|
+| The ClientHello carries `X25519MLKEM768`, and it comes before `X25519` (Xray ≥ v26.9.8, commit `XTLS/REALITY@8cdf7bf`) | What the preset carries: in `chrome`, `firefox`, `safari` the hybrid comes first ([§1.3](#13-browsers-send-a-hybrid-key-share)) |
+| The session id decrypts with `AuthKey` | `AuthKey` from the same key the server will choose: pure X25519 if it is in `key_share`, otherwise the X25519 part of the hybrid |
+| The client version is between `minClientVer` and `maxClientVer` | `26.3.27` or the value of `tls.reality.client_version` |
+| The client time is within `maxTimeDiff` | The device clock |
+| The `short_id` is in the server's list | `tls.reality.short_id` |
 
-- **The hybrid key share is mandatory for Xray ≥ v26.9.8** ([hybrid key share in REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)).
-  Commit `XTLS/REALITY@8cdf7bf` rejects a ClientHello without
-  `X25519MLKEM768` before `X25519`. We send what the preset carries and compute
-  `AuthKey` from the same key the server will choose: pure X25519 if it is
-  present in `key_share`, otherwise the X25519 part of the hybrid. The
-  selection order mirrors the Xray server code.
-- **The hybrid comes before the classical entry, exactly once** in
-  `key_share` and `supported_groups`. This is the server's acceptance rule; a
-  test covers it for all three presets.
-- **The client version** in the session id equals the required minimum. A
-  server with `minClientVer` rejects clients below the threshold, and since
-  Xray v26.7.11 the threshold `26.3.27` is on by default. Upstream sing-box
-  declares `1.8.2`, so such a server sends its nodes to the cover site.
-- **`key_share: classical | hybrid`** ([§1.3](#13-browsers-send-a-hybrid-key-share)) is for networks that
-  lose a two-segment ClientHello. Classical works only with Xray
-  < v26.9.8. There is no automatic fallback between the modes: a server
-  rejection cannot be told apart from a network loss without a second
-  attempt, and after a loss the network drops connections to the same address
-  for about a minute.
-- **Fragmentation also applies to REALITY.**
+A test covers the key order for the three presets: it fails in CI if the
+library swaps the keys
+([hybrid key share in REALITY](../SPECS/TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083)).
 
-The feature does not cover post-quantum signatures of the REALITY
-certificate (`mldsa65Seed` / `mldsa65Verify` in Xray) or `spiderX`. The core
-does not accept a config with these fields.
+The core does not switch between `classical` and `hybrid` by itself. A server
+rejection cannot be told apart from a network loss without a second attempt,
+and after a loss the network drops connections to the same address for about a
+minute.
+
+The core does not check the post-quantum signature of the certificate
+(`mldsa65Seed` / `mldsa65Verify` in Xray). A node connects to a server with
+such a signature by the ordinary check from
+[§2.5](#25-the-client-recognises-its-server-by-the-hmac-in-the-certificate).
+The core does not accept a config with the `mldsa65Verify` or `spiderX` fields.
 
 ## 2.7 Typical failures
 
 | Symptom | Cause |
 |---|---|
-| `reality verification failed` on all nodes of one subscription | The server was updated to Xray ≥ v26.9.8, and the client sends a ClientHello without the hybrid: preset `edge`/`ios`/`android` or `key_share: classical` |
+| `reality verification failed` on all nodes of one subscription | The server was updated to Xray ≥ v26.9.8, and the client sends a ClientHello without the hybrid: preset `edge`, `ios`, `android`, `360`, `qq` or `key_share: classical` |
 | The same with the right key, `short_id` and fingerprint | The operator set `minClientVer` / `maxClientVer` that `26.3.27` does not fit. Set `tls.reality.client_version` to a version inside the server's bounds, for example `"0.0.1"` |
 | The same on one node, the others work | Wrong `short_id` or `public_key`; the client clock has drifted beyond `maxTimeDiff` |
 | The handshake hangs until timeout, no error | The network lost the second segment of the hybrid ClientHello. Fixed with `key_share: classical` (old server) or `fragment: "record"` / `detour` (new one) |
@@ -701,34 +694,38 @@ Key mapping:
 | `realitySettings.fingerprint` | `tls.utls.enabled: true` + `tls.utls.fingerprint` | [`utls`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#utls), [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset) |
 | `realitySettings.publicKey` | `tls.reality.public_key` | [`public_key`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#public_key) |
 | `realitySettings.shortId` | `tls.reality.short_id` | [`short_id`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#short_id) |
-| `realitySettings.spiderX` | none | [§2.5](#25-the-client-recognises-its-server-by-the-hmac-in-the-certificate), [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind) |
-| `realitySettings.mldsa65Verify` | none | [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind) |
+| `realitySettings.spiderX` | none | [§2.5](#25-the-client-recognises-its-server-by-the-hmac-in-the-certificate), [§2.6](#26-the-xray-server-accepts-a-clienthello-by-five-rules) |
+| `realitySettings.mldsa65Verify` | none | [§2.6](#26-the-xray-server-accepts-a-clienthello-by-five-rules) |
 | n/a | `tls.reality.key_share` | ours only: [lx-config §7](lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello), [§1.3](#13-browsers-send-a-hybrid-key-share) |
 | n/a | `tls.reality.client_version` | ours only: [lx-config §7](lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello); only for a server with its own `minClientVer` / `maxClientVer` |
 | n/a | `tls.fragment` | [`fragment`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment); no default under `detour`, protection is configured by `lx.sniff_guard`: [lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni) |
 
 > 📖 Normative description of the Xray fields: [REALITY in the Project X documentation](https://xtls.github.io/config/transport.html#realityobject).
 
-## 2.9 Upstream does not reject REALITY but does not follow the server
+## 2.9 The fork differs from vanilla REALITY in the client version and two settings
 
-REALITY has been in sing-box since 1.3 (2023), and upstream does not reject
-it. The gap is not in the protocol but in the pace: the REALITY server
-changes its acceptance rules, and the sing-box client does not follow them.
+Vanilla sing-box has sent the hybrid key share since v1.14.5
+([SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520)),
+so both cores pass the key share check of a server on Xray ≥ v26.9.8. The
+client version and two node settings remain different:
 
-- The Xray ≥ v26.9.8 cut-off by hybrid key share was reported upstream on
-  2026-09-11: [SagerNet/sing-box#4520](https://github.com/SagerNet/sing-box/issues/4520).
-  The report is complete: the root cause is named (`XTLS/REALITY@8cdf7bf`),
-  and it includes a comparison with mihomo on the same `metacubex/utls`
-  v1.8.7, which does connect. Upstream stopped stripping the hybrid share on
-  2026-11-14, in v1.14.5; the fork had been sending it since September.
-- The previous cut-off of the same kind, by client version
-  (`minClientVer`), is still there in upstream: its client declares `1.8.2`.
-  The fork declares the required minimum ([REALITY minimum client version](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md)).
+- **Client version.** Vanilla declares `1.8.2`, the fork `26.3.27`. Xray ≥ v26.7.11
+  requires version `26.3.27` or newer unless the operator has set
+  `minClientVer`, and a vanilla node on such a server ends up on the cover
+  site
+  ([REALITY minimum client version](../SPECS/TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md)).
+- **`client_version`.** The key changes the declared version for a server with
+  other bounds.
+- **`key_share`.** In the fork the form of the ClientHello can be set per node
+  ([§1.3](#13-browsers-send-a-hybrid-key-share)).
 
-> 🔀 So REALITY in the fork is not a new feature but catch-up maintenance.
-> Every time Xray tightens the server, nodes in vanilla sing-box silently
-> stop connecting, and the fix happens here, in
-> [the REALITY feature](../SPECS/FEATURES/017-REALITY/FEATURE.md).
+Fragmentation ([§1.4](#14-fragmentation-cuts-the-sni-into-chunks)) applies to
+REALITY in both.
+
+> 🧭 The server changes the acceptance rules, and the client learns of them from
+> rejections. If all nodes of one subscription stopped connecting at once,
+> first find out the Xray version on the server, then check
+> [§2.7](#27-typical-failures).
 
 ---
 
@@ -736,7 +733,7 @@ changes its acceptance rules, and the sing-box client does not follow them.
 
 ## 3.1 TLS inside TLS is recognisable by the shape of its records
 
-Almost all user traffic is already encrypted with TLS. Inside a VLESS tunnel
+User traffic is usually already encrypted with TLS. Inside a VLESS tunnel
 over TLS or REALITY this gives TLS inside TLS. From the outside it is an
 ordinary TLS connection in which the first records after the handshake repeat
 the shape of a second handshake: ClientHello, ServerHello with a
@@ -745,16 +742,16 @@ recognises them without decrypting anything.
 
 The first generations of XTLS (`xtls-rprx-origin`, `direct`, `splice`) solved
 this as follows. Once the inner TLS was established, the outer encryption was
-switched off entirely, and the inner records went over the wire as they
-were. The speed was high, but the real lengths of the inner records
-became visible from the outside, and in 2022 DPI learned to tell the
-scheme apart. RPRX retired it.
+switched off, and the inner records went over the wire as they were. There was
+no second encryption layer, but the lengths of the inner records became
+visible from the outside, and DPI learned to recognise the scheme. In Xray,
+Vision replaced it.
 
 ## 3.2 Vision pads the handshake and drops the second encryption layer
 
-The `flow: xtls-rprx-vision` flow does the same thing more carefully. The
-implementation is in `sing-vmess`, an upstream dependency; we have no Vision
-code of our own.
+Vision (`flow: xtls-rprx-vision`) hides the shape of the inner handshake and
+then stops encrypting the data a second time. The implementation is in
+`sing-vmess`, an upstream dependency; the fork has no Vision code of its own.
 
 1. **Handshake padding.** Vision pads the first packets of the connection,
    which carry someone else's TLS handshake inside, to a random length. From
@@ -767,10 +764,8 @@ code of our own.
    "raw" connection under the outer TLS. Hence the restrictions in
    [§3.3](#33-vision-works-over-bare-tcp-or-vless-encryption).
 3. **Splice on the server.** The server does the same in the reverse
-   direction and on Linux hands the copying over to the OS kernel. Almost no
-   CPU is spent.
-
-> 🧭 **TL;DR:** the speed is higher than with double encryption, and there is no TLS-in-TLS fingerprint.
+   direction and on Linux hands the copying over to the OS kernel: the data
+   does not pass through the process.
 
 ## 3.3 Vision works over bare TCP or VLESS encryption
 
@@ -817,12 +812,12 @@ sing-box-lx:
 |---|---|---|
 | `users[].flow: "xtls-rprx-vision"` | `flow: "xtls-rprx-vision"` | [`flow`](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/#flow) |
 | `users[].flow` empty or absent | `flow` empty or absent | mandatory for ws / grpc / httpupgrade / xhttp without `encryption`, [§3.3](#33-vision-works-over-bare-tcp-or-vless-encryption) |
-| `xtls-rprx-vision-udp443` | not supported | an Xray suffix that forbids UDP on port 443; in our core this is handled by routing rules |
-| (xudp is on by default) | `packet_encoding: "xudp"` | [`packet_encoding`](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/#packet_encoding); needed for UDP over VLESS, compatible with Vision |
+| `xtls-rprx-vision-udp443` | `flow: "xtls-rprx-vision"` | Xray with plain `xtls-rprx-vision` rejects UDP to port 443, and the suffix lifts this. Our core has no such ban; a routing rule can forbid UDP/443 |
+| (xudp is on by default) | `packet_encoding: "xudp"` or no field | [`packet_encoding`](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/#packet_encoding); without the field the core also uses `xudp` |
 | `streamSettings.network: "tcp"` | no `transport` block | Vision without `encryption` lives only on bare TCP, [§3.3](#33-vision-works-over-bare-tcp-or-vless-encryption) |
 
-> ⚠️ With `flow` set, sing-box `multiplex` must be off: Vision does not
-> survive multiplexing.
+> ⚠️ Vision does not work together with sing-box `multiplex`. If `flow` is set,
+> turn `multiplex` off.
 
 > 📖 Normative description: [VLESS outbound in the Project X documentation](https://xtls.github.io/config/outbounds/vless.html).
 
@@ -832,25 +827,32 @@ sing-box-lx:
 
 ## 4.1 XHTTP looks like ordinary GET and POST requests
 
-The transport decides how to pack the bytes of a proxy connection into the
-network. When the server IP is not directly reachable, the only path is
-through a middlebox: a CDN or a reverse proxy. The middlebox understands only
-HTTP, so the tunnel must look like HTTP requests.
+XHTTP is a transport that splits a proxy connection into ordinary HTTP
+requests. It is needed when the server IP is not directly reachable and the
+path to it goes through a middlebox: a CDN or a reverse proxy. The middlebox
+understands only HTTP.
 
-WebSocket and gRPC can do this, but each has its own flaw. WebSocket is
-identified by the `Upgrade` header and lives as one long connection. gRPC
+WebSocket and gRPC also pass through a middlebox, but they are easier to
+recognise. WebSocket is identified by the `Upgrade` header and lives as one long connection. gRPC
 requires HTTP/2 along the whole chain and carries characteristic headers.
 XHTTP (Xray, late 2024, successor of SplitHTTP) looks like a set of ordinary
-GET and POST requests, which a CDN passes without question.
+GET and POST requests.
 
-> ⚠️ Xray defines the transport contract: our client works against an Xray
-> server. A mismatch even in a detail silently breaks the connection: the
-> request goes through, data does not flow (feature
-> [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md)). Implementation: `transport/v2rayxhttp/`.
+Xray defines the transport contract, and our client works against an Xray
+server. The implementation is `transport/v2rayxhttp/`, the current state is in
+the [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md) feature.
+
+> ⚠️ A mismatch with the server in the path, mode or padding often gives no
+> error: the request goes through, data does not flow. Carry the fields over
+> from the link verbatim; the breakdown by symptom is in
+> [§4.6](#46-a-mismatch-with-the-server-shows-up-as-silence-not-as-an-error).
 
 ## 4.2 Uplink and downlink travel in different HTTP requests
 
-In XHTTP, uplink and downlink are different HTTP requests.
+The downlink is one long server response, the uplink is separate requests. The
+mode sets how the uplink works. The default is `auto`: under REALITY it picks
+`stream-one`, otherwise `packet-up`. Change it only if the server specifies
+another mode.
 
 ```
 packet-up / stream-up
@@ -871,10 +873,9 @@ stream-one
 
 | Mode | When | Cost |
 |---|---|---|
-| `packet-up` | Behind a CDN that buffers request bodies and cannot do a streaming uplink. Gets through the most paths | Each chunk is a separate request with headers; higher latency and overhead |
+| `packet-up` | Behind a CDN that buffers request bodies and cannot do a streaming uplink. Works also where the other two modes do not pass | Each chunk is a separate request with headers; higher latency and overhead |
 | `stream-up` | The middlebox passes streaming bodies | Two long requests per connection |
-| `stream-one` | Directly to the server, usually under REALITY | Needs HTTP/2 and no buffering |
-| `auto` | Default: with REALITY → `stream-one`, otherwise → `packet-up` | n/a |
+| `stream-one` | Directly to the server, usually under REALITY | Does not pass through a middlebox that buffers responses |
 
 The server joins the directions by the session identifier ([§4.4](#44-session-sequence-numbers-padding)). Beyond
 getting through, this lets the directions take different paths. In Xray this
@@ -905,14 +906,17 @@ the only lever for choosing between TCP and UDP for XHTTP.
 - **Packet number** (`seq`) is needed only by `packet-up`: the server
   reassembles the chunks in order, because POSTs through a CDN arrive in any
   order.
-- **X-Padding**: a random number of bytes from the `x_padding_bytes` range,
-  appended to each request in the query, a header or a cookie according to
-  `x_padding_placement`. Without it, requests of the same length would reveal
-  the structure of the tunnel.
+- **X-Padding**: a random number of bytes from the `x_padding_bytes` range
+  (100–1000 by default), appended to each request. By default it travels in
+  the `Referer` header; with `x_padding_obfs_mode`, `x_padding_placement`
+  picks the place: the query, a header or a cookie. Without padding, requests
+  of the same length would reveal the structure of the tunnel.
 - `sc_max_each_post_bytes` and `sc_min_posts_interval_ms` set the chunk size
   and the pause between POSTs; this tunes the timing to a specific CDN.
-- Requests with a body are marked with a gRPC stream header, for parity with
-  Xray. `no_grpc_header` removes the mark if the middlebox does not accept it.
+- **`Content-Type: application/grpc`** is set on requests with a streaming body
+  (`stream-one`, `stream-up`), as in Xray: because of it a CDN does not buffer
+  the response. `no_grpc_header` removes the header if the middlebox does not
+  accept it.
 
 ## 4.5 xmux keeps a connection pool the way a browser does
 
@@ -924,13 +928,20 @@ hundreds of streams does not look like a browser.
 how many streams to allow in one (`max_concurrency`), after how many
 requests or seconds to close a connection and open a new one
 (`h_max_request_times`, `h_max_reusable_secs`, `c_max_reuse_times`), how
-often to send keepalive (`h_keep_alive_period`). Values can be set as a
-range, and each connection gets its own random limit.
+often to send keepalive (`h_keep_alive_period`). Limits can be set as a range,
+and each connection gets its own random value. `max_connections` and
+`max_concurrency` are not set together: such a config does not load.
 
-The reuse limit in our core is counted in requests, not in streams.
-In `packet-up` one stream produces dozens of POSTs, and counting by streams
-would underestimate connection wear many times over ([XHTTP `xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.md)). After a series of failures the pool
-trips its breaker, so as not to send hundreds of requests to a dead server.
+Without an `xmux` section the pool keeps three connections, and each lives for
+600–900 requests or 1800–3000 seconds. If the section sets any field, the
+other defaults do not apply.
+
+`h_max_request_times` counts HTTP requests, not streams: in `packet-up` one
+stream produces dozens of POSTs ([XHTTP `xmux`](../SPECS/TASKS/059-XHTTP_XMUX/SPEC.md)).
+After three failures in a row a connection leaves the pool, and a new one is
+opened after a pause of 100 ms to 3 s. So a dead server does not receive
+hundreds of requests
+([`xmux` breaker](../SPECS/TASKS/076-XHTTP_XMUX_BREAKER/SPEC.md)).
 
 ## 4.6 A mismatch with the server shows up as silence, not as an error
 
@@ -956,16 +967,17 @@ no data.
   connection, the downlink reader sees `context.Canceled`, and the core must
   not count this as a node failure.
 
-The table by symptom, from the parameter reference:
+By symptom:
 
 | Symptom | Likely cause |
 |---------|--------------|
 | Server replies `400` on every request | missing/short `x_padding`: the server enforces the length; check `x_padding_bytes` and that the mode matches the server |
 | Server replies `404` | `path` prefix mismatch: in a field `stream-one` failure the root cause was a truncated trailing slash; confirm the exact `path` the server expects |
 | `stream-one` dial hangs until timeout, no error | a proxy/CDN buffered the response because the gRPC content type was absent. Leave `no_grpc_header` off ([gRPC content type in `stream-one`](../SPECS/TASKS/042-XHTTP_STREAM_GRPC_CONTENT_TYPE/SPEC.md)). If the server instead rejects the gRPC type, turn it on |
-| Works intermittently, breaks after a while | Xray client/server version skew: XHTTP's wire format changes fast; align versions |
+| Works intermittently, breaks after a while | Xray client/server version skew: XHTTP's wire format changes between versions; align them |
 | Server with `alpn: ["h3"]` does not come up, dial times out or fails with `HTTP/3 needs UDP to the server` | HTTP/3 runs over UDP: the `detour` chain must carry UDP, and the path must not drop QUIC. If the server also listens on TCP, drop `h3` from `tls.alpn` to use HTTP/2 |
-| Upload payload rejected | `uplink_data_placement: header`/`cookie` used outside `packet-up`, or `uplink_http_method: GET` outside `packet-up`. Both are load-time errors, so this shows at start, not at runtime |
+| The config does not load with `uplink_data_placement can be … only in packet-up mode` | `uplink_data_placement: header` or `cookie` with another `mode`, `auto` included; set `mode: "packet-up"` |
+| The log has `uplink_http_method=GET is only valid in packet-up mode`, the uplink goes as POSTs | `uplink_http_method: GET` with another `mode`, `auto` included: the core warns and uses `POST` |
 
 ## 4.7 Example: Xray and sing-box-lx
 
@@ -1077,9 +1089,9 @@ Xray server fields (`scMaxBufferedPosts`, `scStreamUpServerSecs`,
 
 ## 4.8 Upstream refused XHTTP
 
-XHTTP is the only protocol in this document for which upstream has a
-direct refusal, not a lag. There is no public text with arguments; the
-position is read from actions.
+Vanilla sing-box has no XHTTP transport, and upstream closes proposals to add
+it. There is no public text with arguments; the position is visible from
+actions.
 
 - The maintainer deleted the transport request,
   [SagerNet/sing-box#3550](https://github.com/SagerNet/sing-box/issues/3550):
@@ -1105,12 +1117,8 @@ position is read from actions.
 > There is nowhere to merge the transport back into, so the fork is
 > permanent.
 
-AmneziaWG got the same refusal, in the same way: the maintainer closed
-[SagerNet/sing-box#4045](https://github.com/SagerNet/sing-box/issues/4045)
-as `not planned` on 2026-04-30 with a single comment that pointed the author
-to Hiddify and Karing. AmneziaWG is outside the scope of this document, but
-the case shows that the refusal is not about XHTTP alone. It covers
-Xray-specific and Amnezia-specific transports as a class.
+The AmneziaWG request was closed the same way:
+[amneziawg-explained §8](amneziawg-explained.md#8-upstream-declined-to-support-amneziawg).
 
 ---
 
@@ -1125,9 +1133,8 @@ both. Symmetric ciphers suffer less: Grover's algorithm only halves the
 effective strength, and AES-256 stays safe.
 
 Such a computer does not exist yet. But traffic can be recorded today and
-opened when it appears. For VPN traffic this is not a theoretical threat:
-recording it is cheap, and its content stays sensitive for a long time. This
-threat is called harvest now, decrypt later.
+opened when it appears. Recording is cheap, while correspondence and documents
+stay sensitive for years. This threat is called harvest now, decrypt later.
 
 ## 5.2 ML-KEM is used only in a hybrid with X25519
 
@@ -1141,7 +1148,10 @@ In August 2024 NIST approved post-quantum standards:
   key" exchange as in Diffie-Hellman.
 - **ML-DSA** (FIPS 204, formerly Dilithium): lattice-based signatures. It is
   not needed for key exchange. In Xray it signs the REALITY certificate; our
-  core does not implement it ([§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind)).
+  core does not implement it ([§2.6](#26-the-xray-server-accepts-a-clienthello-by-five-rules)).
+
+> 📖 NIST standards: [FIPS 203, ML-KEM](https://csrc.nist.gov/pubs/fips/203/final)
+> and [FIPS 204, ML-DSA](https://csrc.nist.gov/pubs/fips/204/final).
 
 New algorithms are not fully trusted: their mathematics has not been studied
 for long. So everyone uses a hybrid: X25519 and ML-KEM-768 at once, with
@@ -1170,9 +1180,9 @@ depends neither on TLS nor on REALITY. Such nodes often come with
 `security=none`: they do not need outer TLS, because the encryption is
 already inside.
 
-> 🧭 A middlebox strips the outer TLS: a CDN terminates it on its side and
-> sees the payload in the clear. The inner layer passes through the
-> middlebox untouched and reaches the server.
+A middlebox strips the outer TLS: a CDN terminates it on its side and sees the
+payload in the clear. The inner layer passes through the middlebox untouched
+and reaches the server.
 
 The server half (`decryption` in Xray) is intentionally not ported: the fork
 is client-side. The client implementation is `protocol/vless/encryption/`,
@@ -1181,8 +1191,7 @@ the string parser is `protocol/vless/lx_encryption.go`.
 > 🔀 Vanilla sing-box has no such layer, and a server with `decryption`
 > silently drops ordinary VLESS. The transport comes up (WS answers `101`,
 > gRPC sends SETTINGS), and then the peer closes the connection without a
-> single log line. Such nodes do not work in clients built on vanilla
-> sing-box; the fork adds the layer ([VLESS Encryption client](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)).
+> single log line. The fork adds the layer ([VLESS Encryption client](../SPECS/TASKS/032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)).
 
 The upstream position is the same as for XHTTP ([§4.8](#48-upstream-refused-xhttp)).
 The request [SagerNet/sing-box#4179](https://github.com/SagerNet/sing-box/issues/4179)
@@ -1216,7 +1225,7 @@ client                                            server
   │
   │                               3. the server encapsulates to the PFS keys,
   │                                  replies with its own PFS halves
-  │◄─── AEAD(nfsKey){PFS reply} · ticket · padding ────────────────────
+  │◄─── AEAD(nfsKey){PFS reply} · AEAD(unitedKey){ticket · padding} ───
   │
   │ 4. pfsKey = ML-KEM secret (32) ‖ X25519 secret (32)
   │    unitedKey = pfsKey ‖ nfsKey
@@ -1231,8 +1240,10 @@ client                                            server
 - **PFS keys** (perfect forward secrecy) are ephemeral: a new pair for every
   connection, thrown away after it. Recorded traffic cannot be opened even
   by someone who later obtains the server's private NFS key.
-- Both exchanges are hybrid: both NFS and PFS contain ML-KEM-768 and X25519.
-  The working key depends on all four secrets.
+- The PFS exchange is always hybrid: ML-KEM-768 and X25519 together. The NFS
+  step uses the keys in the string: a node with one ML-KEM-768 key has just
+  that one. The working key is made of both PFS secrets and the secret of the
+  last NFS key; the other NFS keys each protect the one that follows.
 - AEAD is AES-GCM if the CPU has hardware AES, otherwise
   ChaCha20-Poly1305.
 
@@ -1269,11 +1280,13 @@ The second segment of the string sets how the layer looks from the outside:
   record, and no TLS-like headers remain visible from the outside. The
   stream is fully random.
 
-Padding and delays (`100-111-1111.75-0-111`: probability, from, to) add
-random bytes to the first packet and send them in chunks with pauses. This
-way the handshake has no constant length and timing. The server can also
-send its padding slowly. This makes sense only for `1rtt`: in `0rtt` there
-is no handshake, and padding is rejected during config validation.
+Padding and pauses add random bytes to the first packet and send them in
+chunks, so the handshake has no constant length and timing. The blocks
+alternate: length, pause, length. In `100-111-1111.75-0-111` this is a length
+of 111 to 1111 bytes with a probability of 100% and a pause of 0 to 111 ms with
+a probability of 75%. If the string has no blocks, the core uses
+`100-111-1111.75-0-111.50-0-3333`. In `0rtt` mode padding goes out only with a
+full handshake: in the first connection and after the ticket has expired.
 
 An unparsed string is an error at `check` that names the segment. The layer
 is never silently disabled: otherwise the user would think the traffic is
@@ -1281,20 +1294,20 @@ protected when it is not.
 
 ## 5.7 Four misconceptions about the `encryption` layer
 
-- **«This is post-quantum REALITY.»** No. REALITY protects the TLS handshake
+- **"This is post-quantum REALITY."** No. REALITY protects the TLS handshake
   and the server's selection of its own clients. `encryption` protects the
   payload. They are enabled together or separately, and neither depends on
   the other.
-- **«I have `chrome` with X25519MLKEM768, so the traffic is already post-quantum.»**
+- **"I have `chrome` with X25519MLKEM768, so the traffic is already post-quantum."**
   The hybrid key share in the ClientHello ([§1.3](#13-browsers-send-a-hybrid-key-share)) protects the key of the
   outer TLS, which a CDN terminates on its side. `encryption` protects the
   key of the inner layer, which reaches the server. The primitive is the
   same, ML-KEM-768, but the keys and layers differ.
-- **«With `encryption`, Vision is not needed.»** It is needed for the same
+- **"With `encryption`, Vision is not needed."** It is needed for the same
   reason as over TLS: someone else's TLS handshake still travels inside the
   tunnel, and its shape is visible. Vision over `encryption` works on any
   transport ([§3.3](#33-vision-works-over-bare-tcp-or-vless-encryption)).
-- **«`security=none` in a link means the node is unencrypted.»** It only
+- **"`security=none` in a link means the node is unencrypted."** It only
   means that there is no outer TLS. If the link has `encryption`, the
   encryption lives inside VLESS ([§5.3](#53-the-layer-sits-between-vless-and-the-transport)).
 
@@ -1363,7 +1376,7 @@ sing-box-lx:
 
 | Combination | Works | Remark |
 |---|---|---|
-| VLESS + Vision + REALITY, bare TCP | yes | the classic combination, maximum speed |
+| VLESS + Vision + REALITY, bare TCP | yes | the inner TLS is not encrypted a second time |
 | VLESS + Vision + plain TLS, bare TCP | yes | REALITY is not required for Vision |
 | VLESS + Vision + ws / grpc / xhttp | no | a transport sits between Vision and TLS; `flow` must be empty |
 | VLESS + XHTTP + REALITY | yes | `auto` → `stream-one`, always HTTP/2 |
@@ -1375,7 +1388,7 @@ sing-box-lx:
 | sing-box `multiplex` + XHTTP | not needed | XHTTP has its own `xmux` |
 | `tls.reality` + `tls.ech` | no | REALITY replaces the handshake entirely |
 
-Typical stacks, from simple to cautious:
+Typical stacks by the number of layers:
 
 1. **Direct access to the server.** VLESS + Vision + REALITY on `chrome`.
    Against active server probing and TLS-in-TLS. The hybrid key share is
@@ -1383,7 +1396,7 @@ Typical stacks, from simple to cautious:
 2. **Server IP not directly reachable.** VLESS + XHTTP `packet-up` + TLS through a CDN.
    Without Vision (it does not work with this transport), with `xmux`. If the server requires
    `encryption`, it is added, and the outer TLS can then be dropped.
-3. **Maximum.** VLESS + `encryption` + Vision + XHTTP + REALITY.
+3. **All layers at once.** VLESS + `encryption` + Vision + XHTTP + REALITY.
    Post-quantum protection of the payload and of the outer handshake. Vision
    removes TLS-in-TLS, XHTTP gives the shape of web traffic, REALITY covers
    active probing.
@@ -1398,12 +1411,13 @@ Xray defines the protocols, and the fork catches up with it. Xray is not
 taken as the base as a whole, because Xray and sing-box are different
 classes of software.
 
-Xray is a protocol core. Its strength is VLESS, REALITY, Vision, XHTTP
-and everything described in this document. Around them there is a minimum:
-routing by domain and IP, simple DNS, outbounds for VMess, Trojan,
-Shadowsocks, WireGuard. Xray has no TUN stack suitable for a mobile client.
-Apps built on it put a separate tun2socks next to it and stitch it together
-with `VpnService`, the lifecycle and statistics themselves.
+Xray is a protocol core: VLESS, REALITY, Vision, XHTTP and everything
+described in this document, plus outbounds for VMess, Trojan, Shadowsocks,
+WireGuard and Hysteria. It has a TUN inbound, but
+[its description](https://github.com/XTLS/Xray-core/tree/main/proxy/tun)
+leaves system DNS on Linux and macOS and complex routing to the OS. The app
+builds the service
+lifecycle, control and statistics itself.
 
 sing-box is a platform. Protocols are one of its parts, along with:
 
@@ -1412,9 +1426,9 @@ sing-box is a platform. Protocols are one of its parts, along with:
 - a **routing engine** with rules by process, packet and domain, rule-sets
   from remote sources, and protocol sniffing;
 - a **DNS engine** with multiple servers, strategies and rules;
-- **protocols that Xray does not have and will not have**: WireGuard and
-  AmneziaWG endpoints, Tailscale, OpenVPN, OpenConnect, IKEv2, MASQUE and WARP,
-  Hysteria2, TUIC, ShadowTLS, SSH, naive;
+- **protocols that Xray does not have**: Tailscale, OpenVPN, OpenConnect,
+  IKEv2, MASQUE, TUIC, ShadowTLS, SSH, naive; the fork adds AmneziaWG and the WARP
+  profile for MASQUE;
 - **`libbox`**: a ready binding for Android and iOS with the service
   lifecycle, CommandClient for statistics and control, and direct integration
   with `VpnService`.
@@ -1427,22 +1441,23 @@ The delta is asymmetric. The client halves of the Xray protocols are a
 transport (`transport/v2rayxhttp/`), an encryption layer
 (`protocol/vless/encryption/`) and a few seams in the TLS client. These are
 dozens of files that fit into the sing-box architecture with its transport
-and outbound registries behind build tags. The reverse, bringing the
-sing-box platform into Xray, is not feasible and nobody needs it. So the
-port goes towards sing-box, and Xray remains the reference. The normative
+and outbound registries. The reverse port would mean moving the whole platform
+into Xray. So the port goes towards sing-box, and Xray remains the reference. The normative
 source for each protocol is the Xray source code, not its documentation
 ([lx-reference-cores.md](lx-reference-cores.md)).
 
-> 🧭 The cost of the choice is ongoing work, not a one-off port. The
-> protocols change on the Xray side, and the fork has to catch up with every
-> server tightening ([§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind)).
-> Otherwise subscription nodes stop working without a log line.
+> 🧭 The protocols change on the Xray side, and the fork catches up with every
+> new server rule ([§2.6](#26-the-xray-server-accepts-a-clienthello-by-five-rules)).
+> A node that stopped connecting after a server update may be waiting for a new
+> core version.
 
-## 7.2 The fork delta is isolated by build tags
+## 7.2 The fork delta is isolated by files and build tags
 
-All downstream code lives either in its own files or in seams of upstream
-files marked `// lx`, behind build tags. In a build without the tags the fork's
-features are off; its fixes for upstream bugs always apply. Upstream releases are merged within days.
+The fork's code lives either in its own files or in seams of upstream files
+marked `// lx`. XHTTP is built with the `with_xhttp` tag; VLESS `encryption` and
+the REALITY changes have no tag of their own, config fields turn them on.
+In a build without the tags the fork's features are off; its fixes for upstream
+bugs always apply. Upstream releases are merged within days.
 Hotfixes for upstream bugs have a removal condition (the
 [hotfixes](../SPECS/FEATURES/004-HOTFIXES/FEATURE.md) registry). Where an
 upstream dependency does not provide what is needed, it is replaced by a fork
@@ -1455,22 +1470,21 @@ submodule. For this document that is `utls-lx` ([§1.2](#12-utls-builds-the-clie
 | What | Vanilla sing-box | sing-box-lx | Where |
 |---|---|---|---|
 | **XHTTP** | No transport: only `ws`, `grpc`, `httpupgrade`, `http`, `quic`. A node with `xhttp` does not load | Native `xhttp` transport behind `with_xhttp`: all modes, HTTP version by the Xray rule, `xmux`, padding, session placement | [§4](#4-xhttp), [XHTTP](../SPECS/FEATURES/002-XHTTP/FEATURE.md) |
-| **REALITY: hybrid key share** | Sends what the preset carries, and only `chrome` carries it | The same, plus `firefox` and `safari` with the hybrid; `AuthKey` from the key the server will choose | [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **REALITY: client version** | The constant `1.8.2`; a server with `minClientVer` (on by default since Xray v26.7.11) rejects it | The minimum the server requires (`26.3.27`); `client_version` per node for a server with other bounds | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **REALITY: hybrid key share** | Sends what the preset carries | The same | [§2.6](#26-the-xray-server-accepts-a-clienthello-by-five-rules), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **REALITY: client version** | `1.8.2`; Xray ≥ v26.7.11 without its own `minClientVer` rejects such a node | `26.3.27`; `client_version` per node for a server with other bounds | [§2.9](#29-the-fork-differs-from-vanilla-reality-in-the-client-version-and-two-settings), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **REALITY: `key_share`** | No such field | `classical` / `hybrid` per node, for networks that lose a two-segment ClientHello | [§1.3](#13-browsers-send-a-hybrid-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **REALITY: fragmentation** | `fragment` applies to REALITY | The same; protection against a relay that reroutes by SNI is configured by `lx.sniff_guard` | [§1.4](#14-fragmentation-cuts-the-sni-into-chunks), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **uTLS fingerprints** | `metacubex/utls`: hybrid share in `chrome`, `firefox` (Firefox 148) and `safari` (Safari 26.3) | Fork `utls-lx`: the same presets plus the opt-in `chrome_155` (Chrome 155) | [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **uTLS fingerprints** | `metacubex/utls`: the hybrid in `chrome` (133), `firefox` (148), `safari` (26.3) | Fork `utls-lx`: the same plus `chrome_155` by its explicit name | [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **Vision** | Present (`sing-vmess`), only over TLS/REALITY on bare TCP | The same, plus over VLESS `encryption` on any transport | [§3.3](#33-vision-works-over-bare-tcp-or-vless-encryption), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
-| **VLESS `encryption`** | None; the field is rejected as unknown, and nodes with it do not work anywhere in the sing-box ecosystem | The client half of `mlkem768x25519plus`: all wire appearances, `0rtt`/`1rtt`, padding | [§5](#5-vless-encryption-the-post-quantum-layer), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
+| **VLESS `encryption`** | None; a config with this field does not load | The client half of `mlkem768x25519plus`: all wire appearances, `0rtt`/`1rtt`, padding | [§5](#5-vless-encryption-the-post-quantum-layer), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
 | **VLESS `decryption`** (server) | None | None, intentionally: the fork is client-side | [§5.3](#53-the-layer-sits-between-vless-and-the-transport) |
-| **ML-DSA-65 in REALITY**, `spiderX` | None | None, outside the feature | [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind) |
+| **ML-DSA-65 in REALITY**, `spiderX` | None | None, outside the feature | [§2.6](#26-the-xray-server-accepts-a-clienthello-by-five-rules) |
 | **XHTTP `downloadSettings`** | No transport | No field: the downlink takes the same path as the uplink | [§4.2](#42-uplink-and-downlink-travel-in-different-http-requests) |
 
-> 🔀 Vanilla sing-box is enough for a REALITY server on old Xray and for
-> WS/gRPC through a CDN. Any subscription with XHTTP, with `encryption`, or
-> with a server on Xray ≥ v26.7.11 fails in it and leaves no log line:
-> REALITY does not explain rejections, and a server with `decryption` simply
-> closes the connection.
+> 🧭 Vanilla sing-box is enough for WS and gRPC through a CDN and for REALITY if
+> the server accepts version `1.8.2`. Nodes with XHTTP, with `encryption` or
+> with REALITY on a server that requires a newer version (Xray ≥ v26.7.11 by
+> default) need the fork.
 
 ---
 
@@ -1494,7 +1508,7 @@ submodule. For this document that is `utls-lx` ([§1.2](#12-utls-builds-the-clie
 | **0-RTT / 1-RTT** | How many round trips before the first data: zero with a ticket, one with a full handshake |
 | **AuthKey** | The REALITY key derived from ECDH of the client's ephemeral key and the server's public key |
 | **short_id** | 8 bytes in the REALITY session id by which the server selects its clients |
-| **dest / cover site** | The real site the REALITY server uses to answer outsiders |
+| **dest / cover site** | Someone else's site to which the REALITY server forwards rejected clients |
 | **TLS-in-TLS** | A nested handshake inside a tunnel, visible to DPI by record lengths |
 | **Splice** | Copying between sockets inside the OS kernel without passing through the process |
 | **CDN** | A middlebox that terminates TLS and forwards HTTP to the server |

@@ -8,9 +8,22 @@
 | Build tag | — none of its own. HTTP/3 needs `with_quic` (in `LX_TAGS`): without it the endpoint works over HTTP/2, and `version: 3` is an error at start |
 | State | ✅ Implemented |
 
+## Contents
+
+- [Purpose](#purpose)
+- [Controlled parameters](#controlled-parameters)
+- [Inputs](#inputs)
+- [Outputs](#outputs)
+- [Data flow](#data-flow)
+- [Rules and guarantees](#rules-and-guarantees)
+- [Boundaries](#boundaries)
+- [Tasks of the feature](#tasks-of-the-feature)
+- [Documentation](#documentation)
+- [Maintenance notes](#maintenance-notes)
+
 ## Purpose
 
-A tunnel over MASQUE in its **CONNECT-IP** form
+A tunnel over MASQUE in its CONNECT-IP form
 ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), which carries IP packets
 inside an HTTP connection. The main use is Cloudflare WARP.
 
@@ -21,8 +34,8 @@ carried MASQUE before the upstream endpoint existed, is removed: a config with
 `"type": "masque"` does not load (`unknown outbound type: masque`), and the core
 does not translate the old entry.
 
-⚠️ Not to be confused with the `id`/`ip`/`ib` fields in [AWG](../003-AWG/FEATURE.md) —
-"masquerade" there is a different mechanism.
+The fields `id`/`ip`/`ib` in [AWG](../003-AWG/FEATURE.md) are another mechanism: there
+"masquerade" is a decoy packet before the handshake.
 
 ## Controlled parameters
 
@@ -47,18 +60,16 @@ off by default) — the idle time after which the tunnels of all `masque-client`
 sleep; the node has no period of its own. `lx.masque.path_probe` — `targets` (up to 8 IP addresses, no
 probe without them) and `enabled` (default `true`): the shared list for the path probe.
 
-**With the profile the server name is a neutral popular host, not the endpoint's name.**
-Naming the MASQUE endpoint in the ClientHello is exactly what DPI cuts it off by;
-the endpoint is authenticated by a key pin, not by name, so the name is free to
-differ. Sending no SNI at all works with WARP only together with
+With the profile the server name is a neutral popular host, not the endpoint's name: DPI cuts a MASQUE
+endpoint off by its name in the ClientHello. The endpoint is authenticated by a key pin, not by name, so
+the name is free to differ. Sending no SNI at all works with WARP only together with
 `tls.insecure: true`: the server key is still checked.
 
-⚠️ **UDP fragmentation is allowed by default** — unlike ordinary nodes, where
-an outgoing datagram is marked "don't fragment". A tunnel adds encapsulation
-headers to every packet, and when nested (MASQUE inside another tunnel) the
-outer datagram routinely outgrows the MTU: with fragmentation forbidden it
-would vanish silently instead of being split. An explicit `udp_fragment: false`
-brings the ban back — see [HOTFIXES](../004-HOTFIXES/FEATURE.md), entry 028.
+> 🔀 UDP fragmentation is allowed by default, while ordinary nodes mark an outgoing datagram
+> "do not fragment". A tunnel adds encapsulation headers to every packet, and inside another tunnel the
+> outer datagram outgrows the MTU: with fragmentation forbidden it is dropped silently
+> ([SPEC 028](../../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md)). An explicit `udp_fragment: false`
+> brings the ban back.
 
 ## Inputs
 
@@ -128,7 +139,7 @@ application traffic → internal IP stack → IP packets → into the tunnel
   will not bring the tunnel up in such a setup.
 - **The WARP endpoint is authenticated by comparing the key, not by the
   certificate chain** — the profile turns `public_key` into a pin of the upstream TLS block.
-- **The behaviour of the `cloudflare` profile is defined by the real service** —
+- **The behaviour of the `cloudflare` profile is defined by the WARP service** —
   a synthetic stand does not reproduce it.
 - **A server per RFC 9484 is the endpoint without a profile.** The behaviour is entirely
   upstream's; the fork's feature adds only sleep and operation behind a relay.
@@ -168,21 +179,21 @@ application traffic → internal IP stack → IP packets → into the tunnel
 
 | Task | Role | Status |
 |------|------|--------|
-| [021 — MASQUE_CONNECT_IP_OUTBOUND](../../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) | The whole outbound: profiles, transports, tunnel | C |
-| [062 — MASQUE_CONFIG_SCHEMA](../../TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.md) | Consolidated task (2026-12-08): the masque config schema; records 062 and [131](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) are in its HISTORY.md | C |
-| [062 — MASQUE_CONFIG_SCHEMA_MIGRATION](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) | The config brought to the common standard: `vhttp` instead of `network` (the `network` alias was removed in lx.18), the standard TLS block instead of flat keys — those are still on aliases with a warning | C |
+| [021 — MASQUE_CONNECT_IP_OUTBOUND](../../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) | The whole outbound: profiles, transports, tunnel | D |
+| [062 — MASQUE_CONFIG_SCHEMA](../../TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.md) | Consolidated task (2026-12-08): the masque config schema; `vhttp` instead of `network`, the standard TLS block instead of flat keys (those are still accepted with a warning); the records [062](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) and [131](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) are in its HISTORY.md | C |
 | [074 — MASQUE_VHTTP_AUTO](../../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.md) | `vhttp: auto` — the default: a deaf h3 through an xhttp hop → fall back to h2 within seconds (a detached fallback on a 3 s timer, the winning mode is remembered) | D |
-| [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | `lx.masque.idle_timeout` — the idle time after which the tunnels of all `masque-client` endpoints go to sleep | D |
-| [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) | The 1.15 line: the upstream endpoint `masque-client`; WARP is set with the short form `profile: cloudflare` + `private_key`, `public_key`, which expands into upstream keys before the start, or with those keys in full; the fork's own `masque` outbound is removed, the sleep is moved to the endpoint. Live WARP h3/h2 and the h2 fallback are verified on a router; not merged into `lx` | I |
-| [108 — MASQUE_UNBOUNDED_WAITS](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.md) | Four unbounded waits: a remembered h2 in `auto` did not return to h3, closing an h2 tunnel waited for a stuck write, the reply to CONNECT-IP over h3 was awaited without a context, and the CONNECT-IP exchange (h3 and h2) had no bound of its own — now 15 s | D |
-| [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) | Research: the upstream 1.15 MASQUE against ours — compatibility with WARP, a comparison along axes, a register of defects, migration options | C |
 | [091 — CONFIG_VALIDATION_TUIC_MASQUE](../../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) (§2) | `profile: standard` without `uri` — one error text for any `vhttp`, with the form of the CONNECT-IP URI; the `uri` check goes before `vhttp` | C |
-| [120 — PATH_MTU_ALIGN](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) | Issue #37: a QUIC proxy over masque gets `initial_packet_size` fitted to the tunnel MTU (WARP loses inner IPv6 fragments); the outer QUIC of masque starts with `mtu + 51` instead of 1242; ICMP Too Big with the actual budget | I |
+| [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | `lx.masque.idle_timeout` — the idle time after which the tunnels of all `masque-client` endpoints go to sleep | D |
+| [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) | Research: the upstream 1.15 MASQUE against ours — compatibility with WARP, a comparison along axes, a register of defects, migration options | C |
+| [108 — MASQUE_UNBOUNDED_WAITS](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.md) | Four unbounded waits: a remembered h2 in `auto` did not return to h3, closing an h2 tunnel waited for a stuck write, the reply to CONNECT-IP over h3 was awaited without a context, and the CONNECT-IP exchange (h3 and h2) had no bound of its own — now 15 s | D |
+| [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) | The 1.15 line: the upstream endpoint `masque-client`; WARP is set with the short form `profile: cloudflare` + `private_key`, `public_key`, which expands into upstream keys before the start, or with those keys in full; the fork's own `masque` outbound is removed, the sleep is moved to the endpoint. Live WARP h3/h2 and the h2 fallback are verified on a router; not merged into `lx` | I |
+| [120 — PATH_MTU_ALIGN](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) | Issue #37: a QUIC proxy over masque gets `initial_packet_size` fitted to the tunnel MTU (WARP loses inner IPv6 fragments); the outer QUIC of masque starts with `mtu + 51` instead of 1242; ICMP Too Big with the actual budget | D |
 | [121 — MASQUE_AUTO_MEMORY_TTL](../../TASKS/121-MASQUE_AUTO_MEMORY_TTL/SPEC.md) | The h2 memory in `auto` — a window on a ladder 1 s → 10 min instead of "forever": one quick h3 failure (`PROTOCOL_VIOLATION` from WARP) no longer parks the node on TCP | D |
 | [137 — MASQUE_DRAINH3_LEAK](../../TASKS/137-MASQUE_DRAINH3_LEAK/SPEC.md) | Issue #52: in `auto`, draining an already consumed h3 result hung a goroutine forever; it held the old Outbound and through its context the whole closed Box — a dead Box on every lxd apply, a heap at `GOMEMLIMIT`, a GC spiral on the router | D |
 | [146 — MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE](../../TASKS/146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) | Dumps of 2026-11-01 (#61, #50): `Box.Close` stood behind `Outbound.Close` on `runMu`, which was held by an h3 dial through a detour — quic-go waited for the listener on a conn without a working `SetReadDeadline` (vless XUDP over ws). A deadline wrapper on the detour conn; `Close` cancels the connect and does not take `runMu` | D |
 | [150 — QUIC_DETOUR_OVERSIZE_DATAGRAM](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) | Report by zomg 2026-11-01: h3 through any stream `detour` died 1–5 s after the handshake — WARP sends PMTUD probes of 1453–1462 bytes above the 1452 that quic-go announces, the kernel socket truncates them, while vless/XUDP return `io.ErrShortBuffer`, which is fatal for quic-go. `common/lxdatagram.TruncateReads` gives the detour conn the semantics of the kernel; the same seam for upstream hysteria2/tuic | D |
 | [152 — TUNNEL_SESSION_INTERNAL_UNDERLAY](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) | Analysis of 2026-11-03: `masque` behind a selector without `interrupt_exist_connections` stayed on the old node after the selection changed — the session underlay was dialed in the context of the first user connection and was considered external. `dialer.NewSessionDialerLx` on the underlay dialer (like upstream `ContextForMultiplexSession` for mux); the same seam for trusttunnel and, through `lxdatagram.Dialer`, for hysteria2/tuic | D |
+| [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | An AmneziaWG endpoint with masquerade through a sniffing relay; for `masque` it is the neighbouring case of the same decoy byte | C |
 | [196 — MASQUE_H3_MTU_LIMIT](../../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md) | The 1.15 line, issue #100: while the tunnel of `masque-client` is over HTTP/3 its MTU is at most 1408 (a QUIC datagram carries no more), with a WARN line; over HTTP/2 the configured `mtu`. Nodes above the endpoint are aligned to the same limit | I |
 | [197 — MASQUE_PATH_PROBE](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.md) | The 1.15 line, issue #101: a probe of the path after the tunnel comes up over HTTP/3 — a small ping and a full-size one to the targets of `lx.masque.path_probe`; a tight path moves the tunnel to HTTP/2 | I |
 | [199 — MASQUE_RESTART_VERSION_MARKS](../../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) | The 1.15 line, hotfix: a network change clears the remembered HTTP/3 failure before the reconnect starts, so `masque-client` tries HTTP/3 first in the new network | I |
@@ -197,15 +208,17 @@ did not work inside another tunnel, see [HOTFIXES](../004-HOTFIXES/FEATURE.md).
 
 ## Documentation
 
-Key reference — [protocols-transports §3](../../../docs-lx/protocols-transports.md#3-masque-connect-ip--warp), the short form for WARP — [lx-config §4](../../../docs-lx/lx-config.md#4-masque--cloudflare-warp), how it works — [masque-explained](../../../docs-lx/masque-explained.md).
+- [masque-explained](../../../docs-lx/masque-explained.md) — how it works, examples, typical failures.
+- [protocols-transports §3](../../../docs-lx/protocols-transports.md#3-masque-connect-ip--warp) — the field reference and error texts.
+- [lx-config §4](../../../docs-lx/lx-config.md#4-masque--cloudflare-warp) — the short form for WARP.
+- [lx-block, `lx.masque`](../../../docs-lx/lx-block.md#lxmasque--sleep-of-masque-client-endpoints) — the shared idle time and the list for the path probe.
 
 ## Maintenance notes
 
-- **Verify on a real WARP.** The profile is tied to the behavior of a specific
+- **Verify on a live WARP.** The profile is tied to the behavior of a specific
   service, not to the text of the RFC.
-- **Cancellation of operations is not a detail.** Ignoring cancellation at the stage of setting up
-  the connection caused a hang forever; this was the most expensive finding
-  of the audit ([AUDITS](../010-AUDITS/FEATURE.md)).
+- **A connection setup must obey cancellation.** Ignoring it caused a hang forever — one of the two
+  heaviest findings of the audit ([AUDITS](../010-AUDITS/FEATURE.md)).
 - **Upstream 1.15 carries its own MASQUE on the same package paths.** The types in the config
   are different, and WARP needs keys of its own there, which `profile: cloudflare` fills in; the analysis is
   [107](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md), the work on its transport is
@@ -227,4 +240,4 @@ Key reference — [protocols-transports §3](../../../docs-lx/protocols-transpor
   and the tunnel died seconds after coming up
   ([150](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md)). Any new
   path that hands quic-go a conn from the node's dialer must go through
-  `lxdatagram.TruncateReads` next to the deadline check of SPEC 146.
+  `lxdatagram.TruncateReads` next to the deadline check of [SPEC 146](../../TASKS/146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md).

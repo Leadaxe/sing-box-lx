@@ -12,6 +12,18 @@
 | Build tag | none: new lx files in `common/srs` and `experimental/libbox`, upstream files do not change |
 | Source | L×Box: a button to view a set in the rule editor; request of 2026-12-03 |
 
+## Contents
+
+- [1. Purpose](#1-purpose)
+- [2. The call](#2-the-call)
+- [3. Output](#3-output)
+- [4. The verdict](#4-the-verdict)
+- [5. Memory](#5-memory)
+- [6. Where the code is](#6-where-the-code-is)
+- [7. Criteria](#7-criteria)
+- [8. Known limitation](#8-known-limitation)
+- [9. What is not included](#9-what-is-not-included)
+
 ## 1. Purpose
 
 L×Box shows the contents of a rule set (`.srs` or source `.json`) in a window: a summary on top, below it JSON with trimmed lists. The core parses the set; the app receives ready JSON of a few kilobytes.
@@ -82,7 +94,7 @@ func InspectRuleSet(path string, listLimit int32) (*StringBox, error)
 
 ## 4. The verdict
 
-The rules of a set are joined by "or". The question of the verdict is whether any rule contains an "and".
+The verdict shows whether any rule of the set contains an "and"; the rules themselves are joined by "or".
 
 The conditions of a rule are divided into groups the same way as in matching (`route/rule/rule_abstract.go`, `evaluateGroups`): within a group one match is enough, between groups all are needed.
 
@@ -104,7 +116,7 @@ The conditions of a rule are divided into groups the same way as in matching (`r
 
 `rule` is the number of the top-level rule from zero. `reason`: `groups` (the rule has several groups, they are listed in `groups`), `invert`, `logical_and`, `nested` (a compound rule inside a logical `or`). With several reasons the first in this order is named.
 
-An edge the verdict does not account for: when a set is applied with `rule_set_ip_cidr_match_source`, `ip_cidr` is matched against the source address and moves to the `source_address` group. The verdict is computed for ordinary application.
+The verdict is computed for ordinary application and does not cover one case: when a set is applied with `rule_set_ip_cidr_match_source`, `ip_cidr` is matched against the source address and moves to the `source_address` group.
 
 ## 5. Memory
 

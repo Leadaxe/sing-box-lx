@@ -13,7 +13,7 @@
 | `lxd/execcopy.go` | `with_lxd` | развязка имён: `execCopyBase = "sing-box-lxd"`, `execCopyName` = база + суффикс exe платформы, `installMarkerName = execCopyBase + ".install.json"`; на darwin значения прежние |
 | `lxd/execcopy_test.go` | `with_lxd` | golden-тест JSON сайдкара macOS |
 | `lxd/execsafe.go` | `with_lxd` | `selfCheckEnv` обобщается: `privileged`, `serviceContext`, `serviceLabel`, `check func(path) error` вместо `euid`/`ppid`/`xpcService`; `evaluateSelfCheck` возвращает и строку `INFO` для пройденной проверки в контексте службы; `ServiceVerdict`, тяжесть, коды — без изменений |
-| `lxd/execsafe_unix.go` | `with_lxd && unix` | `lstatOwner` как есть; сборка `selfCheckEnv` из euid, ppid, `XPC_SERVICE_NAME` (семантика SPEC 100 §2.8 не меняется) |
+| `lxd/execsafe_unix.go` | `with_lxd && unix` | `lstatOwner` как есть; сборка `selfCheckEnv` из euid, ppid, `XPC_SERVICE_NAME` (семантика [SPEC 100 §2.8](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md) не меняется) |
 | `lxd/execsafe_windows.go` | `with_lxd && windows` | чтение владельца и DACL с дескриптора без следования ссылкам, перевод в вход предиката; цепочка от корня тома; проверка тома (`GetDriveType`, `GetVolumeInformation`); включение привилегий токена; `selfCheckEnv` из `IsElevated()` и `svc.IsWindowsService()` |
 | `lxd/execsafe_other.go` | `with_lxd && !unix && !windows` | заглушка как сейчас |
 | `lxd/privilege_unix.go`, `lxd/privilege_windows.go`, `lxd/privilege_other.go` | `with_lxd` + платформа | `ServiceActionPrivileged() bool` и текст подсказки (`sudo` / `run as administrator`) |
@@ -30,7 +30,7 @@
 | `cmd/sing-box/cmd_lxd_lx.go` | `with_lxd` | флаги `--invite-out`, `--invite-name` (у `lxd`) и `--invite-out` (у `client add`); `ServiceActionPrivileged` вместо `os.Getuid()`; `PrepareServiceHome` до `prepareServiceConfig`; `log_file` по `ServiceDefaultLogFile`; строка рестарта и подсказка минта по платформе; код 1 при провале минта с `--invite-out`; ветка SCM в `lxdMain` (`RunService`); ошибка доступа к `daemon.json` в `clientStateDir`; `install-user` на Windows — ошибка |
 | `cmd/sing-box/cmd_lxd_lx_test.go` | `with_lxd` | флаги приглашения, выбор имени, решения печати |
 | `cmd/sing-box/dllsearch_windows_lx.go` | `with_lxd && windows` | `init()`: `SetDefaultDllDirectories` с предварительным `Find()` процедуры |
-| `cmd/sing-box/cronetpin_windows_lx.go` | `with_lxd && windows && with_purego && with_naive_outbound` | §4.2 п. 2: закрепление отказа `cronet.LoadLibrary` при отсутствии `libcronet.dll` рядом с exe |
+| `cmd/sing-box/cronetpin_windows_lx.go` | `with_lxd && windows && with_purego && with_naive_outbound` | §4.2 п. 2: запоминание отказа `cronet.LoadLibrary` при отсутствии `libcronet.dll` рядом с exe |
 | `.github/workflows/lx-ci.yml` | | шаг `GOOS=windows go vet` в lint; джоба `test-windows` на `windows-latest` (§4.2 п. 9) |
 | `docs-lx/lxd-daemon.md`, `docs-lx/lxd-daemon.ru.md`, `SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md`, `docs-lx/lx-changelog.md` (секция `v1.14.2-lx.2`) | | документация (TASKS п. 9) |
 
@@ -39,7 +39,7 @@ v0.47.0`, их использует `experimental/boxdd`); новых завис
 включаются через `x/sys/windows` (`LookupPrivilegeValue`, `AdjustTokenPrivileges`), без
 `go-winio`.
 
-## Ключевые решения
+## Решения по реализации
 
 - **Отдельный сайдкар для Windows.** Общая структура с `omitempty` на новых полях оставила
   бы macOS-JSON прежним, но Windows-сайдкар нёс бы пустые `sha256`, `plist_path`, `label`,
@@ -48,10 +48,10 @@ v0.47.0`, их использует `experimental/boxdd`); новых завис
   не трогаются, решения по набору тестируются на Linux. Цена — две параллельные ветки
   решений uninstall; общие у них `sha256File`, запись temp+rename и тексты строк.
 - **Предикат ACL на строках.** SID как строки, маски — свои константы. Тест идёт на
-  Linux без Windows, как у предиката SPEC 100. Чтение ACL и перевод в эти типы — в
+  Linux без Windows, как у предиката [SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md). Чтение ACL и перевод в эти типы — в
   `execsafe_windows.go`, покрыт Windows-тестом.
 - **`windowsServiceEnv`** повторяет `serviceEnv` darwin: SCM и чтение ACL — интерфейсы,
-  файловые операции — настоящие во временном каталоге. Табличный тест переходов идёт на
+  файловые операции идут на диске во временном каталоге. Табличный тест переходов идёт на
   `windows-latest` без реальной службы.
 - **status открывает SCM сам** (`OpenSCManager(SC_MANAGER_CONNECT)`,
   `OpenService(QUERY_CONFIG|QUERY_STATUS|READ_CONTROL)`) и оборачивает дескриптор в

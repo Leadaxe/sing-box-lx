@@ -2,7 +2,7 @@
 
 > 🌐 Русская версия: **[TASKS.ru.md](TASKS.ru.md)**.
 
-> ⛔️ **HISTORICAL DOCUMENT.** The guard was **removed from the core on 2026-07-18** (see
+> ⚠️ **HISTORICAL DOCUMENT.** The guard was **removed from the core on 2026-07-18** (see
 > [SPEC.md](SPEC.md)). The checklist below refers to an implementation that no longer exists.
 
 ## Iteration 1 — lazy dialer guard (lx.8) — ROLLED BACK

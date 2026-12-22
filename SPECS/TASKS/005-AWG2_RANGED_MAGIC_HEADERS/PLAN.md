@@ -27,7 +27,7 @@ The `option.MagicHeader` type is a `string` with canonicalization at parse time:
 
 ## 3. Upstream touch zone (for the rebase)
 
-**Nothing new.** Both changed Go files are lx-own (created in 003), upstream files are not touched, `// lx:` zones do not grow. The vendored `submodules/wireguard-go` does not change.
+**Nothing new.** Both changed Go files are lx-own (created in [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md)), upstream files are not touched, `// lx:` zones do not grow. The vendored `submodules/wireguard-go` does not change.
 
 ## 4. Order of work
 
@@ -35,7 +35,7 @@ The `option.MagicHeader` type is a `string` with canonicalization at parse time:
 2. `transport/wireguard`: emit the spec string + tests (under `with_awg`).
 3. Fixture `awg2_ranged.json`; `go build` (with and without tags), `go vet`, `go test`, `sing-box check` of both AWG fixtures.
 4. Docs + roadmap.
-5. Live/handshake acceptance (config with real keys — only in temporary files, as in 003).
+5. Live/handshake acceptance (config with real keys — only in temporary files, as in [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md)).
 6. REPORT, status C, tag `v1.13.13-lx.6`.
 
 ## 5. Risks

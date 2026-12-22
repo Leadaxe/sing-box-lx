@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | R (sync) — постоянная задача: все мержи `upstream/stable` в `lx`. Каждый мерж — запись в [HISTORY.md](HISTORY.md) |
-| Статус | O — живая; закрывается только вместе с форком |
+| Статус | O (open) — живая; закрывается только вместе с форком |
 | База | `upstream/stable` = `b66874723` (v1.14.10, 2026-12-19), мерж `f5bd99fde`, дрейф 0 на момент мержа |
 | Связано | [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.ru.md) (watchlist DROP / REWORK / HOLD / CONSTRAINT), [раннбук](../../../docs-lx/lx-release-runbook.ru.md) (ритуал), [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.ru.md) (реестр хотфиксов), [155](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md) (переход на линию 1.15 — отдельно) |
 
@@ -16,7 +16,7 @@
 ## 1. Как вести
 
 - **Мерж — запись в HISTORY.md, сверху.** Заголовок `## YYYY-MM-DD — v<X.Y.Z> + N`, перед ним якорь `<a id="sync-YYYY-MM-DD"></a>` (дата коммита мержа). Строка в оглавлении HISTORY.md — тоже сверху. Разделы записи — по образцу последних синков: что принёс апстрим (таблица коммитов), сабмодули, конфликты ядра, автослияние, принятые изменения поведения, зависимости, хотфиксы FEATURE 004, проверки, прогон по раннбуку §1.4, что осталось.
-- **SPEC.md переписывается под новое состояние** тем же коммитом: база (§2), последний синк и его хвост (§3), действующие изменения поведения (§4), хотфиксы (§5), зона конфликтов (§6). Что перестало быть текущим, остаётся только в истории.
+- **SPEC.md переписывается под новое состояние** тем же коммитом: база (§2), последний синк и его хвост (§3), действующие изменения поведения (§4), хотфиксы (§5), зона конфликтов (§6). Устаревшее остаётся только в истории.
 - **Ограничения, которые переживают синки** (исходы DROP / REWORK / HOLD / CONSTRAINT), ведутся в watchlist [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.ru.md); запись синка ссылается на строку watchlist, а не копирует её.
 - **Отдельная задача** нужна только переходу на новую минорную линию апстрима (как [155](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md)) или работе, которую синк вызвал, но которая живёт дольше него (хотфикс, переделка фичи). Изменение старого поведения из-за синка правится в задаче-владельце этого поведения.
 - Ссылки снаружи (changelog, заметки к релизам, issue) ведут на запись: `https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-YYYY-MM-DD`.
@@ -44,7 +44,7 @@
 
 v1.14.10 (19 коммитов, мерж `f5bd99fde`, 2026-12-19) — запись [2026-12-19](HISTORY.md#sync-2026-12-19). Сборка под `LX_TAGS`, тесты затронутых пакетов и форка `sing-tun`, lx-ci; dry run релизной матрицы и прогон на устройстве по раннбуку §1.4 не делались.
 
-Предыдущий: v1.14.9 + 34 (мерж `3adaf962a`, 2026-12-13) — запись [2026-12-13](HISTORY.md#sync-2026-12-13); вышел в `v1.14.9-lx.56`, хотфиксы 178, 179, 085 и части 1–2 184 сняты после выпуска.
+Предыдущий: v1.14.9 + 34 (мерж `3adaf962a`, 2026-12-13) — запись [2026-12-13](HISTORY.md#sync-2026-12-13); вышел в `v1.14.9-lx.56`, хотфиксы [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.ru.md), [179](../179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.ru.md), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.ru.md) и части 1–2 [184](../184-CORE_RESTART_RETAINS_INSTANCE/SPEC.ru.md) сняты после выпуска.
 
 Осталось:
 
@@ -53,7 +53,7 @@ v1.14.10 (19 коммитов, мерж `f5bd99fde`, 2026-12-19) — запис�
 
 ## 4. Действующие изменения поведения от апстрима
 
-Что апстрим поменял и мы приняли без своей правки. Подробности и проверки — в записях истории.
+Эти изменения апстрима мы приняли без своей правки. Подробности и проверки — в записях истории.
 
 - **TLS-фрагментация** режет и второй ClientHello после HelloRetryRequest (1.14.8; [177 §5](HISTORY.md#sync-177)).
 - **Сниффинг UDP/QUIC** ждёт не больше 16 буферов и один общий срок (1.14.8; [177 §5](HISTORY.md#sync-177)).
@@ -78,7 +78,7 @@ v1.14.10 (19 коммитов, мерж `f5bd99fde`, 2026-12-19) — запис�
 
 ## 5. Хотфиксы FEATURE 004 после последнего синка
 
-Сводка итогов по хотфиксам из записей 166 §7, 169 §7, 171 §7, [177 §7](HISTORY.md#sync-177), [2026-12-13](HISTORY.md#sync-2026-12-13) и [2026-12-19](HISTORY.md#sync-2026-12-19). Источник правды и условия снятия — реестр [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.ru.md).
+Сводка итогов по хотфиксам из записей [166 §7](HISTORY.md#sync-166), [169 §7](HISTORY.md#sync-169), [171 §7](HISTORY.md#sync-171), [177 §7](HISTORY.md#sync-177), [2026-12-13](HISTORY.md#sync-2026-12-13) и [2026-12-19](HISTORY.md#sync-2026-12-19). Источник правды и условия снятия — реестр [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.ru.md).
 
 | Хотфикс | Состояние |
 |---|---|
@@ -99,13 +99,13 @@ v1.14.10 (19 коммитов, мерж `f5bd99fde`, 2026-12-19) — запис�
 Файлы, где наша дельта лежит внутри апстримного кода. Аудит автослияния (множество «+/−» строк lx-дельты до и после мержа) — по каждому, который тронет апстрим.
 
 - `go.mod`, `go.sum` — наши `replace` и более новые пины.
-- `common/tlsfragment/conn.go` — шов SPEC 163 в `writeClientHello`.
-- `protocol/group/urltest.go`, `protocol/group/selector.go` — режимы SPEC 168, перенос выбора SPEC 054, `References()`.
-- `dns/transport/conn_pool.go`, `dns/router.go` — швы SPEC 139.
-- `route/network.go` — гейт SPEC 047; `route/route.go` — `lx.sniff_guard`; `route/router.go` — наблюдатель rule-set'ов (SPEC 159).
-- `protocol/tailscale/taildrop.go` — вставки SPEC 149.
+- `common/tlsfragment/conn.go` — шов [SPEC 163](../163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.ru.md) в `writeClientHello`.
+- `protocol/group/urltest.go`, `protocol/group/selector.go` — режимы [SPEC 168](../019-URLTEST/HISTORY.md#task-168), перенос выбора [SPEC 054](../019-URLTEST/HISTORY.md#task-054), `References()`.
+- `dns/transport/conn_pool.go`, `dns/router.go` — швы [SPEC 139](../139-CONNECTION_TEST/SPEC.ru.md).
+- `route/network.go` — гейт [SPEC 047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.ru.md); `route/route.go` — `lx.sniff_guard`; `route/router.go` — наблюдатель rule-set'ов ([SPEC 159](../159-LXD_RESOURCE_REPLACE/SPEC.ru.md)).
+- `protocol/tailscale/taildrop.go` — вставки [SPEC 149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.ru.md).
 - `common/tls/reality_server.go`, `common/tls` клиенты — REALITY и uTLS-швы.
-- `transport/wireguard/endpoint.go` — обработка паузы апстрима (`BindUpdate`, `updateNetworkPause`) поверх SPEC 071, 020, 030 и issue #75.
-- `daemon/instance.go` — std-логгер SPEC 184.
-- Форк `sing-tun`: `stack_system.go` (SPEC 040), `redirect_*` (SPEC 173).
-- Остальные зоны и правила их разрешения — раннбук §3.
+- `transport/wireguard/endpoint.go` — обработка паузы апстрима (`BindUpdate`, `updateNetworkPause`) поверх [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.ru.md), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md), [030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md) и issue #75.
+- `daemon/instance.go` — std-логгер [SPEC 184](../184-CORE_RESTART_RETAINS_INSTANCE/SPEC.ru.md).
+- Форк `sing-tun`: `stack_system.go` ([SPEC 040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md)), `redirect_*` ([SPEC 173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md)).
+- Остальные зоны и правила их разрешения — [раннбук §3](../../../docs-lx/lx-release-runbook.ru.md).

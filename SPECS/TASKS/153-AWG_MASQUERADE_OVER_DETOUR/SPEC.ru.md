@@ -2,26 +2,37 @@
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
-**Фича:** [003-AWG](../../FEATURES/003-AWG/FEATURE.ru.md) (маскировочная пачка перед хендшейком); затронута [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md) (ключ `lx.quic_sniff_decoy` задачи 060 расширен на AWG).
+**Фича:** [003-AWG](../../FEATURES/003-AWG/FEATURE.ru.md) (маскировочная пачка перед хендшейком); затронута [009-MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md) (ключ `lx.quic_sniff_decoy` [задачи 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) расширен на AWG) · [SNIFF_GUARD](../../FEATURES/019-SNIFF_GUARD/FEATURE.ru.md)
 
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug) + F (feature) — AWG-endpoint с маскировкой через `detour` на сниффящий релей не поднимается; новый ключ `lx.awg_masquerade` |
-| Статус | C (closed) — ключ `lx.awg_masquerade` удалён в SPEC 060 (владелец 2026-11-07): любое значение — ошибка загрузки, пачка шлётся на любом пути; фильтр пачки остаётся швом для байта по `outbound_type: wireguard`. Ниже — состояние на закрытие 2026-11-04/05, как хронология. 2026-11-04: хук форка, ключ, фильтр пачки, зонд пути, юниты форка и lx-слоя (`c7f24d3f8`); loopback-стенд 2026-11-05 (Xray `v26.10.31`, `destOverride` с `quic`, без `routeOnly`): все восемь строк матрицы как в §4.3 — контроль `all`+`off` 0/3 с подменой назначения в логе Xray, дефолты 3/3 без пачки, `all`+`detour` 3/3 с байтом, прямой путь 3/3 с байтом и без, чистый WG через релей 3/3 (§6); issue #64 закрыт |
+| Статус | C (complete) — впервые вышло в `v1.14.4-lx.31`; ключ `lx.awg_masquerade` удалён в [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) (владелец 2026-11-07): любое значение — ошибка загрузки, пачка шлётся на любом пути; фильтр пачки остаётся швом для байта по `outbound_type: wireguard`. Ниже — состояние на закрытие 2026-11-04/05, как хронология. 2026-11-04: хук форка, ключ, фильтр пачки, зонд пути, юниты форка и lx-слоя (`c7f24d3f8`); loopback-стенд 2026-11-05 (Xray `v26.10.31`, `destOverride` с `quic`, без `routeOnly`): все восемь строк матрицы как в §4.3 — контроль `all`+`off` 0/3 с подменой назначения в логе Xray, `direct`+`off` (дефолты на ту дату) 3/3 без пачки, `all`+`detour` 3/3 с байтом, прямой путь 3/3 с байтом и без, чистый WG через релей 3/3 (§6); issue #64 закрыт |
 | Ветка | `lx`; форк `submodules/wireguard-go` ветка `lx-awg2-v007` |
 | Build-tag | — (`option`, `common/lxdatagram`, `transport/wireguard` собираются всегда; `with_awg` нужен, чтобы AWG-поля вообще прошли загрузку) |
 | Источник | [Issue #64](https://github.com/Leadaxe/sing-box-lx/issues/64) (владелец, 2026-11-04) по двум независимым полевым отчётам из Telegram LxBox 2026-11-03 |
 | Связано | [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) (§5.2 — тот же случай, тогда оставленный конфигу; байт-обманка), [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) (per-handshake приманка `ip=quic`, `SetDecoyPacketsFunc`), [007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) (AWG через WG-detour), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) (проверка «сокет ядра» на conn как надиалено) |
 
+## Оглавление
+
+- [0. TL;DR](#0-tldr)
+- [1. Полевые отчёты (Telegram LxBox, 2026-11-03)](#1-полевые-отчёты-telegram-lxbox-2026-11-03)
+- [2. Механизм](#2-механизм)
+- [3. Почему через `detour` пачка снимается, а не только прикрывается байтом](#3-почему-через-detour-пачка-снимается-а-не-только-прикрывается-байтом)
+- [4. Реализация](#4-реализация)
+- [5. Конфиг](#5-конфиг)
+- [6. Проверка](#6-проверка)
+- [7. Файлы](#7-файлы)
+
 ## 0. TL;DR
 
-> **Состояние после SPEC 060 (владелец 2026-11-07).** Ключ `lx.awg_masquerade` удалён: любое
-> значение — ошибка загрузки `lx.awg_masquerade is removed: the AmneziaWG masquerade burst is sent
-> on every path`. Маскировочная пачка идёт на любом пути (как дефолт `all` в lx.32), ветки `direct`
-> в фильтре больше нет. Сам фильтр в `transport/wireguard/handshake_burst_lx.go` остаётся швом:
-> байт перед QUIC-образной пачкой идёт по `lx.quic_sniff_decoy` с `wireguard` в `outbound_type`,
-> на каждом рукопожатии, без ретрая (SPEC 060 HISTORY §3.4–3.5, §4). Разделы ниже описывают ключ таким,
-> каким он был в lx.31–lx.32; хронология и стенды сохранены.
+Состояние после [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) (владелец 2026-11-07): ключ `lx.awg_masquerade` удалён, любое
+значение — ошибка загрузки `lx.awg_masquerade is removed: the AmneziaWG masquerade burst is sent
+on every path`. Маскировочная пачка идёт на любом пути (как дефолт `all` в lx.32), ветки `direct`
+в фильтре нет. Сам фильтр в `transport/wireguard/handshake_burst_lx.go` остаётся швом:
+байт перед QUIC-образной пачкой идёт по `lx.quic_sniff_decoy` с `wireguard` в `outbound_type`,
+на каждом рукопожатии, без ретрая ([SPEC 060 HISTORY](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) §3.4–3.5, §4). Дальше ключ описан таким,
+каким он был в lx.31–lx.32.
 
 AmneziaWG-endpoint с маскировкой (`ip=quic` или статичный `i1`) через `detour` на VLESS/Xray
 не поднимается, тот же endpoint напрямую и чистый WireGuard через тот же `detour` работают.
@@ -34,7 +45,7 @@ QUIC-сниффер Xray её разбирает и при `destOverride: ["quic
 1. `lx.awg_masquerade`: `all` (дефолт) / `direct`. В режиме `direct` через `detour`
    маскировочная пачка (per-handshake приманка, `i1`…`i5`, junk `Jc`) не шлётся вовсе; протокольные поля, которые
    сервер проверяет (`S1`–`S4`, `H1`–`H4`, защита заголовка AWG 3.x, паддинг, хвосты), не тронуты.
-2. `lx.quic_sniff_decoy` (SPEC 060) достаёт до AmneziaWG: когда пачка отправляется и начинается с
+2. `lx.quic_sniff_decoy` ([SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md)) достаёт до AmneziaWG: когда пачка отправляется и начинается с
    QUIC-образного пакета, а режим выбирает этот путь, перед ней идёт та же однобайтовая датаграмма.
 
 Они независимы. Дефолты (`all` + `off`) — поведение до задачи: пачка идёт на любом пути
@@ -51,9 +62,9 @@ QUIC-сниффер Xray её разбирает и при `destOverride: ["quic
 - Тестер B: свой платный VLESS, WARP AWG с обфускацией как endpoint: «AWG с обфускацией через
   цепочку тоже не работает», напрямую — «везде».
 
-Матрица июньского issue #2 (AWG с `detour` на WG/AWG вешал ядро): тогда **AWG → VLESS работал**.
+Матрица июньского issue #2 (AWG с `detour` на WG/AWG вешал ядро): тогда AWG → VLESS работал.
 Профили WARP AWG несли только junk (`Jc/Jmin/Jmax`), без `i1`; случайный junk как QUIC не
-разбирается. Приманка `ip=quic` появилась позже (SPEC 009, per-handshake генерация в lx.13), и
+разбирается. Приманка `ip=quic` появилась позже ([SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md), per-handshake генерация в lx.13), и
 генераторы WARP теперь выдают `i1`. Это сходится с «в июне работало, сейчас мертво на любой версии
 клиента»: триггер — содержимое первой датаграммы, а не регресс клиента.
 
@@ -62,7 +73,7 @@ QUIC-сниффер Xray её разбирает и при `destOverride: ["quic
 Порядок пачки хендшейка в форке, `submodules/wireguard-go/device/send.go`,
 `SendHandshakeInitiation`:
 
-1. per-handshake приманки из `SetDecoyPacketsFunc` (`ip=quic|dns|stun|sip`, SPEC 009);
+1. per-handshake приманки из `SetDecoyPacketsFunc` (`ip=quic|dns|stun|sip`, [SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md));
 2. статичные `i1`…`i5` (CPS-блобы);
 3. `Jc` случайных junk-датаграмм;
 4. сама инициация (`[S1 padding][initiation][trailer]`).
@@ -78,7 +89,7 @@ Xray сниффит первый payload UDP-сессии (`app/dispatcher`), п
 (`routeOnly: true` или нет `quic` в `destOverride`). Порт не важен: QUIC-сниффер работает на любом
 UDP-порту, поэтому собственный сервер тестера A на не-443 падает так же.
 
-Разбор на loopback-стенде и лог Xray с подменённым назначением — SPEC 060 HISTORY §5.2.
+Разбор на loopback-стенде и лог Xray с подменённым назначением — [SPEC 060 HISTORY](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) §5.2.
 
 ## 3. Почему через `detour` пачка снимается, а не только прикрывается байтом
 
@@ -96,10 +107,10 @@ Hysteria…), а не внутреннюю пачку, так что там он
 `header_protection_key` AWG 3.x, `content_padding_addition`, `random_trailers`, тайминги.
 Снимается только то, что сервер игнорирует: приманки, `i`-пакеты, junk.
 
-Байт перед пачкой сохраняет место: `awg_masquerade=all` через `detour` (пользователь хочет пачку
-внутри туннеля по своим причинам) и прямой путь за домашним роутером со сниффером — ровно случай
-`direct`/`all` SPEC 060 для MASQUE. Умный DPI классифицирует по самому Initial и на лишнюю
-датаграмму не реагирует; тупой сниффер спотыкается. Свидетельств, что лишний байт сам по себе
+Байт перед пачкой нужен в двух случаях: `awg_masquerade=all` через `detour` (пользователь хочет пачку
+внутри туннеля по своим причинам) и прямой путь за домашним роутером со сниффером — случай
+`direct`/`all` [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) для MASQUE. DPI, который классифицирует по самому Initial, на лишнюю
+датаграмму не реагирует; сниффер, который смотрит только первую, до Initial не доходит. Свидетельств, что лишний байт сам по себе
 сигнатура, нет, поэтому ручка предлагается, не навязывается.
 
 ## 4. Реализация
@@ -132,7 +143,7 @@ Hysteria…), а не внутреннюю пачку, так что там он
 - `endpoint.go` `Start` (`// lx: SPEC 153`): `pathIsKernel` = всегда `true` для `StdNetBind`
   (UDP-listener без `detour`), `clientBind.PathIsKernel` для `ClientBind`; фильтр ставится,
   когда у endpoint'а есть AWG-поля. Решение по пути — то же, что у `SniffDecoyApplies` для
-  QUIC-дайлов (SPEC 060 HISTORY §3.1): сокет ядра на conn как надиалено, до обёрток.
+  QUIC-дайлов ([SPEC 060 HISTORY](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) §3.1): сокет ядра на conn как надиалено, до обёрток.
 - Прямой путь — свойство conn, а не конфига: `detour` на `direct` и `detour` на группу
   (selector, urltest, любой вложенности), в которой сейчас выбран `direct`, дают сокет ядра и
   считаются прямым путём; та же группа на прокси — detour, со следующего дайла. Оба пути бинда
@@ -164,7 +175,7 @@ Hysteria…), а не внутреннюю пачку, так что там он
 
 ## 5. Конфиг
 
-Ключ в корневом блоке `lx` (SPEC 098), рядом с `quic_sniff_decoy`, глобальный для всех AWG-endpoint'ов:
+Ключ в корневом блоке `lx` ([SPEC 098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md)), рядом с `quic_sniff_decoy`, глобальный для всех AWG-endpoint'ов:
 
 | Значение | Пачка отправляется |
 |---|---|
@@ -185,7 +196,7 @@ Hysteria…), а не внутреннюю пачку, так что там он
 
 Сделано 2026-11-04: юниты форка и lx-слоя (§4), `go vet`, сборка под `LX_TAGS` и без `with_awg`.
 
-Loopback-стенд 2026-11-05 на Mac владельца — стенд SPEC 060 HISTORY §5.2 (генератор, ключи, Xray-релей `v26.10.31` с `destOverride` `http`/`tls`/`quic`, `routeOnly: false`, `finalRules` allow 127/8), сборка рабочего дерева `c7f24d3f8`: sing-box WireGuard-сервер на `127.0.0.1:51153`, клиентский endpoint `jc 4/40/70`, `ip: quic`, `id: nonexistent.invalid`, `ib: chrome`, через vless-релей (XUDP, в одной строке — без упаковки) или напрямую; три HTTP-запроса через туннель к мишени в LAN. Счётчики из trace-лога клиента и лога Xray (`failed to open connection to udp:nonexistent.invalid:51153` = подмена назначения).
+Loopback-стенд 2026-11-05 на Mac владельца — стенд [SPEC 060 HISTORY](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) §5.2 (генератор, ключи, Xray-релей `v26.10.31` с `destOverride` `http`/`tls`/`quic`, `routeOnly: false`, `finalRules` allow 127/8), сборка рабочего дерева `c7f24d3f8`: sing-box WireGuard-сервер на `127.0.0.1:51153`, клиентский endpoint `jc 4/40/70`, `ip: quic`, `id: nonexistent.invalid`, `ib: chrome`, через vless-релей (XUDP, в одной строке — без упаковки) или напрямую; три HTTP-запроса через туннель к мишени в LAN. Счётчики из trace-лога клиента и лога Xray (`failed to open connection to udp:nonexistent.invalid:51153` = подмена назначения).
 
 | Путь | `awg_masquerade` | `quic_sniff_decoy` | Результат | Пачка снята | Байт | Подмена в Xray |
 |---|---|---|---|---|---|---|
@@ -228,5 +239,5 @@ Loopback-стенд 2026-11-05 на Mac владельца — стенд SPEC 0
 - `transport/wireguard/endpoint.go` — `pathIsKernel`, установка фильтра (`// lx: SPEC 153`)
 - `docs-lx/lx-config.md`, `docs-lx/lx-config.ru.md` — §13 `lx.awg_masquerade`, дополнение
   `lx.quic_sniff_decoy`
-- `SPECS/TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md`, `SPEC.ru.md` — §5.2 ссылается сюда
+- [HISTORY.md](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) и [SPEC.ru.md](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) задачи 060 — §5.2 ссылается сюда
 - `SPECS/FEATURES/003-AWG/FEATURE.md` — раздел «Маскировочная пачка и `detour`», строка задачи

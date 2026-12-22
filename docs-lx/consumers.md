@@ -1,10 +1,23 @@
 # Who uses sing-box-lx
 
-[Русская версия](consumers.ru.md)
+> 🌐 Русская версия: **[consumers.ru.md](consumers.ru.md)**.
 
 Projects that ship, embed or build on [sing-box-lx](https://github.com/Leadaxe/sing-box-lx), a client core based on sing-box with XHTTP, AmneziaWG, MASQUE / Cloudflare WARP, VLESS encryption, TrustTunnel, the `lxd` daemon and observability.
 
 Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-114-to-115).
+
+## Contents
+
+- [First-party consumers](#first-party-consumers)
+- [Projects built on sing-box-lx](#projects-built-on-sing-box-lx)
+  - [Clients and apps](#clients-and-apps)
+  - [Router scripts](#router-scripts)
+  - [Tools and compatible implementations](#tools-and-compatible-implementations)
+- [Moving a client from 1.14 to 1.15](#moving-a-client-from-114-to-115)
+  - [The config does not load](#the-config-does-not-load)
+  - [The config loads and works differently](#the-config-loads-and-works-differently)
+  - [The API and the AAR](#the-api-and-the-aar)
+  - [Building the core](#building-the-core)
 
 ## First-party consumers
 
@@ -12,13 +25,13 @@ Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-11
 |---|---|---|
 | [singbox-launcher](https://github.com/Leadaxe/singbox-launcher) | desktop | the `sing-box` binary (bundled as `bin/sing-box`), optionally the `lxd` daemon |
 | [LxBox](https://github.com/Leadaxe/LxBox) | Android | `libbox.aar` and the `CommandClient` extensions |
-| OpenWrt routers | mips / musl builds | the binary as `lxd` with the installer scripts |
+| [OpenWrt installer scripts](../scripts-lx/openwrt/README.md) | routers | the static `linux-*` binary, run as `lxd` |
 
 ## Projects built on sing-box-lx
 
 Independent projects that ship, embed or build on this core. They are not maintained here; the list reflects their public repositories as of 2026-12-20.
 
-**Clients and apps**
+### Clients and apps
 
 | Project | What it is | How it uses sing-box-lx |
 |---|---|---|
@@ -51,7 +64,7 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [KVT](https://github.com/kostiashkaaa/KVT-client) | Windows client with split routing | bundles a pinned sing-box-lx release as a separate binary for AmneziaWG servers |
 | [meshbox](https://github.com/Petrenko-Daniil/meshbox) | client and server engine of MeshVPN, pre-alpha | embeds pinned sing-box-lx sources with its own patch series on top |
 
-**Router scripts**
+### Router scripts
 
 | Project | What it is | How it uses sing-box-lx |
 |---|---|---|
@@ -68,7 +81,7 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [Observatory / truba-proxy](https://github.com/wvoviiivovw/observatory) | network monitor and proxy orchestrator for OpenWrt | offers sing-box-lx (full and UPX builds) as one of its engines |
 | [KVN Link](https://github.com/denash-git/KVNLink) | web panel for Keenetic routers with Entware | installs, configures and updates sing-box-lx as its core |
 
-**Tools and compatible implementations**
+### Tools and compatible implementations
 
 | Project | What it is | Relation to sing-box-lx |
 |---|---|---|

@@ -7,42 +7,48 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — commands declared in advance by the admin, which a client runs by name |
-| Status | D (done) — 2026-10-12: code and tests ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); design approved 2026-10-11, question round closed 2026-10-12 (uniform gate, outcome next to the log); live check on the router — together with 127/129 before the tag; 2026-10-13: a live `update` lx.17 → lx.18 on RouteRich rolled back — the child inherited the TUN fd, `FD_CLOEXEC` added before spawning (§2.3), live check — on the next update after a manual transition; closed by the owner 2026-11-14 |
+| Status | D (done) — released in `v1.14.3-lx.16`; 2026-10-12: code and tests ([IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md)); design approved 2026-10-11, question round closed 2026-10-12 (uniform gate, outcome next to the log); live check on the router — together with [127](../127-LXD_INFO_PLATFORM/SPEC.md)/[129](../129-LXD_UPDATE/SPEC.md) before the tag; 2026-10-13: a live `update` lx.17 → lx.18 on RouteRich rolled back — the child inherited the TUN fd, `FD_CLOEXEC` added before spawning (§2.3), live check — on the next update after a manual transition; closed by the owner 2026-11-14 |
 | Branch | `lx` |
 | Build tag | `with_lxd` (lx files `lxd/commands*.go`, `lxd/admin.go`, `lxd/daemonconfig.go`) |
-| Source | The launcher, SPEC 161 (Service window): maintaining the machine — updating the core, restarting — requires SSH; a button is wanted. Discussion with the owner 2026-10-11 |
+| Source | The launcher's SPEC 161 (Service window): maintaining the machine — updating the core, restarting — requires SSH; a button is needed. Discussion with the owner 2026-10-11 |
 | Related | [127](../127-LXD_INFO_PLATFORM/SPEC.md) (`platform`, `init_system`, `service` — the commands' environment), [129](../129-LXD_UPDATE/SPEC.md) (`sing-box lxd update` — the standard `update` command), [057](../057-LXD_MTLS_SERVICE/SPEC.md) (the operator-route gate), [066](../066-LXD_CLIENT_IDENTITY/SPEC.md) (client names for the audit), [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) (the "client does not execute code" boundary) |
 
 At install time the admin lists named commands in `daemon.json` — `"commands":
 {"update": "/usr/bin/sing-box lxd update"}`. The client (the launcher) sees the list with the
-command text and its last result, and runs a command **by name** — it cannot pass anything of
+command text and its last result, and runs a command by name; it cannot pass any data of
 its own. The command runs as the daemon's user (root) in a separate detached process; the
-output and exit code are saved in the state dir and survive a daemon restart. No key — no
-knob. The model is `sudoers` with `Cmnd_Alias … NOPASSWD`: whoever has root on the host lists
+output and exit code are saved in the state dir and survive a daemon restart. Without the `commands` key there are no
+routes. The model is taken from `sudoers` with `Cmnd_Alias … NOPASSWD`: whoever has root on the host lists
 exactly what a network client is allowed to do.
+
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. Behavior](#2-behavior)
+- [3. Acceptance criteria](#3-acceptance-criteria)
+- [4. Consumer (for reference, not in the core's scope)](#4-consumer-for-reference-not-in-the-cores-scope)
 
 ## 1. Problem
 
-The daemon runs as root, manages the network configuration, reads logs and resources, but does
-not execute code — this is the SPEC 100 boundary: the service starts only from a root-owned
-copy, so that nobody who can replace the file or holds a client certificate gets root. Because
-of this, everything that executes code on the machine — updating the core, restarting the
-service — the launcher does over SSH with the operator's keys, and the Service window is half
-made of "do it by hand" hints.
+The launcher can update the core or restart the service only over SSH with the operator's keys,
+and the Service window is half made of "do it by hand" hints. The daemon runs as root, manages
+the network configuration, reads logs and resources, but does not execute code. This is the
+[SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) boundary: the service starts only from a root-owned copy, so that whoever can replace
+the file or holds a client certificate does not get root.
 
 Rejected:
 
-- **"Upload a binary/script and run it"** — breaks the 100 boundary: a stolen client
+- **"Upload a binary/script and run it"** — breaks the [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) boundary: a stolen client
   certificate or a compromised launcher = a root shell on the router.
-- **The same behind a `daemon.json` flag** (`allow_exec`) — an opt-in does not change the
-  point: while it is on, the mTLS channel equals root, and it can be turned off only by the
+- **The same behind a `daemon.json` flag** (`allow_exec`) — an opt-in does not keep the
+  boundary: while it is on, the mTLS channel equals root, and it can be turned off only by the
   very SSH it was meant to replace.
 - **Arguments from the client to the command** (version, URL) — injection; with the first
-  argument the "admin listed what is allowed" model collapses. Variability lives in the command
+  argument the "admin listed what is allowed" model stops working. Variability lives in the command
   text: two commands `update` and `update-rc` instead of one with a parameter.
-- **Signed self-update as the only path** — not rejected, but it is a different task
-  ([129](../129-LXD_UPDATE/SPEC.md)); a general knob is also needed for restart, `reboot`,
-  `logread` and anything else the admin finds necessary.
+- **Signed self-update as the only path** — it is a different task
+  ([129](../129-LXD_UPDATE/SPEC.md)), and it is done; a general knob is also needed for restart, `reboot`,
+  `logread` and other commands the admin chooses.
 - **A separate, stricter gate for `commands`** (certificate only with `tls:true`, loopback only
   with `tls:false`) — the owner's decision 2026-10-12: the barrier is uniform, with no
   per-route exceptions. If mTLS is configured, it is everywhere; if Bearer, everywhere;
@@ -113,7 +119,7 @@ and the launcher shows exactly what will run and how it ended last time.
   `CLOEXEC`, sing-tun does not: the `/dev/net/tun` fd and the monitor's netlink socket have no
   flag, and the child got a copy of the TUN. The kernel keeps the interface while the last copy
   is open: a detached `lxd update` held `lxd-tun0` through the service restart, the new core got
-  `EBUSY` for longer than its retry (129 §2.6), went to `fatal` and rolled back (RouteRich,
+  `EBUSY` for longer than its retry ([129](../129-LXD_UPDATE/SPEC.md) §2.6), went to `fatal` and rolled back (RouteRich,
   lx.17 → lx.18, 2026-10-13). The flag changes behavior only on `exec` in the child; nothing is
   closed in the daemon itself. The fix is in lxd, not in the sing-tun fork: only `commands`
   reaches the fds, upstream does not spawn long-lived children. A transition from lx.17/lx.18
@@ -128,7 +134,7 @@ and the launcher shows exactly what will run and how it ended last time.
   `pid` → `running`; `.json` without `.exit` and a dead `pid` → `lost` (the daemon or the
   command was killed before finishing); `.exit` exists → `done`. A new `POST` overwrites all three.
 - **Environment** — the daemon's environment plus: `LXD_PLATFORM`, `LXD_VERSION`,
-  `LXD_INIT_SYSTEM` (from 127), `LXD_STATE_DIR`, `LXD_BIN` (the path of the running binary with
+  `LXD_INIT_SYSTEM` (from [127](../127-LXD_INFO_PLATFORM/SPEC.md)), `LXD_STATE_DIR`, `LXD_BIN` (the path of the running binary with
   symlinks resolved), `LXD_CLIENT` (who started it — the same name as in the audit; `operator`
   with Bearer); `PATH`, if empty, is `/usr/sbin:/usr/bin:/sbin:/bin` (under procd the
   environment is minimal). The values come from the daemon, not from the request; the command
@@ -139,7 +145,7 @@ and the launcher shows exactly what will run and how it ended last time.
 - **The log** is written by the command directly to the file, without daemon buffers; `GET`
   gives a 64 KiB tail. The `commands/` directory is cleaned of files whose names are no longer
   in the config, at start.
-- **Release** — together with 127 and 129 under one tag (the owner's decision): the launcher
+- **Release** — together with [127](../127-LXD_INFO_PLATFORM/SPEC.md) and [129](../129-LXD_UPDATE/SPEC.md) under one tag (the owner's decision): the launcher
   needs all three for the Service window without SSH.
 
 ### 2.4 Audit
@@ -155,9 +161,9 @@ shows the outcome.
   root for a MITM" and a pointer to the standard `lxd update`; three routes in §10; a paragraph
   in §8 (OpenWrt) about `commands.update`, which the installer writes.
 - `scripts-lx/openwrt/lxd-openwrt-setup.sh` (and `-ru`): writes `"commands": {"update":
-  "/usr/bin/sing-box lxd update"}` — after 129.
+  "/usr/bin/sing-box lxd update"}` — after [129](../129-LXD_UPDATE/SPEC.md).
 - `docs-lx/lx-changelog.md`: an item with a link to the SPEC; `SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md`:
-  a line about 128 and a paragraph in the security section (the 100 boundary holds: the client
+  a line about 128 and a paragraph in the security section (the [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) boundary holds: the client
   chooses from what the admin listed).
 
 ### 2.6 What not to do
@@ -175,14 +181,14 @@ shows the outcome.
   `.json` before the start; then `GET` → `done`, `exit_code: 3`, `log` = `hi\n`; a second `POST`
   during `sleep` → `409`; after a "restart" of the controller over the same state dir the state
   is read from the files; `.json` without `.exit` with a dead pid → `lost`.
-- A test: the command survives the controller's `Close()` (detached), `.exit` appears after.
+- A test: the command survives the controller's `Close()` (detached), `.exit` appears after it.
 - A routes test: without the key — `404` on all three; a name not from the config — `404`; a
   non-empty body — `400`; `client` = the name from the certificate; the gate — the same test
   suite as for `/admin/apply`.
 - Environment: a test checks `LXD_PLATFORM`, `LXD_STATE_DIR`, `LXD_BIN`, `LXD_CLIENT` and the
   default `PATH` through an `env` command; the outcome directory is next to `log_file`, without
   it — in the state dir.
-- The existing 057/066/103 tests are green; `go vet` over the lx files is clean on darwin/linux/windows.
+- The existing [057](../057-LXD_MTLS_SERVICE/SPEC.md)/[066](../066-LXD_CLIENT_IDENTITY/SPEC.md)/[103](../103-LXD_WINDOWS_SERVICE/SPEC.md) tests are green; `go vet` over the lx files is clean on darwin/linux/windows.
 - Manual check by the owner after the tag: on the router `"commands": {"echo": "echo $LXD_PLATFORM"}`
   → `POST` → `GET` shows `linux-arm64`, `exit_code: 0`.
 

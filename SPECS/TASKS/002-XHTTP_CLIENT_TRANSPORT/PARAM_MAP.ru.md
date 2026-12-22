@@ -2,12 +2,22 @@
 
 > 🌐 English version: **[PARAM_MAP.md](PARAM_MAP.md)**.
 
-> Сопровождающий документ к [SPEC.md](SPEC.ru.md) (002 — XHTTP_CLIENT_TRANSPORT).
-> Детальная карта **«какой параметр что делает в Xray»** по всем расширенным полям XHTTP,
-> собранная глубоким аудитом исходников **XTLS/Xray-core** (`transport/internet/splithttp/*`,
-> ветка `main`) и форка **shtorm-7/sing-box-extended** (`transport/v2rayxhttp/*` +
-> `option/v2ray_transport.go`, ветка `extended`), с adversarial-верификацией каждой карточки
-> против исходника.
+Сопровождающий документ к [SPEC.ru.md](SPEC.ru.md) (XHTTP_CLIENT_TRANSPORT).
+Детальная карта **«какой параметр что делает в Xray»** по всем расширенным полям XHTTP,
+собранная аудитом исходников **XTLS/Xray-core** (`transport/internet/splithttp/*`,
+ветка `main`) и форка **shtorm-7/sing-box-extended** (`transport/v2rayxhttp/*` +
+`option/v2ray_transport.go`, ветка `extended`), с adversarial-верификацией каждой карточки
+против исходника.
+
+## Оглавление
+
+- [0. Как читать эту карту](#0-как-читать-эту-карту)
+- [1. Текущая база sing-box-lx ↔ дефолт Xray (важно!)](#1-текущая-база-sing-box-lx--дефолт-xray-важно)
+- [2. Группа: session / seq placement (core)](#2-группа-session--seq-placement-core)
+- [3. Группа: uplink-data (obfs + tuning)](#3-группа-uplink-data-obfs--tuning)
+- [4. Группа: X-Padding obfs (obfs)](#4-группа-x-padding-obfs-obfs)
+- [5. Группа: server-only (документируем, НЕ реализуем)](#5-группа-server-only-документируем-не-реализуем)
+- [6. Что из этого реализуем в sing-box-lx (резюме)](#6-что-из-этого-реализуем-в-sing-box-lx-резюме)
 
 ## 0. Как читать эту карту
 
@@ -82,9 +92,8 @@
 | Upload payload | тело POST | `uplinkDataPlacement=body` |
 | Upload-метод | `POST` (`GET` для download) | `uplinkHTTPMethod=POST` |
 
-То есть **расширение = добавление альтернативных режимов поверх рабочей base-линии**, а не
-переписывание. Дефолты всех новых полей выбраны так, чтобы поведение «из коробки» осталось байт-в-байт
-прежним.
+Расширение добавляет альтернативные режимы поверх рабочей base-линии. Дефолты всех новых полей
+выбраны так, чтобы поведение без новых ключей осталось байт-в-байт таким же, как в v1.
 
 ---
 
@@ -204,12 +213,11 @@
 - **Default:** `POST`. ⚠️ Upper-casing значения — **только** в sing-box-extended option-слое; Xray-core
   `GetNormalizedUplinkHTTPMethod` возвращает значение как есть.
 - **Mode-gate (lx: soft-fallback):** `GET` осмыслен **только** при `mode=packet-up`, т.к. stream-up/
-  stream-one нужен запрос с телом, а GET-с-телом сервер трактует как stream-down. Раньше `GET` вне
-  packet-up был **жёсткой ошибкой** (`uplink_http_method can be GET only in packet-up mode`) — но это
-  роняло **весь** конфиг из-за одной кривой ноды подписки (наблюдалось: `initialize outbound[N] … can
-  be GET only in packet-up mode`). Теперь вместо ошибки — **fallback на `POST`** (безопасный дефолт,
-  валиден во всех режимах) + `WARN` в лог; в `packet-up` `GET` сохраняется. Gate — в extended
-  (`normalizeMeta`, `meta.go`). См. `SPEC.md` §поведение и тест `TestUplinkGetFallsBackToPostOutsidePacketUp`.
+  stream-one нужен запрос с телом, а GET-с-телом сервер трактует как stream-down. `GET` вне
+  packet-up заменяется на `POST` (дефолт, валиден во всех режимах) с `WARN` в лог; в `packet-up` `GET`
+  сохраняется. Жёсткая ошибка здесь роняла бы весь конфиг из-за одной кривой ноды подписки
+  (наблюдалось: `initialize outbound[N] … can be GET only in packet-up mode`). Gate — в extended
+  (`normalizeMeta`, `meta.go`). См. [SPEC §3](SPEC.ru.md) и тест `TestUplinkGetFallsBackToPostOutsidePacketUp`.
 - **Сервер:** маршрутизирует по методу, не по равенству настроенному значению: `GET` + непустой seq =
   uplink; любой не-GET = uplink. Явной проверки настроенного метода нет.
 - **Источник:** extended `dialer.go` `OpenStream`/`PostPacket`; `option/v2ray_transport.go`
@@ -298,7 +306,7 @@
   - `repeat-x`: N литеральных `X` (длина == целевому числу байт точно).
   - `tokenish`: случайная base62-строка (`[0-9A-Za-z]`), чья **HPACK/QPACK-Huffman-кодированная** длина
     итеративно подгоняется в пределах ±2 байт от цели, чтобы после HTTP/2-сжатия заголовков размер в
-    проводе попадал в диапазон. `tokenish` делает padding похожим на случайный токен, а не на ряд `X`.
+    проводе попадал в диапазон. `tokenish` делает padding похожим на случайный токен, а не на строку из `X`.
 - **On-wire:** repeat-x — `strings.Repeat("X", length)`. tokenish — base62-токен через
   `hpack.HuffmanEncodeLength`; `X`/`Z` берутся как filler (у них 8-битные Huffman-коды → не сжимаются),
   чтобы длина была стабильной.
@@ -372,4 +380,4 @@ document-and-skip без полей в struct) тоже допустима; фи
 - **Зависимости:** только `golang.org/x/net/http2/hpack` для tokenish (уже есть). Без вендоринга Xray.
 - **Совместимость:** все дефолты сохраняют текущее (рабочее, лайв-проверенное) поведение байт-в-байт.
 
-Детали маппинга в Go-структуры, точки касания upstream и план реализации — в [SPEC.md](SPEC.ru.md) §5–§7.
+Детали маппинга в Go-структуры, точки касания upstream и план реализации — в [SPEC.ru.md](SPEC.ru.md) §5–§7.

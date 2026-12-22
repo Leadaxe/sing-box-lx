@@ -27,8 +27,8 @@
 
 ## 2. State of the lines
 
-- **HTTP, 1.14:** no fix (the owner's decision 2026-11-25: not fixed on 1.14, 162 waits for 1.15).
-- **HTTP, 1.15:** our `transport/http/forward_watch_lx.go` with a test (162) catches EOF and a reset.
+- **HTTP, 1.14:** no fix (the owner's decision 2026-11-25: [162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.md) is fixed only on the 1.15 line).
+- **HTTP, 1.15:** our `transport/http/forward_watch_lx.go` with a test ([162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.md)) catches EOF and a reset.
 - **WireGuard, wake from idle sleep:** our `Resume` returns the `device.Up()` error on both lines.
 - **WireGuard, network pause, 1.14:** after the revert the wake calls `device.Up()` and ignores its error; no stored error, no retry on a dial or on `BindUpdate`.
 - **WireGuard, network pause, 1.15:** the wake (`updateNetworkPause`) also ignores the error. `DialContext` and `ListenPacket` call `resume()`, which brings the device up only while the endpoint is idle (upstream's `SetIdle`, `idle` flag); a device that failed the wake is not idle, so a dial does not retry it. No error goes to the dial.
@@ -47,7 +47,7 @@ On 1.14 we do not keep our own version on top of code upstream threw away (AI PM
 **On every `upstream/stable` sync** check whether upstream brought the behavior back:
 
 - `transport/wireguard/endpoint.go`: `DialContext`, `ListenPacket`, `BindUpdate`, `updateNetworkPause`, a stored resume error; `transport/wireguard/port.go`: `WritePackets`; in `wireguard-go`: `Device.Up`, `changeState`.
-- `sagernet/sing` at the pinned version: `protocol/http/handshake.go` (`handleHTTPConnection`), `common/bufio` (a read error watcher).
+- `sagernet/sing` at the version from `go.mod`: `protocol/http/handshake.go` (`handleHTTPConnection`), `common/bufio` (a read error watcher).
 
 If upstream returns it — note it in the sync entry and close the part.
 

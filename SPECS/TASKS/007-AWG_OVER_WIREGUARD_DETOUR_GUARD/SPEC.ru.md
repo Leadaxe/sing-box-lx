@@ -7,19 +7,31 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug) → guard снят |
-| Статус | C (complete). Guard **удалён 2026-07-18** — первопричина ушла на новом графте. Ниже: чем был, почему снят, что удалено, что осталось. |
+| Статус | C (complete). Guard удалён 2026-07-18 — первопричина ушла на новом графте. |
+
+## Оглавление
+
+- [0. TL;DR](#0-tldr)
+- [1. Чем был guard (историческая проблема)](#1-чем-был-guard-историческая-проблема)
+- [2. Почему guard снят (2026-07-18)](#2-почему-guard-снят-2026-07-18)
+- [3. Что удалено из ядра](#3-что-удалено-из-ядра)
+- [3.1 Что сохранено и почему](#31-что-сохранено-и-почему)
+- [4. Синхронный снос гейта в LxBox (app-side §130)](#4-синхронный-снос-гейта-в-lxbox-app-side-130)
+- [5. История реализации guard'а (для контекста)](#5-история-реализации-guardа-для-контекста)
+- [6. Вне скоупа](#6-вне-скоупа)
+- [7. Ссылки](#7-ссылки)
 
 ## 0. TL;DR
 
-Эта задача поставила **guard** против связки «AmneziaWG-нода с `detour` на
-WireGuard-туннель»: на старой базе (`v1.13.13`) такая конфигурация **вешала
-ядро на Android**. Guard не поднимал такой узел (вариант B: ядро живёт, узел не
+Эта задача поставила guard против связки «AmneziaWG-нода с `detour` на
+WireGuard-туннель»: на старой базе (`v1.13.13`) такая конфигурация вешала
+ядро на Android. Guard не поднимал такой узел (вариант B: ядро живёт, узел не
 встаёт, ошибка в лог).
 
 **2026-07-18 guard удалён из ядра целиком.** На текущей базе
-(`v1.14.0-lx.10`) связка AmneziaWG-over-WireGuard **больше не вешает ядро** —
+(`v1.14.0-lx.10`) связка AmneziaWG-over-WireGuard больше не вешает ядро —
 поднимается и несёт трафик (проверено e2e). Первопричину вылечили смежные
-задачи (см. §2). Осталось — **Android field-тест** (историческое зависание было
+задачи (см. §2). Осталось — Android field-тест (историческое зависание было
 Android-специфичным).
 
 ---
@@ -37,26 +49,26 @@ Android-специфичным).
 | **AWG** | **VLESS** | ✅ работает |
 | **WG** (без AWG-полей) | AWG | ✅ работает |
 
-Триггер — **источник AWG + цель = любой WireGuard-туннель** (AWG внутри WG по
+Триггер — источник AWG + цель = любой WireGuard-туннель (AWG внутри WG по
 пакетам). По конфигу — «у ноды AWG прописан `detour` на WG/AWG».
 
 ### 1.2 Предполагавшаяся механика (статикой не доказана)
 
 Разбор `submodules/wireguard-go`: `SendHandshakeInitiation` (device/send.go)
-синхронно генерирует junk и зовёт `SendBuffers` → `bind.Send()` **без таймаута
-на запись**, удерживая `device.net.RLock()`. Когда AWG-трафик заворачивается в
+синхронно генерирует junk и зовёт `SendBuffers` → `bind.Send()` без таймаута
+на запись, удерживая `device.net.RLock()`. Когда AWG-трафик заворачивается в
 WireGuard-устройство, запись блокируется на нижнем туннеле; на Android (нет
-watchdog) — зависание. **Первопричину статикой не доказывали** — задача была про
+watchdog) — зависание. Первопричину статикой не доказывали: задача была про
 guard, не про лечение.
 
-Баг в фиче [003 AWG2_CLIENT_ENDPOINT](../003-AWG2_CLIENT_ENDPOINT) **нашей**
+Баг в фиче [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) нашей
 дельты (AWG-проводка + merged-форк wireguard-go), не upstream → был в скоупе по
 CONSTITUTION §3.1.
 
 ### 1.3 Что guard делал (вариант B)
 
 Ядро стартует, прочие узлы работают, AWG-over-WG узел не встаёт, ошибка в лог.
-**Не крашились.** Реализация прошла три итерации (полностью — в
+Реализация прошла три итерации (полностью — в
 [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md), кратко — в §5 ниже):
 
 1. **lx.8 — ленивый guard в `DetourDialer.init()`** (на первом dial). Не
@@ -65,9 +77,9 @@ CONSTITUTION §3.1.
    транзитивный обход detour-цепи; device не поднимался. Field-verified на Android.
 3. **selector-guard в `protocol/group`** — для случая «селектор/urltest по
    середине» (рантайм-цель, статикой не видна): при переключении группы на
-   WireGuard-член гасил AWG-потребителей **до** коммита выбора.
+   WireGuard-член гасил AWG-потребителей до коммита выбора.
 
-Итого перед удалением стояли **два дополняющих guard'а** + pause-wake-гейт, не
+Итого перед удалением стояли два дополняющих guard'а + pause-wake-гейт, не
 воскрешающий погашенный узел.
 
 ---
@@ -81,27 +93,27 @@ CONSTITUTION §3.1.
 
 - **lx.8 — re-graft AmneziaWG 2.0 на `sagernet/wireguard-go` v0.0.5** (новый
   фундамент вместо `v1.13.13`, на котором ставился диагноз §1.2).
-- **[SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN) — s4 transport-padding
+- **[SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md) — s4 transport-padding
   overrun** (краш `send.go` на каждом data-пакете при `s4>0`).
-- **[SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR) — reserved-clear gate
-  (lx.9)** — ключевое для detour: `ClientBind` (bind detour-пути) безусловно
-  затирал байты 1-3, разрушая ranged AWG-magic → AWG через **любой** `detour` не
+- **[SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) — reserved-clear gate
+  (lx.9)** — исправление самого detour-пути: `ClientBind` (bind detour-пути) всегда
+  затирал байты 1-3, разрушая ranged AWG-magic → AWG через любой `detour` не
   поднимался вовсе. После гейта `hasReserved()` детур-путь AWG ожил.
 
-Старый диагноз (§1.2) на новой базе не перепроверялся и статикой никогда не
-доказывался. На практике связка теперь поднимается.
+Старый диагноз (§1.2) на новой базе не перепроверялся и статикой не
+доказывался. На стенде связка поднимается (§2.2).
 
 ### 2.2 Как проверено (mac-стенд, 2026-07-18)
 
 Два процесса `sing-box` CLI на loopback:
 
 - **клиент**: верхний AWG-endpoint (`jc=4, jmin=8, jmax=80, s4=12`, ranged
-  `h1..h4`) с `detour` на нижний **плоский WireGuard**;
+  `h1..h4`) с `detour` на нижний плоский WireGuard;
 - **сервер**: WG-сервер (принимает нижний туннель) + AWG-сервер за
   route-правилом с `override_address`/`override_port` (заворачивает inner-трафик
   верхнего туннеля во второй endpoint).
 
-Результат: handshake верхнего AWG **через** нижний WG проходит, keepalive идут в
+Результат: handshake верхнего AWG через нижний WG проходит, keepalive идут в
 обе стороны, HTTP через socks (сквозь обе оболочки) отвечает `200/301`. Старт
 ядра не виснет (~1 c), graceful shutdown чистый. Guard на время эксперимента
 обходился временным env-гейтом, затем удалён насовсем.
@@ -111,7 +123,7 @@ CONSTITUTION §3.1.
 - `allowed_ips` верхнего туннеля должен покрывать целевые адреса теста
   (`0.0.0.0/0`); суженный дал ложный след «данные не ходят» —
   `RoutineReadFromTUN` молча дропает по `allowedips.Lookup == nil`.
-- `s4` клиента и сервера должны **совпадать**: приёмник парсит transport строго
+- `s4` клиента и сервера должны совпадать: приёмник парсит transport строго
   по своему `paddings.transport`; при живом handshake (s1/s2 нулевые) асимметрия
   s4 глушит данные в обе стороны.
 
@@ -119,7 +131,7 @@ CONSTITUTION §3.1.
 
 **Android field-тест.** Историческое зависание было Android-специфичным
 симптомом (`Libbox.newService` не возвращал управление; в logcat последняя
-строка `defaultNetwork`, затем тишина). Mac-стенд это на 100% не покрывает —
+строка `defaultNetwork`, затем тишина). Mac-стенд Android не покрывает:
 нужна сборка ядра с снятым guard'ом → AAR → APK → прогон связки AWG→WG на
 устройстве (CPH2411). App-side гейт §130 в LxBox снят синхронно (см. §4).
 
@@ -139,19 +151,19 @@ CONSTITUTION §3.1.
 ## 3.1 Что сохранено и почему
 
 - **Транспортный `Suspend()` / `Resume()` + флаг `suspended`**
-  (`transport/wireguard/endpoint.go`) — их держит **[SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT)
-  idle-suspend**, а не только снятый guard. Комментарии, ссылавшиеся на AWG-guard,
+  (`transport/wireguard/endpoint.go`) — их держит [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)
+  idle-suspend, а не только снятый guard. Комментарии, ссылавшиеся на AWG-guard,
   переписаны на idle-only.
 - **`onPauseUpdated`-гейт** (`suspended`-устройство не поднимается на
-  `DeviceWake`/`NetworkWake`) — тоже SPEC 020: без него pause/wake воскрешал бы
+  `DeviceWake`/`NetworkWake`) — тоже [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md): без него pause/wake воскрешал бы
   idle-опущенный узел. Сохранён.
-- **`groupTag`** в urltest — нужен SPEC 020 (probe gating), не только guard'у.
+- **`groupTag`** в urltest — нужен [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) (probe gating), не только guard'у.
   Сохранён; из его комментария убрана ссылка на AWG-guard.
 - **`dependByTag`-леджер** в `adapter/outbound/manager.go` — upstream-механизм
   (есть и в `dns/transport_manager.go`); guard читал его через `ConsumersOf`.
   Леджер сохранён, снят только `ConsumersOf`.
 - **Инвариант idle-suspend «остановленный endpoint не воскрешать по dial»** —
-  жив и важен независимо от guard'а (Close / неудавшийся Start дают
+  действует независимо от guard'а (Close / неудавшийся Start дают
   `started=false && idleAsleep=false`). Три теста, проверявшие его, сохранены,
   переименованы `guardSuspended*` → `stopped*`.
 
@@ -160,7 +172,7 @@ CONSTITUTION §3.1.
 ## 4. Синхронный снос гейта в LxBox (app-side §130)
 
 Пока стоял ядровой guard, LxBox прятал WireGuard-цели из пикера detour для
-AWG-узлов (§130), чтобы юзер не собрал заведомо мёртвую связку. Гейт снят одним
+AWG-узлов (§130), чтобы пользователь не собрал неработающую связку. Гейт снят одним
 коммитом с этим (LxBox `b1ffc66`, ветка `develop`):
 
 - `node_settings_screen.dart` — фильтр `excludeWireguard`, сброс сохранённого
@@ -170,35 +182,34 @@ AWG-узлов (§130), чтобы юзер не собрал заведомо �
   отпала) и структуры, что строились только под него;
 - словарный ключ ru.json + advisory-тест.
 
-`_isAwg` в app **оставлен** — он ещё нужен для подписи схемы «AmneziaWG
+`_isAwg` в app оставлен — он ещё нужен для подписи схемы «AmneziaWG
 (wireguard)».
 
 ---
 
 ## 5. История реализации guard'а (для контекста)
 
-> Ниже — как guard эволюционировал, пока стоял. Полностью — в
-> [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md). Актуально только как
-> объяснение, что именно снято §3.
+Раздел объясняет, что именно снято в §3. Полная история — в
+[IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md).
 
 - **lx.8 — ленивый dialer-guard** (`DetourDialer.init()`, на первом dial):
   копировал ядровой запрет «empty direct detour». Field-тест: **не сработал** —
   AWG→WG виснет синхронно в `Endpoint.Start` (резолв peer-домена через detour +
-  junk-handshake), **до** первого dial. Откачен, `common/dialer/*` возвращены к
+  junk-handshake), до первого dial. Откачен, `common/dialer/*` возвращены к
   upstream.
 - **lx.9 — Start-guard** (`Endpoint.Start`, стадия `StartStateStart`): статический
   транзитивный обход detour-цепи через `OutboundManager` + `Dependencies()`;
   группа разрешалась через текущий выбор (`ActiveTags()`/`Now()`, не `All()`).
   При достижении `Type()==wireguard` — device не поднимался (`return nil`,
   вариант B). Field-verified на Android.
-- **selector-guard** (`SelectOutbound`, **до** `s.selected.Store`): при
-  переключении группы на WireGuard-член шёл **вверх** по `ConsumersOf`
+- **selector-guard** (`SelectOutbound`, до `s.selected.Store`): при
+  переключении группы на WireGuard-член шёл вверх по `ConsumersOf`
   (reverse-deps) и гасил AWG-потребителей (`SuspendAmneziaWG` → `device.Down`).
   Гашение до коммита закрывало гонку.
-- **Ревизия 2026-07-15** (аудит SPEC 019/020) закрыла три дыры покрытия:
+- **Ревизия 2026-07-15** (аудит [SPEC 019](../019-URLTEST/SPEC.ru.md) и [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)) закрыла три дыры покрытия:
   Start-guard через текущий выбор группы (рестарт с восстановленным WG-выбором),
   urltest-guard (auto-switch + pool rebuild), pause-wake-гейт. Все три механизма
-  сняты вместе с guard'ом; **pause-wake-гейт сохранён** как часть SPEC 020 (§3.1).
+  сняты вместе с guard'ом; pause-wake-гейт сохранён как часть [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) (§3.1).
 
 ---
 
@@ -206,15 +217,15 @@ AWG-узлов (§130), чтобы юзер не собрал заведомо �
 
 - **Лечение первопричины** в `submodules/wireguard-go` (таймауты/неблокирующая
   отправка junk) — если Android field-тест выявит остаточную блокировку, это
-  отдельная задача. По e2e-стенду отдельного лечения пока не потребовалось.
+  отдельная задача. На e2e-стенде отдельное лечение не потребовалось.
 - Цепочки AWG-over-WireGuard через route-rule action, а не `detour`.
 
 ## 7. Ссылки
 
-- Фича [003 AWG2_CLIENT_ENDPOINT](../003-AWG2_CLIENT_ENDPOINT)
-- Смежные фиксы: [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN),
-  [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR)
-- Общая машинерия, сохранённая при сносе: [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT)
+- Фича [003 AWG2_CLIENT_ENDPOINT](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md)
+- Смежные фиксы: [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md),
+  [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md)
+- Общая машинерия, сохранённая при сносе: [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)
 - Коммиты сноса: ядро `5fa3a0a1` (`lx-1.14`), LxBox `b1ffc66` (`develop`)
 - `submodules/wireguard-go/device/send.go` — junk в `SendHandshakeInitiation`
   (историческая механика §1.2)

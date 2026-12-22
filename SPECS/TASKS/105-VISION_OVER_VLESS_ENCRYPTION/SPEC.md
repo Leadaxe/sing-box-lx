@@ -6,7 +6,7 @@
 
 | Field | Value |
 |-------|-------|
-| Type | B (bug) — a gap between our encryption layer (SPEC 032) and Vision from sing-vmess |
+| Type | B (bug) — a gap between our encryption layer ([SPEC 032](../032-VLESS_ENCRYPTION_MLKEM768/SPEC.md)) and Vision from sing-vmess |
 | Status | D (done) — unit test and guard test in `protocol/vless/encryption/lx_vision_test.go` (red-check: the error of §1), stand §4 item 4 is green; shipped in `v1.14.2-lx.3`; closed by the owner 2026-11-14 |
 | Branch | `lx` |
 | Base | `16de9e9ad` (`v1.14.2-lx.2`) |
@@ -62,5 +62,5 @@ Result of 2026-09-25 (Mac, the `lx-build` binary with the fix): 20801 and 20802 
 ## 5. What to watch
 
 - A sing-vmess bump: the name and signature of `tlsRegistry`, the choice of fields by the names `input`/`rawInput`. Caught by the guard test of §4 item 2.
-- Merging SPEC 032 with Xray: if the `CommonConn` fields are renamed, Vision gets zero offsets. Caught by the unit test of §4 item 1.
+- Merging [SPEC 032](../032-VLESS_ENCRYPTION_MLKEM768/SPEC.md) with Xray: if the `CommonConn` fields are renamed, Vision gets zero offsets. Caught by the unit test of §4 item 1.
 - We do not use kernel splice, so the Xray restriction `CanSpliceCopy = 3` for `XorConn` and a non-RAW transport does not need to be carried over.

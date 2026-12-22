@@ -22,7 +22,7 @@ ALPN and padding — **we do not touch** (proven benign / identical; see SPEC §
 | `option/v2ray_xhttp.go` | lx (new file) | doc comment about auto/stream-one (cosmetic, optional) |
 | `lx-test/config/xhttp_reality.json` + (new) auto config | lx (test) | `check` for stream-one and auto |
 
-**We do not touch upstream files.** The rebase zone of 011 = ∅ (everything is in the new package).
+**We do not touch upstream files.** The rebase zone of the task = ∅ (everything is in the new package).
 
 ---
 

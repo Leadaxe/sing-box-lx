@@ -6,11 +6,11 @@
 
 | Поле | Значение |
 |------|----------|
-| Тип | F (feature) — `lxd` как служба Windows (SCM) с защищённой копией ядра, перенос модели SPEC 100 |
+| Тип | F (feature) — `lxd` как служба Windows (SCM) с защищённой копией ядра, перенос модели [SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md) |
 | Статус | D (done) — выпущено в `v1.14.2-lx.2` (rc.1–rc.3); живой прогон на Windows 10 через лаунчер: дефект контекста службы найден и закрыт в rc.3 (§4.4), полный цикл install/status/uninstall подтверждён владельцем 2026-09-25 |
 | Ветка | `spec103-lxd-windows-service` (от `lx`) |
 | База | `85c19039f` (после `v1.14.2-lx.1`) |
-| Релиз | цель `v1.14.2-lx.2` |
+| Релиз | `v1.14.2-lx.2` |
 | Связано | [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md) (модель копии, сайдкар, вердикты, коды выхода), [057](../057-LXD_MTLS_SERVICE/SPEC.ru.md) (`--service`, `daemon.json`, приглашение), [065](../065-LXD_OBSERVABILITY_PLANE/SPEC.ru.md) (`/admin/logs`); лаунчер: SPEC 141 (пара этой задачи, §3 — согласованный интерфейс), SPEC 139 (лаунчер без прав), SPEC 140 (установщик) |
 
 Решение владельца 2026-09-24: «делаем как вин служба». Интерфейс с лаунчером
@@ -20,6 +20,34 @@
 `with_lxd && windows`, развязка имён в `execcopy.go`, ветка отмены в `daemon.go`),
 `cmd/sing-box/cmd_lxd_lx.go` и новые `cmd/sing-box/*_windows_lx.go`,
 `.github/workflows/lx-ci.yml`, документация.
+
+## Оглавление
+
+- [1. Мотивация](#1-мотивация)
+- [2. Решение: служба SCM исполняет защищённую копию](#2-решение-служба-scm-исполняет-защищённую-копию)
+  - [2.1 Пути](#21-пути)
+  - [2.2 Инвариант «защищённый путь»](#22-инвариант-защищённый-путь)
+  - [2.3 Каталог данных: захват владения](#23-каталог-данных-захват-владения)
+  - [2.4 Размещение набора (общее для install и copy)](#24-размещение-набора-общее-для-install-и-copy)
+  - [2.5 Сайдкар Windows](#25-сайдкар-windows)
+  - [2.6 `--service=install` (elevated)](#26---serviceinstall-elevated)
+  - [2.7 `--service=copy` (elevated)](#27---servicecopy-elevated)
+  - [2.8 `--service=uninstall` (elevated)](#28---serviceuninstall-elevated)
+  - [2.9 Состояния и `--service=status` (без прав)](#29-состояния-и---servicestatus-без-прав)
+  - [2.10 Демон под SCM](#210-демон-под-scm)
+  - [2.11 Самопроверка при старте](#211-самопроверка-при-старте)
+  - [2.12 Лог демона](#212-лог-демона)
+  - [2.13 Приглашение в файл (все платформы)](#213-приглашение-в-файл-все-платформы)
+  - [2.14 Поиск DLL](#214-поиск-dll)
+  - [2.15 Права и платформенные мелочи](#215-права-и-платформенные-мелочи)
+  - [2.16 Под SYSTEM](#216-под-system)
+- [3. Интерфейс для лаунчера](#3-интерфейс-для-лаунчера)
+- [4. Границы и открытые точки](#4-границы-и-открытые-точки)
+  - [4.1 Границы](#41-границы)
+  - [4.2 Решения ядра по открытым точкам (2026-09-24)](#42-решения-ядра-по-открытым-точкам-2026-09-24)
+  - [4.3 Проверяется только на живой Windows](#43-проверяется-только-на-живой-windows)
+  - [4.4 Дефект rc.1/rc.2 и починка (rc.3)](#44-дефект-rc1rc2-и-починка-rc3)
+- [5. Критерии приёмки](#5-критерии-приёмки)
 
 ---
 
@@ -32,18 +60,18 @@
   возвращают «macOS only», `ServiceInstallIsAdvisory = true`.
 - `lxd/logredirect_stub.go`: `logRotationSupported = false`, демон не владеет логом.
 - `lxd/execsafe_other.go`: `lstatOwner` всегда ошибка; `CheckServiceExecutable` читает
-  `os.Geteuid()`, на Windows это `-1`, поэтому самопроверка не выполняется вовсе.
+  `os.Geteuid()`, на Windows это `-1`, поэтому самопроверка не выполняется.
 
 Лаунчер на Windows запускает ядро с правами администратора из
 `%LOCALAPPDATA%\singbox-launcher\bin` — каталога, куда пишет любой процесс пользователя
-(SPEC 141 лаунчера §1). Подмена `sing-box.exe` или `libcronet.dll` там даёт код с высокой
-целостностью на ближайшем старте VPN: тот же класс дефекта, что закрыл SPEC 100 на macOS.
+(SPEC 141 лаунчера §1). Кто подменит там `sing-box.exe` или `libcronet.dll`, на ближайшем
+старте VPN исполнит свой код с высокой целостностью: тот же класс дефекта, что закрыл [SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md) на macOS.
 Вторая причина — VPN до входа пользователя: нужна служба с автозапуском, которая поднимает
 last-good без лаунчера.
 
 ## 2. Решение: служба SCM исполняет защищённую копию
 
-Семантика SPEC 100 переносится один к одному: launchd → SCM, uid 0 и режим → владелец и
+Семантика [SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md) переносится один к одному: launchd → SCM, uid 0 и режим → владелец и
 DACL, `ProgramArguments[0]` → argv[0] из `BinaryPathName`, копия одного файла → набор файлов.
 Состояния, вердикты, коды выхода и тексты строк `lxd:` — те же, где не сказано иначе.
 
@@ -72,10 +100,10 @@ DACL, `ProgramArguments[0]` → argv[0] из `BinaryPathName`, копия одн
 (`internal/wintun/dll_windows_*.go`) и загружает из памяти (`memmod`), не с диска.
 
 Имя службы SCM — `sing-box-lxd` (совпадает с базовым именем копии; ярлык launchd
-`com.leadaxe.sing-box-lxd` на Windows не используется). В `lxd/execcopy.go` сайдкар сейчас
-называется `execCopyName + ".install.json"`; с `.exe` в имени копии это дало бы
-`sing-box-lxd.exe.install.json`, поэтому базовое имя и имя файла копии нужно развязать
-(на macOS имена не меняются).
+`com.leadaxe.sing-box-lxd` на Windows не используется). В `lxd/execcopy.go` базовое имя
+(`execCopyBase`) и имя файла копии (`execCopyName`, с `.exe` на Windows) разделены: сайдкар
+называется по базовому имени, иначе вышло бы `sing-box-lxd.exe.install.json`. На macOS имена
+не меняются.
 
 ### 2.2 Инвариант «защищённый путь»
 
@@ -112,7 +140,7 @@ directory`; `<путь>: not on a fixed NTFS volume`.
 
 Предикат отделён от чтения ACL: он принимает строку SID владельца и список ACE (тип,
 флаги, маска, строка SID) и не трогает систему, поэтому его табличный тест идёт на Linux в
-CI. Портируемые части SPEC 100 — `ServiceVerdict`, порядок тяжести, коды выхода,
+CI. Портируемые части [SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md) — `ServiceVerdict`, порядок тяжести, коды выхода,
 `evaluateSelfCheck` — остаются общими; на Windows вместо `execsafe_other.go` собирается
 `execsafe_windows.go`.
 
@@ -128,8 +156,8 @@ install и copy приводят `<ProgramData>\sing-box-lxd` к норме до
    нормы, получает владельца Administrators и собственный явный защищённый DACL (каталог —
    `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`, файл — `D:P(A;;FA;;;SY)(A;;FA;;;BA)`), а не
    наследуемые ACE: промежуточный пустой или только наследуемый DACL мог бы читаться как
-   NULL DACL до применения наследования. Владелец SYSTEM у файлов и каталогов, созданных демоном с наследуемыми ACE
-   корня, — норма, такие узлы не трогаются.
+   NULL DACL до применения наследования. Владелец SYSTEM у файлов и каталогов, которые
+   демон создал с наследуемыми ACE корня, — норма, такие узлы не трогаются.
 3. Строки вывода — по одной на звено, где что-то поменялось:
    `lxd: took ownership of <путь> (was <имя> (<SID>))`, `lxd: replaced DACL on <путь>`.
    Уже приведённое дерево — одна строка `lxd: data dir <путь> is protected`.
@@ -154,7 +182,7 @@ reparse point внутри дерева (`<путь> is a reparse point; remove 
    который назван в прошлом сайдкаре и выпал из набора (например, `libcronet.dll`
    прошлого билда), удаляется. Незнакомый файл — отказ:
    `<путь>: unknown file in the copy directory; remove it: Remove-Item <путь>` (аналог
-   «legacy layout» SPEC 100 §2.1).
+   «legacy layout» [SPEC 100 §2.1](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md)).
 5. Идемпотентность по набору: имена членов и sha256 каждого совпадают с источником —
    файлы не трогаются, `lxd: binary set unchanged (sha256 <hex exe>[, libcronet.dll <hex>]), copy skipped`.
 6. Замена члена набора: временный файл в том же каталоге (`CREATE_NEW`) → копия байтов →
@@ -191,7 +219,7 @@ reparse point внутри дерева (`<путь> is a reparse point; remove 
 `service` — имя службы SCM, к которой привязана копия; `""` — копия без службы. `files` —
 весь набор, `sha256` — хеш файла копии (равен хешу источника). Сайдкар macOS (`sha256`,
 `plist_path`, `label`) не меняется ни по ключам, ни по значениям: Windows пишет отдельную
-структуру (PLAN, «ключевые решения»). Если набор не менялся и сайдкар говорит то же
+структуру ([PLAN](PLAN.ru.md), «Решения по реализации»). Если набор не менялся и сайдкар говорит то же
 (`files`, `service`), он не переписывается: `lxd: already up to date <hex exe>`. При установке
 из самой копии `source` берётся из прежнего сайдкара.
 
@@ -217,17 +245,17 @@ reparse point внутри дерева (`<путь> is a reparse point; remove 
    `SERVICE_INTERROGATE`; без `START`, `STOP`, `CHANGE_CONFIG`, `WRITE_DAC`, `WRITE_OWNER`,
    `DELETE`.
 8. Start и ожидание `RUNNING` до 30 с.
+9. Отчёт status (2.9) по службе; вердикт не `OK` — ошибка install (код 1).
+10. Сводка (`printServiceSummary`) и приглашение — 2.13.
 
 Если после остановки службы (п. 4) размещение набора или конфигурация службы не удались,
 install запускает службу обратно на прежнем образе (`.old` возвращается на место, если
 замена дошла до `rename`) и только потом отдаёт ошибку: неудачное обновление не должно
 оставлять хост без VPN. Строка `lxd: install failed, previous service image restarted`.
-9. Отчёт status (2.9) по службе; вердикт не `OK` — ошибка install (код 1).
-10. Сводка (`printServiceSummary`) и приглашение — 2.13.
 
 Повторный install с тем же бинарём файлы не трогает, `daemon.json`, секрет и клиентов
-сохраняет и перезапускает службу (как bootout/bootstrap на macOS): для установщика SPEC 140
-это моргание VPN.
+сохраняет и перезапускает службу (как bootout/bootstrap на macOS): при установке через
+установщик (SPEC 140 лаунчера) VPN на время рестарта прерывается.
 
 `--service=install-user` на Windows — ошибка
 `--service=install-user is not supported on Windows; use --service=install`.
@@ -236,10 +264,10 @@ install запускает службу обратно на прежнем об�
 
 2.3 и 2.4 без службы: SCM не трогается. Сайдкар получает `service: ""`, а если служба
 `sing-box-lxd` существует и прежний сайдкар привязан к ней — привязка сохраняется
-(SPEC 100 §2.5). Работающая служба продолжает исполнять прежний образ до рестарта:
+([SPEC 100 §2.5](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md)). Работающая служба продолжает исполнять прежний образ до рестарта:
 `lxd: the service still runs the previous image until restarted`. Повтор с тем же
-бинарём — no-op. Для classic лаунчера с правами (SPEC 141 §8): копию затем запускает сам
-лаунчер.
+бинарём — no-op. Команда нужна classic-режиму лаунчера с правами (SPEC 141 §8): копию затем
+запускает сам лаунчер.
 
 ### 2.8 `--service=uninstall` (elevated)
 
@@ -262,7 +290,7 @@ install запускает службу обратно на прежнем об�
 
 ### 2.9 Состояния и `--service=status` (без прав)
 
-Таблица состояний — SPEC 100 §2.7 с заменой plist на службу SCM.
+Таблица состояний — [SPEC 100 §2.7](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md) с заменой plist на службу SCM.
 
 status не требует повышения и ничего не меняет. SCM открывается с `SC_MANAGER_CONNECT`,
 служба — с `SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | READ_CONTROL`: `mgr.Connect()` из
@@ -314,10 +342,9 @@ MISMATCH/UNSAFE с причиной и командой исправления �
 Ошибки до открытия лога (не читается `daemon.json`) — только код выхода 1: Event Log не
 используется, SCM пишет код в системный журнал сам.
 
-Сейчас цикл `lxd.Run` (`lxd/daemon.go`, `for { select … }` со строки 241) ждёт только
-`serveErr` и сигналы и на отмену контекста не реагирует: нужно добавить ветку
-`<-ctx.Done()` с тем же разбором, что у SIGTERM (`applyAccess`, `closed`, `shutdown`).
-Ветка общая для всех платформ.
+Цикл `lxd.Run` (`lxd/daemon.go`, `for { select … }`) ждёт `serveErr`, сигналы и отмену
+контекста: ветка `<-ctx.Done()` разбирает остановку так же, как SIGTERM (`applyAccess`,
+`closed`, `shutdown`). Ветка общая для всех платформ.
 
 ### 2.11 Самопроверка при старте
 
@@ -331,13 +358,13 @@ MISMATCH/UNSAFE с причиной и командой исправления �
 | `lxd --allow-unsafe-exec` | `WARN`, старт |
 | токен не повышен | проверки нет |
 
-Текст отказа по образцу SPEC 100 §2.8: ``lxd: refusing to run as a Windows service from
+Текст отказа по образцу [SPEC 100 §2.8](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md): ``lxd: refusing to run as a Windows service from
 <бинарь>: <нарушение>; run `sing-box lxd --service=install` to reinstall from a protected
 copy``. Обёртка `sing-box run` (уже есть в `cmd_lxd_lx.go`, `init`) на Windows даёт `WARN`
 при повышенном токене и бинаре не из защищённой копии.
 
 При пройденной проверке в контексте службы — одна строка `INFO`, на обеих платформах
-(пожелание SPEC 100 §5 п. 8): macOS — `lxd: self-check ok: root-owned <путь>, launchd
+(пожелание [SPEC 100 §5](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md) п. 8): macOS — `lxd: self-check ok: root-owned <путь>, launchd
 service com.leadaxe.sing-box-lxd`; Windows — `lxd: self-check ok: protected <путь>, windows
 service sing-box-lxd`.
 
@@ -379,7 +406,7 @@ service sing-box-lxd`.
 
 ### 2.13 Приглашение в файл (все платформы)
 
-Новые флаги:
+Приглашение пишут в файл два флага:
 
 - `lxd --service=install --invite-out <файл> [--invite-name <имя>]` — имя по умолчанию
   `singbox-launcher`; без `--invite-out` приглашение минтится как сейчас, с именем из
@@ -408,7 +435,7 @@ service sing-box-lxd`.
 
 ### 2.14 Поиск DLL
 
-Новый файл `cmd/sing-box/dllsearch_windows_lx.go`, тег `with_lxd && windows`: `init()`
+Файл `cmd/sing-box/dllsearch_windows_lx.go`, тег `with_lxd && windows`: `init()`
 вызывает `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_APPLICATION_DIR |
 LOAD_LIBRARY_SEARCH_SYSTEM32)`. `init` пакета `main` выполняется после `init` всех
 зависимостей и до `main`; что `init` зависимостей не грузят DLL без пути, при реализации
@@ -426,23 +453,23 @@ classic-запуск из копии.
   пути не влияет, но управляет поиском зависимостей самой библиотеки.
 - `wintun.dll` загружается из памяти (`memmod`), его импорты — системные DLL.
 
-Остаётся дыра: набор без `libcronet.dll` (источник без неё) плюс naive-outbound в конфиге
-→ поиск по `PATH` под SYSTEM, а каталог в системном `PATH`, открытый пользователю на запись,
-даёт подсадку DLL. Закрывается закреплением отказа — §4.2 п. 2.
+`SetDefaultDllDirectories` не закрывает один случай: в наборе нет `libcronet.dll` (её не было
+у источника), а в конфиге есть naive-outbound. Тогда библиотека ищется по `PATH` под SYSTEM, и
+каталог в системном `PATH`, открытый пользователю на запись, даёт подсадку DLL. Этот случай
+закрывает §4.2 п. 2.
 
 ### 2.15 Права и платформенные мелочи
 
-- `prepareServiceConfig` проверяет `os.Getuid() != 0` (`cmd_lxd_lx.go:372`); на Windows это
-  всегда `-1`. Нужен платформенный предикат «привилегирован»: Unix — euid 0, Windows —
-  повышенный токен; он же в install/copy/uninstall.
+- `prepareServiceConfig` проверяет права платформенным предикатом «привилегирован»: Unix —
+  euid 0, Windows — повышенный токен (`os.Getuid()` на Windows всегда `-1`). Тот же предикат —
+  в install/copy/uninstall.
 - `printServiceSummary`: строка `restart command` платформенная. Windows —
   `Restart-Service sing-box-lxd` (PowerShell от администратора): пара
   `sc.exe stop … && sc.exe start …` не ждёт остановки, и `start` падает с 1056, пока служба
   в `STOP_PENDING`. Подсказка при провале минта (`sudo <бинарь> lxd client add`) — тоже
   платформенная.
-- `client add`/`list`/`remove` без прав: `FindServiceStateDir` не может прочитать
-  `daemon.json` под DACL 2.1 и молча откатывается на `lxd-state`; ошибка доступа должна
-  давать `run as administrator`.
+- `client add`/`list`/`remove` без прав: `daemon.json` под DACL 2.1 не читается, и команда
+  отвечает ошибкой `run as administrator`, а не откатывается молча на `lxd-state`.
 - Текст флагов `--service`, `--exec-dir` (дефолтный путь) — по платформе.
 
 ### 2.16 Под SYSTEM
@@ -471,7 +498,7 @@ classic-запуск из копии.
 | 6 | status | 2.9, коды 0/2/3/4/5/1 |
 | 7 | приглашение | 2.13; для «fresh invite» — `client add --name singbox-launcher --invite-out <файл>` |
 | 8 | логи | `logs\lxd.log` с ротацией 2.12; `classic.log` — файл лаунчера |
-| 9 | `/admin/info` | `executable`, `executable_sha256` — уже есть (SPEC 100 §2.9) |
+| 9 | `/admin/info` | `executable`, `executable_sha256` — уже есть ([SPEC 100 §2.9](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md)) |
 | 10 | под SYSTEM | 2.16 |
 | 11 | канал | TCP loopback + mTLS |
 | 12 | поиск DLL | 2.14 |
@@ -514,7 +541,7 @@ classic-запуск из копии.
    относительные пути конфига (`cache.db`, дефолтный `state_directory` tailscale)
    разрешаются в `state\`, а не в `System32`. Аргументы службы остаются как на macOS.
    Ошибка `Chdir` — отказ старта в лог.
-2. **`libcronet.dll` из `PATH`.** Закрепляется: в контексте службы и при повышенном `run`,
+2. **`libcronet.dll` из `PATH`.** Поиск по `PATH` отключён: в контексте службы и при повышенном `run`,
    если `<каталог exe>\libcronet.dll` нет, на старте вызывается
    `cronet.LoadLibrary(<каталог exe>\libcronet.dll)` — `loadOnce` запоминает ошибку, и
    naive-outbound получает её вместо поиска по `PATH`. Файл с тегом
@@ -601,4 +628,3 @@ classic-запуск из копии.
    `ProgramData\sing-box-lxd`, сайдкар, `Get-FileHash` (SPEC 141 §12 п. 1); `sc stop` →
    `NOT RUNNING`; `sc config binPath=` на чужой exe → `UNSAFE`, служба не стартует из
    чужого бинаря; ротация `lxd.log`; лаунчер сопрягается через `--invite-out`; пункты §4.3.
-   После него — статус D.

@@ -8,9 +8,22 @@
 | Build-tag | — своего нет. Для HTTP/3 нужен `with_quic` (есть в `LX_TAGS`): без него endpoint работает по HTTP/2, а `version: 3` — ошибка старта |
 | Состояние | ✅ Реализовано |
 
+## Оглавление
+
+- [Назначение](#назначение)
+- [Контролируемые параметры](#контролируемые-параметры)
+- [Входы](#входы)
+- [Выходы](#выходы)
+- [Data flow](#data-flow)
+- [Правила и гарантии](#правила-и-гарантии)
+- [Границы](#границы)
+- [Задачи фичи](#задачи-фичи)
+- [Документация](#документация)
+- [Особенности сопровождения](#особенности-сопровождения)
+
 ## Назначение
 
-Туннель по протоколу MASQUE в варианте **CONNECT-IP**
+Туннель по протоколу MASQUE в варианте CONNECT-IP
 ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), переносящий IP-пакеты
 внутри HTTP-соединения. Основной сценарий — Cloudflare WARP.
 
@@ -20,15 +33,15 @@
 endpoint'а, удалён: конфиг с `"type": "masque"` не загружается
 (`unknown outbound type: masque`), старую запись ядро не переводит.
 
-⚠️ Не путать с полями `id`/`ip`/`ib` в [AWG](../003-AWG/FEATURE.ru.md) —
-там «masquerade» означает совсем другой механизм.
+Поля `id`/`ip`/`ib` в [AWG](../003-AWG/FEATURE.ru.md) — другой механизм: там
+«masquerade» — пакет-приманка перед рукопожатием.
 
 ## Контролируемые параметры
 
 Четыре ключа форка внутри endpoint'а `masque-client`; остальные ключи узла апстримные.
 
-| Ключ | Тип | По умолчанию | Смысл |
-|------|-----|--------------|-------|
+| Ключ | Тип | Дефолт | Смысл |
+|------|-----|--------|-------|
 | `profile` | `cloudflare` | нет | Подставляет апстримные ключи, нужные WARP: токен протокола, обычный CONNECT на h2, заголовки, keepalive 30 с, MTU 1300, TLS с нейтральным именем сервера, клиентский сертификат, пин ключа сервера. Без него поведение апстримное |
 | `private_key` | base64 | — | Ключ регистрации; с профилем обязателен. Из него при загрузке выпускается клиентский сертификат |
 | `public_key` | base64 | — | Ключ сервера WARP; с профилем обязателен. По нему проверяется подлинность сервера |
@@ -45,19 +58,16 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
 `masque-client`; своего срока у узла нет. `lx.masque.path_probe` — `targets` (до 8 IP-адресов, без них
 пробы нет) и `enabled` (по умолчанию `true`): общий список для пробы пути.
 
-**Имя сервера с профилем — нейтральный популярный хост, а не имя эндпоинта.**
-Назвать MASQUE-эндпоинт в ClientHello — ровно то, по чему его отсекает DPI;
-подлинность эндпоинта проверяется пином ключа, а не именем, поэтому имя
-свободно отличается. Случай «SNI не слать вовсе» работает с WARP только вместе
-с `tls.insecure: true`: ключ сервера при этом сверяется по-прежнему.
+С профилем имя сервера — нейтральный популярный хост, а не имя эндпоинта: по имени в ClientHello DPI
+отсекает MASQUE-эндпоинт. Подлинность эндпоинта проверяется пином ключа, а не именем, поэтому имя
+свободно отличается. Случай «SNI не слать вовсе» работает с WARP только вместе с `tls.insecure: true`:
+ключ сервера при этом сверяется по-прежнему.
 
-⚠️ **Фрагментация UDP разрешена по умолчанию** — в отличие от обычных
-узлов, где исходящая датаграмма помечается «не фрагментировать».
-Туннель по своей природе добавляет к каждому пакету заголовки инкапсуляции,
-и при вложении (MASQUE внутри другого туннеля) внешняя датаграмма штатно
-перерастает MTU: с запретом фрагментации она молча пропадала бы вместо
-разбиения. Явный `udp_fragment: false` возвращает запрет —
-см. [HOTFIXES](../004-HOTFIXES/FEATURE.ru.md), запись 028.
+> 🔀 Фрагментация UDP разрешена по умолчанию, а обычные узлы помечают исходящую датаграмму
+> «не фрагментировать». Туннель добавляет к каждому пакету заголовки инкапсуляции, и внутри другого
+> туннеля внешняя датаграмма перерастает MTU: с запретом фрагментации она молча пропадает
+> ([SPEC 028](../../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.ru.md)). Явный `udp_fragment: false`
+> возвращает запрет.
 
 ## Входы
 
@@ -98,7 +108,7 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
   соединении; разбудившее соединение ждёт до 15 с, пакеты ждут в очереди до
   512 штук. Правила — в
   [алгоритме сна](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.ru.md).
-- **Журнал называет версию HTTP каждого сеанса**: `tunnel established over h3`
+- **Лог называет версию HTTP каждого сеанса**: `tunnel established over h3`
   либо `tunnel established over h2 (h3 failed: <ошибка>)`.
 - **По `h3` MTU туннеля не больше 1408**: больше датаграмма QUIC не несёт. При большем `mtu` — строка
   WARN при каждом открытии; по `h2` действует `mtu` из конфига. Размер пакета узлов над endpoint'ом
@@ -127,7 +137,7 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
   в такой схеме туннель не поднимет.
 - **Подлинность эндпоинта WARP проверяется сверкой ключа, а не цепочкой
   сертификатов** — профиль превращает `public_key` в пин апстримного TLS-блока.
-- **Поведение профиля `cloudflare` определяется реальным сервисом** —
+- **Поведение профиля `cloudflare` определяется сервисом WARP** —
   синтетический стенд его не воспроизводит.
 - **Сервер по RFC 9484 — это endpoint без профиля.** Поведение целиком
   апстримное; фича форка к нему добавляет только сон и работу за релеем.
@@ -166,21 +176,21 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
 
 | Задача | Роль | Статус |
 |--------|------|--------|
-| [021 — MASQUE_CONNECT_IP_OUTBOUND](../../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) | Outbound целиком: профили, транспорты, туннель | C |
-| [062 — MASQUE_CONFIG_SCHEMA](../../TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.ru.md) | Сводная задача (2026-12-08): схема конфига masque; записи 062 и [131](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) — в её HISTORY.md | C |
-| [062 — MASQUE_CONFIG_SCHEMA_MIGRATION](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) | Конфиг к общему стандарту: `vhttp` вместо `network` (алиас `network` снят в lx.18), штатный блок TLS вместо плоских ключей — те пока на алиасах с предупреждением | C |
+| [021 — MASQUE_CONNECT_IP_OUTBOUND](../../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) | Outbound целиком: профили, транспорты, туннель | D |
+| [062 — MASQUE_CONFIG_SCHEMA](../../TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.ru.md) | Сводная задача (2026-12-08): схема конфига masque; `vhttp` вместо `network`, штатный блок TLS вместо плоских ключей (те пока принимаются с предупреждением); записи [062](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) и [131](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) — в её HISTORY.md | C |
 | [074 — MASQUE_VHTTP_AUTO](../../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.ru.md) | `vhttp: auto` — дефолт: глухой h3 через xhttp-хоп → откат на h2 за секунды (отвязанный fallback по таймеру 3 с, победивший режим запоминается) | D |
-| [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) | `lx.masque.idle_timeout` — срок простоя, после которого засыпают туннели всех `masque-client` | D |
-| [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) | Линия 1.15: апстримный endpoint `masque-client`; WARP задаётся короткой формой `profile: cloudflare` + `private_key`, `public_key`, которая до запуска раскрывается в апстримные ключи, либо этими ключами целиком; собственный outbound `masque` удалён, сон перенесён на endpoint. Живой WARP h3/h2 и откат на h2 проверены на роутере; в `lx` не влито | I |
-| [108 — MASQUE_UNBOUNDED_WAITS](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) | Четыре ожидания без предела: запомненный h2 в `auto` не возвращался к h3, закрытие h2-туннеля ждало зависшую запись, ответ на CONNECT-IP по h3 ждали без контекста, у обмена CONNECT-IP (h3 и h2) не было своего срока — теперь 15 с | D |
-| [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md) | Исследование: MASQUE апстрима 1.15 против нашего — совместимость с WARP, сравнение по осям, реестр дефектов, варианты перехода | C |
 | [091 — CONFIG_VALIDATION_TUIC_MASQUE](../../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.ru.md) (§2) | `profile: standard` без `uri` — один текст ошибки при любом `vhttp`, с формой CONNECT-IP URI; проверка `uri` стоит раньше `vhttp` | C |
-| [120 — PATH_MTU_ALIGN](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) | Issue #37: QUIC-прокси над masque получает `initial_packet_size` под MTU туннеля (WARP теряет внутренние IPv6-фрагменты); внешний QUIC masque стартует с `mtu + 51` вместо 1242; ICMP Too Big с фактическим бюджетом | I |
+| [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) | `lx.masque.idle_timeout` — срок простоя, после которого засыпают туннели всех `masque-client` | D |
+| [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md) | Исследование: MASQUE апстрима 1.15 против нашего — совместимость с WARP, сравнение по осям, реестр дефектов, варианты перехода | C |
+| [108 — MASQUE_UNBOUNDED_WAITS](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) | Четыре ожидания без предела: запомненный h2 в `auto` не возвращался к h3, закрытие h2-туннеля ждало зависшую запись, ответ на CONNECT-IP по h3 ждали без контекста, у обмена CONNECT-IP (h3 и h2) не было своего срока — теперь 15 с | D |
+| [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) | Линия 1.15: апстримный endpoint `masque-client`; WARP задаётся короткой формой `profile: cloudflare` + `private_key`, `public_key`, которая до запуска раскрывается в апстримные ключи, либо этими ключами целиком; собственный outbound `masque` удалён, сон перенесён на endpoint. Живой WARP h3/h2 и откат на h2 проверены на роутере; в `lx` не влито | I |
+| [120 — PATH_MTU_ALIGN](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) | Issue #37: QUIC-прокси над masque получает `initial_packet_size` под MTU туннеля (WARP теряет внутренние IPv6-фрагменты); внешний QUIC masque стартует с `mtu + 51` вместо 1242; ICMP Too Big с фактическим бюджетом | D |
 | [121 — MASQUE_AUTO_MEMORY_TTL](../../TASKS/121-MASQUE_AUTO_MEMORY_TTL/SPEC.ru.md) | Память h2 в `auto` — окно по лестнице 1 с → 10 мин вместо «навсегда»: один быстрый отказ h3 (`PROTOCOL_VIOLATION` от WARP) больше не паркует узел на TCP | D |
 | [137 — MASQUE_DRAINH3_LEAK](../../TASKS/137-MASQUE_DRAINH3_LEAK/SPEC.ru.md) | Issue #52: в `auto` дренаж уже потреблённого результата h3 вешал горутину навсегда; она держала старый Outbound и через его контекст весь закрытый Box — мёртвый Box на каждый lxd apply, куча у `GOMEMLIMIT`, GC-спираль на роутере | D |
 | [146 — MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE](../../TASKS/146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.ru.md) | Дампы 2026-11-01 (#61, #50): `Box.Close` стоял за `Outbound.Close` на `runMu`, который держал h3-dial через detour — quic-go ждал слушателя на conn без рабочего `SetReadDeadline` (vless XUDP над ws). Дедлайн-обёртка на detour-conn; `Close` отменяет connect и не берёт `runMu` | D |
 | [150 — QUIC_DETOUR_OVERSIZE_DATAGRAM](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) | Отчёт zomg 2026-11-01: h3 через любой потоковый `detour` умирал через 1–5 с после хендшейка — WARP шлёт PMTUD-зонды 1453–1462 байт сверх объявленных quic-go 1452, сокет ядра их усекает, а vless/XUDP отдают `io.ErrShortBuffer`, фатальный для quic-go. `common/lxdatagram.TruncateReads` даёт detour-conn семантику ядра; тот же шов у апстримных hysteria2/tuic | D |
 | [152 — TUNNEL_SESSION_INTERNAL_UNDERLAY](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) | Разбор 2026-11-03: `masque` за селектором без `interrupt_exist_connections` оставался на старом узле после смены выбора — подложка сессии дайлилась в контексте первого пользовательского соединения и считалась внешней. `dialer.NewSessionDialerLx` на дайлере подложки (как апстримный `ContextForMultiplexSession` у mux); тот же шов у trusttunnel и через `lxdatagram.Dialer` у hysteria2/tuic | D |
+| [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) | AmneziaWG-endpoint с маскировкой через релей со сниффингом; для `masque` — соседний случай того же байта-приманки | C |
 | [196 — MASQUE_H3_MTU_LIMIT](../../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md) | Линия 1.15, issue #100: пока туннель `masque-client` по HTTP/3, его MTU не выше 1408 (больше датаграмма QUIC не несёт), со строкой WARN; по HTTP/2 — `mtu` из конфига. Узлы над endpoint'ом выравниваются под тот же предел | I |
 | [197 — MASQUE_PATH_PROBE](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.ru.md) | Линия 1.15, issue #101: проба пути после подъёма туннеля по HTTP/3 — маленький пинг и пинг полного размера по адресам из `lx.masque.path_probe`; тесный путь переводит туннель на HTTP/2 | I |
 | [199 — MASQUE_RESTART_VERSION_MARKS](../../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.ru.md) | Линия 1.15, хотфикс: смена сети забывает прошлый отказ HTTP/3 до начала переподключения, и `masque-client` в новой сети сначала пробует HTTP/3 | I |
@@ -195,15 +205,17 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
 
 ## Документация
 
-Справочник ключей — [protocols-transports §3](../../../docs-lx/protocols-transports.ru.md#3-masque-connect-ip--warp), короткая форма для WARP — [lx-config §4](../../../docs-lx/lx-config.ru.md#4-masque--cloudflare-warp), объяснение устройства — [masque-explained](../../../docs-lx/masque-explained.ru.md).
+- [masque-explained](../../../docs-lx/masque-explained.ru.md) — как устроено, примеры, типовые сбои.
+- [protocols-transports §3](../../../docs-lx/protocols-transports.ru.md#3-masque-connect-ip--warp) — справочник полей и тексты ошибок.
+- [lx-config §4](../../../docs-lx/lx-config.ru.md#4-masque--cloudflare-warp) — короткая форма для WARP.
+- [lx-block, `lx.masque`](../../../docs-lx/lx-block.ru.md#lxmasque--сон-endpointов-masque-client) — общий срок простоя и список для пробы пути.
 
 ## Особенности сопровождения
 
-- **Проверять на реальном WARP.** Профиль завязан на поведение конкретного
+- **Проверять на живом WARP.** Профиль завязан на поведение конкретного
   сервиса, а не на текст RFC.
-- **Отмена операций — не мелочь.** Игнорирование отмены на этапе установки
-  соединения давало зависание навсегда; это была самая дорогая находка
-  аудита ([AUDITS](../010-AUDITS/FEATURE.ru.md)).
+- **Установка соединения обязана слушать отмену.** Её игнорирование давало зависание навсегда —
+  одна из двух самых тяжёлых находок аудита ([AUDITS](../010-AUDITS/FEATURE.ru.md)).
 - **Апстрим 1.15 несёт свой MASQUE по тем же путям пакетов.** Типы в конфиге
   другие, WARP там нужны свои ключи, их подставляет `profile: cloudflare`; разбор —
   [107](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md), работа на его транспорте —
@@ -225,4 +237,4 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
   и туннель умирал через секунды после подъёма
   ([150](../../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md)). Любой новый
   путь, отдающий quic-go conn от дайлера узла, обязан проходить через
-  `lxdatagram.TruncateReads` рядом с проверкой дедлайна SPEC 146.
+  `lxdatagram.TruncateReads` рядом с проверкой дедлайна [SPEC 146](../../TASKS/146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.ru.md).

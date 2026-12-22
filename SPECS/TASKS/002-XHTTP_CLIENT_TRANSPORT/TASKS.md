@@ -34,7 +34,7 @@
 
 ### Live verification
 - [x] **The default path is live-confirmed** on real nodes (igareck/vpn-configs): 4 live XHTTP servers,
-  packet-up + stream-one(reality), a 1 MB download through the server IP — closes the stream-one TODO from §011
+  packet-up + stream-one(reality), a 1 MB download through the server IP — closes the stream-one TODO from [SPEC 011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md)
 - [x] **Live obfs/placement** against a server *configured* for obfs (public nodes on defaults do not count) — not done, dropped by the owner on 2026-09-24: obfs in the field has had no complaints
 
 ### Closure
@@ -52,5 +52,5 @@
 ### Options / constant / client — ✅
 - [x] `V2RayTransportTypeXHTTP="xhttp"` — `2d97ff56`
 - [x] lean-native client (`client.go`/`conn.go`/`register.go`) — `d1b434fc`
-- [x] padding in Referer, sessionId path layout, stream-one bare-path fix (task 011) — `5a398a5e`
+- [x] padding in Referer, sessionId path layout, stream-one bare-path fix ([task 011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md)) — `5a398a5e`
 - [x] Live packet-up/auto against Xray/3x-ui (see IMPLEMENTATION_REPORT v1)

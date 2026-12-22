@@ -4,7 +4,18 @@
 
 The rules by which the UDP DNS transport sends a query again when no reply
 has arrived. Approved by the owner on 2026-12-08. Context and rationale —
-[SPEC.md](SPEC.md) ([Russian](SPEC.ru.md)).
+[SPEC.md](SPEC.md).
+
+## Contents
+
+- [1. Model](#1-model)
+- [2. Axioms](#2-axioms)
+- [3. Parameters](#3-parameters)
+- [4. Rules](#4-rules)
+- [5. Invariants](#5-invariants)
+- [6. Traces](#6-traces)
+- [7. Rule tests](#7-rule-tests)
+- [8. What to check in the code](#8-what-to-check-in-the-code)
 
 ## 1. Model
 

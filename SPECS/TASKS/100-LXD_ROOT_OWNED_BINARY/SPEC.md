@@ -6,18 +6,35 @@
 
 | Field | Value |
 |------|----------|
-| Type | B (bug) — privilege escalation through the system service of SPEC 057 |
+| Type | B (bug) — privilege escalation through the system service of [SPEC 057](../057-LXD_MTLS_SERVICE/SPEC.md) |
 | Status | D (done) — released in `v1.14.1-lx.11` (a file named after the label) and `v1.14.1-lx.12` (the `sing-box-lxd` file); a live install run on the owner's Mac on 2026-09-24 on build dc496c563 (§5 item 8): copy, sidecar, plist, waiting for the old service to unload, status `OK`, launcher pairing preserved; the release darwin-arm64 asset is arm64, adhoc linker-signed. A repeated install/copy-only/uninstall was not run live, covered by table tests |
 | Branch | `spec100-lxd-root-owned-binary` (from `lx`) |
 | Base | `4146bc8ce` |
 | Release | `v1.14.1-lx.11`; the copy file name `sing-box-lxd` — `v1.14.1-lx.12` |
-| Related | [124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md) (the default directory is created, replaces the §2.3 item), [057](../057-LXD_MTLS_SERVICE/SPEC.md) (the `--service` service), [065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md) (`/admin/info`); launcher: SPEC 137 (classic TUN on macOS through `--service=copy`) |
+| Related | [124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md) (install and copy create the default directory), [057](../057-LXD_MTLS_SERVICE/SPEC.md) (the `--service` service), [065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md) (`/admin/info`); launcher: SPEC 137 (classic TUN on macOS through `--service=copy`) |
 
 The owner's decision of 2026-09-24, the norms agreed with the session that owns the core.
 
 **Merge cost:** zero upstream files. The changes are the `lxd/` package,
 `cmd/sing-box/cmd_lxd_lx.go`, `.github/workflows/lx-ci.yml`, documentation. The
 `sing-box run` wrapper (§2.8) is installed from `init()` in `cmd_lxd_lx.go`, `cmd_run.go` is untouched.
+
+## Contents
+
+- [1. The defect](#1-the-defect)
+- [2. The solution: root executes only a root-owned copy](#2-the-solution-root-executes-only-a-root-owned-copy)
+  - [2.1 Canonical path](#21-canonical-path)
+  - [2.2 The root-owned invariant](#22-the-root-owned-invariant)
+  - [2.3 Placing the copy (shared by install and copy)](#23-placing-the-copy-shared-by-install-and-copy)
+  - [2.4 `--service=install` (root)](#24---serviceinstall-root)
+  - [2.5 `--service=copy` (root)](#25---servicecopy-root)
+  - [2.6 `--service=uninstall`](#26---serviceuninstall)
+  - [2.7 States and `--service=status`](#27-states-and---servicestatus)
+  - [2.8 Self-check at start](#28-self-check-at-start)
+  - [2.9 `/admin/info`](#29-admininfo)
+- [3. Interface for the launcher](#3-interface-for-the-launcher)
+- [4. Boundaries](#4-boundaries)
+- [5. Acceptance criteria](#5-acceptance-criteria)
 
 ---
 
@@ -55,13 +72,12 @@ a reinstall moves the service to `sing-box-lxd`. There is no migration: there ar
 
 `--exec-dir <dir>` — the directory where both files are placed with the same names; the default is
 `/Library/PrivilegedHelperTools`. The invariant (2.2) is checked along the chain from `/` to
-the directory and on the file itself. ~~The default directory belongs to macOS and is not created: its
-absence is an error with a reason.~~ Replaced by [124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md):
-on a clean macOS the directory does not exist until the first SMJobBless, install and copy create its last
-component `root:wheel 0755`. A directory from `--exec-dir` is created if missing
-(the missing components `root:wheel 0755`).
+the directory and on the file itself. On a clean macOS the default directory does not exist until
+the first SMJobBless: install and copy create its last component `root:wheel 0755`
+([SPEC 124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md)). In a path from `--exec-dir`
+all missing components are created, also `root:wheel 0755`.
 
-**The old layout.** If a **directory** lies at the copy path (a leftover of the pre-release with
+**The old layout.** If a directory lies at the copy path (a leftover of the pre-release with
 the layout "a directory with the binary inside"), install and copy refuse:
 `target is a directory (legacy layout); remove it: sudo rm -rf <path>` — and delete
 nothing themselves; status gives `MISMATCH` (2) with the same reason, uninstall and `--keep-copy`
@@ -70,7 +86,7 @@ it: sudo rm -rf <path>`.
 
 ### 2.2 The root-owned invariant
 
-A path passes the invariant if **every component from `/` up to and including it**
+A path passes the invariant if every component from `/` up to and including it
 (by `Lstat`, not following symlinks):
 
 - is not a symlink;
@@ -88,8 +104,9 @@ flags are not checked (`/Library/PrivilegedHelperTools` has none by default).
 1. Source = `filepath.EvalSymlinks(os.Executable())`; it must be a regular file
    (`Lstat`, not a symlink) of no more than 512 MiB.
 2. The copy directory is walked from `/`: every component is a directory that passes the invariant.
-   The default directory must exist; for `--exec-dir` the missing components
-   are created `root:wheel 0755`. A violation is a refusal before any change on disk. A directory
+   Of the default directory only the last component may be missing: it is created `root:wheel 0755`
+   ([SPEC 124](../124-LXD_DEFAULT_EXEC_DIR_CREATE/SPEC.md)), a missing parent is a refusal. For
+   `--exec-dir` all missing components are created, also `root:wheel 0755`. A violation is a refusal before any change on disk. A directory
    in place of the copy is a "legacy layout" refusal (2.1).
 3. The binary:
    - the source is the copy itself (started from it) — skip;
@@ -131,7 +148,7 @@ flags are not checked (`/Library/PrivilegedHelperTools` has none by default).
 
 ### 2.4 `--service=install` (root)
 
-Placing the copy (2.3) with `plist_path` = the system plist, then the plist, in which **only**
+Placing the copy (2.3) with `plist_path` = the system plist, then the plist, in which only
 `ProgramArguments[0]` changes — to the copy path. The arguments, the state-dir/config/log paths,
 `daemon.json` (address, secret), trusted clients — as they were. The support directory
 (`/Library/Application Support/sing-box-lxd/` and `state/` in it) is brought to `root:wheel`
@@ -142,13 +159,20 @@ system scope; a verdict other than `OK` is an install error.
 user who owns the binary, there is no escalation. The status report is
 printed at the end there too.
 
-Reloading the job: `launchctl bootout` returns as soon as the request is accepted, but a job with a live core unloads for a few more seconds (about 3 s in the live check of 2026-09-24); `bootstrap` fails in this window with `Bootstrap failed: 5: Input/output error` (in the launchd log — `37: Operation already in progress`), and the service stays unloaded. So after bootout install waits for the job to disappear (`launchctl print` → not found, polled every 250 ms, up to 10 s, with the message `waiting for the old service to unload (Ns)`), then does bootstrap and repeats it for up to 10 s on "already in progress" / "Input/output error" errors; other bootstrap errors are final.
+Reloading the job. `launchctl bootout` returns as soon as the request is accepted, but a job with
+a live core unloads for a few more seconds: about 3 s in the live check of 2026-09-24.
+`bootstrap` fails in this window with `Bootstrap failed: 5: Input/output error` (in the launchd log —
+`37: Operation already in progress`), and the service stays unloaded. So after bootout install
+waits for the job to disappear: `launchctl print` → not found, polled every 250 ms, up to 10 s,
+with the message `waiting for the old service to unload (Ns)`. Then it does bootstrap and
+repeats it for up to 10 s on "already in progress" / "Input/output error" errors; other bootstrap
+errors are final.
 
 ### 2.5 `--service=copy` (root)
 
 Only the placement of the copy (2.3) with `plist_path: ""` — no plist is written, launchd is not
-touched. The same paths, `--exec-dir` and checks as install. For a launcher that itself runs the core as root (classic TUN on macOS,
-the launcher's SPEC 137). A repeated call with a matching sha is a no-op. If the system service
+touched. The same paths, `--exec-dir` and checks as install. The command is for a launcher that
+itself runs the core as root (classic TUN on macOS, the launcher's SPEC 137). A repeated call with a matching sha is a no-op. If the system service
 already executes this copy, `copy` refreshes the binary and keeps the `plist_path` binding.
 A later `install` binds the same copy to the plist without copying again.
 A core update by the launcher = `--service=copy` again (and `install`, if there is a service);
@@ -156,7 +180,7 @@ the core tracks nothing itself.
 
 ### 2.6 `--service=uninstall`
 
-The copy and the sidecar are deleted **only** if the sidecar exists, its `label` is this label,
+The copy and the sidecar are deleted only if the sidecar exists, its `label` is this label,
 `plist_path` is the system plist being removed or empty (a copy without a service), the file is regular and
 its sha256 equals the sha256 from the sidecar. Otherwise the file stays with a message
 (`lxd: copy left in place: sha differs from sidecar …`, `… no sidecar …`,
@@ -164,14 +188,14 @@ its sha256 equals the sha256 from the sidecar. Otherwise the file stays with a m
 The candidates are the directory of `ProgramArguments[0]` (if the file is called
 `sing-box-lxd`) and the copy directory (`--exec-dir` or the default). A sidecar without
 a file is deleted as stale. The directory itself is never deleted; a directory of the old
-layout in place of the copy stays with a message (2.1). `--purge` — as before, about the
+layout in place of the copy stays with a message (2.1). `--purge` concerns only the
 support directory. `--dry-run` prints the same decisions with the word `would`.
 
 `--keep-copy` removes the plist and launchd, but leaves the copy and the sidecar: a sidecar
 bound to the plist being removed is, with the same checks (label, plist, file sha ==
 sidecar), rewritten with `plist_path: ""` — the copy only state, status gives
 `COPY ONLY` (4). It prints `lxd: copy kept for non-service use: <copy path>; remove
-with --service=uninstall without --keep-copy`. `--purge` here is also only about state.
+with --service=uninstall without --keep-copy`. `--purge` here too concerns only state.
 With no service installed and a live copy without a binding — a no-op with the same message,
 exit 0. A copy that did not pass the checks stays as it was, with a reason.
 
@@ -207,13 +231,13 @@ The overall verdict is the heaviest of the blocks present
 
 ### 2.8 Self-check at start
 
-macOS only (on Windows it has its own, SPEC 103 §2.11; on other platforms there is no check —
+macOS only (on Windows it has its own, [SPEC 103 §2.11](../103-LXD_WINDOWS_SERVICE/SPEC.md); on other platforms there is no check —
 [132](../132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.md)). A core started as root (euid 0) by the `lxd` or `run` command checks its own
 binary (`EvalSymlinks(os.Executable())`) with the invariant 2.2.
 
 | Context | Invariant violation |
 |---|---|
-| service: `ppid == 1` **and** `XPC_SERVICE_NAME == com.leadaxe.sing-box-lxd` | start refused |
+| service: `ppid == 1` and `XPC_SERVICE_NAME == com.leadaxe.sing-box-lxd` | start refused |
 | `ppid == 1` without the label (nohup, double fork), a foreign label, `sudo` from a terminal, the launcher via AEWP | `WARN` in the log, start |
 | the flag `lxd --allow-unsafe-exec` (debugging) | `WARN` in the log, start |
 | not root | no check |
@@ -226,13 +250,13 @@ attempt. The `WARN` names the same path, owner, mode and context (`ppid`,
 `XPC_SERVICE_NAME`).
 
 **Existing system installs** (the plist points to a binary in the bundle) stop starting at the nearest restart after
-the binary is updated to this version, until the
-`sudo sing-box lxd --service=install` reinstall is done. This is intentional: a service that
-executes as root a file that is not root's — is the defect itself.
+the binary is updated to this version, until the machine's owner reinstalls the service:
+`sudo sing-box lxd --service=install`. This is intentional: such a service executes as root
+a file the user can overwrite (§1).
 
 ### 2.9 `/admin/info`
 
-Two new fields:
+Two fields:
 
 - `executable` — `EvalSymlinks(os.Executable())` of the running daemon;
 - `executable_sha256` — the sha256 of this file, computed once at start in the background
@@ -258,17 +282,17 @@ Two new fields:
   All accept `--exec-dir <dir>`; `--dry-run` — all except status.
 - **"Does the daemon have the same core version"** — a comparison of sha256, not of paths:
   `executable_sha256` from `/admin/info` (or the `sha256` of the sidecar) against the sha256 of its own
-  binary. The daemon's path now always differs from the path in the bundle. The version of the copy without
+  binary. The daemon's path always differs from the path in the bundle. The version of the copy without
   running it — the `version` field of the sidecar.
 - **Classic TUN (root without launchd):** `sudo sing-box lxd --service=copy`, then run
   `/Library/PrivilegedHelperTools/sing-box-lxd run …` as root.
   A core update — `--service=copy` again.
-- **Key lines:** `lxd: copied <src> -> <dst> (sha256 <hex>, root:wheel 0755)`;
+- **Output lines:** `lxd: copied <src> -> <dst> (sha256 <hex>, root:wheel 0755)`;
   `lxd: binary unchanged (sha256 <hex>), copy skipped`; `lxd: already up to date <hex>`;
   `lxd: copy left in place: sha differs from sidecar …`; `lxd: verdict: …`; the refusal and
   the `WARN` of the self-check (2.8).
-- The old launcher (before the pin bump) compares paths and will show "another core" —
-  cosmetic.
+- **The old launcher** (before the pin bump) compares paths and will show "another core"; this
+  does not affect how the daemon works.
 
 ## 4. Boundaries
 
@@ -276,7 +300,7 @@ Two new fields:
   is ignored with a note, `copy` and `status` — "macOS only". There is no self-check on Linux
   (neither refusal nor `WARN`): it is only for platforms where the core itself installs the service —
   macOS and Windows ([132](../132-LXD_SELFCHECK_SERVICE_PLATFORMS_ONLY/SPEC.md)).
-- Simultaneous `copy`/`install` with **different** binaries: each binary and sidecar lands
+- Simultaneous `copy`/`install` with different binaries: each binary and sidecar lands
   atomically, but the last `rename` of the binary and the last `rename` of the sidecar may belong to
   different calls — status shows `MISMATCH` (file ≠ sidecar), repeating the command fixes it.
   There is no locking.
@@ -300,7 +324,7 @@ Two new fields:
 5. darwin: a table test of the transitions none → copy only → installed → (core update) →
    copy only (`--keep-copy`, repeat — no-op) → installed → none and copy only → none with the verdict and code after every step; anomalies → code 2 with
    a reason; plist ↔ `ProgramArguments` round trip; dry-run install/copy; parsing
-   `launchctl print`; the default directory is not created (replaced by 124 — `TestServiceDefaultExecDirCreated`), the old layout — refusal and exit 2.
+   `launchctl print`; a missing default directory is created (`TestServiceDefaultExecDirCreated`), the old layout — refusal and exit 2.
    Done (`TestServiceStateTransitions`, `TestServiceExecDirAndLegacyLayout`,
    `TestServiceLeavesEarlierBuildFiles`,
    `TestServiceStatusAnomalies`, `TestBuildPlist*`, `TestDryRun*`, `TestServiceLaunchctlPrint`).
@@ -309,6 +333,14 @@ Two new fields:
 8. A manual check by the owner (sudo needed) — docs-lx/lxd-daemon.md §7.1: install →
    `ls -l`, `plutil -p`, `shasum -a 256`, `launchctl print`, `--service=status` = `OK`;
    a repeated install and copy = skip; uninstall removes the plist, the copy and the sidecar; copy →
-   status `COPY ONLY` → uninstall. After it — status D.
+   status `COPY ONLY` → uninstall.
 
-   **Done 2026-09-24** (the owner's Mac, arm64, build dc496c563 = lx.12, by the launcher side): after `sudo rm -rf` of the lx.11 files — `sudo … lxd --service=install`: `/Library/PrivilegedHelperTools` passed the invariant (`drwxr-xr-t root:wheel`, `/Library` `drwxr-xr-x root:wheel`); the copy `sing-box-lxd` root:wheel 0755, source sha == copy sha, xattr only `com.apple.provenance`; the sidecar 0644 with `plist_path`/`label`; support-dir chown root:wheel; in the plist only `ProgramArguments[0]` changed. The §2.4 race is closed: `waiting for the old service to unload (1s…3s)`, bootstrap on the first try (launchd: `removing service` 14:19:56.114 → `Successfully spawned sing-box-lxd[81941]` 14:19:56.163). Status at the end of install: `OK`, program sha == caller, launchd running, pid 81941; `pgrep -x sing-box-lxd` finds it without `-f`. The launcher (build 135, pin lx.8) loaded 9 proxies from the lx.12 daemon after about 10 s; `daemon.json` and the secret were kept. BTM without refusals. Not run live: a repeated install (skip by sha), `--service=copy` → `COPY ONLY`, uninstall — covered by the table tests `TestServiceStateTransitions`. The service-context sign (§2.8) is confirmed on a live job: `launchctl print system/com.leadaxe.sing-box-lxd` shows `environment = { XPC_SERVICE_NAME => com.leadaxe.sing-box-lxd }`, the daemon's ppid is 1 — a strict refusal in the launchd context is reachable. There are no self-check lines in `lxd.log`: when the invariant passes it is silent, the WARN "not the launchd service" is absent. A wish for the next release (not a blocker): one INFO line `lxd: self-check ok: root-owned <path>, launchd service <label>` on a successful check in the service context, so that the fact of the check can be read from the log rather than from the absence of a WARN.
+   Done 2026-09-24 (the owner's Mac, arm64, build dc496c563 = lx.12, by the launcher side):
+
+   - After `sudo rm -rf` of the lx.11 files — `sudo … lxd --service=install`: `/Library/PrivilegedHelperTools` passed the invariant (`drwxr-xr-t root:wheel`, `/Library` `drwxr-xr-x root:wheel`); the copy `sing-box-lxd` root:wheel 0755, source sha == copy sha, xattr only `com.apple.provenance`; the sidecar 0644 with `plist_path`/`label`; support-dir chown root:wheel; in the plist only `ProgramArguments[0]` changed.
+   - The §2.4 race is closed: `waiting for the old service to unload (1s…3s)`, bootstrap on the first try (launchd: `removing service` 14:19:56.114 → `Successfully spawned sing-box-lxd[81941]` 14:19:56.163).
+   - Status at the end of install: `OK`, program sha == caller, launchd running, pid 81941; `pgrep -x sing-box-lxd` finds it without `-f`.
+   - The launcher (build 135, pin lx.8) loaded 9 proxies from the lx.12 daemon after about 10 s; `daemon.json` and the secret were kept. BTM without refusals.
+   - Not run live: a repeated install (skip by sha), `--service=copy` → `COPY ONLY`, uninstall — covered by the table tests `TestServiceStateTransitions`.
+   - The service-context sign (§2.8) is confirmed on a live job: `launchctl print system/com.leadaxe.sing-box-lxd` shows `environment = { XPC_SERVICE_NAME => com.leadaxe.sing-box-lxd }`, the daemon's ppid is 1 — a strict refusal in the launchd context is reachable.
+   - There are no self-check lines in `lxd.log`: when the invariant passes it is silent, the WARN "not the launchd service" is absent. A wish for the next release (not a blocker): one INFO line `lxd: self-check ok: root-owned <path>, launchd service <label>` on a successful check in the service context, so that the fact of the check can be read from the log rather than from the absence of a WARN.

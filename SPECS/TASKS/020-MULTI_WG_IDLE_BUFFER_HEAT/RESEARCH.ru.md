@@ -10,6 +10,17 @@
 | Связь | [010-WG_ENDPOINT_GRO_SPLIT_BRAIN](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) (GRO нужен 65535-буфер — НЕ трогать размер), [007-AWG_OVER_WIREGUARD_DETOUR_GUARD](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) (Suspend = точка приглушения, но bufsArrs НЕ освобождает), memory `android-cpu-heat-multi-wg-gc` |
 | Репортер | Iliya, 2026-06-28 (CPH2411 / OnePlus, Adreno 642L, Android) |
 
+## Оглавление
+
+- [Симптом](#симптом)
+- [Корень (ДОКАЗАН экспериментом на воспроизведении, high confidence)](#корень-доказан-экспериментом-на-воспроизведении-high-confidence)
+- [Ложные следы (исключены)](#ложные-следы-исключены)
+- [Решение: уменьшить размер `bufsArrs` неактивных устройств](#решение-уменьшить-размер-bufsarrs-неактивных-устройств)
+- [Почему рычаг 1 (меньший `BatchSize()`) НЕ работает — разбор кода](#почему-рычаг-1-меньший-batchsize-не-работает--разбор-кода)
+- [Логика фикса (PRIMARY = рычаг 3, Down неактивных)](#логика-фикса-primary--рычаг-3-down-неактивных)
+- [Верификация (стенд доступен — Debug API)](#верификация-стенд-доступен--debug-api)
+- [Остаточные риски](#остаточные-риски)
+
 ---
 
 ## Симптом
@@ -67,9 +78,9 @@ RAM **не помогает**.
 `e.options.Dialer` реализует `dialer.WireGuardListener`; иначе `ClientBind` (batch=1).
 WARP/AWG-endpoints используют `WireGuardListener`-диалер → `StdNetBind` →
 `BatchSize()=128` на android (`bind_std.go:322`, `linux||android → IdealBatchSize=128`).
-> Прежние версии этого SPEC ошибались в обе стороны: первая — `bufsArrs`=8 МБ, но без
-> доказательства; вторая — «batch=1, держат каналы/sync.Pool» (неверно: на стенде bind
-> = `StdNetBind`, batch=128, держат `bufsArrs`, а НЕ каналы/victim-cache).
+Ранние версии этого SPEC ошибались в обе стороны: первая — `bufsArrs`=8 МБ, но без
+доказательства; вторая — «batch=1, держат каналы/sync.Pool» (неверно: на стенде bind
+= `StdNetBind`, batch=128, держат `bufsArrs`, а НЕ каналы/victim-cache).
 
 ### Почему scanobject 52%, хотя `[65535]byte` это noscan
 
@@ -93,7 +104,7 @@ recv-воркеры с полным batch) был и в 1.13, просто де�
 
 ## Ложные следы (исключены)
 
-- **`MaxSegmentSize` 65535 → 2200** — буфер нужен для UDP_GRO (см. §010,
+- **`MaxSegmentSize` 65535 → 2200** — буфер нужен для UDP_GRO (см. [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md),
   upstream-родной фикс в 1.14). Откат задушит download-скорость. Это триггер объёма,
   не держатель — откатывать неправильно.
 - **Suspend-дренаж device-каналов / sync.Pool victim-cache** — ОТВЕРГНУТ профилем:
@@ -131,11 +142,11 @@ batch=128 ради GRO-throughput; неактивные (принимают ~0 �
   crypto ~3% (`aes.encryptBlock` 1.5%). CPU idle (без загрузки): `Syscall6` 33.6%,
   `scanobject` 3.85%.
 
-> **Вывод: A/B «batch 128 vs 16» на этом классе канала НЕинформативен — и это
-> результат.** Throughput упирается в **WARP-канал + syscall-overhead (36% CPU)**, НЕ в
-> batch-обработку. GRO/batch экономит syscall'ы и влияет на скорость только на сотнях
-> Мбит/гигабитах; на ~86 Мбит/с канал — узкое место задолго до этого. Значит **уменьшение
-> batch на типичном мобильном/WARP-канале скорость НЕ роняет.**
+**Вывод: A/B «batch 128 vs 16» на этом классе канала НЕинформативен — и это
+результат.** Throughput упирается в **WARP-канал + syscall-overhead (36% CPU)**, НЕ в
+batch-обработку. GRO/batch экономит syscall'ы и влияет на скорость только на сотнях
+Мбит/гигабитах; на ~86 Мбит/с канал — узкое место задолго до этого. Значит **уменьшение
+batch на типичном мобильном/WARP-канале скорость НЕ роняет.**
 
 ### Кандидаты в рычаги (рекомендация после замера)
 
@@ -144,7 +155,7 @@ batch=128 ради GRO-throughput; неактивные (принимают ~0 �
 > кода `wireguard-go` это **опровергло**: уменьшить `BatchSize()` **нельзя** без слома
 > GRO. Механика (см. подробный разбор в «Логика фикса» ниже):
 > - GRO на приём на android **ВКЛЮЧЁН** — `UDP_GRO` ставится без android-гейта
->   (`conn/controlfns_linux.go:90-104`; SPEC 010 гейтил под `!android` только GSO на
+>   (`conn/controlfns_linux.go:90-104`; [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) гейтил под `!android` только GSO на
 >   ПЕРЕДАЧУ, а не GRO-приём), так что `rxOffload=true`.
 > - На GRO-пути `receiveIP` (`bind_std.go:267-275`) читает coalesced-пакеты и зовёт
 >   `splitCoalescedMessages`, который разворачивает **один** GRO-пакет в **до 64**
@@ -153,14 +164,14 @@ batch=128 ради GRO-throughput; неактивные (принимают ~0 �
 >   вмещать развёртку.
 > - Урезать `bufsArrs`/batch до 8 → массив не вмещает 64-датаграммный разворот →
 >   `"splitting coalesced packet resulted in overflow"` (`bind_std.go:565`) **или**
->   паника из рассинхрона `bufs`(8) vs `getMessages`(128). GRO задушить нельзя (§010,
+>   паника из рассинхрона `bufs`(8) vs `getMessages`(128). GRO задушить нельзя ([SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md),
 >   иначе падает download).
 > **Вывод:** «одна точка `BatchSize()`» технически несостоятельна — конфликтует с GRO,
-> который сам этот SPEC защищает в §010. **Реализуемый рычаг — №3 (Down неактивных):**
+> который сам этот SPEC защищает в [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md). **Реализуемый рычаг — №3 (Down неактивных):**
 > `BindClose` завершает recv-воркеры и освобождает `bufsArrs` ЦЕЛИКОМ, **не трогая GRO
 > активной ноды** (у неё batch остаётся 128). Это не «самый дорогой запасной», а
 > **единственный жизнеспособный**. Реализован на ветке `lx-spec020-idle-suspend`
-> (см. [SPEC.md](SPEC.ru.md) §13).
+> (см. [SPEC.ru.md](SPEC.ru.md) §13).
 
 1. ~~**[PRIMARY] Глобально меньший batch на android-клиенте** (`StdNetBind.BatchSize()`
    128→напр. 8–16).~~ **ОТВЕРГНУТ — ломает GRO** (см. врезку выше). Срезал бы `bufsArrs`
@@ -184,9 +195,8 @@ batch=128 ради GRO-throughput; неактивные (принимают ~0 �
 
 ## Почему рычаг 1 (меньший `BatchSize()`) НЕ работает — разбор кода
 
-> Этот раздел раньше назывался «Логика фикса (PRIMARY-рычаг)» и расписывал урезание
-> `BatchSize()` как реализацию. **Разведка кода submodule его опровергла** — оставляю
-> разбор как обоснование, почему рычаг отвергнут (и почему PRIMARY стал рычаг 3, Down).
+Урезание `BatchSize()` рассматривалось как основной рычаг. Разведка кода submodule его
+опровергла; основным стал рычаг 3 (Down). Ниже — обоснование отказа.
 
 **Что предлагалось.** `bufsArrs = make([]*[65535]byte, maxBatchSize)` (`receive.go:89`),
 где `maxBatchSize = bind.BatchSize()`. Для `StdNetBind` на android это **128** → 8 МБ на
@@ -200,7 +210,7 @@ GRO-разворота, а тот завязан на `IdealBatchSize`=128 жё�
 - **GRO на приём на android ВКЛЮЧЁН.** `UDP_GRO` ставится для всех linux/android-ядер
   ≥5.12 без android-гейта (`conn/controlfns_linux.go:90-104`); android-гейт стоит только
   на `IP_PKTINFO`/sticky. `features_linux.go:22` → `rxOffload = (getsockopt UDP_GRO == 1)`
-  → на современном android `rxOffload=true`. (SPEC 010 гейтил под `!android` **GSO на
+  → на современном android `rxOffload=true`. ([SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) гейтил под `!android` **GSO на
   передачу**, не GRO-приём — это разные вещи.)
 - **GRO-путь требует полный массив под разворот.** При `rxOffload=true` `receiveIP`
   (`bind_std.go:267-275`) читает coalesced-пакеты в хвост массива и зовёт
@@ -213,14 +223,14 @@ GRO-разворота, а тот завязан на `IdealBatchSize`=128 жё�
   остаются на 128 — **рассинхрон** `bufs`(8) vs массив(128) → out-of-bounds паника. Если
   урезать всё согласованно до 8 — один GRO-пакет на 64 датаграммы **не помещается** в
   8-слотовый массив → `errors.New("splitting coalesced packet resulted in overflow")`
-  (`bind_std.go:565`). Так что прежнее утверждение «потеря пакетов исключена, массив просто
+  (`bind_std.go:565`). Утверждение «потеря пакетов исключена, массив просто
   короче» — **неверно для GRO-пути**: массив там не «просто короче», он обязан вмещать
   `IdealBatchSize` слотов под разворот.
-- GRO задушить, чтобы обойти это, **нельзя** — он нужен для download-throughput (§010,
+- GRO задушить, чтобы обойти это, **нельзя** — он нужен для download-throughput ([SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md),
   upstream-родной фикс 1.14; без GRO скорость падает).
 
 **Вывод.** «Одна точка `BatchSize()`» технически несостоятельна: конфликтует с GRO-приёмом,
-который сам этот SPEC защищает в §010. Рычаг 1 (и наследующий ту же проблему рычаг 2)
+который сам этот SPEC защищает в [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md). Рычаг 1 (и наследующий ту же проблему рычаг 2)
 отвергнуты.
 
 ## Логика фикса (PRIMARY = рычаг 3, Down неактивных)
@@ -236,8 +246,8 @@ urltest health-check. Поэтому гасить можно только уст
 из активного дерева роутинга** (final / цель правила / активный выбор селектора / член
 активного пула urltest / detour). Плюс обратимость: wake-on-dial (на Up — новый handshake,
 Down зануляет крипто-сессию). Реализация — reachability-walk + event-driven кэш + idle-tick
-на ветке `lx-spec020-idle-suspend`; разбор в [SPEC.md](SPEC.ru.md)
-§13 и план живой проверки в [TEST_PLAN_idle_suspend.md](TEST_PLAN_idle_suspend.ru.md).
+на ветке `lx-spec020-idle-suspend`; разбор в [SPEC.ru.md](SPEC.ru.md)
+§13 и план живой проверки в [TEST_PLAN_idle_suspend.ru.md](TEST_PLAN_idle_suspend.ru.md).
 
 **Эффект:** N неактивных устройств × ~16 МБ (2 recv × 8 МБ) → 0; GC-нагрев уходит
 пропорционально числу погашенных. `MaxSegmentSize` (65535) и batch активной ноды НЕ
@@ -252,7 +262,7 @@ Down зануляет крипто-сессию). Реализация — reach
   линейно. `RoutineReceiveIncoming` cum 180 МБ при 11 ep.
 - **Сделано — замер throughput:** baseline batch=128 = 10.7 МБ/с; узкое место = канал/
   syscall, не batch (CPU-профиль под нагрузкой).
-- **Для фикса (рычаг 3, Down):** прогнать [TEST_PLAN_idle_suspend.md](TEST_PLAN_idle_suspend.ru.md)
+- **Для фикса (рычаг 3, Down):** прогнать [TEST_PLAN_idle_suspend.ru.md](TEST_PLAN_idle_suspend.ru.md)
   — снять heap до/после idle-окна: `RoutineReceiveIncoming`/`PopulatePools` inuse_space
   должен упасть пропорционально числу погашенных устройств (~16 МБ на устройство → 0).
   Throughput активной ноды не меняется (её batch=128 не трогается). ~~Билд с `BatchSize()`=8~~

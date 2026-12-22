@@ -7,7 +7,7 @@
 [![Go-тулчейн](https://img.shields.io/badge/Go-1.27.5-00ADD8?logo=go&logoColor=white)](go.version)
 [![Лицензия: GPL-3.0](https://img.shields.io/github/license/Leadaxe/sing-box-lx)](LICENSE)
 
-**sing-box-lx — доработанное клиентское ядро прокси и VPN на базе [sing-box](https://github.com/SagerNet/sing-box) для десктопа, Android и роутеров, совместимое с актуальными серверами Xray и AmneziaWG.** Форк добавляет то, чего эти серверы ждут от клиента: REALITY с постквантовым key share, транспорт XHTTP и VLESS `encryption` из Xray, AmneziaWG 2.0 / 3.x на WireGuard-endpoint, Cloudflare WARP через MASQUE и TrustTunnel. Вокруг протоколов — то, что нужно приложениям и роутерам на OpenWrt, чтобы эксплуатировать ядро: демон `lxd`, gRPC-API состояния, сон простаивающих туннелей.
+**sing-box-lx — доработанное клиентское ядро прокси и VPN на базе [sing-box](https://github.com/SagerNet/sing-box) для десктопа, Android и роутеров, совместимое с актуальными серверами Xray и AmneziaWG.** Форк добавляет то, чего эти серверы ждут от клиента: REALITY с версией клиента, которую проверяет актуальный Xray, транспорт XHTTP и VLESS `encryption` из Xray, AmneziaWG 2.0 / 3.x на WireGuard-endpoint, Cloudflare WARP через MASQUE и TrustTunnel. Вокруг протоколов — то, что нужно приложениям и роутерам на OpenWrt, чтобы эксплуатировать ядро: демон `lxd`, gRPC-API состояния, сон простаивающих туннелей.
 
 Ядро подменяет sing-box без переделок: бинарь по-прежнему называется `sing-box`, конфиг — тот же JSON sing-box, а `-lx` есть только в строке версии. Релизы апстрима вливаются в форк по мере выхода; в сборке без тегов форка и с конфигом без его полей возможности форка выключены; исправления ошибок апстрима действуют всегда.
 
@@ -17,52 +17,70 @@
 
 ## Что вы получаете
 
-- **Узлы, которые перестали отвечать после обновления Xray на сервере, снова подключаются.** Xray ≥ v26.9.8 отвергает REALITY-ClientHello без гибридного key share `X25519MLKEM768`; ядро отправляет его на отпечатках `chrome`, `firefox` и `safari`. → [REALITY](#reality-работает-с-актуальными-серверами-xray-включая-постквантовый-x25519mlkem768)
+- **Узлы, которые перестали отвечать после обновления Xray на сервере, снова подключаются.** Xray ≥ v26.7.11 по умолчанию отвергает REALITY-клиента с версией ниже `26.3.27`, а Xray ≥ v26.9.8 — клиента без гибридного key share `X25519MLKEM768`. Ядро объявляет `26.3.27` и отправляет гибрид на отпечатках `chrome`, `firefox` и `safari`. → [REALITY](#reality-работает-с-актуальными-серверами-xray-включая-постквантовый-x25519mlkem768)
 - **WireGuard проходит через сеть, которая режет его по сигнатуре.** AmneziaWG меняет форму пакетов, а ключи маскировки ставят перед рукопожатием QUIC Initial браузера. → [AmneziaWG](#amneziawg-20-и-3x-работают-на-обычном-wireguard-endpoint)
 - **Cloudflare WARP подключается там, где фильтруется UDP 443.** Endpoint `masque-client` несёт туннель по HTTP/3 и сам переходит на HTTP/2 по TCP 443. → [MASQUE](#cloudflare-warp-подключается-через-masque-по-http3-или-http2)
-- **Телефон с десятью WireGuard-узлами перестаёт платить за девять простаивающих.** Простаивающие endpoint'ы засыпают: сокет закрывается, таймеры останавливаются и не будят радио, приёмные буферы освобождаются. → [Idle-suspend](#простаивающие-wireguard-туннели-на-android-засыпают)
+- **Телефон с десятью WireGuard-узлами тратит память и батарею только на тот, которым пользуются.** Простаивающие endpoint'ы засыпают: сокет закрывается, таймеры останавливаются и не будят радио, приёмные буферы освобождаются. → [Idle-suspend](#простаивающие-wireguard-туннели-на-android-засыпают)
 - **Роутер раздаёт VPN по отдельному SSID и откатывается, если конфиг сломали.** Демон `lxd` проверяет конфиг до подмены и возвращает последний рабочий, если ядро не стартовало; управляющий канал всё это время на связи. → [`lxd`](#демон-lxd-сохраняет-управляющий-канал-при-каждой-смене-конфига)
 - **Приложение показывает, что делает ядро, не разбирая логи.** Группы, пулы, цепочки, правила, DNS-запросы и путь каждого соединения приходят по gRPC. → [Наблюдаемость](#наблюдаемость-по-grpc-приложение-видит-что-делает-ядро)
 - **Упавший сервер пула не роняет запросы.** Режим `balancer` у `urltest` повторяет соединение через соседний узел и меняет мёртвый узел живым из запаса, не дожидаясь проверки. → [`urltest`](#urltest-балансирует-по-пулу-или-держит-один-узел-до-отказа)
 - **Балансировку, failover и транспорты проверяют на плохой сети без root.** Outbound `impair` управляемо портит канал внутри ядра: скорость, потери, обрывы по расписанию, тот же прогон по `seed`. → [Эмуляция плохой сети](#эмуляция-плохой-сети-без-root-канал-управляемо-портится-внутри-ядра)
 
+## Оглавление
+
+- [Скачать и установить](#скачать-и-установить)
+- [Фичи](#фичи)
+- [Кто использует](#кто-использует)
+- [Для разработчиков: свой клиент, лаунчер или прошивка роутера на этом ядре](#для-разработчиков-свой-клиент-лаунчер-или-прошивка-роутера-на-этом-ядре)
+- [Как форк держится рядом с апстримом](#как-форк-держится-рядом-с-апстримом)
+- [Известные проблемы и частые вопросы](#известные-проблемы-и-частые-вопросы)
+- [Документация](#документация)
+- [Карта репозитория](#карта-репозитория)
+- [Поддержать проект](#поддержать-проект)
+- [Лицензия](#лицензия)
+
 ## Скачать и установить
 
-Бинари лежат в **[GitHub Releases](https://github.com/Leadaxe/sing-box-lx/releases/latest)**; в каждом релизе есть `SHA256SUMS`. Архивы называются `sing-box-<версия>-<цель>`.
+Бинари лежат в **[GitHub Releases](https://github.com/Leadaxe/sing-box-lx/releases/latest)**; в каждом релизе есть `SHA256SUMS`. Архивы называются `sing-box-<версия>-<цель>`, расширение — `.zip` у Windows и `.tar.gz` у остальных.
 
 | Где работает | Цель | Примечания |
 |---|---|---|
-| Windows x64 / ARM64 | `windows-amd64.zip`, `windows-arm64.zip` | `libcronet.dll` из архива держите рядом с `sing-box.exe` — его загружает outbound `naive` |
-| Windows 7, 32 бита | `windows-386-legacy-windows-7.zip` | без `naive` и `lxd` |
-| macOS 13 и новее, Intel / Apple silicon | `darwin-amd64.tar.gz`, `darwin-arm64.tar.gz` | |
-| macOS 10.13–12, Intel | `darwin-amd64-legacy-macos-10.13.tar.gz` | без `naive` |
+| Windows x64 / ARM64 | `windows-amd64`, `windows-arm64` | `libcronet.dll` из архива держите рядом с `sing-box.exe` — его загружает outbound `naive` |
+| Windows 7, 32 бита | `windows-386-legacy-windows-7` | без `naive` и `lxd` |
+| macOS 13 и новее, Intel / Apple silicon | `darwin-amd64`, `darwin-arm64` | `naive` вкомпонован, рядом с бинарём ничего не нужно |
+| macOS 10.13–12, Intel | `darwin-amd64-legacy-macos-10.13` | без `naive` |
 | Linux и роутеры: OpenWrt, Keenetic, AsusWRT Merlin | `linux-amd64`, `linux-arm64`, `linux-armv7`, `linux-mipsle-softfloat`, `linux-386`, `linux-riscv64` | статические musl-сборки, glibc не нужен |
 | Роутеры на big-endian MIPS (OpenWrt `mips_24kc`) | `linux-mips-softfloat` | без `naive` |
 | Роутеры с маленьким flash-оверлеем | `linux-arm64.upx`, `linux-mipsle-softfloat.upx` | 17 МБ на flash вместо 75–90 МБ; бинарь распаковывается в память при каждом старте |
-| Android-приложения | `libbox-<версия>.aar` (SDK 23), `libbox-legacy-<версия>.aar` (SDK 21) | библиотека `libbox` для приложения, не само приложение |
+| Android-приложения | `libbox-<версия>.aar` (SDK 24), `libbox-legacy-<версия>.aar` (SDK 21) | библиотека `libbox` для приложения, не само приложение; в legacy нет `naive` |
 
 Нужно приложение, а не ядро: [singbox-launcher](https://github.com/Leadaxe/singbox-launcher) для десктопа и [LxBox](https://github.com/Leadaxe/LxBox) для Android поставляются с этим ядром. На OpenWrt один [скрипт установки](scripts-lx/openwrt/README.ru.md) скачивает бинарь с проверкой checksum и настраивает демон.
+
+SFA (sing-box for Android) с этим ядром собирает участник сообщества в [megapro17/sing-box-lx-clients](https://github.com/megapro17/sing-box-lx-clients/releases); здесь эти сборки не делаются и не проверяются.
 
 ### Сборка из исходников
 
 ```bash
 git clone --recurse-submodules https://github.com/Leadaxe/sing-box-lx
-make -f Makefile.lx lx-build        # → ./sing-box, версия вида vX.Y.Z-lx.N
-make -f Makefile.lx lx-check        # проверка примеров конфигов в lx-test/config/
+cd sing-box-lx
+make -f Makefile.lx lx-build        # → ./sing-box, версия вида X.Y.Z-lx.N
+make -f Makefile.lx lx-check        # сборка и проверка примеров конфигов в lx-test/config/
 ```
 
 - **`--recurse-submodules` обязателен.** Четыре зависимости заменены форк-сабмодулями через `replace` в `go.mod`: `sing-tun` и `utls` всегда, `wireguard-go` (рантайм AmneziaWG) — за `with_awg`, `sing-quic` (Hysteria, Hysteria 2, TUIC) — за `with_quic`. Клон без них не компилируется.
 - **Теги.** `make -f Makefile.lx lx-print-tags` печатает набор: теги апстрима, среди них `with_tailscale` и VPN-клиенты `with_openvpn`, `with_openconnect`, `with_ikev2` (`with_sstp` есть только в AAR; `with_gvisor` больше нет — все туннели работают на собственном TCP/IP-стеке sing-tun), и теги форка `with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_trusttunnel`, `with_lx_impair`. Апстримный `Makefile` не тронут.
-- **Тулчейн.** Версия Go запинена в [`go.version`](go.version), её читает каждый джоб CI; версия апстрима, на которой стоит форк, — в [`upstream.version`](upstream.version).
+- **Тулчейн.** Версия Go запинена в [`go.version`](go.version), её читают CI и релиз; патченый Go апстрима берут только сборки для Windows 7 и macOS 10.13–12. Версия апстрима, на которой стоит форк, — в [`upstream.version`](upstream.version).
 - **Android.** `make -f Makefile.lx lx-libbox` собирает оба AAR апстримным `sing-ffi` (нужны `jq`, JDK и Android NDK). В AAR нет `clash_api`, `usbip` и `lxd`: Android-приложение управляет ядром через нативный `CommandClient`.
 
 ## Фичи
 
-Один модуль на фичу: что она даёт, как работает, пример, ограничения. Каждое поле и значение по умолчанию — [docs-lx/lx-config.ru.md](docs-lx/lx-config.ru.md) ([EN](docs-lx/lx-config.md)); детали на проводе — [docs-lx/protocols-transports.ru.md](docs-lx/protocols-transports.ru.md) ([EN](docs-lx/protocols-transports.md)); индекс фич со спеками — [SPECS/FEATURES](SPECS/FEATURES/README.ru.md).
+Один модуль на фичу: что она даёт, как работает, пример, ограничения. Каждое поле и значение по умолчанию — [docs-lx/lx-config.ru.md](docs-lx/lx-config.ru.md); детали на проводе — [docs-lx/protocols-transports.ru.md](docs-lx/protocols-transports.ru.md); индекс фич со спеками — [SPECS/FEATURES](SPECS/FEATURES/README.ru.md).
 
 ### REALITY работает с актуальными серверами Xray, включая постквантовый X25519MLKEM768
 
-Узел на сервере, обновлённом до Xray ≥ v26.9.8, подключается, а не падает с `reality verification failed`. Такой сервер принимает только ClientHello с гибридным key share `X25519MLKEM768` перед `X25519`. Ядро отправляет его на `chrome`, на `firefox` и `safari` (пресеты Firefox 148 и Safari 26.3) и на включаемом явно `chrome_155` из форка [utls-lx](https://github.com/Leadaxe/utls-lx).
+Узел на сервере, обновлённом до Xray ≥ v26.9.8, подключается, а не падает с `reality verification failed`. Такой сервер принимает только ClientHello с гибридным key share `X25519MLKEM768` перед `X25519`. Ядро отправляет его на `chrome`, на `firefox` и `safari` (пресеты Firefox 148 и Safari 26.3) и на `chrome_155` из форка [utls-lx](https://github.com/Leadaxe/utls-lx), который указывают явно.
+
+Ваниль тоже отправляет гибрид с v1.14.5. Форк добавляет версию клиента (`26.3.27` против `1.8.2`; Xray ≥ v26.7.11 старую отвергает, если оператор не задал `minClientVer`), ключи `key_share` и `client_version` на узле и разрез ClientHello под REALITY ([чем отличается](docs-lx/xray-protocols-explained.ru.md#29-от-ванильного-reality-форк-отличают-версия-клиента-и-две-настройки)).
 
 ```jsonc
 "tls": {
@@ -75,17 +93,17 @@ make -f Makefile.lx lx-check        # проверка примеров конф
 
 Ограничения: гибридный ClientHello весит 1,7 КБ и уходит двумя TCP-сегментами; в сети, которая теряет второй, помогает `"fragment": "record"` в блоке `tls` или `detour`, а для сервера старше v26.9.8 — `key_share: classical`. У отпечатков `edge`, `ios`, `android`, `360`, `qq` нет пресета с гибридным key share, актуальный Xray их отвергает — берите один из трёх выше. Постквантовые подписи REALITY из Xray (`pqv` / ML-DSA-65) и `spiderX` не поддерживаются.
 
-Без build-тега (внутри `with_utls`) · проверено на стенде с Xray v26.9.9 и старше; `firefox` / `safari` подтверждены в поле · [фича](SPECS/FEATURES/017-REALITY/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello) ([EN](docs-lx/lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello))
+Без build-тега (внутри `with_utls`) · проверено на стенде с Xray v26.9.9 и старше; `firefox` / `safari` подтверждены в поле · [фича](SPECS/FEATURES/017-REALITY/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello)
 
-### XHTTP подключается к серверам Xray поверх TLS, REALITY или h2c
+### XHTTP подключается к серверам Xray поверх TLS, REALITY или без TLS
 
-VLESS-узел с транспортом XHTTP («splithttp») из Xray работает из того же конфига, что и остальные узлы sing-box. Транспорт отправляет uplink и downlink обычными HTTP-запросами в режимах `auto`, `packet-up`, `stream-up` и `stream-one` и переиспользует соединения через `xmux`, как браузер.
+VLESS-узел с транспортом XHTTP («splithttp») из Xray работает из того же конфига, что и остальные узлы sing-box. Транспорт отправляет uplink и downlink обычными HTTP-запросами в режимах `auto`, `packet-up`, `stream-up` и `stream-one` и переиспользует соединения через `xmux`. REALITY всегда идёт по HTTP/2, узел без TLS — по HTTP/1.1; под TLS по умолчанию HTTP/2, а `tls.alpn` со значением `["h3"]` или `["http/1.1"]` меняет версию.
 
 ```jsonc
 "transport": { "type": "xhttp", "host": "example.com", "path": "/xhttp", "mode": "auto" }
 ```
 
-Ограничения: только клиентская сторона. Несовпадение с сервером выглядит как тишина, а не как ошибка — чек-лист в [protocols-transports.ru.md §1.11](docs-lx/protocols-transports.ru.md#111-диагностика) ([EN](docs-lx/protocols-transports.md#111-troubleshooting)).
+Ограничения: только клиентская сторона; `downloadSettings` из Xray не поддерживается. Несовпадение с сервером выглядит как тишина, а не как ошибка — чек-лист в [protocols-transports.ru.md §1.11](docs-lx/protocols-transports.ru.md#111-диагностика).
 
 `with_xhttp` · проверено на живых серверах Xray; `stream-one` под REALITY — на устройстве · [фича](SPECS/FEATURES/002-XHTTP/FEATURE.ru.md)
 
@@ -99,7 +117,7 @@ VLESS-узел с транспортом XHTTP («splithttp») из Xray раб�
 
 Ограничения: только клиентская половина; серверный `decryption` не реализован — на сервере нужен Xray.
 
-Без build-тега · проверено на устройстве: узлы подписки, которые не отвечали, ожили · [фича](SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#6-vless-encryption--пост-квантовый-слой) ([EN](docs-lx/lx-config.md#6-vless-encryption--post-quantum-layer))
+Без build-тега · проверено на устройстве: узлы подписки, которые не отвечали, подключились · [фича](SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#6-vless-encryption--постквантовый-слой)
 
 ### AmneziaWG 2.0 и 3.x работают на обычном WireGuard-endpoint
 
@@ -117,7 +135,7 @@ VLESS-узел с транспортом XHTTP («splithttp») из Xray раб�
 
 Ограничения: `s1`–`s4`, `h1`–`h4` и, в AWG 3.x, `header_protection_key` должны точно совпадать с сервером, иначе рукопожатие молчит; мусор и приманки задаются только на отправляющей стороне. Конфиг без AWG-полей — обычный WireGuard-endpoint.
 
-`with_awg` · проверено на живых серверах AWG 2.0 и 3.1; приманка `ip: quic` подняла Cloudflare WARP в LTE-сети, где чистый WireGuard не подключался · [фича](SPECS/FEATURES/003-AWG/FEATURE.ru.md) · [справочник](docs-lx/protocols-transports.ru.md#2-amneziawg-203x-awg2-awg3) ([EN](docs-lx/protocols-transports.md#2-amneziawg-203x-awg2-awg3)) · [примеры маскировки](SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.ru.md) · [как устроен AmneziaWG](docs-lx/amneziawg-explained.ru.md) ([EN](docs-lx/amneziawg-explained.md))
+`with_awg` · проверено на живых серверах AWG 2.0 и 3.1; приманка `ip: quic` подняла Cloudflare WARP в LTE-сети, где чистый WireGuard не подключался · [фича](SPECS/FEATURES/003-AWG/FEATURE.ru.md) · [справочник](docs-lx/protocols-transports.ru.md#2-amneziawg-203x-awg2-awg3) · [примеры маскировки](SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.ru.md) · [как устроен AmneziaWG](docs-lx/amneziawg-explained.ru.md)
 
 ### Cloudflare WARP подключается через MASQUE по HTTP/3 или HTTP/2
 
@@ -136,23 +154,23 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 Ограничения: ядро не регистрирует устройство в WARP — ключи и адреса даёт клиентское приложение или конвертер. Outbound'а `masque` в ядре больше нет: конфиг с `"type": "masque"` не загружается (`unknown outbound type: masque`), узел переписывается по [таблице перехода](docs-lx/protocols-transports.ru.md#310-переход-с-outboundа-masque). HTTP-прокси в `detour` несёт только TCP, поэтому туннель через него поднимается по HTTP/2. Сон рвёт открытые соединения: WARP после пробуждения их сбрасывает. MASQUE — не *маскировка* AmneziaWG из раздела выше: слово похожее, фича другая.
 
-Для HTTP/3 нужен `with_quic` · проверено на живом WARP по HTTP/3 и HTTP/2 на роутере (OpenWrt arm64) · [фича](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#4-masque--cloudflare-warp) ([EN](docs-lx/lx-config.md#4-masque--cloudflare-warp)) · [справочник](docs-lx/protocols-transports.ru.md#3-masque-connect-ip--warp) ([EN](docs-lx/protocols-transports.md#3-masque-connect-ip--warp)) · [как устроен MASQUE](docs-lx/masque-explained.ru.md) ([EN](docs-lx/masque-explained.md))
+Для HTTP/3 нужен `with_quic` · проверено на живом WARP по HTTP/3 и HTTP/2 на роутере (OpenWrt arm64) · [фича](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#4-masque--cloudflare-warp) · [справочник](docs-lx/protocols-transports.ru.md#3-masque-connect-ip--warp) · [как устроен MASQUE](docs-lx/masque-explained.ru.md)
 
 ### TrustTunnel работает клиентом и сервером
 
 Одно ядро подключается к endpoint'у AdGuard TrustTunnel и само может им быть. `type: trusttunnel` — это прокси-`CONNECT` с Basic-авторизацией поверх HTTP/2 (TLS, uTLS) или HTTP/3 (QUIC): TCP — по стриму на соединение, UDP — кадрами `_udp2`, одна сессия на узел, в простое она молчит. Inbound держит лимиты официального endpoint'а и отвечает на пробы кодом 404.
 
-Ограничения: совместимость с официальными endpoint 1.1.0 и клиентом 1.1.11 проверена на стенде в обе стороны. Это единственный inbound, который добавляет форк, — для серверной стороны остальных протоколов нужен Xray или AmneziaWG.
+Ограничения: это единственный inbound, который добавляет форк, — для серверной стороны остальных протоколов нужен Xray или AmneziaWG. С `quic: true` uTLS недоступен.
 
-`with_trusttunnel` · [фича](SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md) · [справочник](docs-lx/protocols-transports.ru.md#6-trusttunnel-outbound-и-inbound) ([EN](docs-lx/protocols-transports.md#6-trusttunnel-outbound-and-inbound)) · [как устроен TrustTunnel](docs-lx/trusttunnel-protocols-explained.ru.md) ([EN](docs-lx/trusttunnel-protocols-explained.md))
+`with_trusttunnel` · проверено на стенде в обе стороны с официальными endpoint 1.1.0 и клиентом 1.1.11 и на живой связке · [фича](SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.ru.md) · [справочник](docs-lx/protocols-transports.ru.md#6-trusttunnel-outbound-и-inbound) · [как устроен TrustTunnel](docs-lx/trusttunnel-protocols-explained.ru.md)
 
 ### `sniff_guard` сохраняет узлы с маскировочным SNI за релеями, которые перенаправляют по SNI
 
-Узел REALITY или WARP за релеем в `detour` перестаёт выглядеть мёртвым. Релей или домашний роутер с inbound'ом Xray и `sniffing.destOverride` читает имя из первого пакета рукопожатия и отправляет соединение на это имя; при маскировочном SNI это чужой хост. `lx.sniff_guard` делает первый пакет рукопожатия TLS или QUIC нечитаемым для сниффера — разрез ClientHello, задержка, байт-приманка перед QUIC Initial — и не меняет того, что получает сервер, а по исходам соединений учится, каким путям защита нужна.
+Узел REALITY или WARP за релеем в `detour` перестаёт выглядеть мёртвым. Релей или домашний роутер с inbound'ом Xray и `sniffing.destOverride` читает имя из первого пакета рукопожатия и отправляет соединение на это имя; при маскировочном SNI это чужой хост. `lx.sniff_guard` делает первый пакет рукопожатия TLS или QUIC нечитаемым для сниффера: разрезает ClientHello, выдерживает паузу или шлёт байт-приманку перед QUIC Initial. Сервер получает то же рукопожатие. По исходам соединений ядро учится, каким путям защита нужна.
 
-Ограничения: выключено, пока в конфиге нет блока; значения по умолчанию выбирает приложение, которое пишет конфиг. Проверено на loopback-стендах.
+Ограничения: выключено, пока в блоке не задан `method`.
 
-Без build-тега · [фича](SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.ru.md) · [конфиг](docs-lx/lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni) ([EN](docs-lx/lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni))
+Без build-тега · проверено на loopback-стендах против сниффера Xray · [фича](SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.ru.md) · [конфиг](docs-lx/lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni)
 
 ### `lx.fast_fail` сразу отказывает в том, что узел не довезёт
 
@@ -165,7 +183,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 Ограничения: выключено, пока в конфиге нет ключа; проба IPv6 открывает через узел TLS-соединения к адресам публичных DNS, выключается ключом `"ipv6_probe": false`.
 
-Без build-тега · [фича](SPECS/FEATURES/023-FAST_FAIL/FEATURE.ru.md) · [конфиг](docs-lx/lx-block.ru.md#lxfast_fail--отказ-программе-если-выход-не-довезёт-соединение) ([EN](docs-lx/lx-block.md#lxfast_fail--a-refusal-to-the-app-when-an-outbound-cannot-deliver-the-connection)) · [как отказ доходит до приложения](docs-lx/lx-connection-path.ru.md) ([EN](docs-lx/lx-connection-path.md))
+Без build-тега · [фича](SPECS/FEATURES/023-FAST_FAIL/FEATURE.ru.md) · [конфиг](docs-lx/lx-block.ru.md#lxfast_fail--отказ-программе-если-выход-не-довезёт-соединение) · [как отказ доходит до приложения](docs-lx/lx-connection-path.ru.md)
 
 ### `chain` собирает цепочку хопов из групп, не копируя их
 
@@ -179,24 +197,33 @@ WARP работает там, где не отвечает его WireGuard-endp
 }
 ```
 
-Путь виден в `detourList` и `GetChainStatus`, каждое изменение узла — в `GetOutboundConfig`; теги хопов `<tag>#0`, `<tag>#1`, … дают задержку каждого слоя через URLTest. Проверено на живых стендах с реальными хопами.
+Путь виден в `detourList` и `GetChainStatus`, каждое изменение узла — в `GetOutboundConfig`; теги хопов `<tag>#0`, `<tag>#1`, … дают задержку каждого слоя через URLTest.
 
-`with_lx_chain` · [фича](SPECS/FEATURES/015-CHAIN/FEATURE.ru.md) · [конфиг](docs-lx/lx-chain.ru.md) ([EN](docs-lx/lx-chain.md))
+Ограничения: узел или группа на позиции ≥ 1 принадлежит только этой цепочке — другой цепочке дают копию под другим тегом, а копии WireGuard-узла нужен свой ключ. Узел с фиксированным локальным портом (`listen_port`) работает только входом.
+
+`with_lx_chain` · проверено на живых стендах, в том числе с WireGuard на позиции · [фича](SPECS/FEATURES/015-CHAIN/FEATURE.ru.md) · [конфиг](docs-lx/lx-chain.ru.md)
 
 ### `urltest` балансирует по пулу или держит один узел до отказа
 
-Группа узлов распределяет соединения по нескольким серверам, держит резерв по порядку списка или держится за один рабочий, вместо того чтобы всегда выбирать узел с наименьшей задержкой. `mode: balancer` с `balancer{…}` раскладывает соединения по пулу живых узлов и держит каждый сайт на своём узле; `mode: failover` берёт первый живой узел списка `outbounds`, при его отказе идёт вниз по списку и возвращается наверх, когда узел выше снова отвечает; `tolerance: false` держит узел, пока он не откажет, и проверяет только его; `fastest`, режим по умолчанию, даёт неоткрывшемуся соединению одну вторую попытку через другой узел; если там открылось, первый узел получает штраф, а узел с тремя штрафами встаёт ниже хороших. Прежние имена `least_test` и `round_robin` принимаются с предупреждением при старте.
+Группа узлов распределяет соединения по нескольким серверам, держит резерв по порядку списка или держится за один рабочий, вместо того чтобы всегда выбирать узел с наименьшей задержкой:
 
-Сервер пула, упавший между проверками, не роняет запросы: соединение открывается через соседний слот. Узел, отказывающий в подключении, уходит из пула меньше чем за секунду; узел, который принимает соединения и молчит, новые соединения обходят с 5-й секунды, а вычёркивается он за 41 с. Его слот сразу занимает узел из запаса `max(⌈pool/2⌉, 1)` живых, который держит плановая проверка. Узел вычёркивается, только когда промолчал на собственной пробе, а контрольный узел ответил, поэтому сон телефона, смена Wi-Fi или обрыв у провайдера пул не трогают; пока не отвечает никто, пауза между проверками растёт 15 → 30 → 60 → 120 с и не тратит батарею. Сайт, закрытый для одного узла, открывается через другой узел пула, а остальной трафик остаётся на своих узлах.
+- `mode: fastest`, режим по умолчанию, берёт самый быстрый узел и даёт неоткрывшемуся соединению одну вторую попытку через другой узел. Если там открылось, первый узел получает штраф; узел с тремя штрафами встаёт ниже хороших.
+- `tolerance: false` в `fastest` держит узел, пока он не откажет, и проверяет только его.
+- `mode: balancer` раскладывает соединения по пулу живых узлов и держит каждый сайт на своём узле.
+- `mode: failover` берёт первый живой узел списка `outbounds`, при его отказе идёт вниз по списку и возвращается наверх, когда узел выше снова отвечает.
+
+Прежние имена `least_test` (`fastest`) и `round_robin` (`balancer`) принимаются с предупреждением при старте.
+
+Сервер пула, упавший между проверками, не роняет запросы: соединение открывается через соседний слот. Узел, отказывающий в подключении, уходит из пула меньше чем за секунду; узел, который принимает соединения и молчит, новые соединения обходят с 5-й секунды, а вычёркивается он примерно через 41 с от начала молчания. Его слот сразу занимает узел из запаса `max(⌈pool/2⌉, 1)` живых, который держит плановая проверка. Узел вычёркивается, только когда промолчал на собственной пробе, а контрольный узел ответил, поэтому сон телефона, смена Wi-Fi или обрыв у провайдера пул не трогают. Пока не отвечает никто, пауза между проверками растёт 15 → 30 → 60 → 120 с. Сайт, закрытый для одного узла, открывается через другой узел пула, а остальной трафик остаётся на своих узлах.
 
 ```jsonc
 { "type": "urltest", "tag": "auto", "outbounds": ["node-a", "node-b", "node-c", "node-d"],
   "mode": "balancer", "balancer": { "pool": 3 } }   // по умолчанию один сайт — один узел
 ```
 
-Ограничения: восстановление по отказам соединений работает только в `balancer`; отказы UDP сайты не переносят; смена сети, о которой платформа не сообщила (в том числе Modern Standby на Windows), может один раз вычеркнуть живой узел, и он возвращается сам. Состояние пула для интерфейса (`GetPool`) есть в сборке с `with_lx_command`. Цена на соединение — [замеры](SPECS/TASKS/019-URLTEST/HISTORY.md#task-138-implementation-report).
+Ограничения: восстановление по отказам соединений работает только в `balancer`; соединения, попавшие в замолчавший узел за первые 5 с, теряются; отказы UDP сайты не переносят; смена сети, о которой платформа не сообщила (в том числе Modern Standby на Windows), может один раз вычеркнуть живой узел, и он возвращается сам. Состояние пула для интерфейса (`GetPool`) есть в сборке с `with_lx_command`. Цена на соединение — [замеры](SPECS/TASKS/019-URLTEST/HISTORY.md#task-138-implementation-report).
 
-Без build-тега · проверено на устройстве на реальном пуле из нескольких узлов · [фича](SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.ru.md) · [руководство](docs-lx/lx-urltest.ru.md#самовосстановление-пула) ([EN](docs-lx/lx-urltest.md#pool-self-heal)) · [`failover`](docs-lx/lx-urltest.ru.md#4-failover--первый-живой-узел-по-порядку-списка) ([EN](docs-lx/lx-urltest.md#4-failover--first-live-node-in-list-order))
+Без build-тега · проверено на устройстве на пуле из нескольких узлов · [фича](SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.ru.md) · [руководство](docs-lx/lx-urltest.ru.md#самовосстановление-пула) · [`failover`](docs-lx/lx-urltest.ru.md#4-failover--первый-живой-узел-по-порядку-списка)
 
 ### Группа DNS-серверов отвечает как один сервер
 
@@ -206,7 +233,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 { "type": "group", "tag": "dns-public", "mode": "stable", "servers": ["dns-cf", "dns-google", "dns-quad9"] }
 ```
 
-Без build-тега · [фича](SPECS/FEATURES/013-DNS_GROUP/FEATURE.ru.md) · [руководство](docs-lx/lx-dns-group.ru.md) ([EN](docs-lx/lx-dns-group.md))
+Без build-тега · [фича](SPECS/FEATURES/013-DNS_GROUP/FEATURE.ru.md) · [руководство](docs-lx/lx-dns-group.ru.md)
 
 ### Снифферы узнают WireGuard, OpenVPN, IKE, Tailscale и SIP за роутером
 
@@ -214,15 +241,15 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 Ограничения: обфусцированные туннели (AmneziaWG с изменёнными заголовками) и RTP не распознаются — их маршрутизируйте по `ip_cidr` сервера.
 
-Без build-тега · [фича](SPECS/FEATURES/016-SNIFF/FEATURE.ru.md) · [руководство](docs-lx/lx-sniff.ru.md) ([EN](docs-lx/lx-sniff.md))
+Без build-тега · [фича](SPECS/FEATURES/016-SNIFF/FEATURE.ru.md) · [руководство](docs-lx/lx-sniff.ru.md)
 
 ### Простаивающие WireGuard-туннели на Android засыпают
 
-Профиль с десятком узлов WireGuard или AmneziaWG тратит батарею и память только на те узлы, которыми пользуются. Апстрим держит каждый endpoint живым вместе с приёмными буферами и таймерами; `lx.wg.idle.suspend`, `suspend_reachable` и `teardown` усыпляют простаивающие endpoint'ы на трёх уровнях; пробуждение с первых двух стоит один RTT, с третьего — пересборку. Что освобождает каждый уровень — в [lx-energy.ru.md](docs-lx/lx-energy.ru.md) ([EN](docs-lx/lx-energy.md)).
+Профиль с десятком узлов WireGuard или AmneziaWG тратит батарею и память только на те узлы, которыми пользуются. Апстрим держит каждый endpoint живым вместе с приёмными буферами и таймерами; `lx.wg.idle.suspend`, `suspend_reachable` и `teardown` усыпляют простаивающие endpoint'ы на трёх уровнях; пробуждение с первых двух стоит один RTT, с третьего — пересборку. Что освобождает каждый уровень — в [lx-energy.ru.md](docs-lx/lx-energy.ru.md).
 
-Ограничения: входит только в AAR (`with_lx_idle_suspend`); десктопный бинарь с этими ключами пишет предупреждение на старте и endpoint'ы не усыпляет. Активная группа `fastest` проверяет каждого участника и будит спящих — где это важно, ставьте `tolerance: false`.
+Ограничения: входит только в AAR (`with_lx_idle_suspend`); десктопный бинарь пишет одно предупреждение, игнорирует ключи `lx.wg.idle` и держит все endpoint'ы поднятыми. Активная группа `fastest` проверяет каждого участника и будит спящих; `tolerance: false` проверяет только рабочий узел.
 
-[фича](SPECS/FEATURES/008-ENERGY/FEATURE.ru.md)
+`with_lx_idle_suspend` · проверено на устройстве · [фича](SPECS/FEATURES/008-ENERGY/FEATURE.ru.md)
 
 ### Демон `lxd` сохраняет управляющий канал при каждой смене конфига
 
@@ -242,7 +269,7 @@ sing-box lxd --state-dir ./lxd-state -c config.json
 
 Ограничения: нет в сборке для Windows 7 и в AAR.
 
-`with_lxd` · проверено на macOS; скрипты для OpenWrt опробованы в поле · [фича](SPECS/FEATURES/014-LXD_DAEMON/FEATURE.ru.md) · [руководство оператора](docs-lx/lxd-daemon.ru.md) ([EN](docs-lx/lxd-daemon.md)) · [VPN на отдельном SSID на OpenWrt](docs-lx/openwrt-vpn-ssid.ru.md) ([EN](docs-lx/openwrt-vpn-ssid.md))
+`with_lxd` · проверено на macOS; скрипты для OpenWrt опробованы в поле · [фича](SPECS/FEATURES/014-LXD_DAEMON/FEATURE.ru.md) · [руководство оператора](docs-lx/lxd-daemon.ru.md) · [VPN на отдельном SSID на OpenWrt](docs-lx/openwrt-vpn-ssid.ru.md)
 
 ## Кто использует
 
@@ -254,11 +281,16 @@ sing-box lxd --state-dir ./lxd-state -c config.json
 - **Другие клиенты** — независимые клиенты для десктопа, Android и платформ Apple пинят релиз или форкают ядро; документация ядра Hiddify называет sing-box-lx и utls-lx источником своих REALITY `key_share`, режимов DNS-группы и браузерных TLS-отпечатков.
 - **Дистрибутивы** — пакет `sing-box` в ALT Linux собирается с `with_xhttp` и `with_awg`.
 
-Полный список со ссылками и тем, что берёт каждый проект, — **[docs-lx/consumers.ru.md](docs-lx/consumers.ru.md)** ([EN](docs-lx/consumers.md)), состояние на 2026-11-23.
+Полный список со ссылками и тем, что берёт каждый проект, — **[docs-lx/consumers.ru.md](docs-lx/consumers.ru.md)**, состояние на 2026-12-20.
 
 ## Для разработчиков: свой клиент, лаунчер или прошивка роутера на этом ядре
 
-Команда, которая выпускает VPN-клиент, десктопный лаунчер, прошивку роутера или панель управления, получает от ядра то, что особенно важно при разработке: [наблюдаемость](#наблюдаемость-по-grpc-приложение-видит-что-делает-ядро) — живое состояние ядра по gRPC; [эмуляцию плохой сети](#эмуляция-плохой-сети-без-root-канал-управляемо-портится-внутри-ядра) без root, чтобы проверить продукт на плохой линии раньше пользователей; [API демона для панели роутера и хуки прошивки](#api-демона-для-веб-панели-роутера-и-хуки-прошивки); [сборку любой ветки](#сборка-любой-ветки-и-проверка-конфигов) для проверки на устройстве.
+Команда, которая выпускает VPN-клиент, десктопный лаунчер, прошивку роутера или панель управления, получает от ядра четыре инструмента:
+
+- [наблюдаемость](#наблюдаемость-по-grpc-приложение-видит-что-делает-ядро) — живое состояние ядра по gRPC;
+- [эмуляция плохой сети](#эмуляция-плохой-сети-без-root-канал-управляемо-портится-внутри-ядра) — проверка продукта на плохой линии без root, раньше пользователей;
+- [API демона и хуки прошивки](#api-демона-для-веб-панели-роутера-и-хуки-прошивки) — панель роутера без своего агента на устройстве;
+- [сборка любой ветки](#сборка-любой-ветки-и-проверка-конфигов) — правка на устройстве до релиза.
 
 ### Наблюдаемость по gRPC: приложение видит, что делает ядро
 
@@ -276,22 +308,22 @@ SubscribeDNSQueries{includeAnswers: true} → DNS-запросы с цепочк
 GetPool{tag}                             → слоты балансировщика и их состояние
 ```
 
-Те же вызовы доступны из терминала: апстримную команду `sing-box api` форк дополняет подкомандами `group pool`, `connection-test`, `connection refused`, `peers`, `tailscale peers`, `dns clear-cache` и `impair` — [справочник команд](docs-lx/lx-cli.ru.md) ([EN](docs-lx/lx-cli.md)).
+Те же вызовы доступны из терминала: апстримную команду `sing-box api` форк дополняет подкомандами `group pool`, `connection-test`, `connection refused`, `peers`, `tailscale peers`, `dns clear-cache` и `impair` — [справочник команд](docs-lx/lx-cli.ru.md).
 
 Ограничения: вызовы форка есть в сборке с `with_lx_command`; без тега они отвечают `Unimplemented`.
 
-`with_lx_command` · этим пользуется LxBox · [фича](SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md) · [API](docs-lx/lxd-grpc-api.ru.md) ([EN](docs-lx/lxd-grpc-api.md))
+`with_lx_command` · этим пользуется LxBox · [фича](SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md) · [API](docs-lx/lxd-grpc-api.ru.md)
 
 ### Эмуляция плохой сети без root: канал управляемо портится внутри ядра
 
-Балансировщик, failover или новый транспорт проверяются на настоящих серверах под плохой линией без netem, root и стенда: outbound `impair` ухудшает канал прямо в ядре, на десктопе, роутере или телефоне. Что портить, насколько и когда, задаёт конфиг, а `seed` повторяет прогон один в один. Он стоит под прокси-узлом и портит дорогу до его сервера в обе стороны с одного конца:
+Балансировщик, failover или новый транспорт проверяются на живых серверах под плохой линией без netem, root и стенда: outbound `impair` ухудшает канал прямо в ядре, на десктопе, роутере или телефоне. Что портить, насколько и когда, задаёт конфиг, а `seed` повторяет прогон один в один. Он стоит под прокси-узлом и портит дорогу до его сервера в обе стороны с одного конца:
 
 - узкое место со скоростью и очередью, задержка и джиттер, скачки скорости;
 - потери пачками (модель Гилберта) для датаграмм; на TCP-носителе потеря останавливает поток, как повторная передача;
 - случайные остановки всей линии и обрывы по расписанию, один раз или повторяющимся кругом, молчаливые или со сбросом соединений;
 - подлинии для части трафика: один сайт, порт, каждое N-е соединение, доля UDP-потоков — когда `impair` стоит над узлом, он видит каждый сайт;
 - профили `dsl`, `lte-walk`, `wifi-lossy` и свои в `lx.impair_profiles`, одна смена `profile` меняет всю линию;
-- `seed`: каждый прогон с теми же потерями, скачками и остановками, поэтому регрессия видна как разница сборок, а не везения.
+- `seed`: каждый прогон с теми же потерями, скачками и остановками, поэтому разница двух прогонов — это разница сборок.
 
 ```jsonc
 { "type": "impair", "tag": "line-a", "seed": 1, "start": "first_use", "schedule_repeat": "2m",
@@ -309,9 +341,9 @@ sing-box api group pool auto                                                    
 sing-box api impair set line-a '{"link_params": {"profile": "dsl"}}'                 # дальше ровная линия
 ```
 
-`with_lx_impair` есть в релизных бинарях и в AAR, добавляет 150 КБ и ничего не делает, пока в конфиге нет `"type": "impair"`; при старте пишет в лог предупреждение, что канал ухудшается намеренно. Ограничения: приём ухудшается после настоящей сети, поэтому сервер видит настоящее время туда-обратно.
+`with_lx_impair` есть в релизных бинарях и в AAR, добавляет 150 КБ и ничего не делает, пока в конфиге нет `"type": "impair"`; при старте пишет в лог предупреждение, что канал ухудшается намеренно. Ограничения: приём ухудшается после настоящей сети, поэтому сервер видит время туда-обратно без ухудшения.
 
-[руководство с рецептами для `balancer` и `failover`](docs-lx/lx-impair.ru.md#рецепты-для-испытаний-балансировки) ([EN](docs-lx/lx-impair.md#recipes-for-balancing-tests)) · [фича](SPECS/FEATURES/020-IMPAIR/FEATURE.ru.md)
+[руководство с рецептами для `balancer` и `failover`](docs-lx/lx-impair.ru.md#рецепты-для-испытаний-балансировки) · [фича](SPECS/FEATURES/020-IMPAIR/FEATURE.ru.md)
 
 ### API демона для веб-панели роутера и хуки прошивки
 
@@ -330,9 +362,9 @@ sing-box api impair set line-a '{"link_params": {"profile": "dsl"}}'            
 nft add rule inet fw4 forward iifname "$LXD_TUN_INTERFACE" accept
 ```
 
-Ограничения: демона нет в AAR и в сборке для Windows 7.
+Ограничения: демона нет в AAR и в сборке для Windows 7; на Windows он хуки не запускает и предупреждает о ключе `hooks`.
 
-[руководство оператора](docs-lx/lxd-daemon.ru.md) ([EN](docs-lx/lxd-daemon.md)) · [хуки](docs-lx/lxd-daemon.ru.md#6a-хуки-демон-вызывает-скрипты-админа-при-смене-состояния-ядра) · [фича](SPECS/FEATURES/014-LXD_DAEMON/FEATURE.ru.md)
+[руководство оператора](docs-lx/lxd-daemon.ru.md) · [хуки](docs-lx/lxd-daemon.ru.md#6a-хуки-демон-вызывает-скрипты-админа-при-смене-состояния-ядра) · [фича](SPECS/FEATURES/014-LXD_DAEMON/FEATURE.ru.md)
 
 ### Сборка любой ветки и проверка конфигов
 
@@ -352,10 +384,10 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 ```
 
 - **Каждый релиз `upstream/stable` вливается вручную, без ребейза.** По ветке `lx` не делается force-push; дрейф меряется только против `upstream/stable`. Линия 1.15 живёт в ветке `lx-1.15` поверх `upstream/testing`, пока апстрим не переведёт 1.15 в `stable`.
-- **Код форка отделим.** Новый код живёт в своих файлах за build-тегами; правка в апстримном файле — блок с пометкой `// lx`, и `grep -rn "lx:begin"` перечисляет их все. Путь Go-модуля остаётся `github.com/sagernet/sing-box`.
-- **Четыре форк-сабмодуля, каждый — свой апстрим плюс несколько коммитов:** [wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx) (рантайм AmneziaWG), [sing-tun-lx](https://github.com/Leadaxe/sing-tun-lx) (self-heal accept-loop, возврат `rp_filter` при закрытии auto-redirect, предел простоя полузакрытого соединения в splice), [utls-lx](https://github.com/Leadaxe/utls-lx) (пресет Chrome 155, освобождение памяти рукопожатия), [sing-quic-lx](https://github.com/Leadaxe/sing-quic-lx) (порядок UDP-пакетов в клиентах Hysteria 2, TUIC и Hysteria).
-- **У исправлений есть срок годности.** Баги, найденные в реальной практике, чинятся здесь с тестом; каждый патч в [реестре HOTFIXES](SPECS/FEATURES/004-HOTFIXES/FEATURE.ru.md) называет условие, при котором его снимают.
-- **Релизы.** Теги `vX.Y.Z-lx.N` — стабильные, `-rc.N` / `-alpha.N` / `-beta.N` — пререлизы. Процедура — [раннбук релиза](docs-lx/lx-release-runbook.ru.md) ([EN](docs-lx/lx-release-runbook.md)); заметки — [`docs-lx/releases/`](docs-lx/releases/); инженерный лог — [lx-changelog.md](docs-lx/lx-changelog.md).
+- **Код форка отделим.** Новый код живёт в своих файлах за build-тегами; правка в апстримном файле несёт маркер `// lx:`, и `grep -rn "// lx:"` перечисляет их все. Путь Go-модуля остаётся `github.com/sagernet/sing-box`.
+- **Четыре форк-сабмодуля, каждый — свой апстрим плюс несколько коммитов:** [wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx) (рантайм AmneziaWG), [sing-tun-lx](https://github.com/Leadaxe/sing-tun-lx) (self-heal accept-loop, возврат `rp_filter` при закрытии auto-redirect, предел простоя полузакрытого соединения в splice), [utls-lx](https://github.com/Leadaxe/utls-lx) (пресет `chrome_155`, освобождение состояния рукопожатия после него), [sing-quic-lx](https://github.com/Leadaxe/sing-quic-lx) (порядок UDP-пакетов в клиентах Hysteria 2, TUIC и Hysteria).
+- **У каждого исправления есть условие снятия.** Баги, найденные в поле, чинятся здесь с тестом; каждый патч в [реестре HOTFIXES](SPECS/FEATURES/004-HOTFIXES/FEATURE.ru.md) называет условие, при котором его снимают.
+- **Релизы.** Теги `vX.Y.Z-lx.N` — стабильные, `-rc.N` / `-alpha.N` / `-beta.N` — пререлизы. Процедура — [раннбук релиза](docs-lx/lx-release-runbook.ru.md); заметки — [`docs-lx/releases/`](docs-lx/releases/); инженерный лог — [lx-changelog.md](docs-lx/lx-changelog.md).
 - **Правила и процесс.** В [CONSTITUTION](SPECS/CONSTITUTION.ru.md) — правила, по которым живёт каждая фича; [`SPECS/FEATURES`](SPECS/FEATURES/README.ru.md) описывает текущее состояние каждой фичи, [`SPECS/TASKS`](SPECS/README.ru.md) — каждую единицу работы. Путь фичи и требования к PR — [CONTRIBUTING.ru.md](CONTRIBUTING.ru.md).
 
 Скоуп: client-first. Форк добавляет outbound'ы и endpoint'ы; единственный inbound — `trusttunnel`.
@@ -368,33 +400,33 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 
 ### REALITY: `reality verification failed` после обновления Xray на сервере
 
-Нужен отпечаток `chrome`, `firefox` или `safari` и пустой `key_share` — см. [REALITY](#reality-работает-с-актуальными-серверами-xray-включая-постквантовый-x25519mlkem768). Если рукопожатие висит без ошибки, сеть теряет второй сегмент ClientHello: добавьте `"fragment": "record"` в блок `tls` или `detour`. Таблица симптомов — [xray-protocols-explained.ru.md §2.7](docs-lx/xray-protocols-explained.ru.md#27-типичные-отказы) ([EN](docs-lx/xray-protocols-explained.md#27-typical-failures)).
+Нужен отпечаток `chrome`, `firefox` или `safari` и пустой `key_share` — см. [REALITY](#reality-работает-с-актуальными-серверами-xray-включая-постквантовый-x25519mlkem768). Если рукопожатие висит без ошибки, сеть теряет второй сегмент ClientHello: добавьте `"fragment": "record"` в блок `tls` или `detour`. Таблица симптомов — [xray-protocols-explained.ru.md §2.7](docs-lx/xray-protocols-explained.ru.md#27-типичные-отказы).
 
 ## Документация
 
-| | |
+| Тема | Документ |
 |---|---|
-| Карта архитектуры | [leadaxe.github.io/sing-box-lx](https://leadaxe.github.io/sing-box-lx/?lang=ru) ([EN](https://leadaxe.github.io/sing-box-lx/)) — интерактивная: слои ядра, путь пакета, сценарии по шагам со ссылками на код; линия 1.15 |
-| Обзор конфигурации | [docs-lx/lx-config.ru.md](docs-lx/lx-config.ru.md) ([EN](docs-lx/lx-config.md)) — каждое поле каждой фичи, с примерами |
-| Блок `lx` | [docs-lx/lx-block.ru.md](docs-lx/lx-block.ru.md) ([EN](docs-lx/lx-block.md)) — все глобальные настройки форка · [все поля в одном конфиге](docs-lx/lx-config-example.ru.md) ([EN](docs-lx/lx-config-example.md)) |
-| Протоколы и транспорты | [docs-lx/protocols-transports.ru.md](docs-lx/protocols-transports.ru.md) ([EN](docs-lx/protocols-transports.md)) — XHTTP, AmneziaWG, MASQUE, REALITY, VLESS `encryption`, TrustTunnel в деталях |
-| Как устроены протоколы Xray | [docs-lx/xray-protocols-explained.ru.md](docs-lx/xray-protocols-explained.ru.md) ([EN](docs-lx/xray-protocols-explained.md)) — REALITY, Vision, XHTTP, VLESS `encryption`: механика, примеры Xray ↔ sing-box-lx |
-| Как устроен AmneziaWG | [docs-lx/amneziawg-explained.ru.md](docs-lx/amneziawg-explained.ru.md) ([EN](docs-lx/amneziawg-explained.md)) — три слоя обфускации, бюджет MTU, `awg.conf` ↔ endpoint |
-| Как устроен MASQUE | [docs-lx/masque-explained.ru.md](docs-lx/masque-explained.ru.md) ([EN](docs-lx/masque-explained.md)) — путь пакета, HTTP/3 и HTTP/2, профиль WARP, сон |
-| Как устроен TrustTunnel | [docs-lx/trusttunnel-protocols-explained.ru.md](docs-lx/trusttunnel-protocols-explained.ru.md) ([EN](docs-lx/trusttunnel-protocols-explained.md)) — формат на проводе, модель сессии, outbound и inbound |
-| Группы узлов и цепочки | [docs-lx/lx-urltest.ru.md](docs-lx/lx-urltest.ru.md) ([EN](docs-lx/lx-urltest.md)) — режимы `urltest` · [docs-lx/lx-chain.ru.md](docs-lx/lx-chain.ru.md) ([EN](docs-lx/lx-chain.md)) — `chain` |
-| Группа DNS-серверов | [docs-lx/lx-dns-group.ru.md](docs-lx/lx-dns-group.ru.md) ([EN](docs-lx/lx-dns-group.md)) |
-| Эмуляция плохой сети | [docs-lx/lx-impair.ru.md](docs-lx/lx-impair.ru.md) ([EN](docs-lx/lx-impair.md)) — `impair` и рецепты для испытаний |
-| Руководство по энергии | [docs-lx/lx-energy.ru.md](docs-lx/lx-energy.ru.md) ([EN](docs-lx/lx-energy.md)) — уровни сна, `tolerance: false`, конфиг для мобильного клиента |
-| Снифферы | [docs-lx/lx-sniff.ru.md](docs-lx/lx-sniff.ru.md) ([EN](docs-lx/lx-sniff.md)) |
-| Путь соединения через ядро | [docs-lx/lx-connection-path.ru.md](docs-lx/lx-connection-path.ru.md) ([EN](docs-lx/lx-connection-path.md)) — два прохода правил, сниффинг, отказ и обрыв, `lx.fast_fail` |
-| Руководство оператора `lxd` | [docs-lx/lxd-daemon.ru.md](docs-lx/lxd-daemon.ru.md) ([EN](docs-lx/lxd-daemon.md)) |
-| API наблюдаемости | [docs-lx/lxd-grpc-api.ru.md](docs-lx/lxd-grpc-api.ru.md) ([EN](docs-lx/lxd-grpc-api.md)) — контракт, на котором говорят клиенты: и демон, и Android-AAR · [расширения CommandClient](docs-lx/lx-observability.ru.md) ([EN](docs-lx/lx-observability.md)) |
-| Командная строка | [docs-lx/lx-cli.ru.md](docs-lx/lx-cli.ru.md) ([EN](docs-lx/lx-cli.md)) — `sing-box api` для работающего ядра и `sing-box tools` |
-| Разбор OpenWrt | [docs-lx/openwrt-vpn-ssid.ru.md](docs-lx/openwrt-vpn-ssid.ru.md) ([EN](docs-lx/openwrt-vpn-ssid.md)) · [скрипты установки](scripts-lx/openwrt/README.ru.md) |
-| Кто использует ядро | [docs-lx/consumers.ru.md](docs-lx/consumers.ru.md) ([EN](docs-lx/consumers.md)) |
-| Релизы | [заметки к релизам](docs-lx/releases/) · [lx-changelog.md](docs-lx/lx-changelog.md) · [раннбук релиза](docs-lx/lx-release-runbook.ru.md) ([EN](docs-lx/lx-release-runbook.md)) |
-| Референсные ядра | [docs-lx/lx-reference-cores.ru.md](docs-lx/lx-reference-cores.ru.md) ([EN](docs-lx/lx-reference-cores.md)) — где искать ответы по wire-протоколу |
+| Карта архитектуры | [leadaxe.github.io/sing-box-lx](https://leadaxe.github.io/sing-box-lx/?lang=ru) — интерактивная: слои ядра, путь пакета, сценарии по шагам со ссылками на код; линия 1.15 |
+| Обзор конфигурации | [docs-lx/lx-config.ru.md](docs-lx/lx-config.ru.md) — все фичи, их ключи и значения по умолчанию, с примерами |
+| Все поля в одном конфиге | [docs-lx/lx-config-example.ru.md](docs-lx/lx-config-example.ru.md) — справочник с комментариями для генераторов конфига |
+| Корневой блок `lx` | [docs-lx/lx-block.ru.md](docs-lx/lx-block.ru.md) — глобальные ключи форка: `wg`, `masque`, `trusttunnel`, `detour`, `sniff_guard`, `fast_fail`, `impair_profiles` |
+| Группы и цепочки | [lx-urltest.ru.md](docs-lx/lx-urltest.ru.md) · [lx-chain.ru.md](docs-lx/lx-chain.ru.md) · [lx-dns-group.ru.md](docs-lx/lx-dns-group.ru.md) |
+| Протоколы и транспорты | [docs-lx/protocols-transports.ru.md](docs-lx/protocols-transports.ru.md) — XHTTP, AmneziaWG, MASQUE, REALITY, VLESS `encryption`, TrustTunnel в деталях |
+| Как устроены протоколы Xray | [docs-lx/xray-protocols-explained.ru.md](docs-lx/xray-protocols-explained.ru.md) — REALITY, Vision, XHTTP, VLESS `encryption`: механика, примеры Xray ↔ sing-box-lx |
+| Как устроен AmneziaWG | [docs-lx/amneziawg-explained.ru.md](docs-lx/amneziawg-explained.ru.md) — три слоя обфускации, бюджет MTU, `awg.conf` ↔ endpoint |
+| Как устроен MASQUE | [docs-lx/masque-explained.ru.md](docs-lx/masque-explained.ru.md) — путь пакета, HTTP/3 и HTTP/2, профиль WARP, размер пакета, простой и пробуждение, типовые сбои |
+| Как устроен TrustTunnel | [docs-lx/trusttunnel-protocols-explained.ru.md](docs-lx/trusttunnel-protocols-explained.ru.md) — формат на проводе, модель сессии, outbound и inbound |
+| Руководство по энергии | [docs-lx/lx-energy.ru.md](docs-lx/lx-energy.ru.md) — уровни сна, `tolerance: false`, конфиг для мобильного клиента |
+| Снифферы | [docs-lx/lx-sniff.ru.md](docs-lx/lx-sniff.ru.md) |
+| Путь соединения через ядро | [docs-lx/lx-connection-path.ru.md](docs-lx/lx-connection-path.ru.md) — два прохода правил, сниффинг, отказ и обрыв, `lx.fast_fail` |
+| Руководство оператора `lxd` | [docs-lx/lxd-daemon.ru.md](docs-lx/lxd-daemon.ru.md) |
+| API наблюдаемости | [docs-lx/lxd-grpc-api.ru.md](docs-lx/lxd-grpc-api.ru.md) — контракт, на котором говорят клиенты: и демон, и Android-AAR; [lx-observability.ru.md](docs-lx/lx-observability.ru.md) — методы `CommandClient`, которые добавляет форк |
+| Командная строка | [docs-lx/lx-cli.ru.md](docs-lx/lx-cli.ru.md) — `sing-box api` для работающего ядра и `sing-box tools` |
+| Эмуляция плохой сети | [docs-lx/lx-impair.ru.md](docs-lx/lx-impair.ru.md) — ключи `impair`, профили, расписания, рецепты |
+| Разбор OpenWrt | [docs-lx/openwrt-vpn-ssid.ru.md](docs-lx/openwrt-vpn-ssid.ru.md) · [скрипты установки](scripts-lx/openwrt/README.ru.md) |
+| Кто использует ядро | [docs-lx/consumers.ru.md](docs-lx/consumers.ru.md) |
+| Релизы | [заметки к релизам](docs-lx/releases/) · [lx-changelog.md](docs-lx/lx-changelog.md) · [раннбук релиза](docs-lx/lx-release-runbook.ru.md) |
+| Референсные ядра | [docs-lx/lx-reference-cores.ru.md](docs-lx/lx-reference-cores.ru.md) — где искать ответы по wire-протоколу |
 | Spec Kit | [SPECS/FEATURES](SPECS/FEATURES/README.ru.md) · [SPECS/TASKS](SPECS/README.ru.md) · [CONSTITUTION](SPECS/CONSTITUTION.ru.md) · [CONTRIBUTING](CONTRIBUTING.ru.md) |
 | sing-box | [SagerNet/sing-box](https://github.com/SagerNet/sing-box) · [документация](https://sing-box.sagernet.org/) — платформа, на которой построено ядро: протоколы, маршрутизация, TUN-стек, `libbox` |
 | Происхождение протоколов | [XTLS/Xray-core](https://github.com/XTLS/Xray-core) (XHTTP, REALITY, VLESS encryption) · [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) · [Cloudflare WARP / MASQUE](https://developers.cloudflare.com/warp-client/) |
@@ -411,7 +443,9 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 | `transport/wireguard/device_awg.go`, `option/wireguard_awg.go`, `submodules/wireguard-go` | AmneziaWG |
 | `protocol/masque/` (`*_lx.go`), `transport/masque/` (`*_lx.go`), `option/masque_client_lx.go`, `option/masque_path_probe_lx.go` | MASQUE / CONNECT-IP: профиль WARP, сон и проба пути у `masque-client` |
 | `route/fast_fail*_lx.go` | `lx.fast_fail` |
+| `transport/trusttunnel/`, `protocol/trusttunnel/`, `option/trusttunnel.go` | TrustTunnel |
 | `protocol/chain/`, `option/chain_lx.go` | `chain` |
+| `protocol/impair/`, `option/impair_lx.go` | `impair` |
 | `common/tls/` (`*_lx*`), `submodules/utls` | key share REALITY, фрагментация, пресеты отпечатков |
 | `common/sniff/*_lx.go` | снифферы |
 | `dns/transport/group/`, `common/dnstrack/` | группа DNS и трасса запросов за `SubscribeDNSQueries` |
@@ -420,7 +454,7 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 
 ## Поддержать проект
 
-sing-box-lx бесплатный, платных функций в нём нет. Как помочь деньгами и без них — **[docs-lx/donate.ru.md](docs-lx/donate.ru.md)** ([EN](docs-lx/donate.md)).
+sing-box-lx бесплатный, платных функций в нём нет. Как помочь деньгами и без них — **[docs-lx/donate.ru.md](docs-lx/donate.ru.md)**.
 
 ## Лицензия
 

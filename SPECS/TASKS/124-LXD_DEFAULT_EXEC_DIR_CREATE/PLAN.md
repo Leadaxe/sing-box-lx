@@ -16,7 +16,7 @@
 
 ## What does not change
 
-- `ensureRootOwnedDir`, `checkRootOwnedChain`, the invariant 100 §2.2 — no edits.
+- `ensureRootOwnedDir`, `checkRootOwnedChain`, the invariant [100 §2.2](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) — no edits.
 - status, uninstall, `--exec-dir`, Windows/linux.
 
 ## Verification

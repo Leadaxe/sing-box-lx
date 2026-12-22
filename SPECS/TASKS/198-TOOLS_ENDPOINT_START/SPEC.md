@@ -11,6 +11,15 @@
 | Source | [issue #102](https://github.com/Leadaxe/sing-box-lx/issues/102), found 2026-12-21 while checking a `masque-client` node with `tools fetch`. The owner's command of 2026-12-21: write the spec, the code and run it on the board |
 | Lines | 1.14 (`lx`) and 1.15 (`lx-1.15`). The wait for the tunnel: `openvpn-client` and `openconnect` on both lines, `masque-client`, `ikev2-client` and `sstp-client` on 1.15 only: these endpoints exist there only |
 
+## Contents
+
+- [Problem](#problem)
+- [Behaviour](#behaviour)
+- [Code](#code)
+- [Acceptance](#acceptance)
+- [Not covered](#not-covered)
+- [Removal condition](#removal-condition)
+
 ## Problem
 
 What the user sees: a config has a tunnel endpoint (`wireguard`, `tailscale`,
@@ -33,13 +42,13 @@ The same config under `sing-box run` works. The same happens with `tools connect
 `tools synctime`, `tools stun` and `tools networkquality`: all five take the box
 from one place.
 
-Why. The `tools` commands do not start the box in full. They stop after the
+The cause: the `tools` commands do not start the box in full. They stop after the
 pre-start: every component is initialized, and outbounds, DNS and the router go
 through the start stage. A proxy outbound is ready after that. A tunnel endpoint
 is not: it brings its device up one stage later, at post-start, which the `tools`
 commands never reach.
 
-The cause is upstream's: the `tools` files of the fork do not differ from
+The defect is upstream's: the `tools` files of the fork do not differ from
 upstream, and the post-start placement of the endpoints is upstream's too.
 
 ## Behaviour
@@ -83,7 +92,7 @@ is in the log above it.
 
 There is no option.
 
-### What the user should know
+### Second client and groups
 
 - The command brings up a real tunnel of that node. Next to a running core with
   the same config this is a second client with the same keys: a WARP or
@@ -103,12 +112,12 @@ There is no option.
   then waits for each endpoint that implements `adapter.EndpointReadyWaiter`,
   not longer than `C.TCPTimeout`. An error closes the box, as one of `PreStart()`.
 - `adapter/endpoint/manager_stage_lx.go`: `Manager.StartEndpointStage(endpoint,
-  stage)` runs one stage of one endpoint through its own scope (SPEC 030), the
+  stage)` runs one stage of one endpoint through its own scope ([SPEC 030](../030-FAST_BOX_SHUTDOWN/SPEC.md)), the
   scope the full start uses.
 - `adapter/endpoint_ready_lx.go`: the optional interface
   `adapter.EndpointReadyWaiter` with `WaitEndpointReady(ctx)`.
 - 1.15 only: `protocol/masque/tools_ready_lx.go`, `ClientEndpoint.WaitEndpointReady`:
-  wakes a sleeping tunnel (SPEC 110) as a dial does, resumes an `on_demand` one,
+  wakes a sleeping tunnel ([SPEC 110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md)) as a dial does, resumes an `on_demand` one,
   then waits on the tunnel client. Test: `protocol/masque/tools_ready_lx_test.go`.
 - `protocol/openvpn/tools_ready_lx.go`, `protocol/openconnect/tools_ready_lx.go`,
   `ClientEndpoint.WaitEndpointReady`: waits on the tunnel client, then until the

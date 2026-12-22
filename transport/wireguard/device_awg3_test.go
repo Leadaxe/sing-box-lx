@@ -21,7 +21,7 @@ func TestAwgIpcLinesAWG3(t *testing.T) {
 		Jc: 4, Jmin: 10, Jmax: 50,
 		S1: 55, S2: 42, S3: 40, S4: 12,
 		H1: "1", H2: "2", H3: "3", H4: "4",
-		HeaderProtectionKey:    "pBNbQ3vIFMTZCbCkQtLObNUtsM9hAi+ZhlrgZbH0Xgc=",
+		HeaderProtectionKey:    "x3za0H7DznSii2eF/MOPWzlQp5sQeV7vjuJgRBvIpds=",
 		ContentPaddingAddition: "10-100",
 		RekeyAfterTime:         "100-120",
 		RekeyTimeout:           "3-7",
@@ -35,7 +35,7 @@ func TestAwgIpcLinesAWG3(t *testing.T) {
 	require.Equal(t,
 		"\njc=4\njmin=10\njmax=50\ns1=55\ns2=42\ns3=40\ns4=12"+
 			"\nh1=1\nh2=2\nh3=3\nh4=4"+
-			"\nheader_protection_key=a4135b437bc814c4d909b0a442d2ce6cd52db0cf61022f99865ae065b1f45e07"+
+			"\nheader_protection_key=c77cdad07ec3ce74a28b6785fcc38f5b3950a79b10795eef8ee260441bc8a5db"+
 			"\ncontent_padding_addition=10-100"+
 			"\nrekey_after_time=100-120\nrekey_timeout=3-7\nreject_after_time=150-180"+
 			"\nkeepalive_timeout=5-15\nmax_handshake_attempts=15-20"+
@@ -65,7 +65,7 @@ func TestAwgIpcLinesAWG3SingleValueRange(t *testing.T) {
 // `sing-box check` rather than at IpcSet.
 func TestAwgIpcLinesHeaderKeyRequiresPadding(t *testing.T) {
 	t.Parallel()
-	const key = "pBNbQ3vIFMTZCbCkQtLObNUtsM9hAi+ZhlrgZbH0Xgc="
+	const key = "x3za0H7DznSii2eF/MOPWzlQp5sQeV7vjuJgRBvIpds="
 	for _, o := range []struct {
 		options option.AmneziaWGOptions
 		field   string

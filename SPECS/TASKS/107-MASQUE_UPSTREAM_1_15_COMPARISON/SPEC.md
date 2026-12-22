@@ -13,6 +13,18 @@
 | Our code snapshot | `lx` = `1b735351d` (the line numbers below are at this commit) |
 | Related | [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — three defects from this review, fixed; [074](../074-MASQUE_VHTTP_AUTO/SPEC.md); [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) |
 
+## Contents
+
+- [1. Answer](#1-answer)
+- [2. What upstream did](#2-what-upstream-did)
+- [3. Path collision](#3-path-collision)
+- [4. Why the upstream client does not work with WARP](#4-why-the-upstream-client-does-not-work-with-warp)
+- [5. Comparison by axis](#5-comparison-by-axis)
+- [6. Findings in our implementation](#6-findings-in-our-implementation)
+- [7. Findings in the upstream implementation](#7-findings-in-the-upstream-implementation)
+- [8. Options for moving to 1.15](#8-options-for-moving-to-115)
+- [9. How it was done](#9-how-it-was-done)
+
 ## 1. Answer
 
 1. **The upstream client does not replace ours.** It does not work with Cloudflare WARP out of the box:
@@ -31,7 +43,7 @@ is developed in [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) and postponed
 
 ## 2. What upstream did
 
-Two **endpoint** types, `masque-client` and `masque-server`: CONNECT-IP per RFC 9484 over
+Two endpoint types, `masque-client` and `masque-server`: CONNECT-IP per RFC 9484 over
 HTTP/1.1, HTTP/2 and HTTP/3 with version fallback.
 
 | Property | Value |
@@ -48,7 +60,7 @@ MASQUE itself:
 |---|---|
 | `305b22d7f` Remove dependency on gVisor, `7c4f940be` Add go TUN stack | `transport/wireguard/device_stack*` rewritten, wireguard-go raised to v0.0.8. Our masque outbound stands on the gVisor stack from `transport/wireguard`, AWG on the fork submodule |
 | `1ca62ca8b` Rewrite HTTP proxy protocol | The basis of upstream MASQUE; affects `protocol/http` |
-| `b248ad5d6` Fix outbound group resolution and interruption for nested groups | The zone of our tasks 064 and 084 |
+| `b248ad5d6` Fix outbound group resolution and interruption for nested groups | The zone of our [tasks 064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) and [084](../084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) |
 
 ## 3. Path collision
 
@@ -84,7 +96,7 @@ ADDRESS_REQUEST; whether it accepts a long-lived client certificate; whether
 `pq-enabled` is mandatory; whether the 0x276 setting is needed. The upstream client was never run against WARP.
 
 What an upstream config cannot express: the default neutral SNI, automatic
-ClientHello fragmentation when dialing through a detour (task 060), `profile`,
+ClientHello fragmentation when dialing through a detour ([task 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md)), `profile`,
 `idle_timeout` on an idle timer.
 
 ## 5. Comparison by axis
@@ -109,10 +121,10 @@ a defect fires is in some cases an assumption — marked as such.
 |---|---|---|---|
 | N1 | An unknown capsule type and ADDRESS_REQUEST from the server abort the stream; RFC 9297 §3.2 requires unknown types to be ignored | `transport/masque/connectip/connectip.go:239-243`, `:256-257` | open |
 | N2 | A stream read error is replaced with a close; the log gets "use of closed network connection" instead of the cause | `connectip.go:113-121` | open |
-| N3 | `Close()` on h2 takes the write mutex before closing the socket; behind a stuck write it waits for the TCP timeout, and with it the session teardown and `Outbound.Close()`. The call order is verified, the stuck write is an assumption | `transport/masque/client_h2.go:303-311` | **fixed, 108** |
+| N3 | `Close()` on h2 takes the write mutex before closing the socket; behind a stuck write it waits for the TCP timeout, and with it the session teardown and `Outbound.Close()`. The call order is verified, the stuck write is an assumption | `transport/masque/client_h2.go:303-311` | fixed in [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) |
 | N4 | On h2 there is no accounting of the peer's stream window, no client PINGs and no read deadline: a dead path is detected only by TCP keepalive | `client_h2.go:227-294` | open |
-| N5 | An h2 win in `auto` is irreversible: a remembered h2 does not try h3 on failure until the process restarts | `protocol/masque/outbound.go:575-581`, `:677-685` | **fixed, 108** |
-| N6 | `ReadResponse` on h3 is not bound to the context: when the server is silent after the handshake the dial holds the assembly mutex, and in `auto` a goroutine with a QUIC connection leaks | `transport/masque/masque.go:113` | **fixed, 108** |
+| N5 | An h2 win in `auto` is irreversible: a remembered h2 does not try h3 on failure until the process restarts | `protocol/masque/outbound.go:575-581`, `:677-685` | fixed in [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) |
+| N6 | `ReadResponse` on h3 is not bound to the context: when the server is silent after the handshake the dial holds the assembly mutex, and in `auto` a goroutine with a QUIC connection leaks | `transport/masque/masque.go:113` | fixed in [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) |
 | N7 | An allocation and copy of up to 1280 bytes per outgoing packet for the sake of a rare Packet Too Big | `connectip.go:381-388` | open |
 | N8 | On close the QUIC connection gets no `CloseWithError`: `http3.Transport.Close()` does not close a connection handed over via `NewClientConn`; the server session probably lives until its own idle timeout | `outbound.go:886-899`, `masque.go:37-47` | open |
 | N9 | A comment promises an empty User-Agent, but on h3 quic-go drops it, while on h2 the empty field is sent | `transport/masque/request.go:21-22` | open |

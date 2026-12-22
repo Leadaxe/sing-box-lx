@@ -2,17 +2,47 @@
 
 > 🌐 Русская версия: **[README.ru.md](README.ru.md)**.
 
-The fork's large blocks of work. A feature describes the **current state** of a whole area,
+The fork's large blocks of work. A feature describes the current state of a whole area,
 on top of all the tasks that built it; the tasks live in [../TASKS/](../TASKS/).
 
-The fork extends a SagerNet product, so the features here come in two kinds: **product**
-features (what the user sees in the config) and **process** features (permanent work the fork
+The fork extends a SagerNet product, so the features here come in two kinds: product
+features (what the user sees in the config) and process features (permanent work the fork
 cannot live without: fixing upstream bugs, syncing with upstream, building, checking itself,
 researching, keeping root safe).
 
 Under each feature: what it is, its build tag, and every task that built it, one line each.
 A task links to its `SPEC.md`. A task merged into a consolidated task links to its record in
 that task's `HISTORY.md` and sits under it. A task with two roles is listed under both features.
+
+## Contents
+
+- [Product features](#product-features)
+  - [002 XHTTP](#002-xhttp)
+  - [003 AWG](#003-awg)
+  - [006 OBSERVABILITY](#006-observability)
+  - [007 URLTEST_BALANCE](#007-urltest_balance)
+  - [008 ENERGY](#008-energy)
+  - [009 MASQUE_WARP](#009-masque_warp)
+  - [012 VLESS_ENCRYPTION](#012-vless_encryption)
+  - [013 DNS_GROUP](#013-dns_group)
+  - [014 LXD_DAEMON](#014-lxd_daemon)
+  - [015 CHAIN](#015-chain)
+  - [016 SNIFF](#016-sniff)
+  - [017 REALITY](#017-reality)
+  - [018 TRUSTTUNNEL](#018-trusttunnel)
+  - [019 SNIFF_GUARD](#019-sniff_guard)
+  - [020 IMPAIR](#020-impair)
+  - [021 PLUGINS](#021-plugins)
+  - [023 FAST_FAIL](#023-fast_fail)
+- [Process features](#process-features)
+  - [001 BUILD_CI_CD](#001-build_ci_cd)
+  - [004 HOTFIXES](#004-hotfixes)
+  - [005 UPSTREAM_SYNC](#005-upstream_sync)
+  - [010 AUDITS](#010-audits)
+  - [011 RESEARCH](#011-research)
+  - [022 SECURITY](#022-security)
+- [Template of a product feature](#template-of-a-product-feature)
+- [Conventions](#conventions)
 
 ## Product features
 
@@ -45,7 +75,7 @@ client parity with amneziawg-go v3.1 (16 of 16 AWG2 parameters and 9 AWG3 keys) 
 
 - [003 AmneziaWG 2.0 client endpoint](../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.md) — the AWG 2.0 endpoint (`Jc`/`Jmin`/`Jmax`, `S1`–`S4`, `H1`–`H4`, `I1`–`I5`) on our fork submodule of wireguard-go, checked against a live AWG2 server.
 - [005 ranged magic headers](../TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) — `H1`–`H4` accept the `"N-M"` ranges found in awg2 exports.
-- [007 AWG over WireGuard detour guard](../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) — the guard against AWG-over-WireGuard hangs, removed in lx.11 once the re-graft with the fixes of 025 and 026 made the pair carry traffic.
+- [007 AWG over WireGuard detour guard](../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) — the guard against AWG-over-WireGuard hangs, removed in lx.11 once the re-graft with the fixes of [025](../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) and [026](../TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) made the pair carry traffic.
 - [008 junk parameter validation](../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) — `jmin > jmax` panicked in a timer goroutine; such values are now rejected by `check` and at start.
 - [009 WireSock-style masquerade profiles](../TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) — the `id`, `ip` and `ib` profiles on top of `I1`, including a fresh QUIC Initial decoy before every handshake and Chrome and Firefox presets.
 - [025 transport padding overrun](../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) — `s4 > 0` wrote past the outgoing buffer and crashed on the first data packet; four defects of the same kind were fixed next to it.
@@ -83,7 +113,7 @@ node, endpoint status and rule match counters. Build tag: `with_lx_command`.
 - [172 ClearDNSCache RPC](../TASKS/172-CLEAR_DNS_CACHE_RPC/SPEC.md) — an RPC that clears the DNS cache in daemon mode, where the launcher has no `clash_api` to do it.
 - [174 rule set inspection](../TASKS/174-RULE_SET_INSPECT/SPEC.md) — libbox `InspectRuleSet` returns counters by condition kind and a trimmed tree of a rule set for a viewer window, without loading it into memory twice.
 - [189 refused connections](../TASKS/189-REFUSED_CONNECTIONS/SPEC.md) — the core remembers what a `reject` rule refused and hands it to clients in the connection stream.
-- [192 log lines as objects](../TASKS/192-PLATFORM_LOG_ENTRY/SPEC.md) — a program that embeds the core and every `SubscribeLog` client get a log line as separate values: time, level, tag, connection number, message.
+- [192 log line as an object](../TASKS/192-PLATFORM_LOG_ENTRY/SPEC.md) — a program that embeds the core and every `SubscribeLog` client get a log line as separate values: time, level, tag, connection number and text.
 
 ### [007 URLTEST_BALANCE](007-URLTEST_BALANCE/FEATURE.md)
 
@@ -96,7 +126,7 @@ sticky slots, and `failover` by list order. No build tag; the pool state for the
   - [054 penalty and second attempt in `fastest`](../TASKS/019-URLTEST/HISTORY.md#task-054) — `fastest` reacts to failures to open real connections: one more attempt through another node and a penalty for the first one.
   - [116 failover mode](../TASKS/019-URLTEST/HISTORY.md#task-116) — `passive_check` mixed a power knob with a selection policy; it was removed, and holding a working node became an explicit mode.
   - [125 skipped probe tick](../TASKS/019-URLTEST/HISTORY.md#task-125) — `urltest` probed nodes every two intervals instead of every one; fixed in all modes.
-  - [126 failover degradation](../TASKS/019-URLTEST/HISTORY.md#task-126) — `failover` leaves a held node that is more than twice as slow as its best neighbour.
+  - [126 failover degradation](../TASKS/019-URLTEST/HISTORY.md#task-126) — `failover` left a held node that was more than twice as slow as its best neighbour; [168](../TASKS/019-URLTEST/HISTORY.md#task-168) removed the rule: a node that answers is considered alive.
   - [138 balancer skips a dead slot](../TASKS/019-URLTEST/HISTORY.md#task-138) — `round_robin` (now `balancer`) no longer sends new connections to a slot whose node failed its last probe.
   - [168 mode policies](../TASKS/019-URLTEST/HISTORY.md#task-168) — the modes became `fastest`, `balancer` and `failover` by list order: main servers in order, the backup only when all of them are down.
 
@@ -106,10 +136,12 @@ Idle WireGuard and AmneziaWG endpoints go to sleep and release their buffers: le
 drain and heat, RSS down 31 %. Build tag: `with_lx_idle_suspend` (mobile builds only).
 
 - [020 idle suspend](../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) — a WG or AWG endpoint that is unreachable from the active routing tree and idle beyond a threshold is brought down, and it wakes on the next dial through it.
+- [041 rebind after a WG handshake give-up](../TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) — a WG or AWG node that lost its path during sleep reopens the socket and restarts the handshake.
 - [096 naive engine pool](../TASKS/096-NAIVE_ENGINE_POOL/SPEC.md) — a draft on hold: every naive outbound starts its own Cronet engine, and the task weighs sharing, lazy start and sleeping.
 - [097 lazy WG device build](../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.md) — WG and AWG endpoints start torn down and build the device on the first dial, with a cap on devices built at once.
 - [098 `lx` root config block](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) — a root `lx` block holds all global fork knobs by subsystem: `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail`, `lx.impair_profiles`.
 - [106 WG endpoint toggle](../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.md) — turning a WG or AWG endpoint off and on by hand over gRPC `SetEndpointEnabled`; off puts it to sleep and rejects dials.
+- [158 WG queued packet buffers](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) — `lx.wg.buffers` sets how many 64 KB receive buffers a tunnel holds: 16.4 MB per tunnel by default, 1 MB at `read_datagram_count: 8`.
 
 ### [009 MASQUE_WARP](009-MASQUE_WARP/FEATURE.md)
 
@@ -128,19 +160,20 @@ own; HTTP/3 needs `with_quic`.
 - [107 comparison with upstream 1.15](../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — research: upstream 1.15 added `masque-client` and `masque-server` on the same paths; its client does not work with WARP without three seams.
 - [108 unbounded waits](../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — three silent hangs fixed: a remembered h2 never returned to h3, closing a stuck h2 tunnel waited for a TCP timeout, and the h3 CONNECT-IP answer was awaited without the dial context.
 - [110 MASQUE on the upstream transport](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — on the 1.15 line MASQUE runs on the upstream `masque-client` endpoint with the fork keys `profile`, `private_key` and `public_key`.
+- [120 MTU alignment](../TASKS/120-MTU_ALIGN/SPEC.md) — a QUIC proxy over `masque-client` gets a packet size fitted to the tunnel MTU, so WARP does not lose inner IPv6 fragments; see CHAIN.
 - [121 h2 memory window in `auto`](../TASKS/121-MASQUE_AUTO_MEMORY_TTL/SPEC.md) — one random h3 failure no longer pins a node to h2 until restart; the memory of h2 is a time window that grows step by step.
 - [137 drainH3 leak](../TASKS/137-MASQUE_DRAINH3_LEAK/SPEC.md) — every apply in `lxd` left the old box alive, so after days the daemon on a router ate both CPU cores with no traffic.
 - [146 close wedge on a detour deadline](../TASKS/146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) — `Box.Close` hung behind an h3 dial through a `detour` whose connection rejected read deadlines.
 - [150 oversize QUIC datagram through a detour](../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) — WARP's path MTU probes bigger than a relay path killed h3 through `[BL]` relays within seconds; oversize datagrams are now cut as the kernel does.
 - [152 internal underlay for tunnel sessions](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) — `masque`, `trusttunnel`, `hysteria2` and `tuic` sessions no longer belong to the first user connection, so changing the node in their `detour` no longer needs a manual restart.
 - [153 AWG masquerade over detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) — the same Xray QUIC sniffing that broke AWG `ip=quic` through a VLESS `detour`; see AWG.
-- [196 MTU limit over HTTP/3](../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md) — a `masque-client` endpoint accepted an `mtu` no QUIC datagram carries and lost every larger packet; over HTTP/3 the MTU is now at most 1408.
-- [197 path probe](../TASKS/197-MASQUE_PATH_PROBE/SPEC.md) — on a path with a small MTU the HTTP/3 tunnel looked alive and lost full-size packets; a probe after the tunnel comes up now moves it to HTTP/2.
+- [196 MTU limit over HTTP/3](../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md) — the 1.15 line only: a `masque-client` over HTTP/3 with a large `mtu` silently lost bigger packets; over HTTP/3 its MTU is now at most 1408.
+- [197 path probe](../TASKS/197-MASQUE_PATH_PROBE/SPEC.md) — the 1.15 line only: a probe after the tunnel comes up finds a path that loses full-size packets, and the tunnel is reopened over HTTP/2.
 - [199 HTTP/3 after a network change](../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) — a network change clears the remembered HTTP/3 failure before the reconnect; see HOTFIXES.
 
 ### [012 VLESS_ENCRYPTION](012-VLESS_ENCRYPTION/FEATURE.md)
 
-✅ A post-quantum encryption layer `mlkem768x25519plus` inside VLESS, so traffic recorded today
+A post-quantum encryption layer `mlkem768x25519plus` inside VLESS, so traffic recorded today
 cannot be decrypted by a quantum computer later. Shipped in `v1.14.0-lx.18`, verified on
 devices. No build tag.
 
@@ -184,11 +217,13 @@ and host telemetry. Build tag: `with_lxd`.
 - [159 replacing a rule set the config uses](../TASKS/159-LXD_RESOURCE_REPLACE/SPEC.md) — the daemon refused to replace a rule set the running config refers to; `PUT` now replaces it, with a load check and the old copy kept until the core accepts the new one.
 - [176 Tailscale state cleanup](../TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) — the daemon owns the Tailscale state directories under `<state_dir>/tailscale` and removes unused ones after 7 days.
 - [180 daemon.json sections](../TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) — `daemon.json` by sections with automatic conversion, the core's own working directory, configurable resources and Tailscale directories, the core's log file bounded.
+- [181 owner of Taildrop files](../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md) — files received over Taildrop belong to `tailscale.taildrop_owner` (`nobody` by default), not to root.
 - [182 core close deadline](../TASKS/182-LXD_CORE_CLOSE_DEADLINE/SPEC.md) — a close of the core that does not return ends the daemon after the watchdog's report, at the latest 31 s; the init system restarts it with the last good config.
+- [183 foreign folders](../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) — a function whose folder another user can write is skipped with a `WARN` and an entry in `/admin/info.path_problems`.
 
 ### [015 CHAIN](015-CHAIN/FEATURE.md)
 
-✅ The `chain` outbound: an ordered list of positions, each a group or a node, through which the
+The `chain` outbound: an ordered list of positions, each a group or a node, through which the
 connection goes hop by hop; the chain rewrites the `detour` of the nodes on its positions, so
 groups are not copied. The `lx.detour` block adds `strip` filters and MTU alignment for any node
 with a `detour`. Build tag: `with_lx_chain`.
@@ -210,10 +245,10 @@ No build tag.
 
 ### [017 REALITY](017-REALITY/FEATURE.md)
 
-✅ The REALITY client kept compatible with current Xray: the client version, the hybrid
+The REALITY client kept compatible with current Xray: the client version, the hybrid
 `X25519MLKEM768` key share on `chrome`, `firefox` and `safari` (our uTLS fork submodule), the
-per-node `tls.reality.key_share` knob and ClientHello fragmentation. Shipped from `lx.36` to
-`v1.14.1-lx.4`, verified on stands. No build tag of its own (inside `with_utls`).
+per-node `tls.reality.key_share` knob and ClientHello fragmentation. Checked on
+stands against a live Xray. No build tag of its own (inside `with_utls`).
 
 - [053 REALITY minimum client version](../TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md) — REALITY on Xray v26.7.11 and newer fell back to the decoy site, because the server requires a client of at least 26.3.27; we now announce that version.
 - [083 REALITY key share](../TASKS/083-REALITY_KEY_SHARE/SPEC.md) — consolidated task: the hybrid REALITY key share and the `tls.reality.key_share` knob.
@@ -228,7 +263,7 @@ per-node `tls.reality.key_share` knob and ClientHello fragmentation. Shipped fro
 
 ### [018 TRUSTTUNNEL](018-TRUSTTUNNEL/FEATURE.md)
 
-✅ The TrustTunnel protocol of AdGuard: a `trusttunnel` outbound and inbound, TCP and UDP over
+The TrustTunnel protocol of AdGuard: a `trusttunnel` outbound and inbound, TCP and UDP over
 HTTP/2 and HTTP/3, in a standalone package of upstream form. In the release binaries since
 `v1.14.3-lx.21`; compatibility with the official endpoint 1.1.0 and client 1.1.11 is checked on a
 stand; the discussion is open in [#46](https://github.com/Leadaxe/sing-box-lx/issues/46). Build
@@ -263,7 +298,7 @@ Build tag: `with_lx_impair`.
 
 ### [021 PLUGINS](021-PLUGINS/FEATURE.md)
 
-An idea, to be worked on after 2026-11-27: protocols as a separate program next to the core. The
+An idea without code: protocols as a separate program next to the core. The
 core starts a plugin from the plugin directory by an explicit entry with the file's checksum,
 talks to it over a pair of sockets and keeps the network sockets itself; a plugin type in the
 config works like a built-in one (groups, `urltest`, chains, status). Build tag:
@@ -273,13 +308,12 @@ config works like a built-in one (groups, `urltest`, chains, status). Build tag:
 
 ### [023 FAST_FAIL](023-FAST_FAIL/FEATURE.md)
 
-A real refusal instead of "connected, then dropped": a node that cannot carry a connection — by
-its settings (no address of the IP version, the destination outside `allowed_ips`, no such
-network) or by a probe of IPv6 through it — refuses it in the early pass, so the application
-moves to the next address itself. `lx.fast_fail` and the `tcp_lookahead` key of `sniff`; off by
-default. No build tag.
+A refusal instead of "connected, then dropped": a node that cannot carry a connection by its settings
+(no address of the IP version, the destination outside `allowed_ips`, no such network) or by a probe
+of IPv6 through it refuses it in the early pass, so the application moves to the next address itself.
+`lx.fast_fail` and the `tcp_lookahead` key of `sniff`; off by default. No build tag.
 
-- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.md) — the block, the `tcp_lookahead` key and the formal [ALGORITHM.md](../TASKS/187-FAST_FAIL/ALGORITHM.md); on the 1.15 line the block is split into `auto` (by the settings) and `ipv6_probe` (by a probe of the node).
+- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.md) — the block, the `tcp_lookahead` key and the formal [ALGORITHM.md](../TASKS/187-FAST_FAIL/ALGORITHM.md), released in `v1.14.10-lx.57` and `v1.15.0-lx.1-rc.6`; on the 1.15 line the block is split into `auto` (by the settings) and `ipv6_probe` (by a probe of the node), this edition is not released.
 
 ## Process features
 
@@ -301,14 +335,14 @@ Builds, tags, musl targets, pipelines, releases, the toolchain mirror and the Go
 The register of what we fix in upstream code; every patch carries the condition for removing it.
 
 - [010 WG endpoint GRO split-brain](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) — a WG endpoint without `detour` cut download on Android to 0.44 Mbit/s; the patch was dropped on 1.14 after upstream fixed it.
-- [012 TCP download stalls](../TASKS/012-TCP_DOWNLINK_STALL_ZOMBIE_CONNS/SPEC.md) — "↑517 ↓0" stalls with WhatsApp and Telegram hanging; the WireGuard part was closed by 010, the rest as not reproducible.
-- [028 UDP fragmentation for nested tunnels](../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) — nested tunnels through `detour` failed because the lower UDP socket set DF; endpoints and `masque` now allow fragmentation by default.
+- [012 TCP download stalls](../TASKS/012-TCP_DOWNLINK_STALL_ZOMBIE_CONNS/SPEC.md) — "↑517 ↓0" stalls with WhatsApp and Telegram hanging; the WireGuard part was closed by [010](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md), the rest as not reproducible.
+- [028 UDP fragmentation for nested tunnels](../TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) — nested tunnels through `detour` failed because the lower UDP socket set DF; WireGuard and `masque-client` endpoints now allow fragmentation by default.
 - [029 endpoint detour start order](../TASKS/029-ENDPOINT_DETOUR_START_ORDER/SPEC.md) — a WG or AWG endpoint with `detour` was dead when its provider was declared later in the config; resolving the detour moved into `Start`.
 - [030 fast box shutdown](../TASKS/030-FAST_BOX_SHUTDOWN/SPEC.md) — `box.Close()` took 10 s or more on Android with about 30 WG and AWG nodes; it now takes a fraction of a second.
 - [039 report archive rotation](../TASKS/039-REPORT_ARCHIVE_ROTATION/SPEC.md) — `oom_reports` and `crash_reports` grew without limit; they are now capped at 32 folders and 64 MB.
 - [040 sing-tun acceptLoop self-heal](../TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) — the system TCP stack died after the first `Accept` error until the VPN restarted; our sing-tun fork reopens the listener.
 - [041 rebind after a WG handshake give-up](../TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) — WG and AWG nodes stayed in error after sleep until a reconnect; giving up now reopens the socket and restarts the handshake.
-- [045 nil dialer crash with TLS disabled](../TASKS/045-TLS_DISABLED_NIL_DIALER_CRASH/SPEC.md) — Trojan and VLESS with `tls.enabled: false` crashed the process on the first dial.
+- [045 nil dialer crash with TLS disabled](../TASKS/045-TLS_DISABLED_NIL_DIALER_CRASH/SPEC.md) — Trojan and VLESS with `tls.enabled: false` crashed the process on the first dial; the patch was removed after upstream added the same check.
 - [046 DNS hijack stalls the packet loop](../TASKS/046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.md) — one DNS server with a `detour` to a dead outbound froze all forwarding of the tunnel; the exchange moved out of the packet loop.
 - [047 early RPC nil router crash](../TASKS/047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md) — a network change during `Box.Start()` crashed the process in `ResetNetwork`.
 - [048 gVisor handshake nil crash](../TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) — an unreachable node with live SYN retransmits crashed gVisor; fixed in a third fork submodule on the 1.14 line. On 1.15 gVisor is gone, and the submodule with it.
@@ -317,18 +351,18 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [053 REALITY minimum client version](../TASKS/053-REALITY_MIN_CLIENT_VER/SPEC.md) — REALITY nodes on Xray v26.7.11 and newer silently fell back to the decoy site; the client version is set in an upstream file.
 - [054 penalty and second attempt in `fastest`](../TASKS/019-URLTEST/HISTORY.md#task-054) — a change of upstream behaviour without an option: `fastest` reacts to failures to open real TCP and UDP connections.
 - [060 `lx.sniff_guard`](../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — TLS outbounds through `detour` silently failed on some relays, which read the SNI and sent the connection by that name; the cause is the relay's setup, the protection is ours.
-- [064 selector interrupt dead for inbound traffic](../TASKS/064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) — `interrupt_exist_connections` of a `selector` did not work for user traffic, an upstream defect since 2023.
+- [064 selector interrupt dead for inbound traffic](../TASKS/064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) — `interrupt_exist_connections` of a `selector` did not work for user traffic, an upstream defect since 2023; removed after upstream made the router unfold groups.
 - [069 failed IPv6 bind kills IPv4](../TASKS/069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md) — on Windows a failed IPv6 bind brought down the IPv4 socket and with it every WG and AWG endpoint.
-- [070 WG Start and Close race](../TASKS/070-WG_START_CLOSE_RACE_CRASH/SPEC.md) — absorbed by 072; the mechanism lives on.
-- [071 WG bind dial and pause deadlock](../TASKS/071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) — absorbed by 072; the mechanisms live on.
+- [070 WG Start and Close race](../TASKS/070-WG_START_CLOSE_RACE_CRASH/SPEC.md) — absorbed by [072](../TASKS/072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md); the mechanism lives on.
+- [071 WG bind dial and pause deadlock](../TASKS/071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) — absorbed by [072](../TASKS/072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md); the mechanisms live on.
 - [072 WG detour lifecycle freeze](../TASKS/072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) — a family of field failures of WG endpoints with `detour`, fixed by four mechanisms.
 - [083 REALITY key share](../TASKS/083-REALITY_KEY_SHARE/SPEC.md) — REALITY nodes on Xray v26.9.8 and newer silently fell back to the decoy site, because upstream cut the hybrid key share out of the ClientHello.
-- [084 interrupt group ABBA deadlock](../TASKS/084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) — switching a nested selector froze traffic until restart, a deadlock introduced by our 064.
-- [085 SOCKS5 UDP ASSOCIATE with an unspecified bind address](../TASKS/085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md) — UDP through a socks5 outbound went to localhost when the server answered `0.0.0.0`; the server address from the config is used instead.
-- [086 uTLS fork](../TASKS/086-UTLS_FORK/SPEC.md) — nodes with `fp=firefox` still fell back to the decoy site after 083, because the uTLS library had no Firefox preset with the hybrid key share.
+- [084 interrupt group ABBA deadlock](../TASKS/084-INTERRUPT_GROUP_ABBA_DEADLOCK/SPEC.md) — switching a nested selector froze traffic until restart, a deadlock introduced by our [064](../TASKS/064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md); removed after upstream took the same fix.
+- [085 SOCKS5 UDP ASSOCIATE with an unspecified bind address](../TASKS/085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.md) — UDP through a socks5 outbound went to localhost when the server answered `0.0.0.0`; the server address from the config is used instead; removed after upstream did the same.
+- [086 uTLS fork](../TASKS/086-UTLS_FORK/SPEC.md) — nodes with `fp=firefox` still fell back to the decoy site after [083](../TASKS/083-REALITY_KEY_SHARE/SPEC.md), because the uTLS library had no Firefox preset with the hybrid key share.
   - [087 Safari 26.3](../TASKS/086-UTLS_FORK/HISTORY.md#task-087) — the same for `fp=safari`.
 - [088 REALITY fragment bypass](../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) — REALITY nodes silently ignored `fragment` and `record_fragment`, because upstream built the REALITY handshake on the bare connection.
-- [089 key share option](../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) — after 083 there was no way to get the classic REALITY ClientHello back on one node; `classical` brings back the upstream filter for that node.
+- [089 key share option](../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) — after [083](../TASKS/083-REALITY_KEY_SHARE/SPEC.md) there was no way to get the classic REALITY ClientHello back on one node; `classical` brings back the upstream filter for that node.
 - [090 `short_id` overflow panic](../TASKS/090-REALITY_SHORT_ID_OVERFLOW_PANIC/SPEC.md) — an upstream check of the length came after the decode it was meant to protect.
 - [091 config validation for tuic and masque](../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) — `tuic` accepted typos in `udp_relay_mode` as `native`.
 - [092 initialization errors name the tag](../TASKS/092-INIT_ERROR_NAMES_TAG/SPEC.md) — an initialization error names the element by type and tag, such as `initialize outbound[0] vless[proxy-de-1]`.
@@ -336,41 +370,41 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [111 Tailscale control over port 443](../TASKS/111-TAILSCALE_CONTROL_NOISE_443/SPEC.md) — behind DPI a Tailscale node lost the coordinator for about 15 minutes after each start; the core now defaults to Noise over HTTPS.
 - [113 Tailscale always-DERP rebind leak](../TASKS/113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) — not planned: with `TS_DEBUG_ALWAYS_USE_DERP=true` any rebind hangs `device.Close()`.
 - [125 skipped probe tick](../TASKS/019-URLTEST/HISTORY.md#task-125) — a change of upstream behaviour without an option: upstream probed nodes every two intervals, ours every one.
-- [130 Windows 7 registry notification](../TASKS/130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md) — the `windows-7` build did not start, because upstream sing-tun used a registry flag that appeared in Windows 8; upstream has since removed that watcher, and our patch is gone with it.
+- [130 Windows 7 registry notification](../TASKS/130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md) — the `windows-7` build did not start, because upstream sing-tun used a registry flag that appeared in Windows 8; the patch was removed after upstream deleted the watcher.
 - [136 ReferenceManager start lock](../TASKS/136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md) — `Box.Start` stood 10–16 s at the Started stage waiting for a lock that a URL test held.
 - [139 StartConnectionTest](../TASKS/139-CONNECTION_TEST/SPEC.md) — a data race on the selected outbound of an upstream `urltest` group, found by the stand of this task under `-race`.
 - [147 cache file release and takeover](../TASKS/147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md) — after a hung stop the next start failed with `initialize cache-file: timeout`, because the old box still held `cache.db`.
 - [150 oversize QUIC datagram through a detour](../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) — oversize datagrams of QUIC through a `detour` broke the connection instead of being cut.
 - [152 internal underlay for tunnel sessions](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) — upstream `hysteria2` and `tuic` sessions also belonged to the first user connection.
-- [157 DNS multiplexer write lock](../TASKS/157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md) — a `tcp` DNS server with a `detour` lost queries in batches, because many goroutines wrote into one connection without a lock.
+- [157 DNS multiplexer write lock](../TASKS/157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md) — a `tcp` DNS server with a `detour` lost queries in batches, because many goroutines wrote into one connection without a lock; removed after upstream serialized the write.
 - [158 WG queued packet buffers](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) — upstream wireguard-go carried a 64 KB buffer with every queued packet, so a queue of a thousand packets cost 64 MB in each direction.
 - [160 WG direct send cost](../TASKS/160-WG_DIRECT_SEND_COST/SPEC.md) — a WireGuard tunnel without `detour` was about 22 % slower and 29 % more expensive in CPU per byte than through `detour` to `direct`.
 - [161 HTTP CONNECT outage leak](../TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) — the HTTP outbound held goroutines and sockets without limit when a proxy accepted CONNECT and went silent.
-- [162 HTTP forwarding after the client has gone](../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.md) — in proxy mode a plain `http://` request to a silent site kept its connection after the client had left; on the 1.15 line the proxy now closes it, on 1.14 it is not fixed.
+- [162 HTTP forwarding after the client has gone](../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.md) — in proxy mode a plain `http://` request to a silent site keeps its connection after the client has left; fixed on the 1.15 line only.
 - [163 TLS fragment ACK wait hang](../TASKS/163-TLS_FRAGMENT_ACK_WAIT_HANG/SPEC.md) — with `tls.fragment`, a node that accepted TCP and then did not acknowledge data hung until the box closed.
 - [168 mode policies](../TASKS/019-URLTEST/HISTORY.md#task-168) — a change of upstream behaviour without an option: probes of a config without lx keys follow the shared probe layer.
 - [170 STUN retransmission cap](../TASKS/170-STUN_NAT_TYPE_RTO_CAP/SPEC.md) — NAT type detection through a node waited longer than the client's timeout, because the retry interval had no cap.
 - [173 rp_filter restore after auto_redirect](../TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) — `auto_redirect` turned `rp_filter` off on every interface and never restored it; the values are now saved and restored.
 - [175 Tailscale state recovery](../TASKS/175-TAILSCALE_STATE_RECOVERY/SPEC.md) — a broken `tailscaled.state` no longer brings down the box, and any other start error takes down only that endpoint.
 - [177 DNS UDP query retransmit](../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) — a `udp` DNS server sent a query once and waited for the deadline; it now repeats an unanswered query after 1, 2 and 4 s, so one lost datagram no longer costs 10 s.
-- [178 Tailscale close behind a full netstack queue](../TASKS/178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md) — closing a `tailscale` endpoint hung when the RSTs of the close did not fit the netstack queue, and a config apply never returned; the queue is now closed before the close.
-- [179 Tailscale inbound UDP idle timeout](../TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md) — UDP sessions from the tailnet never closed and piled up for days, because `udp_timeout` of the endpoint was not applied; on 1.15 upstream closes them itself, and our fix is removed.
-- [184 core restart keeps the previous instance](../TASKS/184-CORE_RESTART_RETAINS_INSTANCE/SPEC.md) — every core start in the same app process kept the previous instance, 9–10 MB each with ~1000 nodes; a stopped instance is now freed.
-- [185 OpenVPN inline material with CR line ends](../TASKS/185-OPENVPN_INLINE_PEM_CR/SPEC.md) — a certificate or key pasted as lines from a Windows file no longer stops the node with «failed to find any PEM data».
+- [178 Tailscale close behind a full netstack queue](../TASKS/178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md) — closing a `tailscale` endpoint hung when the RSTs of the close did not fit the netstack queue, and a config apply never returned; removed after tailscale started closing the queue itself.
+- [179 Tailscale inbound UDP idle timeout](../TASKS/179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md) — UDP sessions from the tailnet never closed and piled up for days, because `udp_timeout` of the endpoint was not applied; removed after upstream applied the timeout itself, on both lines.
+- [184 core restart keeps the previous instance](../TASKS/184-CORE_RESTART_RETAINS_INSTANCE/SPEC.md) — every core start in the same app process kept the previous instance, 9–10 MB each with ~1000 nodes; a stopped instance is now freed; the part about the std logger was removed after upstream fixed it.
+- [185 OpenVPN inline material with CR line ends](../TASKS/185-OPENVPN_INLINE_PEM_CR/SPEC.md) — a certificate or key pasted as lines from a Windows file no longer stops the node with "failed to find any PEM data".
 - [186 idle limit for a half-closed TCP connection](../TASKS/186-TCP_HALF_CLOSE_IDLE_TIMEOUT/SPEC.md) — a connection one side of which had finished was held without a limit and piled up goroutines and memory; now 2 minutes without a byte close it.
 - [188 rules for connections from a tunnel peer to the device](../TASKS/188-HOST_INGRESS_RULES/SPEC.md) — on the 1.15 line they reached the device without asking `route.rules`, so a closed tunnel was open; the rules are now asked first.
-- [190 two upstream fixes reverted in v1.14.10](../TASKS/190-UPSTREAM_1_14_10_REVERTS_WATCH/SPEC.md) — a watch without code, on 1.14 only; it closes with the move to the 1.15 line.
+- [190 watch of the v1.14.10 reverts](../TASKS/190-UPSTREAM_1_14_10_REVERTS_WATCH/SPEC.md) — a watch without code: upstream v1.14.10 reverted two fixes, and on the 1.14 line we do not keep our own versions.
 - [191 memory of a refused QUIC connection](../TASKS/191-QUIC_REFUSAL_MEMORY/SPEC.md) — a site banned by domain opened over QUIC when the browser repeated the refused attempt; now the repeats are refused until 30 seconds pass without one.
 - [193 order of incoming UDP packets in QUIC clients](../TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md) — Hysteria 2, TUIC and Hysteria handed the packets of a UDP burst to the application out of order; fixed in the fork submodule `sing-quic`.
 - [194 Clash API delay test and the `certificate` section](../TASKS/194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.md) — a panel's delay test no longer shows a node as dead when its test address uses a root from the config's `certificate` section.
 - [195 WARP's refusal of a roamed WireGuard session](../TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.md) — a WARP node was silent for 15–20 seconds after a return to Wi-Fi; the core reads WARP's 16-byte refusal and starts a new handshake at once. Checked against a live WARP; not on the emulator.
-- [198 `tools` commands through a tunnel endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.md) — `tools fetch -o <tunnel endpoint>` failed with "not ready yet"; the command now brings that endpoint and its `detour` chain up and waits for the tunnel. Checked by tests and on the board with a live WARP.
+- [198 `tools` commands through a tunnel endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.md) — `tools fetch -o <tunnel endpoint>` failed with "not ready yet"; the command now brings that endpoint and its `detour` chain up and waits for the tunnel. Checked by tests and on the board against a live WARP.
 - [199 HTTP/3 after a network change in `masque-client`](../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) — an endpoint that had fallen back to HTTP/2 often stayed on it after a network change although HTTP/3 worked there; now the remembered HTTP/3 failure is cleared before the reconnect. Checked by a test.
 - [200 SOCKS4 outbound and UDP](../TASKS/200-SOCKS4_UDP_NETWORK/SPEC.md) — a `socks` node of version 4 or 4a said it carried UDP, so UDP sent to it failed at every dial; now a version 4 node is TCP only, and a 4a one is TCP only unless `udp_over_tcp` is on. Checked on a stand with a live SOCKS4 server.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)
 
-The watchlist of our delta against upstream (**DROP / REWORK / HOLD / CONSTRAINT**) and the
+The watchlist of our delta against upstream (DROP / REWORK / HOLD / CONSTRAINT) and the
 ritual of merging upstream.
 
 - [051 upstream merges](../TASKS/051-UPSTREAM_MERGES/SPEC.md) — the permanent task for every merge of `upstream/stable` into `lx`: the current base, live changes of upstream behaviour and conflict zones, with a record per merge in HISTORY.
@@ -383,7 +417,7 @@ ritual of merging upstream.
   - [166 sync to v1.14.4 + 146](../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-166) — merge `eee84c384`, in `lx` as `1831b0e29`.
   - [169 sync to v1.14.6 + 6](../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-169) — merge `169c60e4a`.
   - [171 sync to v1.14.7](../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-171) — merge `7be691602`.
-  - [Sync to v1.14.8 + 5](../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-177) — merge `474f5c2f3`; its former number 177 now belongs to the DNS retransmit hotfix.
+  - [Sync to v1.14.8 + 5](../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-177) — merge `474f5c2f3`; its former number [177](../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) now belongs to the DNS retransmit hotfix.
 - [010 WG endpoint GRO split-brain](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) — a watchlist entry: our patch was dropped once upstream fixed the bug.
 - [013 `package_name_regex` rule item](../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.md) — a backport of an upstream 1.14 rule item to the 1.13.13 base; after the move to 1.14 only its test remains, as a watchlist entry.
 - [110 MASQUE on the upstream transport](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — on the 1.15 line our MASQUE moves onto the upstream endpoint, so its seams are tracked here.
@@ -415,41 +449,51 @@ where it may write and delete, and what comes from outside.
 
 ## Template of a product feature
 
-A feature is written **first**, before the tasks and before the code, and holds the full scope.
+A feature is written before the tasks and before the code and holds the full scope.
 The order of work and the rule "what, not how" are in [../README.md](../README.md).
 
-A product feature describes the system as a **black box**, in this order:
+A product feature describes the system as a black box. The sections have these names and this order:
 
-1. **Purpose** — what it gives the user and why it exists.
-2. **Controlled parameters** — every knob: config keys with type, values and default; build
-   tags; environment variables.
-3. **Inputs / Outputs** — what the box takes and what it gives (wire, RPC, behaviour).
-4. **Data flow** — the path of the data through the stages, from input to output.
-5. **Rules and guarantees** — invariants, mutual exclusions, what is validated and when.
-6. **Boundaries** — what the feature deliberately does not do.
-7. **Tasks of the feature** — a list with links to `../TASKS/NNN-*`.
-8. **Maintenance notes** — pitfalls that cost a lot.
+| Section | Contents |
+|---------|----------|
+| **Purpose** | What it gives the user and why it exists |
+| **Controlled parameters** | Every knob: config keys with type, values and default; build tags; environment variables |
+| **Inputs** | What the box takes: config, traffic, external events |
+| **Outputs** | What it gives: the wire, RPC and UI, observable behaviour, errors |
+| **Data flow** | The path of the data from input to output, in stages, not files |
+| **Rules and guarantees** | Invariants, mutual exclusions, what is validated and when |
+| **Boundaries** | What the feature deliberately does not do; platform limits |
+| **Tasks of the feature** | A table: the task with a link to `../TASKS/NNN-*`, what it did, its status |
+| **Documentation** | Links to the reader's documents in `docs-lx/` |
+| **Maintenance notes** | Pitfalls that cost a lot; what to check on a merge |
 
-⚠️ **A feature names no files, functions or packages** — that is "how", and it belongs in the
-task's `PLAN.md`. The test: if the implementation were rewritten from scratch, `FEATURE.md` must
+The header table (type, build tag, state) goes first; a document longer than 150 lines has a
+`Contents` section after it. A section with nothing to say is left out; a feature adds sections of
+its own between the common ones.
+
+> ⚠️ A feature names no files, functions or packages: with them it goes out of date at the first
+> refactoring. The implementation belongs in the task's `PLAN.md`.
+
+The test: if the implementation were rewritten from scratch, `FEATURE.md` must
 not change until the behaviour changes.
 
-Process features do not follow this template; their form is registers and watchlists.
+Process features do not follow this template: their form is registers and watchlists. The sections
+they share with product features have the same names.
 
 ## Conventions
 
 - **A feature folder is `NNN-NAME`**, like a task folder. `NNN` is a running number and a
-  **stable anchor**: it is assigned in the order the feature appeared in the fork (by its first
+  stable anchor: it is assigned in the order the feature appeared in the fork (by its first
   task) and never changes after that, even if the feature moves between product and process.
   A new feature takes the next free number and is not inserted in the middle.
 - **One feature, one `FEATURE.md`**, with the current state at the top, by the same rule as
   `SPEC.md` (see [../README.md](../README.md)). The chronology lives in the tasks, not here.
-- **A task can be listed under two features** if it has two roles: 010 is both a hotfix and a
-  watchlist entry; 012 is both a hotfix and an investigation.
+- **A task can be listed under two features** if it has two roles: [010](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) is both a hotfix and a
+  watchlist entry; [012](../TASKS/012-TCP_DOWNLINK_STALL_ZOMBIE_CONNS/SPEC.md) is both a hotfix and an investigation.
 - **Link to the feature rather than to the task.** A feature survives refactoring and the
   reshuffling of tasks under it; a link to a task fits when a specific analysis inside the
   feature is needed.
-- **Not every task belongs to a product feature.** 013 is upstream functionality of which only
+- **Not every task belongs to a product feature.** [013](../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.md) is upstream functionality of which only
   a test remains; it is listed in `UPSTREAM_SYNC` as a watchlist entry, not as a product
   feature.
 - **This index lists every task of every feature.** A new task adds a line under its feature

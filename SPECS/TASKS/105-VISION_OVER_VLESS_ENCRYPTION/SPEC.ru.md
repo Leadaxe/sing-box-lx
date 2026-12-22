@@ -6,7 +6,7 @@
 
 | Поле | Значение |
 |------|----------|
-| Тип | B (bug) — зазор нашего слоя шифрования (SPEC 032) с Vision из sing-vmess |
+| Тип | B (bug) — зазор нашего слоя шифрования ([SPEC 032](../032-VLESS_ENCRYPTION_MLKEM768/SPEC.ru.md)) с Vision из sing-vmess |
 | Статус | D (done) — юнит и страж в `protocol/vless/encryption/lx_vision_test.go` (red-check: ошибка §1), стенд §4 п.4 зелёный; выпущено в `v1.14.2-lx.3`; закрыта владельцем 2026-11-14 |
 | Ветка | `lx` |
 | База | `16de9e9ad` (`v1.14.2-lx.2`) |
@@ -62,5 +62,5 @@ Upstream-файлы и sing-vmess не меняются, провод и опц�
 ## 5. За чем следить
 
 - Бамп sing-vmess: имя и сигнатура `tlsRegistry`, выбор полей по именам `input`/`rawInput`. Ловит страж-тест §4 п.2.
-- Мерж SPEC 032 с Xray: при переименовании полей `CommonConn` Vision получит нулевые смещения. Ловит юнит §4 п.1.
+- Мерж [SPEC 032](../032-VLESS_ENCRYPTION_MLKEM768/SPEC.ru.md) с Xray: при переименовании полей `CommonConn` Vision получит нулевые смещения. Ловит юнит §4 п.1.
 - Kernel splice у нас не используется, поэтому ограничение Xray `CanSpliceCopy = 3` для `XorConn` и не-RAW транспорта переносить не нужно.

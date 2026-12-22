@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
-Контракт — [SPEC.md](SPEC.ru.md) (EN, основной) / [SPEC.ru.md](SPEC.ru.md).
+Контракт — [SPEC.ru.md](SPEC.ru.md).
 
 ## Этап 1. Хелпер
 
@@ -19,7 +19,7 @@
 ## Этап 2. Швы
 
 1. `protocol/masque/outbound.go`, `connectH3WithBudget`: `rawConn` стартует с
-   `lxdatagram.TruncateReads(udpConn, o.logger)`, дальше проверка SPEC 146 как была (одна строка
+   `lxdatagram.TruncateReads(udpConn, o.logger)`, дальше проверка [SPEC 146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.ru.md) как была (одна строка
    `// lx: SPEC 150`).
 2. `protocol/hysteria2/outbound.go`: `Dialer: lxdatagram.Dialer(outboundDialer, logger)` в
    `hysteria2.NewClient`.

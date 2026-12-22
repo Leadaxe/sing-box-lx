@@ -12,6 +12,18 @@
 | Source | [LxBox#228](https://github.com/Leadaxe/LxBox/issues/228) and the owner's words of 2026-12-19: "we seem to have rules that can forbid connections from outside" |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 
+## Contents
+
+- [Problem](#problem)
+- [Behaviour](#behaviour)
+- [Scope](#scope)
+- [Where the code is](#where-the-code-is)
+- [Feature and alternatives](#feature-and-alternatives)
+- [When we remove it](#when-we-remove-it)
+- [Acceptance](#acceptance)
+- [Live check](#live-check)
+- [Not verified](#not-verified)
+
 ## Problem
 
 A tunnel endpoint carries traffic both ways: a peer on the other side can open a connection to

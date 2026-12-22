@@ -1,4 +1,4 @@
-# SPEC 058 — GetURLViaOutbound: an HTTP node probe that returns the response body
+# SPEC: 058 — GET_URL_VIA_OUTBOUND
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
@@ -6,26 +6,34 @@
 
 | Field | Value |
 |------|----------|
-| Type | F (feature) — an extension of the libbox command protocol (CONSTITUTION §3.6) |
+| Type | F (feature) — `GetURLViaOutbound`: an HTTP node probe that returns the response body; an extension of the libbox command protocol (CONSTITUTION §3.6) |
 | Status | D (done) — code + tests + builds; shipped in `v1.14.0-lx.25-rc.1`; there was no field check, in the field without complaints, closed by the owner 2026-09-24. Addition 2026-11-29 — response headers and the redirect chain (§2.4), the owner's decision; in `lx`, live check through WARP passed, shipped in `v1.14.4-lx.39` |
 | Branch | `lx` |
-| Related | [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] (`URLTestOutbound` — the donor of tag resolution and the cancellation model) · [[SPECS/TASKS/037-RUNNING_CONFIG_RPC]] (a model of the return object) · [[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]] (the shape of the libbox return) |
+| Related | [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) (`URLTestOutbound` — the donor of tag resolution and the cancellation model) · [SPEC 037](../037-RUNNING_CONFIG_RPC/SPEC.md) (a model of the return object) · [SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md) (the shape of the libbox return) |
+
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. Contract](#2-contract)
+- [3. Mechanism](#3-mechanism)
+- [4. Security](#4-security)
+- [5. Boundaries](#5-boundaries)
+- [6. Acceptance criteria](#6-acceptance-criteria)
 
 ## 1. Problem
 
-All node diagnostics today is one number. `URLTestOutbound` answers
-"alive, N ms", but real complaints are of the next class: "ping is fine, but sites
+Without this call all node diagnostics is one number. `URLTestOutbound` answers
+"alive, N ms", while users complain about something else: "ping is fine, but sites
 do not open", "the node works, but services think I am in another country",
-"WARP is connected, but `warp=off`". These are questions about the **content** of the response
+"WARP is connected, but `warp=off`". These are questions about the content of the response
 (exit IP, geo, headers), and the client (CC) has nothing to answer them with:
 
 - `URLTestOutbound` throws the body away — it returns only delay/error.
-- `libbox.NewHTTPClient()` goes **past the core** (a bare `net.Dialer`,
+- `libbox.NewHTTPClient()` goes past the core (a plain `net.Dialer`,
   at most a socks bypass) — it cannot check a node by tag.
 - From outside, checking a specific node can only be expressed by temporarily
   switching the active selector to it — this breaks the user's live connections
-  and races on the way back. Diagnostics that change the state of the
-  system are bad diagnostics.
+  and creates a race on the way back.
 
 Upstream has no such call, because there is no scenario "per-node
 diagnostics from a host application": the official GUI shows only
@@ -33,7 +41,7 @@ latencies. We have the scenario — so the seam is ours.
 
 ## 2. Contract
 
-A synchronous **unary** RPC — one call, one response, no stream.
+A synchronous unary RPC — one call, one response, no stream.
 Cancellation is by closing the call (the `URLTestOutbound` model).
 
 ```proto
@@ -80,7 +88,7 @@ the handler always returns `(resp, nil)`. The source of truth is the `error` fie
 
 | Outcome | Response |
 |-------|-------|
-| The server answered (with any status: 200, 403, 500…) | `error == ""`, `httpStatus`/`body`/… filled. **A non-2xx is a result, not an error**: a 403 from Cloudflare is telling data |
+| The server answered (with any status: 200, 403, 500…) | `error == ""`, `httpStatus`/`body`/… filled. A non-2xx is a result, not an error: a 403 from Cloudflare shows who refused |
 | The tag is found in neither outbound nor endpoint | `error = "outbound or endpoint not found: <tag>"` |
 | dial/TLS/timeout/read break | `error = <reason>` |
 | The service is not STARTED | a transport error (`os.ErrInvalid`) — as with `URLTestOutbound` |
@@ -92,14 +100,14 @@ the handler always returns `(resp, nil)`. The source of truth is the `error` fie
   (the Go default limit, 10), each hop through the same node;
   the status of the final endpoint is returned.
 - **`body`** — `bytes`, not `string`: the body is arbitrary and need not be
-  valid UTF-8 (a proto3 `string` requires it). Truncation is exactly at the
-  clamped `maxBytes`, the sign is `truncated`, there is no silent cutting.
-- **`remoteAddr`** — the address the connection was actually established with
-  **from inside the tunnel** (the result of resolving the target through the node). It is NOT the exit IP
+  valid UTF-8 (a proto3 `string` requires it). Truncation is at the
+  clamped `maxBytes`, the sign is `truncated`.
+- **`remoteAddr`** — the address the connection was established with
+  from inside the tunnel (the result of resolving the target through the node). It is not the exit IP
   of the node — the exit IP is brought by the body (`cdn-cgi/trace`). The field answers
   "where did the domain resolve through this node".
 - **`elapsedMs`** — the full exchange time, including reading the body; it is not
-  a latency measurement and **is not written to the urltest history** (see §3).
+  a latency measurement and is not written to the urltest history (see §3).
 - Request **`headers`**: applied as-is; a pair with the key `Host`
   overrides the request `Host` (in Go it is a separate field, not a header).
   The core does not replace `User-Agent` by default; if a custom one is needed, the client
@@ -134,11 +142,11 @@ func (r *GetURLResult) Redirects() []GetURLRedirect  // §2.4; a step has —
   The builder is the shape of the 1.14 line, where the gomobile bridge has neither variadics nor
   collections except `[]byte`; the 1.15 line (sing-ffi) keeps it, and returns lists as slices.
 - **The return is an object with getters**, not a bare string: a binding
-  requirement ([[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]]), the same shape
+  requirement ([SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md)), the same shape
   as `RunningConfig`.
 - `Content()` returns a `string`: the tool is designed for text
-  diagnostic endpoints; a binary body will arrive through the bridge with losses —
-  this is a boundary, not a bug (see §5).
+  diagnostic endpoints; a binary body will arrive through the bridge with losses
+  (see §5).
 - An application failure (`error != ""` in the payload) is mapped to the Go `error`
   of the call — symmetrically to `URLTestOutboundResult`.
 
@@ -179,8 +187,7 @@ The same rules apply to the connection test response ([SPEC 139](../139-CONNECTI
 
 - **The handler** is the neighbor of `URLTestOutbound` in the build-tag pair
   `started_service_command_lx.go` / `_stub.go`. From the donor it takes
-  verbatim: the STARTED check, **tag resolution in both managers**
-  (outbound → endpoint; an endpoint embeds `adapter.Outbound`, so
+  verbatim: the STARTED check, tag resolution in both managers (outbound → endpoint; an endpoint embeds `adapter.Outbound`, so
   both have an `N.Dialer`), the cancellation model — the test is a child of the per-call gRPC ctx,
   `timeout > 0` layers a child deadline in ms on top.
 - **An HTTP client per call**: `http.Transport{DialContext: detour.DialContext}`,
@@ -203,22 +210,22 @@ The same rules apply to the connection test response ([SPEC 139](../139-CONNECTI
   cut to the limit, `truncated = true`. Clamp: `0 → 256 KiB`,
   a request above the `1 MiB` ceiling is pressed to the ceiling.
 - **`remoteAddr`** — `httptrace.GotConn → conn.RemoteAddr()`. A conn without an address (naive: cronet-go returns nil) → the field is empty, no panic ([SPEC 099](../099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.md)).
-- **The urltest history is NOT touched**: a fetch is not a measurement (the time includes the body,
-  the URL is arbitrary); writing it into `urlTestHistoryStorage` would mean
-  spoiling the latency readings in the UI. This is a deliberate difference from the donor.
+- **The urltest history does not change**: a fetch is not a measurement (the time
+  includes the body, the URL is arbitrary), and writing it into
+  `urlTestHistoryStorage` would spoil the latency readings in the UI. In this the call
+  differs from the donor.
 - Proto regeneration — with the pinned toolchain, idempotent.
 
 ## 4. Security
 
 - **SSRF surface.** The call lets the controlling side go to
-  arbitrary URLs through the user's tunnels and read the response. The mitigation is
-  by context, not by code: the fork is client-focused, libbox is linked into our own
+  arbitrary URLs through the user's tunnels and read the response. The risk is
+  limited by context, not by code: the fork is client-focused, libbox is linked into our own
   application, the call is behind `with_lx_command`, and the control channel already owns
   the core entirely (including a full config replacement). GET-only and the body clamp are
   the boundaries against turning the probe into a general-purpose HTTP client.
 - **The body is not logged.** The response goes only to the caller; the core log
-  gets no more than the fact/error of the exchange — the body may contain
-  anything.
+  gets only the fact or the error of the exchange.
 - **Response headers are not logged** — for the same reason as the body (§2.4).
 - **There are no secrets in the request** beyond what the client itself put
   into headers; the channel is local (unix socket / in-process) — there is no new
@@ -226,19 +233,19 @@ The same rules apply to the connection test response ([SPEC 139](../139-CONNECTI
 
 ## 5. Boundaries
 
-- GET only; arbitrary methods/request bodies are out of scope forever
+- GET only; arbitrary methods/request bodies are out of scope
   for this call (an extension = a separate call and a separate decision).
 - The core does not parse the body — the formats of external services live on the CC side.
 - Binary bodies arrive with losses (`Content()` — UTF-8); the tool is
   for text endpoints.
 - It does not replace the check "what am I going through right now" — the state of the tunnel
   as a whole is checked by an ordinary request from the device.
-- A probe is real traffic and wakes sleeping WG nodes: the client calls
+- A probe spends traffic and wakes sleeping WG nodes: the client calls
   it only on an explicit user action, with no background sweeps.
 
 ## 6. Acceptance criteria
 
-- [x] Tag resolution in **both** managers: outbound and endpoint are checked
+- [x] Tag resolution in both managers: outbound and endpoint are checked
   by the same call (`TestGetURLViaOutbound_ResolvesOutboundAndEndpoint_LX`).
 - [x] Non-2xx → `error == ""`, status/body/Content-Type filled
   (`TestGetURLViaOutbound_NonOKIsResult_LX`).

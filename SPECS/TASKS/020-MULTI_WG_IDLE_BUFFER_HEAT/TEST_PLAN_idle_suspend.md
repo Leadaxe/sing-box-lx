@@ -10,6 +10,21 @@ real run, confirm an idle + unreachable WG/AWG endpoint is brought `Down`
 Companion design: [SPEC.md](SPEC.md).
 Authoritative root-cause: [RESEARCH.md](RESEARCH.md) (heap A/B: holder = `bufsArrs`).
 
+## Contents
+
+- [What is being verified](#what-is-being-verified)
+- [Build (isolated — do not touch any running launcher)](#build-isolated--do-not-touch-any-running-launcher)
+- [Real nodes available (provided by user — WARP/AWG + plain WG)](#real-nodes-available-provided-by-user--warpawg--plain-wg)
+- [Test config shape (the key scenario)](#test-config-shape-the-key-scenario)
+- [Run + capture](#run--capture)
+- [Pass criteria](#pass-criteria)
+- [Known expectations / caveats](#known-expectations--caveats)
+- [Report back](#report-back)
+- [RESULTS — live run 2026-07-01 (macOS desktop, all 8 user nodes)](#results--live-run-2026-07-01-macos-desktop-all-8-user-nodes)
+- [RESULTS — Android device run 2026-07-01 (CPH2411, Android 15, rc.18)](#results--android-device-run-2026-07-01-cph2411-android-15-rc18)
+- [§NEW — live plan of the 2026-07-15 revision](#new--live-plan-of-the-2026-07-15-revision)
+- [§L3 — live plan of the third level (lx_idle_teardown)](#l3--live-plan-of-the-third-level-lx_idle_teardown)
+
 ---
 
 ## What is being verified
@@ -51,8 +66,8 @@ These are live subscription URLs to convert into sing-box `endpoints`. Mix of
 params → AmneziaWG) and `awg://`:
 
 - WARP AWG 1.5 — `188.114.97.5:891` (id=gosuslugi.ru, ip=quic, jc=4 …)
-- wg-parnas (plain WG) — `212.232.78.237:51820`
-- awg2-home (AWG) — `93.100.173.230:51821` (jc=10, i1/i2 magic headers, presharedkey)
+- wg-parnas (plain WG) — `203.0.113.40:51820`
+- awg2-home (AWG) — `203.0.113.20:51821` (jc=10, i1/i2 magic headers, presharedkey)
 - WARP AWG 1.5 #2 — `188.114.97.4:4177`
 - WARP AWG 1.5 #4 — `188.114.96.4:891`
 - WARP AWG 1.5 #5 — `162.159.195.5:928`
@@ -251,7 +266,7 @@ territory (§7.5), out of scope. On Android, where `BatchSize=128` makes each
 urltest pool, legacy Now), suspend, probe-wake, dial-wake, re-sleep, no-flap, and the
 kill-switch are confirmed live; and suspend measurably frees recv-workers / RAM. The
 device-verification gap from RESEARCH.md is closed (desktop). An Android heap A/B per
-[[lxbox-207-pprof-capture]] remains the only stronger evidence, and is not required to
+the pprof capture (LxBox §207) remains the only stronger evidence, and is not required to
 ship.**
 
 ### Edge-case matrix (additional live runs)
@@ -317,10 +332,10 @@ skeptics (workflow `verify-idle-suspend-claims`).
   p≈0.0002, bootstrap CI excludes 0) but **imperceptible** on a near server.
 - Cold spikes of 0.35–0.79 s are gstatic HTTP/network jitter, **not** the tunnel — the
   WARM arm threw its own 7.14 s spike, proving the HTTP path injects that noise
-  independently. Median (not mean) is the honest central estimate.
+  independently. Median (not mean) is the central estimate.
 - suspend/wake events stayed **perfectly paired** (15/15, 22/22) — no flapping.
 
-**Honest caveat (skeptic-forced):** because Down() zeroes keys, the wake handshake
+**Caveat:** because Down() zeroes keys, the wake handshake
 scales with server RTT. On this 4.8 ms node it is a free +14 ms; on a routine
 intercontinental node (~150 ms RTT) the same handshake projects to roughly **+450 ms on
 the first packet** — a one-time perceptible stall, paid once per wake, latency only
@@ -345,7 +360,7 @@ keys, peer at TEST-NET-1 `192.0.2.x` → never handshakes → live recv-workers 
 suspended = exactly the idle case). `lx_idle_suspend: "30s"` (tick 15 s). pprof via the
 app's libbox PProfServer (`/diag/pprof`), core logs via `/logs/core`.
 
-> Gotcha (unrelated to this feature): on rc.18 a DNS server with `detour` to a
+> ⚠️ Gotcha (unrelated to this feature): on rc.18 a DNS server with `detour` to a
 > settings-less `direct` outbound now fails start (`detour to an empty direct outbound
 > makes no sense`). Simplified the test DNS to a plain UDP resolver.
 
@@ -385,7 +400,7 @@ RESEARCH.md device gap is closed on Android, not just desktop.
 
 ---
 
-## §NEW — live plan of the 2026-07-15 revision (NOT run)
+## §NEW — live plan of the 2026-07-15 revision
 
 The unit tests are green (`go test -race` route/, protocol/wireguard/, protocol/group/,
 transport/wireguard/ with and without tags); to check on the device:
@@ -413,7 +428,7 @@ transport/wireguard/ with and without tags); to check on the device:
    transfer-gate revision a bare "the counters moved" check would never have let it sleep.
    Separately: a live TCP download through the evicted node (established>0) —
    the node is NOT shut down until the stream closes, regardless of volume.
-8. **`passive_check: true` (SPEC 019).** Active browsing through a least_test group:
+8. **`passive_check: true` ([SPEC 019](../019-URLTEST/SPEC.md)).** Active browsing through a least_test group:
    the log shows NO periodic probe cycles (the selected node is confirmed passively), sleeping
    members are not woken; kill the selected node → probes resume on the nearest tick
    after the signal lapses (< interval), the group switches.
@@ -422,7 +437,7 @@ transport/wireguard/ with and without tags); to check on the device:
 (LxBox v2.15.4, core v1.14.0-lx.4-rc.2, client defaults: 30s/5m/passive on) —
 "everything works, both the past and the current". rc.2 was promoted to the stable v1.14.0-lx.5.
 
-## §L3 — live plan of the third level (lx_idle_teardown), NOT run
+## §L3 — live plan of the third level (lx_idle_teardown)
 
 There is unit coverage (the teardown window from falling asleep, the guard invariant, the cycle
 teardown→rebuild on a LIVE gVisor stack, idempotent Close, the tick seam). To check on the

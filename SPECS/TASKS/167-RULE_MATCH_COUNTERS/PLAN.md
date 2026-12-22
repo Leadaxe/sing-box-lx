@@ -1,4 +1,4 @@
-# PLAN 167 — rule hit counters
+# PLAN: 167 — RULE_MATCH_COUNTERS
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
@@ -13,7 +13,7 @@ change afterwards, so it can be read and written without locks. Rule objects are
 
 | Where | What |
 |-----|-----|
-| `route/rule_hits_lx.go` (`with_lx_command`) | `initRuleHits`, `countRuleHit` (main matching, skipping the SPEC 139 trace), `countPreMatchHit` (the verdict of early matching), `RuleHits` |
+| `route/rule_hits_lx.go` (`with_lx_command`) | `initRuleHits`, `countRuleHit` (main matching, skipping the [SPEC 139](../139-CONNECTION_TEST/SPEC.md) trace), `countPreMatchHit` (the verdict of early matching), `RuleHits` |
 | `route/rule_hits_stub_lx.go` | empty hooks, `RuleHits` = nil |
 | `dns/rule_hits_lx.go` (`with_lx_command`) | `initRuleHits` over `rawRules`, `ruleMatched` = `traceDNSRule` + counting, `RuleHits` |
 | `dns/rule_hits_stub_lx.go` | `ruleMatched` only calls `traceDNSRule` |

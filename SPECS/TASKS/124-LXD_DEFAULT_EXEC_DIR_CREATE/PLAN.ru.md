@@ -16,7 +16,7 @@
 
 ## Что не меняется
 
-- `ensureRootOwnedDir`, `checkRootOwnedChain`, инвариант 100 §2.2 — без правок.
+- `ensureRootOwnedDir`, `checkRootOwnedChain`, инвариант [100 §2.2](../100-LXD_ROOT_OWNED_BINARY/SPEC.ru.md) — без правок.
 - status, uninstall, `--exec-dir`, Windows/linux.
 
 ## Проверка

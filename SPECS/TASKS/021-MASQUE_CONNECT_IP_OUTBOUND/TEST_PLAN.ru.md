@@ -2,6 +2,15 @@
 
 > 🌐 English version: **[TEST_PLAN.md](TEST_PLAN.md)**.
 
+## Оглавление
+
+- [Стенд](#стенд)
+- [Команды](#команды)
+- [RESULTS](#results)
+- [Итог](#итог)
+- [RESULTS — аудит-проход (idle/reconnect/оптимизации), 2026-07-02](#results--аудит-проход-idlereconnectоптимизации-2026-07-02)
+- [Ф4 — TLS-слой h2 на общий `common/tls` (план + baseline)](#ф4--tls-слой-h2-на-общий-commontls-план--baseline)
+
 ## Стенд
 
 - Бинарь: `go build -tags "with_quic with_gvisor with_wireguard with_utls with_clash_api"`
@@ -142,8 +151,8 @@ Framer/hpack (~250 строк в client_h2.go). Новых внешних зав
 
 ## Ф4 — TLS-слой h2 на общий `common/tls` (план + baseline)
 
-> Baseline ниже снят до реализации и служит также точкой отсчёта для
-> [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) (авто-фрагментация при detour).
+Baseline ниже снят до реализации и служит также точкой отсчёта для
+[SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) (авто-фрагментация при detour).
 
 ### Baseline (снят 2026-08-12, до реализации)
 
@@ -180,7 +189,7 @@ Post-handshake: сквозная загрузка 5 МБ через `masque + de
 1. **Регресс прямого пути**: masque h2 и h3 БЕЗ detour — `warp=on`, как в baseline.
 2. **Фрагментация доступна и работает**: masque h2 + `detour` на заведомо сломанный узел
    (FI/SE) с `record_fragment: true` — туннель поднимается, `warp=on`, хендшейк < 1 с.
-   Без флага — по-прежнему падает (это ожидаемо до SPEC 060).
+   Без флага — по-прежнему падает (это ожидаемо до [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md)).
 3. **Pinning не сломан**: подмена `public_key` → внятная ошибка pinning, а не успешный
    коннект; `skip_cert_verify: true` по-прежнему отключает pinning.
 4. **Наследство общего слоя**: `sni` пустой/непустой, `skip_cert_verify`;
@@ -188,8 +197,8 @@ Post-handshake: сквозная загрузка 5 МБ через `masque + de
 5. **Сквозной трафик**: 5 МБ через detour-туннель, сравнить со строкой baseline.
 6. **`go test -race`** по `protocol/masque` + `transport/masque`, `gofmt -l`, `go vet`.
 
-> Замеры на живых узлах воспроизводимы только при наличии сломанного плеча: PMTU-дыра —
-> свойство конкретного хостера. На момент baseline ломались FI/SE, работали GB/FR.
+Замеры на живых узлах воспроизводимы, только если есть сломанное плечо: PMTU-дыра —
+свойство конкретного хостера. На момент baseline ломались FI/SE, работали GB/FR.
 
 ### RESULTS — Ф4 (2026-08-12)
 
@@ -199,12 +208,12 @@ Post-handshake: сквозная загрузка 5 МБ через `masque + de
 | сценарий | было (baseline) | стало |
 |---|---|---|
 | h2 напрямую (регресс) | ✅ `warp=on` | ✅ `warp=on`, 0.4 с |
-| h2 + detour, без флагов | ❌ EOF 17 с | ❌ FAIL 15.2 с — **ожидаемо**: дефолт не меняли (SPEC 060) |
+| h2 + detour, без флагов | ❌ EOF 17 с | ❌ FAIL 15.2 с — **ожидаемо**: дефолт не меняли ([SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md)) |
 | h2 + detour + `record_fragment` | — (поля не было) | ✅ **`warp=on`, 0.3 с** |
 | 5 МБ через detour + `record_fragment` | — | ✅ `http=200`, 0.97 с (= здоровое плечо) |
 | pinning на подменённый `public_key` | — | ✅ `masque: remote endpoint has a different public key than pinned` |
 
-Ключевое: перевод на общий TLS-слой **не ослабил pinning** — проверено и юнит-тестом
+Перевод на общий TLS-слой не ослабил pinning — проверено и юнит-тестом
 (`h2_tls_client_lx_test.go`), и живым коннектом с валидным, но чужим P-256 ключом.
 
 Сборка/статика: `make -f Makefile.lx lx-build`, сборка без `with_quic` (stub-путь),

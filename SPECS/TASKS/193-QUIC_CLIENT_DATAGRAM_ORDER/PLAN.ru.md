@@ -13,4 +13,4 @@
    `go.sum`, шаг lx-ci с тестами порядка форка.
 4. Ветки форка отправляются раньше веток ядра.
 5. Документы: списки форк-сабмодулей (AGENTS, CONSTITUTION, IMPLEMENTATION_PROMPT, CONTRIBUTING,
-   README, задача 004, раннбук §1, §2a, §3), строка HOTFIXES, журнал изменений.
+   README, задача [004](../004-BUILD_CI_RELEASE/SPEC.ru.md), раннбук §1, §2a, §3), строка HOTFIXES, changelog.

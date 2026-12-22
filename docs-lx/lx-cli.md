@@ -1,6 +1,6 @@
 # sing-box-lx — the `sing-box api` and `sing-box tools` commands
 
-> RU: [lx-cli.ru.md](lx-cli.ru.md) · Feature: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md)
+> 🌐 Русская версия: **[lx-cli.ru.md](lx-cli.ru.md)** · Feature: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md)
 
 `sing-box api` talks to a running core: it shows connections, groups and nodes, runs tests and changes
 some of the state. `sing-box tools` needs no running core: it reads the config, raises the nodes itself, does
@@ -8,7 +8,7 @@ one thing and exits. The commands added by the fork are described in full here, 
 summary tables. The configuration of the platform itself is in the [sing-box
 documentation](https://sing-box.sagernet.org/).
 
-## Table of contents
+## Contents
 
 - [How `sing-box api` finds the core](#how-sing-box-api-finds-the-core)
 - [Output](#output)

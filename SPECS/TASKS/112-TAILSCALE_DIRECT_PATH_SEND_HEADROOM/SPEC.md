@@ -6,21 +6,21 @@
 
 | Field | Value |
 |------|----------|
-| Type | B — a regression from our graft: the AWG change in wireguard-go breaks Tailscale |
-| Status | C (closed) — option A, released in v1.14.2-lx.10; the Tailscale direct path was checked in the field 2026-09-29 |
+| Type | B (bug) — a regression from our graft: the AWG change in wireguard-go breaks Tailscale |
+| Status | D (done) — option A, released in `v1.14.2-lx.10`; the Tailscale direct path was checked in the field 2026-09-29 |
 | Branch | `lx` |
 | Base | `350f92ae1` (v1.14.2-lx.9) |
-| Related | Issue [#33](https://github.com/Leadaxe/sing-box-lx/issues/33); SPEC 003 (the invariant `MessageEncapsulatingTransportSize = 0`); SPEC 051 (re-graft); field analysis 2026-09-29 |
+| Related | Issue [#33](https://github.com/Leadaxe/sing-box-lx/issues/33); [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) (the invariant `MessageEncapsulatingTransportSize`: was 0, now 8); [SPEC 051](../051-UPSTREAM_MERGES/SPEC.md) (re-graft); field analysis 2026-09-29 |
 
 **Touches:** `submodules/wireguard-go` (`device/noise-protocol.go`, possibly `device/send.go`,
-`device/peer.go`), SPEC 003 (the section on load-bearing invariants and the re-graft procedure).
+`device/peer.go`), [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) (the section on load-bearing invariants and the re-graft procedure).
 
 ## Why
 
 A Tailscale node does not pass traffic to a peer as soon as a direct UDP path to the peer is established. Through DERP
 traffic flows. From the outside the node looks healthy: status running, the device list is filled in, the device
 check (`tailcfg.PingDisco`) answers. A TCP connection to the peer fails after 15 s
-(`context deadline exceeded`, the SPEC 052 timeout).
+(`context deadline exceeded`, the [SPEC 052](../052-NETSTACK_CONNECT_DEADLINE/SPEC.md) timeout).
 
 ### Cause
 
@@ -37,7 +37,7 @@ check (`tailcfg.PingDisco`) answers. A TCP connection to the peer fails after 15
 5. The path through DERP contains no check (`buff[offset:]`), and disco messages do not
    go through this function. That is why ping and traffic through the relay work.
 
-SPEC 003 calls zero a load-bearing invariant of the graft, with the reason "sing-box-lx does not use the headroom".
+[SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) calls zero a load-bearing invariant of the graft, with the reason "sing-box-lx does not use the headroom".
 For a WireGuard node that is true, for Tailscale it is not.
 
 ### Field facts (2026-09-29)
@@ -55,7 +55,7 @@ For a WireGuard node that is true, for Tailscale it is not.
 
 ### Why it went unnoticed
 
-- The graft checks (SPEC 003, the re-graft procedure) cover `transport/wireguard`,
+- The graft checks ([SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md), the re-graft procedure) cover `transport/wireguard`,
   `protocol/wireguard` and a live AWG tunnel. A Tailscale node is not in them.
 - The constant changes no types, the build passes.
 - Only the direct path fails; a node behind a `detour`, where no direct path is built, works.
@@ -68,24 +68,24 @@ every packet the buffer has 8 free bytes. The behavior of WireGuard and AWG node
 ### Conditions
 
 1. A Tailscale node, a direct UDP path to the peer: the handshake and data go out without the `offset` error.
-2. A Tailscale node, a path through DERP: works as now.
+2. A Tailscale node, a path through DERP: works as before the change.
 3. A WireGuard node without AWG fields: the bytes on the wire are the same as before the change.
 4. An AWG node (2.0 and 3.x: `s1`–`s4`, `h1`–`h4`, `i1`–`i5`, header protection, padding): the bytes on
    the wire are the same as before the change. The headroom does not get into the datagram.
-5. Changing `s4` on the fly (moving an item into `RoutineEncryption`) works as now.
+5. Changing `s4` on the fly (moving an item into `RoutineEncryption`) works as before the change.
 
 ### Change options
 
-The executor chooses based on the check results, in this order.
+Option A is implemented: the checks below passed (section "Implementation"). Option B is the fallback.
 
 **A. Return the constant 8 globally.** The current `send.go` already computes the layout as
 `[headroom][padding s4][header][content]` and everywhere adds the headroom to the padding
 (`plaintextOffset`, `outboundLayout`, `RoutineReadFromTUN`, `RoutineEncryption`). If this holds on
-all send paths, the change comes down to one constant and removes the difference from upstream. Must be checked:
+all send paths, the change comes down to one constant and removes the difference from upstream. What to check:
 - the handshake, cookie, junk and `i1`–`i5` paths: the buffer is built with headroom and goes out with the same `offset`;
 - the WireGuard node's `Bind` (`transport/wireguard`) strips the headroom and does not send it to the network;
 - `MaxContentSize` shrinks by 8: MTU and `allocLength` do not give `EMSGSIZE` on AWG with padding
-  (a SPEC 003 finding of 2026-06-10).
+  (a [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) finding of 2026-06-10).
 
 **B. Headroom per device.** If A breaks the AWG layout: a device field, 8 without obfuscation and 0 with
 AWG parameters; the constant in the offsets is replaced by the field. More expensive on re-graft, so only
@@ -108,8 +108,8 @@ is needed for the peer relay.
 
 ## Documents
 
-- SPEC 003: replace the invariant `MessageEncapsulatingTransportSize = 0` with the actual rule;
-  add a check of a Tailscale node with a direct path to the re-graft procedure.
+- [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md): the invariant `MessageEncapsulatingTransportSize = 0` is replaced with the actual rule — 8, as in
+  upstream; the re-graft procedure checks the headroom in all buffers that go into `Bind.Send()`.
 - `docs-lx/lx-changelog.md`, the index `SPECS/README.md`: a task row.
 
 ## Implementation

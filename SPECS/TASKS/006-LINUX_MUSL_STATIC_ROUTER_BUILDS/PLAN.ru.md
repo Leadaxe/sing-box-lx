@@ -37,7 +37,7 @@ release            (как сейчас): собирает артефакты в
 11. **Package**: `sing-box-<ver>-<asset>.tar.gz` (binary + LICENSE/README), как в desktop job.
 12. `upload-artifact`.
 
-> `LX_LDFLAGS` берём из Makefile.lx (`-checklinkname=0 -s -w -buildid=` + Version). Тот же набор, что у desktop-сборки.
+`LX_LDFLAGS` берём из Makefile.lx (`-checklinkname=0 -s -w -buildid=` + Version). Тот же набор, что у desktop-сборки.
 
 ## 3. Изменяемые / новые файлы
 
@@ -50,7 +50,7 @@ release            (как сейчас): собирает артефакты в
 
 ## 4. Зона касания upstream (для ребейза)
 
-`lx-release.yml` — **lx-собственный** файл (создан в 004), в upstream его нет → конфликтов на ребейзе не даёт. Паттерн заимствован из upstream `build.yml`, но как референс, не как правка upstream-файла. `.github/CRONET_GO_VERSION` — upstream-файл, мы его **только читаем** (pin уже совпадает с go.mod), не меняем.
+`lx-release.yml` — **lx-собственный** файл (создан в [SPEC 004](../004-BUILD_CI_RELEASE/SPEC.ru.md)), в upstream его нет → конфликтов на ребейзе не даёт. Паттерн заимствован из upstream `build.yml`, но как референс, не как правка upstream-файла. `.github/CRONET_GO_VERSION` — upstream-файл, мы его **только читаем** (pin уже совпадает с go.mod), не меняем.
 
 ## 5. Порядок работ
 

@@ -45,10 +45,10 @@ There is no reaction to a dial error in upstream either: only
 the error is unknown — a dead node vs a dead destination vs the local network".
 Reselection happens exclusively in the tail of a probe run (a 3 min timer /
 InterfaceUpdated / a manual RPC); `Touch()` on every dial only starts the
-ticker. passive_check (SPEC 019) is age-based: the node died → the signal goes
+ticker. passive_check ([SPEC 019](../019-URLTEST/SPEC.md)) is age-based: the node died → the signal goes
 stale within ≤interval → probes resume; but in the window before that every
 user dial hangs by mechanism No. 1. The scenario "dials stop SUCCEEDING" from
-SPEC 019 implies errors that mechanism No. 1 does not deliver.
+[SPEC 019](../019-URLTEST/SPEC.md) implies errors that mechanism No. 1 does not deliver.
 
 ### 3. A process freeze: the core does not know about it
 
@@ -56,12 +56,12 @@ The whole pause/wake machinery is cooperative (Pause/Wake is called by the
 application; the vendor freezer calls nothing). There is no detection of a time
 gap anywhere (core, wireguard-go, sing-tun, gVisor). Recovery after thawing is
 emergent, demand-driven, and it WORKS (measurement E3 below): a WG re-handshake
-on the first packet, gVisor retransmits at once, SPEC 041 finishes it off in
+on the first packet, gVisor retransmits at once, [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) finishes it off in
 15–90s, `RebindStaleEndpoints` — on USER_PRESENT. ⚠️ An unverified assumption:
 the calculation is correct for the freezer class (the monotonic clock runs);
 with SoC suspend (doze) `CLOCK_MONOTONIC` on Android STOPS — "timers will fire
 on thawing" is not proven, and the SIGSTOP stand does not imitate it
-(needs-device). A finding on the side: a split-clock desync in SPEC 041 —
+(needs-device). A finding on the side: a split-clock desync in [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) —
 `sessionProvablyDead` measures with wall time (`time.Unix` strips monotonic),
 the send path with monotonic (`time.Since(keypair.created)`); after doze the
 predicates diverge, the consequences are not analyzed (desk work, open).
@@ -70,7 +70,7 @@ predicates diverge, the consequences are not analyzed (desk work, open).
 
 - **S1 (the worst):** a ctx deadline that outlives connect kills live
   connections — XHTTP binds the stream-one request to the dial ctx
-  (`request.WithContext`), route wraps UDP sessions into ctx loops. The SPEC 050
+  (`request.WithContext`), route wraps UDP sessions into ctx loops. The [SPEC 050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md)
   class, we have stepped on it already. There is exactly one safe seam: the leaf
   select `DialTCPWithBind` + `defer cancel()`.
 - **S2:** reselection on an unclassified error: an RST from a dead SITE through
@@ -86,7 +86,7 @@ predicates diverge, the consequences are not analyzed (desk work, open).
   passes the probes and keeps its history, while 100% of user dials fail — a
   permanent outage.
 - **S6:** reacting to an error by probing = a wake storm: a forced run wakes all
-  sleeping endpoints (probe → resumeOnDial → Up/rebuild), breaking the SPEC 020
+  sleeping endpoints (probe → resumeOnDial → Up/rebuild), breaking the [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)
   savings.
 
 ## Stand measurements (2026-08-06, a desktop binary + a local WG peer, RTT≈0)
@@ -97,7 +97,7 @@ http.server as the destination; blackhole = a peer on TEST-NET-1.
 
 | Experiment | Result |
 |---|---|
-| E1: a dial into the blackhole | `real 2m7.065s` — the predicted 127s to the second; the error at the end IS there (`operation timed out`, an ERROR log); the SPEC 041 self-heal rebinds (trigger=early), but is powerless against a hole |
+| E1: a dial into the blackhole | `real 2m7.065s` — the predicted 127s to the second; the error at the end IS there (`operation timed out`, an ERROR log); the [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) self-heal rebinds (trigger=early), but is powerless against a hole |
 | E2: dial durations | warm 0.19–0.55s; cold L2 (suspend→Resume) 0.35–1.95s; **cold L3 (teardown→rebuild) 2.48–4.82s at RTT≈0** |
 | E3: SIGSTOP 200s (>RejectAfterTime) → CONT | recovery **2.4s** on the first dial — there is no permanent hang; thawing artifacts (cosmetic): the idle tick sees a delta of 3m24s and suspends under an incoming dial (a flap suspend→wake, +1 handshake); a burst of buffered initiations → a series of ERROR "handshake initiation must be consumed first" |
 | E1 repeat with the SPEC 052 fix | ~15s to the error (see SPEC.md §Verification) |
@@ -107,7 +107,7 @@ http.server as the destination; blackhole = a peer on TEST-NET-1.
 - [needs-device] Behavior under doze+SoC suspend (the monotonic clock stands) —
   the SIGSTOP stand does not cover it; a real device with a 10-minute freeze
   with the screen off is needed.
-- [desk] The split-clock desync of SPEC 041 (wall vs monotonic predicates) —
+- [desk] The split-clock desync of [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (wall vs monotonic predicates) —
   trace it through the timeline of a 10-minute suspend.
 - [needs-device] Field tails of E2 (real RTT/radio) — control of the 15s budget.
 - [a separate spec] The group's reaction to errors: deltas on the demand path

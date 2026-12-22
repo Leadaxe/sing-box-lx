@@ -2,7 +2,7 @@
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-**Feature:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md)
+**Features:** [LXD_DAEMON](../../FEATURES/014-LXD_DAEMON/FEATURE.md) · [BUILD_CI_CD](../../FEATURES/001-BUILD_CI_CD/FEATURE.md)
 
 | Field | Value |
 |------|----------|
@@ -16,27 +16,25 @@
 `cmd/sing-box/cmd_lxd_lx{,_test}.go`; `LX_TAGS` in
 [Makefile.lx](../../../Makefile.lx); the tag sets in
 [lx-ci.yml](../../../.github/workflows/lx-ci.yml) and
-[lx-release.yml](../../../.github/workflows/lx-release.yml). **No logic
-changes in any line** — only build tags and comments are edited.
+[lx-release.yml](../../../.github/workflows/lx-release.yml). The logic does not change — only build tags and comments are edited.
 
 ## Why
 
 A single tag `with_lx_command` gated two unrelated things:
 
-1. **The libbox command protocol extensions** (SPEC 015) — `URLTestOutbound`,
+1. **The libbox command protocol extensions** ([SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md)) — `URLTestOutbound`,
    `GetRules`, `GetGroups` in `daemon/` and `experimental/libbox/`. LxBox
    depends on them: the per-node latency test and the rules screen.
 2. **The `sing-box lxd` daemon** — the whole `lxd/` package and the subcommand.
 
 While they shared a tag, one could not be built without the other. The owner
-needed a build **without the daemon but with the RPCs** — first of all for Win7, where
+needed a build without the daemon but with the RPCs — first of all for Win7, where
 the Windows service is not implemented and log rotation is not either, so the subcommand
 would exist without what makes it a daemon.
 
-The naive solution — removing `with_lx_command` from Win7 — **breaks LxBox**: the RPCs
+Just removing `with_lx_command` from Win7 breaks LxBox: the RPCs
 go to the stub `started_service_command_lx_stub.go` and start answering
-`codes.Unimplemented`. The saving is 0.3 MB out of 46, so the price
-of a wrong step is high and the gain is zero.
+`codes.Unimplemented`. The saving is 0.3 MB out of 46.
 
 ## Design
 
@@ -44,7 +42,7 @@ of a wrong step is high and the gain is zero.
 
 | Tag | What it gates | Where it is needed |
 |---|---|---|
-| `with_lx_command` | the SPEC 015 RPCs in `daemon/`, `experimental/libbox/` | desktop, Win7, **AAR** |
+| `with_lx_command` | the [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) RPCs in `daemon/`, `experimental/libbox/` | desktop, Win7, **AAR** |
 | `with_lxd` | the `lxd/` package + the `sing-box lxd` subcommand | desktop, server builds |
 
 The tags are independent: `with_lxd` does not imply `with_lx_command` and vice versa.
@@ -62,11 +60,11 @@ is there for the RPCs and stays untouched.
 
 ### Win7: minus the daemon, plus the same RPCs
 
-In `lx-release.yml` the `legacy_win7` branch now removes **two** tags:
+In `lx-release.yml` the `legacy_win7` branch removes two tags:
 `with_naive_outbound` (cronet-go has no build for windows/386) and `with_lxd`.
-`with_lx_command` stays — this is written in a comment next to it, because the
-temptation to remove "everything extra" in one move is exactly the mistake
-the separate tag was introduced to prevent.
+`with_lx_command` stays — the comment next to it explains why: removing it
+along with the others would bring back the mistake the separate `with_lxd` was
+introduced to prevent.
 
 ### Package stub
 
@@ -79,27 +77,26 @@ The comment in it explains why there are two tags, so the next reader does not
 
 - **Renaming `with_lx_command`.** The tag is named after its content
   (command protocol) and is mentioned in CONSTITUTION §3.6 as the model of RPC gating;
-  renaming it would mean touching specs 015/035/037/058 for
-  cosmetics.
-- **A separate tag for the observability plane** (SPEC 065) or the client
-  directory (SPEC 066). These are parts of the daemon, not standalone surfaces;
-  splitting further breeds combinations nobody builds.
-- **A Windows service for the daemon.** The reason Win7 is excluded is exactly its
-  absence, but implementing the service is a separate task (see the roadmap of
+  renaming it would mean editing specs [015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md), [035](../035-DNS_GROUP_OBSERVABILITY/SPEC.md), [037](../037-RUNNING_CONFIG_RPC/SPEC.md) and [058](../058-GET_URL_VIA_OUTBOUND/SPEC.md) with no
+  change of behavior.
+- **A separate tag for the observability plane** ([SPEC 065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md)) or the client
+  directory ([SPEC 066](../066-LXD_CLIENT_IDENTITY/SPEC.md)). These are parts of the daemon, not standalone surfaces;
+  splitting further would create combinations nobody builds.
+- **A Windows service for the daemon.** Win7 is excluded because of its absence, but implementing the service is a separate task (see the roadmap of
   FEATURE 014).
 
 ## Acceptance
 
 - [x] With `with_lxd` the subcommand exists: `sing-box lxd --help` prints the description.
 - [x] Without `with_lxd` the subcommand is absent: `unknown command "lxd"`.
-- [x] Without `with_lxd` the `lxd/` package **is not among the dependencies** of the binary
+- [x] Without `with_lxd` the `lxd/` package is not among the dependencies of the binary
   (`go list -deps ./cmd/sing-box | grep -c sing-box/lxd` = 0; with the tag = 1).
-- [x] Without `with_lxd` but with `with_lx_command` the SPEC 015 RPCs are **live**: the stub marker
+- [x] Without `with_lxd` but with `with_lx_command` the [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) RPCs work: the stub marker
   `rebuild with -tags with_lx_command` is absent from the binary.
 - [x] The Win7 set (`LX_TAGS` minus `with_naive_outbound` minus `with_lxd`)
   builds under `GOOS=windows GOARCH=386`, `lxd/` is not in the dependencies,
   `with_lx_command` is in place.
-- [x] The `lxd/` package builds **with no tags at all** (the stub `lxd/stub.go`).
+- [x] The `lxd/` package builds with no tags (the stub `lxd/stub.go`).
 - [x] Unit tests green under `-race` with the new tag set; `go vet` clean;
   `gofmt` clean.
 - [x] AAR: `experimental/libbox` does not pull in `lxd/` (was 0 and stays 0), the tag

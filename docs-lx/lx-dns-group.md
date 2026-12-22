@@ -1,6 +1,8 @@
 # sing-box-lx — DNS server group
 
-> RU: [lx-dns-group.ru.md](lx-dns-group.ru.md) · Feature: [DNS_GROUP](../SPECS/FEATURES/013-DNS_GROUP/FEATURE.md)
+> 🌐 Русская версия: **[lx-dns-group.ru.md](lx-dns-group.ru.md)**.
+
+> 📖 The feature's specification: [DNS_GROUP](../SPECS/FEATURES/013-DNS_GROUP/FEATURE.md).
 
 The `group` type in `dns.servers[]` puts several DNS servers behind one tag: if one server does
 not answer, the query goes to the others. Upstream has no such fallback. There `dns.final` is a
@@ -8,12 +10,13 @@ default server, not a spare, and a query that a rule routes to a server fails wi
 a network error, a timeout or `SERVFAIL`. No build tag is needed; without `group` servers
 are picked as in upstream.
 
-## Table of contents
+## Contents
 
 - [Fields](#fields)
 - [How the group picks a server](#how-the-group-picks-a-server)
 - [Local names first: `hosts`](#local-names-first-hosts)
 - [What shows from the outside](#what-shows-from-the-outside)
+- [Load errors](#load-errors)
 - [Example — a fault-tolerant default public DNS](#example--a-fault-tolerant-default-public-dns)
 - [Example — one local name for a WireGuard server with IPv4 and IPv6](#example--one-local-name-for-a-wireguard-server-with-ipv4-and-ipv6)
 
@@ -37,10 +40,7 @@ are picked as in upstream.
 ```
 
 A group tag is accepted wherever a DNS server tag is: `dns.final`, rules, a node's
-`domain_resolver` and `route.default_domain_resolver`.
-
-The `mode: failover` and `race`, `interval` and `down_time` keys of the first group version are
-removed: a config with them fails to load.
+`domain_resolver` and `route.default_domain_resolver`. A server of a group may itself be a group.
 
 ## How the group picks a server
 
@@ -54,11 +54,11 @@ normal answers.
 > and the DNS of Tailscale, OpenVPN, OpenConnect, IKEv2 and SSTP. `tcp`, `tls`, `https`, `h3` and `quic`
 > servers send a query once: their transport resends lost packets itself.
 
-The group remembers servers' errors and wins, each record for its own time. An error is
-remembered for `error_ttl` and erases that server's wins. A win is remembered for `win_ttl`; only
-the server that answered first, when the query went to several at once, gets it, and any success
-erases the server's errors. A clean server is one with no errors remembered. A network change
-erases all of it.
+The group remembers servers' errors and wins, each record for its own time. An error is remembered
+for `error_ttl` and erases that server's wins. A win is remembered for `win_ttl`; it exists only in
+`fastest` and goes to the server that answered first when the query went to several at once. Any
+success erases the server's errors. A clean server is one with no errors remembered. A network
+change erases all of it.
 
 Three modes pick among clean servers:
 
@@ -76,9 +76,9 @@ first attempt gets half of the query's remaining time, and the other half is kep
 fallback. The first success answers and becomes current. The other answers do not go to the
 cache, but they clear their servers' errors.
 
-If there are no clean servers, the group makes one attempt to the server with the fewest errors
-and does not ask the others. That way a storm of queries is not multiplied by the number of
-servers.
+If there are no clean servers, the group makes one attempt to the server with the fewest errors and
+does not ask the others. That way, on a dead network, the number of queries does not grow by the
+number of servers.
 
 > ⚠️ On a failure every mode sends the query name to every clean server, and `parallel` does so
 > with every query. Do not mix internal and public resolvers in one group.
@@ -98,7 +98,7 @@ key's order:
 - Servers in `hosts` are not remembered as erroring or winning, take no part in the fallback or
   the single attempt, never become current and do not show in `GetDNSGroups`.
 - `servers` stays required and non-empty. A `hosts` or `fakeip` server inside `servers` is a load
-  error that points to the `hosts` key. `hosts` takes only tags of `hosts`-type servers, without
+  error. `hosts` takes only tags of `hosts`-type servers, without
   repeats and without overlap with `servers`.
 
 The key exists for the addresses of servers themselves: outbounds and endpoints resolve their
@@ -113,10 +113,29 @@ group tag. Every query carries a probe trace: the path through groups, the outco
 (`answered`, `timeout`, `network_error`, `servfail`) and its time, plus the `fanned` (the query
 went to everyone) and `survival` (no clean servers) flags.
 
-`GetDNSGroups` (a build with `with_lx_command`,
-[lx-observability](lx-observability.md)) returns for every server of
-the group: whether it is clean, how many errors are remembered and when the last one was, how
-many wins, the time of the last answer and whether it is current.
+`GetDNSGroups` (a build with `with_lx_command`, [lx-observability](lx-observability.md)) returns for
+every server of the group: whether it is clean, how many errors are remembered and when the last one
+was, how many wins, the time of the last answer and whether it is current.
+
+## Load errors
+
+Every message except `dependency…` starts with `group[<tag>]: `. The errors about a server's type and a
+missing server come at start, the others already from `sing-box check`.
+
+| Message | Cause |
+|---|---|
+| `servers is required and must not be empty` | `servers` is absent or empty |
+| `unknown mode: <mode> (expected stable, fastest or parallel)` | Another `mode`; `failover` and `race` are not modes of a group |
+| `group cannot contain itself` | The group's own tag in `servers` or `hosts` |
+| `duplicate server: <tag>`, `duplicate hosts server: <tag>` | A repeated tag |
+| `server <tag> is listed in both servers and hosts` | One tag in both keys |
+| `dependency[<tag>] not found for server[<group>]` | No DNS server has this tag |
+| `server type hosts is not allowed in servers, put it under "hosts": <tag>` | A `hosts` server in `servers` |
+| `server type fakeip is not allowed in a group: <tag>` | A `fakeip` server in `servers` |
+| `hosts accepts only servers of type hosts, got <type>: <tag>` | A server of another type in `hosts` |
+
+`interval` and `down_time` are not keys of a group: a config with them fails to load as with any
+unknown key.
 
 ## Example — a fault-tolerant default public DNS
 
@@ -138,7 +157,7 @@ many wins, the time of the last answer and whether it is current.
 ## Example — one local name for a WireGuard server with IPv4 and IPv6
 
 Your own WireGuard server (or WARP), reachable over IPv4 and IPv6 under one local name
-(issue #60):
+([issue #60](https://github.com/Leadaxe/sing-box-lx/issues/60)):
 
 ```jsonc
 {

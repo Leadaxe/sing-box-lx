@@ -7,19 +7,28 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — a race in gvisor, root cause proven by a crash dump from a device and reproduced by a run |
-| Status | C (complete) — root cause proven by a crash dump and reproduced by a run; the guard is in the fork submodule, a permanent red/green test. Remaining: stand and field. **Line 1.15 (SPEC 155): gVisor is removed by upstream together with the submodule; the defect class in `tun.Go` was checked in code on 2026-11-05 — absent: the engine (`goEngine`) handles incoming segments on a single goroutine (`postMessage`/`run`), the handshake state is fields of `GoConn` (`handshakeImage`, `handshakeDeadline`), not a separate object that could be zeroed; `GoConn.Close` only posts a message to the engine; `inputSynSent` is protected by the check `conn.dead \|\| conn.state != goTCPSynSent`. Nothing to port** |
+| Status | C (complete) — root cause proven by a crash dump and reproduced by a run; the guard is in the fork submodule, a permanent red/green test. Remaining: stand and field. Line 1.15 ([SPEC 155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md)): gVisor is removed by upstream together with the submodule; the defect class in `tun.Go` was checked in code on 2026-11-05 — absent: the engine (`goEngine`) handles incoming segments on a single goroutine (`postMessage`/`run`), the handshake state is fields of `GoConn` (`handshakeImage`, `handshakeDeadline`), not a separate object that could be zeroed; `GoConn.Close` only posts a message to the engine; `inputSynSent` is protected by the check `conn.dead \|\| conn.state != goTCPSynSent`. Nothing to port |
 
-A TCP connection that has not reached established crashes the **whole process**
-with a nil-pointer panic: `handleConnecting` calls `ep.h.processSegments()` on
+Before the fix a TCP connection that had not reached established crashed the whole process
+with a nil-pointer panic: `handleConnecting` called `ep.h.processSegments()` on
 an endpoint whose `h` was already zeroed by the closing side. The method gate
-checks only the endpoint state, and the state at this moment is still
+checked only the endpoint state, and the state at this moment is still
 `connecting`.
 
 The fix is a nil guard on `ep.h` in `handleConnecting`, modeled on the state
 check already there. The patch goes into gvisor, that is, the third fork
 submodule.
 
-Build tag: none (the fix is unconditional). Scope: **client-only**.
+Build tag: none (the fix is unconditional). Scope: client-only.
+
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. Evidence](#2-evidence)
+- [3. Requirements](#3-requirements)
+- [4. Acceptance criteria](#4-acceptance-criteria)
+- [5. Boundaries](#5-boundaries)
+- [6. Fork shape and patch porting](#6-fork-shape-and-patch-porting)
 
 ---
 
@@ -74,13 +83,12 @@ if !ep.EndpointState().connecting() {
 if err := ep.h.processSegments(); err != nil {   // ← h is already nil
 ```
 
-The gate checks the **state** but does not check that `h` is still alive. Both
-conditions used to coincide; after the zeroing of `h` was moved ahead of
-`Close()`, they stopped coinciding.
+The gate checks the state but does not check that `h` is still alive. While `h` is
+zeroed ahead of `Close()`, these conditions diverge.
 
 ### 1.2 Both sides of the race are visible in one dump
 
-Goroutine 103038 holds the **same** endpoint `0x6d7422c708` as the panicking
+Goroutine 103038 holds the same endpoint `0x6d7422c708` as the panicking
 one:
 
 ```
@@ -99,12 +107,11 @@ created by sing-tun.(*TCPForwarder).Forward    stack_gvisor_tcp.go:95
 ```
 
 The endpoint address matches the argument of `handleConnecting` in the
-panicking goroutine 287 — that is, the closing side stands exactly on
-`accept.go:323` (`ep.Close()`, the line right after `ep.h = nil`) while the
-dispatcher handles a segment of the same connection. The race is not
-reconstructed but captured whole.
+panicking goroutine 287: the closing side stands on `accept.go:323`
+(`ep.Close()`, the line right after `ep.h = nil`) while the dispatcher handles a
+segment of the same connection.
 
-### 1.3 Why it fires for us specifically
+### 1.3 Why the race fires for us
 
 The bug is upstream and does not depend on our delta, but our path widens the
 window:
@@ -114,7 +121,7 @@ window:
   (`stack_gvisor_lazy.go:137`), that is, already from the routing pipeline.
   `performHandshake` blocks on `<-notifyCh` in the sniffer goroutine, not in
   the stack one.
-- **Sniffing.** `actionSniff` → `PeekStream` pulls the handshake for the sake of
+- **Sniffing.** `actionSniff` → `PeekStream` starts the handshake for the sake of
   the read deadline; the path to `Close()` is longer by the whole router stack.
 - **The trigger condition** is TCP that does not reach established (the server
   is silent, RST, timeout) while SYN retransmits continue. After that it is
@@ -133,7 +140,7 @@ many failed dials.
 |---|---|---|
 | 105 | `ep.h.listenEP` (`deliverAccepted`) | called from `handleConnecting` after `processSegments` |
 | 129 | `ep.h.listenEP.waiterQueue.Notify` | the same |
-| 152 | `ep.h.processSegments()` | **the crash is here** |
+| 152 | `ep.h.processSegments()` | the crash is here |
 | 155 | `lEP := ep.h.listenEP` | the error branch of the same call |
 | 165 | `ep.h.listenEP != nil` | after a successful `processSegments` |
 
@@ -156,9 +163,9 @@ all at once; separate checks on each line are not needed.
 
 ### 2.1 Reproduction by a run
 
-The mechanism is not only read off the dump but reproduced on the dependency
+The mechanism is reproduced on the dependency
 itself (`sagernet/gvisor v0.0.0-20250811.0-sing-box-mod.1`, the pin of our
-`go.mod`). The test puts the endpoint exactly into the window state —
+`go.mod`). The test puts the endpoint into the window state —
 `StateSynRecv` with `ep.h == nil`, that is, what `performHandshake` leaves
 behind between `ep.mu.Unlock()` and the state change inside `Close()` — and
 calls `handleConnecting` the way `processor.start` does on an arrived segment:
@@ -171,8 +178,8 @@ ep.h = nil
 handleConnecting(ep)
 ```
 
-There are no props: the state passes the regular `connecting()` gate, control
-reaches the dereference by itself. The resulting stack matches the crash dump
+The state passes the `connecting()` gate without substitutions, and control reaches
+the dereference. The resulting stack matches the crash dump
 from the device line by line:
 
 ```
@@ -185,7 +192,7 @@ tcp.handleConnecting(0xc0000b9c08)         ← endpoint is not nil
 With the guard from §3 (inserted right after the existing state check) the test
 is green, `pkg/tcpip/...` builds, `go vet` has no new findings — both existing
 ones (`fdbased` under build constraints on darwin, unkeyed fields in
-`sack_scoreboard.go`) are pre-existing, checked against an untouched copy.
+`sack_scoreboard.go`) are present in an untouched copy too.
 
 The run also confirmed the conclusion of table 1.4: one early guard closes all
 five dereferences, separate checks on each line are not needed.
@@ -194,14 +201,14 @@ five dereferences, separate checks on each line are not needed.
 
 - A segment that arrived at an endpoint with an already zeroed `h` is a silent
   no-op with the mutex unlocked, not a panic.
-- The guard stands **before** the first dereference of `ep.h` in
+- The guard stands before the first dereference of `ep.h` in
   `handleConnecting` and closes all five points from table 1.4.
 - Behavior with a live `h` does not change: the handshake is processed as now.
 - The patch is set up as a gvisor fork submodule on the `wireguard-go`/`sing-tun`
   scheme (§3.4 of the constitution): a `replace` in `go.mod`, the delta is one
   file, a counter upstream bump of the dependency on a merge is not accepted
   blindly.
-- The fork is kept as a **snapshot of the pin, without history** (see §6): the
+- The fork is kept as a snapshot of the pin, without history (see §6): the
   full history of `SagerNet/gvisor` is 1.45 GB, it is needed neither for the
   delta nor for porting, and in CI it is cloned on every job.
 
@@ -220,7 +227,7 @@ five dereferences, separate checks on each line are not needed.
   silent address, closing in parallel — clean.
 - Stand: a "black hole" node (accepts SYN, does not answer) plus a stream of
   short TCP connects through TUN with sniffing on; before the fix — a panic,
-  after — connections drop normally by timeout. The stand scheme is as in
+  after — connections drop by timeout. The stand scheme is as in
   [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.md).
 - Field: confirmation from the reporter on a build with the fix.
 
@@ -232,32 +239,31 @@ five dereferences, separate checks on each line are not needed.
   widen the window, they do not create the bug. Turning lazy off would narrow
   the window but not close it.
 - An issue to upstream is not promised — the policy of feature 004 (passive
-  removal conditions). The addressee is **google/gvisor**, not SagerNet.
-  `go.mod` pulls `github.com/sagernet/gvisor`, but that is pure repackaging:
+  removal conditions). The addressee is google/gvisor, not SagerNet.
+  `go.mod` pulls `github.com/sagernet/gvisor`, but that is repackaging without code changes:
   `rename-module.sh` renames `gvisor.dev/gvisor`, `remove-unused.sh` cuts out
-  the unneeded, there are no code changes (the copyright in the files is
+  the unneeded (the copyright in the files is
   `The gVisor Authors`, Apache 2.0). The race is checked directly in
-  `google/gvisor@master`: `dispatcher.go:148-155` and `accept.go:320-326` — both
-  sides are in place, line by line as in ours.
+  `google/gvisor@master`: `dispatcher.go:148-155` and `accept.go:320-326`: the code
+  matches ours line by line.
   Removal condition: upstream adds a nil guard in `handleConnecting` or closes
   the window on the `performHandshake` side (zeroing `h` under the same mutex
   hold as the state change).
-- Connecting gvisor as a submodule is new infrastructure work (the dependency is
-  currently pulled by the module directly); the cost of a rebase is estimated in
-  PLAN.
+- For the patch gvisor is connected as the fork submodule `submodules/gvisor`; the
+  fork's shape and the cost of porting to a new pin are in §6.
 
 ## 6. Fork shape and patch porting
 
 The dependency `github.com/sagernet/gvisor` is already a SagerNet fork on top of
 Google gvisor, and weighs 1.45 GB against a few megabytes for our current
 submodules. A full fork would make every CI clone heavier, so the fork is kept
-as a **snapshot**: the repository [Leadaxe/gvisor-lx](https://github.com/Leadaxe/gvisor-lx)
+as a snapshot: the repository [Leadaxe/gvisor-lx](https://github.com/Leadaxe/gvisor-lx)
 (public, branch `lx`) holds the contents of the pin in one commit without
 history, with our patch on top as a separate commit.
 
-All the weight of upstream turned out to be in the history, not in the tree: the
-working copy of the pin is **7.3 MB / 712 files**, the snapshot's `.git` is
-4.1 MB, that is, the order of our existing submodules. The patch delta is
+The volume of upstream is in the history, not in the tree: the working copy of the
+pin is 7.3 MB / 712 files, the snapshot's `.git` is 4.1 MB, as in the existing
+submodules. The patch delta is
 12 lines of guard + 45 lines of test.
 
 Snapshot invariants:
@@ -279,51 +285,51 @@ When upstream raises `sagernet/gvisor` in its `go.mod`:
 3. Run the ported red/green: red before the guard, green after.
 4. Move the gitlink in the superproject.
 
-The main risk is not "the patch will not apply" but a **silent rollback**: a
+The main risk is a silent rollback of the patch: a
 counter upstream bump of the dependency on a merge moves the `replace` away from
 our fork, and the patch silently disappears (it builds, the package tests are
-green, the crash returns in the field). This is exactly what §3.4 of the
-constitution forbids accepting blindly; the third submodule goes into the same
+green, the crash returns in the field). This is why §3.4 of the
+constitution forbids accepting such a bump blindly; the third submodule goes into the same
 list as `wireguard-go`/`sing-tun`.
 
 ### 6.2 Publication order
 
-**The submodule branch is pushed BEFORE the gitlink in the superproject.** The
+**The submodule branch is pushed before the gitlink in the superproject.** The
 superproject stores only a SHA; if the commit exists only locally, the checkout
 in CI fails with `upload-pack: not our ref` — and all jobs fail at once, with an
 apparently healthy superproject. It is fixed by pushing the submodule branch and
 `gh run rerun`, not by reissuing commits.
 
-An adjacent pitfall of the same class: **the release tag is cut from the
-superproject**, not from the submodule directory — otherwise the tag goes to the
+**The release tag is cut from the superproject**, not from the submodule
+directory: otherwise the tag goes to the
 gvisor repository and the release workflow silently does not start. Check:
 `git rev-parse <tag>^{}` matches the superproject HEAD.
 
 ### 6.3 The token is not embedded in the submodule URL
 
-Bare HTTPS to GitHub in this environment periodically breaks (`Recv failure:
-Connection reset by peer`), and a workaround suggests itself — put the token
-right into the URL (`https://x-access-token:$(gh auth token)@github.com/...`).
-**This should not be done:** one such call leaves a live token in plain text in
-three places at once, and two of them are not obvious.
+A token in the submodule URL
+(`https://x-access-token:$(gh auth token)@github.com/...`) stays in plain text in
+three places after a single call, so it must not be put there. The reason people
+do it is bare HTTPS to GitHub: in this environment it periodically breaks (`Recv
+failure: Connection reset by peer`).
 
 | File | How it gets there |
 |---|---|
-| `.gitmodules` | `git submodule add` writes the used URL there — **and the file is committed** and goes to the public repository |
+| `.gitmodules` | `git submodule add` writes the used URL there, and the file is committed and goes to the public repository |
 | `.git/config` | the submodule record in the superproject |
 | `.git/modules/submodules/<name>/config` | git copies the URL into the submodule's nested config |
 
-The first is a direct leak of a secret into history. The second and third are
+The first is a leak of a secret into history. The second and third are
 not versioned, but the token stays on disk in the open and is substituted into
-every fetch/push. The third is especially easy to miss: the submodules sit one
+every fetch/push. The third is easy to miss: the submodules sit one
 level deeper than `.git/modules/*/config`, so a scan with that pattern does not
 see them.
 
-**The right way** is to set up access once, outside the URL: a credential helper
+Access is set up once, outside the URL: a credential helper
 (`gh auth setup-git`) or an SSH remote. Then `git submodule add` gets a clean
 `https://github.com/...`, and there is nothing to clean afterwards.
 
-If an inline token was used anyway, clean **all three** places:
+If an inline token was used, clean all three places:
 
 ```bash
 git config -f .gitmodules submodule.submodules/<name>.url https://github.com/<owner>/<repo>
@@ -338,5 +344,5 @@ Check (the pattern covers both levels of `modules`):
 grep -n "x-access-token\|gho_\|ghp_" .git/config .git/modules/*/config .git/modules/submodules/*/config
 ```
 
-A token that was exposed is considered compromised and is revoked on the GitHub
+A token that got into the files is considered compromised and is revoked on the GitHub
 side — cleaning the files does not replace this.

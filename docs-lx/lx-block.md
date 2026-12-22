@@ -1,13 +1,46 @@
 # sing-box-lx — the `lx` root block
 
-> RU: [lx-block.ru.md](lx-block.ru.md)
+> 🌐 Русская версия: **[lx-block.ru.md](lx-block.ru.md)**.
 
 The fork's global settings sit in one root block, `lx`, grouped by subsystem. Whatever belongs
 to a single node stays in that node's object, as upstream does: AWG fields on the endpoint,
 `xhttp` in `transport`, the WARP profile on the `masque-client` endpoint. Every key is optional;
-an empty `lx` is the same as none. A misspelt key is a load error, not a silent default.
+an empty `lx` is the same as none. A misspelt key is a load error.
 `GetRunningConfig` returns the block without empty sub-blocks and without defaults written out
-explicitly.
+explicitly; `lx.detour` comes back as written.
+
+## Contents
+
+- [The whole block](#the-whole-block)
+- [`lx.wg` — WireGuard / AmneziaWG endpoints](#lxwg--wireguard--amneziawg-endpoints)
+- [`lx.masque` — sleep of `masque-client` endpoints](#lxmasque--sleep-of-masque-client-endpoints)
+- [`lx.trusttunnel` — TrustTunnel outbounds](#lxtrusttunnel--trusttunnel-outbounds)
+- [`lx.detour` — what the core does to a node under `detour`](#lxdetour--what-the-core-does-to-a-node-under-detour)
+  - [`lx.detour.mtu_align` — path MTU / packet-size alignment](#lxdetourmtu_align--path-mtu--packet-size-alignment)
+  - [`lx.detour.strip` — filters for a node without a kernel socket](#lxdetourstrip--filters-for-a-node-without-a-kernel-socket)
+  - [What `detour` does not apply](#what-detour-does-not-apply)
+  - [Load errors of `lx.detour`](#load-errors-of-lxdetour)
+- [`lx.sniff_guard` — guard against rerouting by SNI](#lxsniff_guard--guard-against-rerouting-by-sni)
+  - [Node TLS keys and the block](#node-tls-keys-and-the-block)
+- [`lx.fast_fail` — a refusal to the app when an outbound cannot deliver the connection](#lxfast_fail--a-refusal-to-the-app-when-an-outbound-cannot-deliver-the-connection)
+- [`lx.impair_profiles` — link templates for `impair` outbounds](#lximpair_profiles--link-templates-for-impair-outbounds)
+- [Removed keys](#removed-keys)
+
+---
+
+## The whole block
+
+| Sub-block | What it does | Without it |
+|---|---|---|
+| [`wg`](#lxwg--wireguard--amneziawg-endpoints) | sleep of idle WireGuard / AmneziaWG endpoints, their buffers and socket | endpoints stay up, as upstream |
+| [`masque`](#lxmasque--sleep-of-masque-client-endpoints) | one idle window and the path probe for every `masque-client` endpoint | tunnels stay up, no probe |
+| [`trusttunnel`](#lxtrusttunnel--trusttunnel-outbounds) | one idle window for every `trusttunnel` node | 5 minutes |
+| [`detour`](#lxdetour--what-the-core-does-to-a-node-under-detour) | fits the packet size of a node under `detour`, filters TLS mechanisms that need a kernel socket | on |
+| [`sniff_guard`](#lxsniff_guard--guard-against-rerouting-by-sni) | hides the first handshake packet from a relay that reroutes by SNI | off |
+| [`fast_fail`](#lxfast_fail--a-refusal-to-the-app-when-an-outbound-cannot-deliver-the-connection) | refuses at once a flow that an outbound cannot deliver, by its settings or by an IPv6 probe | off |
+| [`impair_profiles`](#lximpair_profiles--link-templates-for-impair-outbounds) | named link templates for `impair` outbounds | only the built-in templates |
+
+Every sub-block at once; the values show the form and are not a recommendation:
 
 ```jsonc
 "lx": {
@@ -44,25 +77,12 @@ explicitly.
     "tls": { "method": "record_fragment" },
     "quic": { "method": "decoy_first_byte" }
   },
-  "fast_fail": true
+  "fast_fail": true,
+  "impair_profiles": {
+    "metro": { "link_params": { "profile": "lte-walk", "loss": "3%" } }
+  }
 }
 ```
-
-## Table of contents
-
-- [`lx.wg` — WireGuard / AmneziaWG endpoints](#lxwg--wireguard--amneziawg-endpoints)
-- [`lx.masque` — sleep of `masque-client` endpoints](#lxmasque--sleep-of-masque-client-endpoints)
-- [`lx.trusttunnel` — TrustTunnel outbounds](#lxtrusttunnel--trusttunnel-outbounds)
-- [`lx.detour` — what the core does to a node under `detour`](#lxdetour--what-the-core-does-to-a-node-under-detour)
-  - [`lx.detour.mtu_align` — path MTU / packet-size alignment](#lxdetourmtu_align--path-mtu--packet-size-alignment)
-  - [`lx.detour.strip` — filters for a node without a kernel socket](#lxdetourstrip--filters-for-a-node-without-a-kernel-socket)
-- [`lx.sniff_guard` — guard against rerouting by SNI](#lxsniff_guard--guard-against-rerouting-by-sni)
-  - [Node TLS keys and the block](#node-tls-keys-and-the-block)
-- [`lx.fast_fail` — a refusal to the app when an outbound cannot deliver the connection](#lxfast_fail--a-refusal-to-the-app-when-an-outbound-cannot-deliver-the-connection)
-- [`lx.impair_profiles` — link templates for `impair`](#lximpair_profiles--link-templates-for-impair)
-- [Removed keys](#removed-keys)
-
----
 
 ## `lx.wg` — WireGuard / AmneziaWG endpoints
 
@@ -70,8 +90,7 @@ The `idle` sub-block works only in the mobile build (`with_lx_idle_suspend`). A 
 ignores it: if `idle` sets anything that takes effect (an idle window, an explicit
 `teardown` (`"0"` included), `lazy_build`, a non-zero `build_max` or `build_overflow: "build"`),
 the core starts, logs one warning and keeps every endpoint up. So a config made in L×Box, which
-writes `idle` by default, runs on a desktop as is.
-`buffers` and `connected_socket` work in every build.
+writes `idle` by default, runs on a desktop as is. `buffers` and `connected_socket` work in every build.
 
 | Key | Type | Default | What it sets |
 |---|---|---|---|
@@ -87,8 +106,9 @@ writes `idle` by default, runs on a desktop as is.
 | `connected_socket` | bool | `false` | Connect the tunnel socket to the server address in single-peer mode. Linux and Android |
 
 **Sleep and device builds.** Timelines for the idle keys and the recommended mobile configuration
-are in [lx-energy.md](lx-energy.md), the victim order for `build_max` in
-[lx-energy.md §11](lx-energy.md#11-lazy-build-and-the-build-budget-keep-devices-from-being-built-for-nothing).
+are in [lx-energy.md](lx-energy.md), the order in which `build_max` tears devices down in
+[lx-energy.md
+§11](lx-energy.md#11-lazy-build-and-the-build-budget-keep-devices-from-being-built-for-nothing).
 
 - `lazy_build` does not apply to an endpoint with `listen_port`: nothing dials it.
 - `build_max` without `lazy_build` is legal: devices are built at start, and the cap applies
@@ -123,8 +143,9 @@ a tunnel through `detour` has no socket of its own.
   ([measurements](../SPECS/TASKS/160-WG_DIRECT_SEND_COST/SPEC.md)). The price: a connected socket
   hears only the server's address, and its source address is fixed at connect time. The core
   reconnects the socket when a send fails and when a handshake goes unanswered, so a server that
-  answers from a new address is heard after the next handshake retry, not at once. The key is
-  off by default. macOS always connects the socket in this mode.
+  answers from a new address is heard after the next handshake retry, not at once. The key is off by
+  default: on a phone that changes networks the source address goes stale with every change. macOS
+  always connects the socket in this mode.
 
 **Load errors.**
 
@@ -143,7 +164,7 @@ a tunnel through `detour` has no socket of its own.
 
 | Key | Type | Default | What it sets |
 |---|---|---|---|
-| `idle_timeout` | duration ≥ 0 | off | Idle time for every `masque-client` endpoint: after it the tunnel is closed, and the next connection or outgoing packet brings it up again |
+| `idle_timeout` | duration ≥ 0 | off | Idle window for every `masque-client` endpoint: after it the tunnel is closed, and the next connection or outgoing packet brings it up again |
 | `path_probe.targets` | IP address or a list, up to 8 | none: no probe | Addresses for the path probe over HTTP/3, in the order of preference |
 | `path_probe.enabled` | bool | `true` | `false` turns the probe off for every node that uses the shared list |
 
@@ -211,11 +232,11 @@ itself are in [protocols-transports.md §6.2](protocols-transports.md#62-outboun
 
 ## `lx.detour` — what the core does to a node under `detour`
 
-A node that dials through `detour` — directly, through a group under `detour`, or as a node taken
-over by a [`chain`](lx-chain.md) position — gets two things from the core: its packet size is
-fitted to the tunnel below (`mtu_align`), and mechanisms that need a kernel socket are filtered
-when there is none under it (`strip`). One `except_outbounds` list exempts nodes from both
-([chain as a `detour` rewrite](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)).
+A node under `detour` gets two things from the core: its packet size is fitted to the tunnel below
+(`mtu_align`), and mechanisms that need a kernel socket are filtered when there is none under it
+(`strip`). A node counts as being under `detour` when it dials through one directly or through a
+group, and when a [`chain`](lx-chain.md) position took it over. One `except_outbounds` list exempts
+nodes from both ([chain as a `detour` rewrite](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)).
 
 ```jsonc
 "lx": {
@@ -267,8 +288,8 @@ visible in the start log with its reason.
 | Mode | Field not set | Set explicitly and above the limit | Set explicitly and fits |
 |---|---|---|---|
 | `off` | left alone | left alone | left alone |
-| `fill` | limit is filled in | left alone; warning `… does not fit (detour <tag>…; limit <n>)` | left alone |
-| `clamp` (default) | limit is filled in | lowered to the limit; logged as configured → effective with the reason | left alone |
+| `fill` | the limit is filled in; a tunnel whose default `mtu` fits keeps it | left alone; warning `… does not fit (detour <tag>…; limit <n>)` | left alone |
+| `clamp` (default) | the same as in `fill` | lowered to the limit; logged as configured → effective with the reason | left alone |
 
 No mode ever raises a value. A node in `except_outbounds` is never touched in any mode. Without
 the key the mode is `clamp`, for chain positions and under a plain `detour` alike.
@@ -277,7 +298,7 @@ the key the mode is `clamp`, for chain positions and under a plain `detour` alik
 
 | Node below | Capacity |
 |---|---|
-| `masque-client`, `wireguard`, `openvpn-client`, `openconnect` | its effective `mtu` (after its own alignment, recursively downwards) |
+| `masque-client`, `wireguard`, `openvpn-client`, `openconnect` | its effective `mtu` (after its own alignment, recursively downwards); `openvpn-client` and `openconnect` without `mtu` — unlimited |
 | `tailscale` endpoint | `system_interface_mtu`, else 1280 |
 | `selector`, `urltest` | min over all reachable members, recursively |
 | `chain-hop` `<chain>#<i>` | min of its position and the hop below: the position may be off or pick `direct`, and the node above must fit in every state; hop 0 — its position |
@@ -299,16 +320,17 @@ unparsed address counts as IPv6; a WG endpoint takes its family from `peers[0].a
 | `openvpn-client`, `openconnect` | — | not derived; one warning if there is capacity below the node | unknown |
 
 **IPv6 floor.** A tunnel that carries IPv6 inside is never aligned below 1280: a `wireguard`
-endpoint with an IPv6 prefix in `address`, and `masque-client` always. The userspace stack silently refuses to bring
-up IPv6 on a link with a smaller MTU, and a dead IPv6 inside the tunnel is worse than fragments.
-When the path leaves less than 1280, the tunnel gets 1280 and a Warn line (`… is above the path:
-… leaves 1220 bytes, below the IPv6 minimum 1280; outer packets will be fragmented`). A tunnel
-with only IPv4 inside can be aligned below 1280; an explicit `mtu` below 1280 is never raised.
+endpoint with an IPv6 prefix in `address`, and `masque-client` always. The userspace stack silently refuses
+to bring up IPv6 on a link with a smaller MTU: IPv6 inside the tunnel would not work at all, while fragments
+only cost speed. When the path leaves less than 1280, the tunnel gets 1280 and a Warn line (`… is
+above the path: … leaves 1220 bytes, below the IPv6 minimum 1280; outer packets will be
+fragmented`). A tunnel with only IPv4 inside can be aligned below 1280; an explicit `mtu` below 1280
+is never raised.
 
 If a QUIC node's limit is below 1200 (a tunnel with `mtu` < 1248 under an IPv6 server), 1200 is set
 with a warning: QUIC cannot go below its minimum. PMTUD is switched off together with the derived
 `initial_packet_size`: quic-go only searches upwards to 1452, over IPv6 the probes are lost with
-the fragments, over IPv4 they "pass" by fragmentation and every packet then travels as two. An
+the fragments, over IPv4 they pass by fragmentation, and every packet then travels as two. An
 explicit `initial_packet_size` that fits is left alone, PMTUD included; one above the limit is
 lowered in `clamp`, and PMTUD is switched off with it, while in `fill` it stays with a warning.
 
@@ -321,7 +343,8 @@ lowered in `clamp`, and PMTUD is switched off with it, while in `fill` it stays 
 
 `hy2` gets `initial_packet_size: 1252` (1300 − 48) and `disable_path_mtu_discovery: true`; with an
 IPv4 server — 1272 (1300 − 28). Without alignment quic-go sends 1280-byte payloads, 1328 bytes over
-IPv6. The tunnel splits them into fragments, and WARP drops those ([masque-explained.md §4](masque-explained.md#4-packet-size)).
+IPv6. The tunnel splits them into fragments, and WARP drops those ([masque-explained.md
+§4](masque-explained.md#4-packet-size)).
 
 **Groups.** Under a group the min over all members is taken at start; switching the selector or
 urltest does not recompute it. The QUIC packet size is fixed when the client is created, a WG
@@ -356,7 +379,7 @@ Some TLS mechanisms of a node need the device's own TCP socket under the handsha
 tunnel or a proxy the conn under the handshake is a stream inside another connection, and there
 these mechanisms cost time or break the handshake. A filter keeps the node from using its
 mechanism on such a handshake. On the path from the relay to the server none of them does
-anything the filter takes away: the relay forwards only the real bytes.
+anything the filter takes away: the relay forwards only the bytes of the stream.
 
 | Filter | What is not applied without a kernel socket | Why |
 |---|---|---|
@@ -376,9 +399,9 @@ anything the filter takes away: the relay forwards only the real bytes.
   and the filter does not cancel it. A split dropped by the filter is not the node's choice for
   the guard: a node without a record split of its own can still get the guard's shape.
 - **What shows.** The node's options do not change, and filters are not in `changes`. An applied
-  filter writes one Info line per node and filter
-  (`lx.detour: <tag>: strip tls.fragment: no kernel socket under detour`) and a `detour_strip`
-  stage with the filter name in the connection test trace.
+  filter writes one Info line per node and filter (`lx.detour: <tag>: strip tls.fragment: no kernel
+  socket under detour`) and a `detour_strip` stage with the filter name in the connection test
+  trace.
 - **Filter off or `"detour": false`** — upstream behaviour: the mechanism is tried on a conn
   without a kernel socket and, apart from the split, fails.
 
@@ -401,11 +424,12 @@ no `to`, and the effective view leaves it out. The node's options go to upstream
 `tcp_multi_path`, `disable_tcp_keep_alive`, `tcp_keep_alive`, `tcp_keep_alive_interval`,
 `udp_fragment`, `network_strategy`, `network_type`, `fallback_network_type`, `fallback_delay`.
 
-`domain_resolver` works under `detour`. Two exceptions stay as upstream has them: anytls fails
-the load on `tcp_fast_open`, openconnect applies its keepalive fields itself. There is no key
-for this: `"detour": false` and `except_outbounds` do not make these fields work.
+`domain_resolver` works under `detour`. Three node types treat some of these fields themselves:
+`anytls` fails the load on `tcp_fast_open`, `openconnect` applies its keepalive fields, `impair`
+applies `connect_timeout`. There is no key for this: `"detour": false` and `except_outbounds` do not
+make these fields work.
 
-### Load errors
+### Load errors of `lx.detour`
 
 `sing-box check` catches all of them too.
 
@@ -628,7 +652,7 @@ entry for a path that the current config's map declares `never` is not applied. 
 - A sniffer is not detected directly and not told apart from other causes of failure. The only
   sign is a pair of outcomes on one node, and a random glitch can form a false pair.
 - A handshake that completes without an error in the wrong place counts as a success: `tuic` with
-  `insecure` and an SNI that resolves to a live QUIC host. `masque-client` with WARP is protected by key pinning,
+  `insecure` and an SNI that resolves to a live QUIC host. `masque-client` with WARP is protected by its `public_key` check,
   hysteria2 by authentication, TLS nodes by certificate verification (without `insecure`).
 - The full gRPC transport (`grpc`, not lite) is not shaped: its handshake runs outside the node's
   dial. Such a node goes as without the block.
@@ -638,8 +662,9 @@ entry for a path that the current config's map declares `never` is not applied. 
   layer. With uTLS it is protected like the others.
 - The block does not fix the relay; the fix on the relay side is `"routeOnly": true` in
   `sniffing`.
-- The methods are built around the Xray sniffer. sing-box as a relay does not reroute by sniffing
-  and needs no protection. The 200 ms wait is an Xray constant; for another sniffer tune `delay`.
+- The methods are built around the Xray sniffer: the 200 ms wait is its constant, and for another
+  sniffer `delay` has to be tuned. sing-box as a relay does not reroute by sniffing and needs no
+  protection.
 - A DPI that drops a guarded handshake (treating record splitting as a signature) is not bypassed:
   the pair moves that path's label to `clean`.
 
@@ -657,6 +682,8 @@ in question, for example `lx.sniff_guard.quic.detour_type`.
 | `<key>.<type> must be "never", "clean" or "suspect"` | An unknown value in a `detour_type` map |
 | `<key>.delay must be > 0` (`<key>` is `lx.sniff_guard.tls` or `lx.sniff_guard.quic`) | A zero or negative `delay` |
 | `lx.sniff_guard.tls.persist: requires experimental.cache_file to be enabled`; the same with `.quic` | `persist: true` without `experimental.cache_file` enabled |
+| `lx.sniff_guard.nodes.outbound_type must be a list of outbound types or false` | Another type of value in `nodes.outbound_type` |
+| `<key>: empty type` | An empty string in `nodes.outbound_type` or as a `detour_type` key |
 | starts with the key: `lx.sniff_guard`, `lx.sniff_guard.nodes`, `lx.sniff_guard.tls`, `lx.sniff_guard.quic` | An unknown key, or a value that is not an object |
 | `lx.quic_sniff_decoy is removed: the QUIC sniff decoy is configured by lx.sniff_guard.quic` | The removed `lx.quic_sniff_decoy` key |
 
@@ -679,21 +706,23 @@ split and passes with it. To start every relay with the split, add
 
 Upstream node keys work in any state of the block:
 
-- **`fragment` / `fragment_fallback_delay`** on a node work as upstream, with
-  or without the block. Under a `detour` without a kernel socket below, the `tls.fragment` filter
-  of [`lx.detour.strip`](#lxdetourstrip--filters-for-a-node-without-a-kernel-socket) drops the
-  node's `segment` or `disorder` split by default; `"fragment": "record"` stays, and a node without
-  it is then shaped by the block as if it had no split. Otherwise the block
-  overrides them only with `"override": true`: then, for a node that passed `nodes`, the block's method goes on `suspect`
-  and an unsplit ClientHello on `clean`. On a `never` path the block does nothing. QUIC has no
-  node keys, so `override` has no effect there.
-- **`"record_fragment": false`** — the former key `record_fragment` still loads (`true` is `"fragment": "record"`), and with `false` the node asks for the ClientHello in one record. Under the
+- **`fragment` / `fragment_fallback_delay`** on a node work as upstream, with or
+  without the block. Under a `detour` without a kernel socket below, the `tls.fragment` filter of
+  [`lx.detour.strip`](#lxdetourstrip--filters-for-a-node-without-a-kernel-socket) drops the node's
+  `segment` or `disorder` split by default; `"fragment": "record"` stays, and a node without it
+  is then shaped by the block as if it had no split. Otherwise the block overrides them only with
+  `"override": true`: then, for a node that passed `nodes`, the block's method goes on `suspect` and
+  an unsplit ClientHello on `clean`. On a `never` path the block does nothing. QUIC has no node
+  keys, so `override` has no effect there.
+- **`"record_fragment": false`** — the former key `record_fragment` still loads (`true` is
+  `"fragment": "record"`); with `false` the node asks for the ClientHello in one record. Under the
   block without `override` such a node goes unsplit on every path.
 - **REALITY nodes** — `fragment` works on them too. In upstream the REALITY
-  client builds its uTLS connection on the bare socket, and these keys are silently ignored
-  there. The hybrid ClientHello is 1.5–1.9 KB, which is two TCP segments. Whether a split
-  helps on a network that drops that first flight is a property of that network. The other
-  option is `key_share` ([protocols-transports.md §5.2](protocols-transports.md#52-fingerprints-and-the-hybrid-key-share)).
+  client builds its uTLS connection on the bare socket, and this key is silently ignored there.
+  The hybrid ClientHello is 1.5–1.9 KB, which is two TCP segments. Whether a split helps on a
+  network that drops that first flight is a property of that network. The other option is
+  `key_share` ([protocols-transports.md
+  §5.2](protocols-transports.md#52-fingerprints-and-the-hybrid-key-share)).
 
 ## `lx.fast_fail` — a refusal to the app when an outbound cannot deliver the connection
 
@@ -786,23 +815,27 @@ IPv4 stops at `sniff`, as without the key. The `ip_version` list turns on for IP
 `network`; unlike `lx.fast_fail`, a key not named in its object is off: `tcp_lookahead` can only
 narrow `lx.fast_fail`. An enabled `tcp_lookahead` without `lx.fast_fail` is a load error.
 
-📖 The two rule passes, the `tcp_lookahead` forms, the algorithm step by step, how the probe works
-and what it costs, examples, load error texts, log lines and limitations are in
-[lx-connection-path.md](lx-connection-path.md#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection).
-Task: [fast fail](../SPECS/TASKS/187-FAST_FAIL/SPEC.md).
+> 📖 The two rule passes, the `tcp_lookahead` forms, the algorithm step by step, how the probe works
+> and what it costs, examples, load error texts, log lines and limitations are in
+> [lx-connection-path.md](lx-connection-path.md#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection).
+> Task: [lx.fast_fail](../SPECS/TASKS/187-FAST_FAIL/SPEC.md).
 
-## `lx.impair_profiles` — link templates for `impair`
+## `lx.impair_profiles` — link templates for `impair` outbounds
 
-A map "name → profile" shared by every `impair` outbound of the config. A profile holds one key,
-`link_params`; an outbound, a sublink or a schedule entry takes it by name with
-`link_params.profile`.
+| Key | Type | Default | What it sets |
+|---|---|---|---|
+| `impair_profiles` | object: profile name → `{link_params}` | none | Named templates that `profile` in the `link_params` of any `impair` outbound refers to |
 
 ```json
-"lx": {"impair_profiles": {"metro": {"link_params": {"profile": "lte-walk", "loss": "3%"}}}}
+"lx": { "impair_profiles": { "metro": { "link_params": { "profile": "lte-walk", "loss": "3%" } } } }
 ```
 
-📖 The keys of `link_params`, built-in profiles and load errors are in
-[lx-impair.md](lx-impair.md#profiles).
+A profile can build on another one, and your name overrides a built-in one (`dsl`, `lte-walk`,
+`wifi-lossy`). The core checks the profiles when the config has an `impair` outbound; without one the
+key does nothing.
+
+> 📖 The keys of `link_params`, the built-in profiles and the load errors are in
+> [lx-impair.md](lx-impair.md#profiles).
 
 ## Removed keys
 
@@ -816,5 +849,5 @@ A config with any of these keys fails to load.
 | `route.lx_idle_suspend`, `lx_idle_suspend_reachable`, `lx_idle_teardown` | `lx.wg.idle.suspend`, `suspend_reachable`, `teardown` |
 | the whole `masque` outbound (with its keys `vhttp`, `ip`, `ipv6`, `uri`, `network_list`, `idle_timeout`) | the `masque-client` endpoint — [migration table](protocols-transports.md#310-migrating-from-the-masque-outbound) |
 | `lx.mtu_align` | `lx.detour.mtu_align`; `except` → `lx.detour.except_outbounds` |
-| `idle_timeout` in a `chain` | nothing: a chain creates no link instances, a node on a position ≥ 1 dials through the hop below as itself |
+| `idle_timeout` in a `chain` | nothing: a chain has no connections of its own to close, a node on a position ≥ 1 dials through the hop below as itself |
 | `strip_evasion`, `strip` in a `chain` | `lx.detour.strip` |

@@ -6,14 +6,21 @@
 
 | Поле | Значение |
 |------|----------|
-| Тип | B — дефект апстрима tailscale, проявляется в lxd как зависший Stop/Apply |
+| Тип | B (bug) — дефект апстрима tailscale, проявляется в lxd как зависший Stop/Apply |
 | Статус | W (wait) — не планируется, решение владельца 2026-10-06; разбор зафиксирован, патч не делаем |
 | Ветка | `lx` |
-| Base | `be6558602` (v1.14.2-lx.11 + merge upstream/stable) |
-| Связанные | Issue [#34](https://github.com/Leadaxe/sing-box-lx/issues/34); SPEC 111, 112 (соседние tailscale-задачи); `lxd/apply.go` (Stop/Apply) |
+| База | `be6558602` (v1.14.2-lx.11 + merge upstream/stable) |
+| Связано | Issue [#34](https://github.com/Leadaxe/sing-box-lx/issues/34); [SPEC 111](../111-TAILSCALE_CONTROL_NOISE_443/SPEC.ru.md), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) (соседние tailscale-задачи); `lxd/apply.go` (Stop/Apply) |
 
 **Задевает:** ничего. Патчу нужен форк `sagernet/tailscale` (модуль из GOMODCACHE, не
 сабмодуль) или новая опция в `protocol/tailscale`. Оба пути описаны ниже и отложены.
+
+## Оглавление
+
+- [Зачем](#зачем)
+- [Что](#что)
+- [Тест](#тест)
+- [Документы](#документы)
 
 ## Зачем
 
@@ -23,7 +30,7 @@
 выглядит плавающим.
 
 Переменная — отладочная ручка tailscale (принудительно гнать весь трафик через DERP). В наших
-спеках и конфигах она не фигурирует; использовалась вручную на стенде для DERP-only проверок.
+спеках и конфигах её нет; использовалась вручную на стенде для DERP-only проверок.
 
 ### Причина
 
@@ -32,7 +39,7 @@
 
 1. Штатная UDP-ветка перед каждой попыткой bind закрывает прежний сокет (`ruc.closeLocked()`
    в цикле по портам), затем ставит новый через `setConnLocked`.
-2. Ветка `debugAlwaysDERP()` вызывает `ruc.setConnLocked(newBlockForeverConn(), ...)` **без**
+2. Ветка `debugAlwaysDERP()` вызывает `ruc.setConnLocked(newBlockForeverConn(), ...)` без
    `closeLocked()`. Прежний pconn остаётся открытым, ссылка на него теряется.
 3. `blockForeverConn` — заглушка, чьё чтение блокируется до её собственного `Close()`.
    Приёмная горутина wireguard-go `RoutineReceiveIncoming` (udp4 и udp6) сидит в
@@ -64,7 +71,7 @@ Upstream `tailscale/tailscale` main на 2026-10-06 содержит тот же
 | `true` | нет | все три вышли |
 | `true` | да | вышла только DERP; udp4 и udp6 висят |
 
-Код теста — в разделе Test английской части; в репозиторий не добавлен (чужой пакет, патч не
+Код теста — в разделе «Тест» ниже; в репозиторий не добавлен (чужой пакет, патч не
 делаем).
 
 ## Что

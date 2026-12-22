@@ -3,12 +3,12 @@
 > 🌐 Русская версия: **[README.ru.md](README.ru.md)**.
 
 
-> On-device verification of `lx_idle_suspend` on **real Android hardware**, run
-> through the LxBox app carrying the rc.18 core. This closes the device gap flagged
-> in [`../RESEARCH.md`](../RESEARCH.md) §13 ("what is NOT done") and in
-> [`../TEST_PLAN_idle_suspend.md`](../TEST_PLAN_idle_suspend.md) §"Known caveats":
-> the desktop A/B was −31 % RSS; the **Android** heap A/B (where `BatchSize=128`
-> makes each `bufsArrs` ~8 MB) was *projected but never measured*. It is now measured.
+On-device verification of `lx_idle_suspend` on **real Android hardware**, run
+through the LxBox app carrying the rc.18 core. This closes the device gap flagged
+in [`../RESEARCH.md`](../RESEARCH.md) §13 ("what is NOT done") and in
+[`../TEST_PLAN_idle_suspend.md`](../TEST_PLAN_idle_suspend.md) §"Known caveats":
+the desktop A/B was −31 % RSS; the **Android** heap A/B (where `BatchSize=128`
+makes each `bufsArrs` ~8 MB) was a projection without a measurement. This run measured it.
 
 Files in this folder:
 
@@ -66,7 +66,7 @@ not required to ship." This run supplies exactly that evidence: on Android the s
 `PopulatePools.func3` allocation is **224 MB** for 9 endpoints, and suspend collapses
 it to 90 MB. The theory and the device agree to within the per-worker estimate.
 
-## Scope / honesty
+## Scope
 
 - The 8 sleeping endpoints were **synthetic** (valid keys, unreachable TEST-NET
   peers) so they never handshake. This is *deliberately the idle case the feature

@@ -7,20 +7,27 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — admin scripts at the lifecycle boundaries of the core inside the daemon |
-| Status | D (done) 2026-10-17 — see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); the manual owner checks of §3 are open. Design approved by the owner 2026-10-17 (event model, variables, `hooks/core_snapshot.json` written by the daemon, stubs created by the daemon, explicit `on/off`, logging). This English file is the primary spec; [SPEC.ru.md](SPEC.ru.md) is the auxiliary Russian copy, both are maintained together (owner decision 2026-10-17); closed by the owner 2026-11-14 |
+| Status | D (done) 2026-10-17 — released in `v1.14.3-lx.22`, see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); the manual owner checks of §3 are open. Design approved by the owner 2026-10-17 (event model, variables, `hooks/core_snapshot.json` written by the daemon, stubs created by the daemon, explicit `on/off`, logging); closed by the owner 2026-11-14 |
 | Branch | `lx` |
 | Build tag | `with_lxd` (lx files `lxd/hooks*.go`, insertions in `lxd/apply.go`, `lxd/daemon.go`, `lxd/daemonconfig.go`, `lxd/admin.go`; one `// lx:` accessor in `protocol/tun/inbound.go` — §2.3) |
-| Origin | Discussion with the owner 2026-10-17. Trigger — issue #12: the system-DNS automation on darwin was rolled back out of the core; the policy "where to point DNS and how to restore it" must live with the admin; `commands` (SPEC 128) do not fit — a client runs them, not an event |
+| Origin | Discussion with the owner 2026-10-17. Trigger — issue #12: the system-DNS automation on darwin was rolled back out of the core; the policy "where to point DNS and how to restore it" must live with the admin; `commands` ([SPEC 128](../128-LXD_COMMANDS/SPEC.md)) do not fit — a client runs them, not an event |
 | Related | [128](../128-LXD_COMMANDS/SPEC.md) (the same `LXD_*` environment mechanism, `markInheritableCloseOnExec`, the outcome directory next to the log), [056](../056-LXD_APPLY_ROLLBACK/SPEC.md) (the `Apply`/`Rollback`/`Start`/`Stop` boundaries the hooks attach to), [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) (`checkRootOwnedChain` — the ownership gate), [129](../129-LXD_UPDATE/SPEC.md) (the race between the old and the new daemon under procd, §2.6 there — §2.5 here), [127](../127-LXD_INFO_PLATFORM/SPEC.md) (platform facts in the environment) |
 
 The admin puts four scripts into `<state_dir>/hooks/` — `pre_start`, `post_start`, `post_reload`,
 `post_stop` — and enables them in `daemon.json`. The daemon calls them at the lifecycle boundaries
-of the core **in its own process**: before the core comes up, after it is up, after the config is
+of the core in its own process: before the core comes up, after it is up, after the config is
 swapped, after it stops. The script receives facts about the core in the environment (`LXD_EVENT`,
-`LXD_TUN_ADDRESS`, `LXD_TUN_INTERFACE`, …) and decides for itself what to do with the system:
-pointing the system DNS at the tun and restoring it afterwards is the main scenario. The daemon
-guarantees only one thing: every boundary is announced, including after a process crash and
-after `update`. What to do at the boundary is entirely the admin's business.
+`LXD_TUN_ADDRESS`, `LXD_TUN_INTERFACE`, …) and decides for itself what to do with the system.
+The main scenario is pointing the system DNS at the tun and restoring it afterwards. The daemon
+guarantees that every boundary is announced, including after a process crash and
+after `update`; the admin defines the actions at the boundary.
+
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. Behaviour](#2-behaviour)
+- [3. Acceptance criteria](#3-acceptance-criteria)
+- [4. Consumer (for reference, outside the core scope)](#4-consumer-for-reference-outside-the-core-scope)
 
 ## 1. Problem
 
@@ -28,11 +35,11 @@ The core on a host with TUN changes routing but does not touch the system DNS: o
 Linux without `systemd-resolved` and on routers the system resolver keeps pointing at the ISP.
 An attempt to do this automatically inside the core (`networksetup` on darwin) was rolled back
 in issue #12: the core cannot know all network services, configurations and the order in which
-to restore them, and a failed rollback leaves the system without DNS. The right place for such
-a policy is an admin script; the daemon knows enough to call it at the right moment with the
-right facts.
+to restore them, and a failed rollback leaves the system without DNS. So the policy
+is defined by an admin script, and the daemon calls it at the right moment and passes it the facts
+about the core.
 
-`commands` (128) do not cover this role: an authenticated client runs a command by pressing a
+`commands` ([128](../128-LXD_COMMANDS/SPEC.md)) do not cover this role: an authenticated client runs a command by pressing a
 button, a core event will not trigger it, and the facts about the core (the tun address, the
 actual `utunN` name) are not passed to it.
 
@@ -41,14 +48,14 @@ Rejected:
 - **DNS automation in the core or in the daemon** — issue #12, reason above. The daemon does not
   know the system state and does not keep a snapshot of it.
 - **A `pre_*` counterpart for every event** (eight hooks) — a script cannot rely on any `pre_*`:
-  a panic in the core takes the daemon process down, and the only thing guaranteed to run is the
-  `post_*` at the next boundary. Recovery logic must live in `post_*`, be idempotent and proceed
+  a panic in the core takes the daemon process down, and only the `post_*` at the
+  next boundary will run. Recovery logic must live in `post_*`, be idempotent and proceed
   from the script's own state on disk. `pre_stop` is dropped also because it spends the stop
   budget under SIGTERM (§2.5) for nothing: the snapshot of the system state is taken in
   `post_start`, not before the stop. The only `pre_*` is `pre_start`, and it is a gate, not a
   recovery.
 - **Apply as a full stop and start** (`post_stop` → `pre_start` → `post_start` on every config
-  apply) — DNS blinks on every apply from the launcher, two extra hooks under `applyAccess`, and
+  apply) — DNS is switched twice on every apply from the launcher, two extra hooks under `applyAccess`, and
   `post_stop` does what the next hook immediately undoes. The semantics "the core is there
   continuously, only the address changed" is more precise — it gets its own event, `post_reload`.
 - **Script paths in `daemon.json`** (`{"post_start": "/path"}`) — the files live at fixed paths
@@ -58,8 +65,8 @@ Rejected:
 - **Execution via `/bin/sh -c "<string>"`**, as `commands` do — the ownership gate would have no
   subject: what is there to check in `VAR=1 /path/x` or `cd /opt && ./x`? A hook is an executable
   file run directly; the admin's shell is inside the file via `#!`.
-- **Detached execution** (`spawnDetached` from 128) — the daemon needs the exit code for
-  fail-closed on `pre_start` and for the mark in the status; hooks are synchronous.
+- **Detached execution** (`spawnDetached` from [128](../128-LXD_COMMANDS/SPEC.md)) — the daemon needs the exit code for
+  fail-closed on `pre_start` and for the outcome in the status; hooks are synchronous.
 - **Hook state written by the script** — the decision "whether to run recovery at boot" is made
   by the daemon, and it must not depend on whether the script ran (timed out, not configured);
   the actual interface name after a crash can come from nowhere but the daemon's record; one
@@ -89,10 +96,10 @@ Rejected:
 | everything else in `<state_dir>/hooks/` (except `core_snapshot.json`, `.lock`, `log/`) | the script | snapshot of the system state, format at the script's discretion |
 
 **The stub** is not an empty file (an empty `exec` returns `ENOEXEC`, indistinguishable from a
-broken hook) but `#!/bin/sh`, `exit 0` and a comment listing the environment variables of **this**
+broken hook) but `#!/bin/sh`, `exit 0` and a comment listing the environment variables of this
 event, one line each (§2.3). The variable documentation lives where the admin will write the
 script. The reference stubs are embedded in the binary; a hook whose file is byte-for-byte equal
-to the reference, or absent, counts as **not configured**. The daemon creates the stubs for the
+to the reference, or absent, counts as not configured. The daemon creates the stubs for the
 missing files on every start — this covers all platforms and ways of installation (on Linux
 `--service=install` only prints an instruction); the installers (`--service=install` on macOS,
 `lxd-openwrt-setup.sh`) do nothing extra, but their documentation names the directory.
@@ -108,28 +115,28 @@ Four events. The "current" core is what exists after the event; `_PREV` is what 
 
 | Event | When | `LXD_REASON` | Hook failure (non-zero exit, timeout, gate failure) |
 |---|---|---|---|
-| `pre_start` | before `StartOrReloadService`, when there is no core | `boot` (daemon boot, `bootstrap`), `start` (`POST /admin/start`, `POST /admin/rollback` with no core), `apply` / `sighup` (an apply that brings the core up from nothing — implementation clarification 2026-10-17: such an apply is a start, not a reload) | **fail-closed**: the core does not start, `status: fatal`, `last_error` = `hook pre_start: …`; on `boot` the daemon stays alive without a core, as with any start failure |
-| `post_start` | after a successful return from `StartOrReloadService` for the same reasons — tun and routes already exist | `boot`, `start`, `apply` / `sighup` (the same case) | the core keeps running; Error in the log, a mark in `/admin/status` (§2.6) |
-| `post_reload` | after the instance is swapped in the live process | `apply` (REST), `sighup` (file re-read), `rollback` (the new config did not come up, last-good is up; also `POST /admin/rollback` over a live core — then `LXD_ERROR` is empty) | the core keeps running; Error in the log, a mark in the status |
+| `pre_start` | before `StartOrReloadService`, when there is no core | `boot` (daemon boot, `bootstrap`), `start` (`POST /admin/start`, `POST /admin/rollback` with no core), `apply` / `sighup` (an apply that brings the core up from nothing — implementation clarification 2026-10-17: such an apply is a start, not a reload) | fail-closed: the core does not start, `status: fatal`, `last_error` = `hook pre_start: …`; on `boot` the daemon stays alive without a core, as with any start failure |
+| `post_start` | after a successful return from `StartOrReloadService` for the same reasons — tun and routes already exist | `boot`, `start`, `apply` / `sighup` (the same case) | the core keeps running; Error in the log, the failure is visible in `/admin/status` (§2.6) |
+| `post_reload` | after the instance is swapped in the live process | `apply` (REST), `sighup` (file re-read), `rollback` (the new config did not come up, last-good is up; also `POST /admin/rollback` over a live core — then `LXD_ERROR` is empty) | the core keeps running; Error in the log, the failure is visible in the status |
 | `post_stop` | when the core is gone | `stop` (`POST /admin/stop`), `shutdown` (SIGTERM — including `update` and a service restart), `fatal` (the start failed after a passed `pre_start`, or the rollback failed too), `recover` (the new daemon found a `core_snapshot.json` from the previous run at boot — §2.4) | log only; nothing blocks the stop |
 
 Rules:
 
 - **Every entry into start ends with either `post_start` or `post_stop`.** `pre_start` passed, the
   core did not come up → `post_stop` with reason `fatal` (owner decision): the script has no
-  snapshot and exits silently, but the symmetry has no exceptions: every `pre_start` is answered
-  by exactly one `post_*`, and the script never has to reason about a start that vanished.
+  snapshot and exits without acting. Every `pre_start` is answered
+  by exactly one `post_*`, and the script does not have to handle a start without an end.
 - **A rollback inside Apply** is a `post_reload` with reason `rollback`: the core never
   disappeared, the current facts describe last-good, `LXD_ERROR` is the reason the new config was
   rejected. If last-good did not come up either — `post_stop` with reason `fatal`.
 - **`pre_start` has no side effects.** It is a precondition gate (the uplink interface exists, the
-  disk is not full); a crash is harmless to it: if it did not run, the core did not start either.
-  It has no counterpart.
+  disk is not full); a crash does it no harm: if it did not run, the core did not start.
+  It has no `post_*` counterpart.
 - **`post_*` are idempotent and recovering.** The script cannot assume that `post_start` preceded
   `post_stop`, or that nothing crashed between two `post_reload`s; it reads its own snapshot and
-  acts on it. This is a contract: the spec requires it, the daemon cannot verify it.
+  acts on it. This is a requirement on the script; the daemon cannot verify it.
 - **A hook that is not configured** (stub or no file) with `enabled: true` — the event is skipped
-  with a Warn in the log (owner decision 2026-10-17: a skipped event is a Warn): `lxd: hook post_reload skipped: not configured
+  with a Warn in the log (owner decision 2026-10-17): `lxd: hook post_reload skipped: not configured
   (stub unchanged)`. `pre_start` not configured — no gate, the start proceeds.
 - **No hook waits for the outcome of a previous event's hook** — a failed `post_start` does not
   hold back the next `post_reload`. Concurrency is a separate matter: within one process hooks are
@@ -148,8 +155,8 @@ unknown or not applicable.
 |---|---|
 | `LXD_EVENT` | `pre_start` / `post_start` / `post_reload` / `post_stop` |
 | `LXD_REASON` | the transition reason from the §2.2 table |
-| `LXD_CLIENT` | the client name if the transition was started by a REST request (as in the 128 audit: by certificate, `operator` for Bearer); empty for `boot`, `sighup`, `shutdown`, `fatal`, `recover` |
-| `LXD_PLATFORM`, `LXD_VERSION`, `LXD_INIT_SYSTEM`, `LXD_STATE_DIR`, `LXD_BIN`, `PATH` | as for `commands` (128 §2.3, `commandEnv`) |
+| `LXD_CLIENT` | the client name if the transition was started by a REST request (as in the [128](../128-LXD_COMMANDS/SPEC.md) audit: by certificate, `operator` for Bearer); empty for `boot`, `sighup`, `shutdown`, `fatal`, `recover` |
+| `LXD_PLATFORM`, `LXD_VERSION`, `LXD_INIT_SYSTEM`, `LXD_STATE_DIR`, `LXD_BIN`, `PATH` | as for `commands` ([128](../128-LXD_COMMANDS/SPEC.md) §2.3, `commandEnv`) |
 | `LXD_LOG_FILE` | path of the daemon log; empty when run in a terminal |
 | `LXD_HOOK_DIR` | `<state_dir>/hooks` — the place for the script's snapshot |
 | `LXD_HOOK_TIMEOUT` | the budget in seconds, so that the script fits its own calls into it |
@@ -162,7 +169,7 @@ unknown or not applicable.
 | `LXD_TUN_ADDRESS` / `_PREV` | addresses of all tun inbounds, comma-separated, v4 and v6 together, in config order (`inbounds[type=tun].address`) | config parsing |
 | `LXD_TUN_INTERFACE` / `_PREV` | actual interface names, comma-separated, in the same order | accessor on the instance; in `pre_start` — only an explicit `interface_name`, otherwise empty |
 | `LXD_TUN_MTU` / `_PREV` | mtu, comma-separated | config parsing (the core default 9000 if not set) |
-| `LXD_TUN_AUTO_ROUTE` / `_PREV` | `1` / `0`, comma-separated | config parsing; with `0` pointing the system DNS at the tun is pointless, the script must see this without `jq` |
+| `LXD_TUN_AUTO_ROUTE` / `_PREV` | `1` / `0`, comma-separated | config parsing; with `0` there is no reason to point the system DNS at the tun, the script must see this without `jq` |
 | `LXD_ERROR` | the core error text when the transition is caused by a failure (`rollback`, `fatal`) | `lastError` |
 
 No tun inbound — all `LXD_TUN_*` are empty. Config parsing is `json` over the tree without
@@ -175,7 +182,7 @@ all inbounds into the check.
 |---|---|---|
 | `pre_start` | from the config; `LXD_TUN_INTERFACE` only explicit | none |
 | `post_start` | full, `LXD_TUN_INTERFACE` actual | none |
-| `post_reload` | full (the new instance) | full (the old instance; `LXD_TUN_INTERFACE_PREV` taken **before** it is closed) |
+| `post_reload` | full (the new instance) | full (the old instance; `LXD_TUN_INTERFACE_PREV` taken before it is closed) |
 | `post_stop` | none | full: on `stop`/`shutdown` — from the live instance before it is closed; on `fatal` — from the instance that was live before the swap when there was one (an apply whose rollback also failed), else from the config that did not come up (interface only explicit); on `recover` — from `core_snapshot.json` |
 
 **The actual interface name.** `protocol/tun/inbound.go` computes the name before the interface
@@ -189,22 +196,22 @@ with `resolvectl dns <iface>` without a name. Owner decision 2026-10-17 — the 
 
 ### 2.4 `core_snapshot.json` and `recover`
 
-The daemon writes `<state_dir>/hooks/core_snapshot.json` **after every successful start** (`post_start`,
+The daemon writes `<state_dir>/hooks/core_snapshot.json` after every successful start (`post_start`,
 `post_reload` — regardless of the outcome of the hook itself) and deletes it after `post_stop`
 (any reason). The content is the facts of the last live core: `config_sha`, `tun_address`,
 `tun_interface`, `tun_mtu`, `tun_auto_route`, `started_at`, the daemon `pid`. The file is written
 atomically (`store.writeAtomic`); it is the same state dir as `last_good.json`: one write per
-start, not in a loop, so the flash objection from 128 does not carry over here.
+start, not in a loop, so the flash objection from [128](../128-LXD_COMMANDS/SPEC.md) does not carry over here.
 
-At daemon boot, **before** `bootstrap`: `core_snapshot.json` exists → the previous process did not reach
+At daemon boot, before `bootstrap`: `core_snapshot.json` exists → the previous process did not reach
 `post_stop` (core panic, `kill -9`, power loss) → the daemon calls `post_stop` with reason
 `recover` and `_PREV` from the file, deletes the file and only then proceeds to the usual
 `pre_start`. For the script there is no difference from a regular `stop`: the same variables, the
-same snapshot. This is the **only** coverage for a core panic: the core lives in the daemon
-process, there is no "child supervision", and nobody is there to run `post_stop` at the moment of
+same snapshot. There is no other coverage for a core panic: the core lives in the daemon
+process, nothing supervises it, and nobody is there to run `post_stop` at the moment of
 the crash.
 
-A leftover `core_snapshot.json` at boot with `enabled: false` is **removed with a Warn** (owner
+A leftover `core_snapshot.json` at boot with `enabled: false` is removed with a Warn (owner
 decision 2026-10-18): `lxd: hooks disabled, dropping stale core_snapshot.json from a run that did
 not reach post_stop …`. A disabled daemon runs no script, so `post_stop(recover)` is not called;
 the Warn tells the admin that the system state (DNS) may still point at the dead tun and has to
@@ -226,10 +233,10 @@ a core that is long gone over the one that is live.
   This is stated in the documentation and in the stub comment. The stub comment lists every variable
   of its event, marking the ones that are usually empty (`LXD_TUN_INTERFACE` in `pre_start` and
   `LXD_TUN_INTERFACE_PREV` in `post_stop(fatal)` are set only for an explicit `interface_name`).
-- **Descriptors are not inherited.** `markInheritableCloseOnExec` (128 §2.3) before every run:
+- **Descriptors are not inherited.** `markInheritableCloseOnExec` ([128](../128-LXD_COMMANDS/SPEC.md) §2.3) before every run:
   otherwise `pre_start` or a backgrounded child would get a copy of the TUN fd and hold the
-  interface until `EBUSY` on the next start — exactly the lx.17/lx.18 bug.
-- **Ownership gate.** Before **every** run (not only at daemon start: four `lstat`s cost nothing,
+  interface until `EBUSY` on the next start; this is how the lx.17/lx.18 bug showed up.
+- **Ownership gate.** Before every run (not only at daemon start: four `lstat`s cost nothing,
   while a script replaced after the service started would otherwise slip through):
   `checkRootOwnedChain(path)` from `execsafe.go` — every component from `/` to the file is owned
   by root, no write for group/other, the file itself is regular (not a symlink) and executable.
@@ -240,15 +247,15 @@ a core that is long gone over the one that is live.
   reason is the race documented in `daemon.go` at `startRetryingBusy`: procd on `restart` (and
   `update` is one) starts the new process before the old one has finished its teardown. Without
   the lock the new `post_start` would snapshot a system DNS that already holds the VPN DNS,
-  because the old `post_stop` has not restored it yet — the snapshot is poisoned, DNS will not come
+  because the old `post_stop` has not restored it yet. The snapshot would be wrong, and DNS would not come
   back after the stop. The lock plus the order "the new daemon first completes `recover`, then
-  `pre_start`" (§2.4) close the interleaving: the new process either waits for the old one or
-  closes its tail itself.
+  `pre_start`" (§2.4) rule out the overlap: the new process either waits for the old one or
+  completes its `post_stop` itself.
 - **Stop budget.** `post_stop` under SIGTERM runs inside `shutdown()` before the `CloseService` of
   the other planes and before the process exits; `shutdownGrace` (3 s) does not apply to it. The
   window is given by the init system: procd kills via `term_timeout` (default 5 s), launchd via
-  `ExitTimeOut` (20 s). `SIGKILL` in the middle of `post_stop` = DNS on a dead tun, the log will
-  not help. Therefore `lxd-openwrt-setup.sh` (both languages) adds `procd_set_param term_timeout
+  `ExitTimeOut` (20 s). `SIGKILL` in the middle of `post_stop` leaves DNS on a dead tun.
+  Therefore `lxd-openwrt-setup.sh` (both languages) adds `procd_set_param term_timeout
   30`, and the documentation requires fitting `post_stop` into the host init system's window.
 - **Windows** — the `hooks` key is accepted with a Warn in the log (`hooks are ignored on this
   platform (unix only)`), no directory, no stubs (this overrides the `enabled: false` rule of §2.1), no calls: `flock`, `checkRootOwnedChain`, process groups
@@ -256,7 +263,7 @@ a core that is long gone over the one that is live.
 
 ### 2.6 Status, log, audit
 
-Log levels (owner decision 2026-10-17: a skipped event is a Warn, a run is an Info):
+Log levels (owner decision 2026-10-17):
 
 | Level | When | Example |
 |---|---|---|
@@ -265,7 +272,7 @@ Log levels (owner decision 2026-10-17: a skipped event is a Warn, a run is an In
 | Error | hook ran and failed, timed out or did not pass the gate — with the exit code and the output tail (≤ 4 KiB) | `lxd: hook post_start failed: exit 2: networksetup: … (output tail)` |
 
 `GET /admin/status` gets a `hooks` object — the last outcome per event, so that the launcher can
-draw a yellow mark:
+show a yellow badge:
 
 ```jsonc
 "hooks": {
@@ -277,7 +284,7 @@ draw a yellow mark:
 ```
 
 `detail` is the skip reason or the first line of the error; the log tail is in the §2.1 file, there
-is no separate route (as with 128). `GET /admin/info` is not touched: it holds immutable facts.
+is no separate route (as with [128](../128-LXD_COMMANDS/SPEC.md)). `GET /admin/info` is not touched: it holds immutable facts.
 
 ### 2.7 Documentation and changelog
 
@@ -289,7 +296,7 @@ is no separate route (as with 128). `GET /admin/info` is not touched: it holds i
 - `scripts-lx/openwrt/lxd-openwrt-setup.sh` and `-ru`: `term_timeout 30`; the README in both
   languages — a paragraph about the hook directory.
 - `docs-lx/lx-changelog.md`: an item linking the SPEC. `SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md`:
-  a row in §2, a paragraph in §5 (the 100 boundary: hooks are root-owned files in a root-owned
+  a row in §2, a paragraph in §5 (the [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) boundary: hooks are root-owned files in a root-owned
   directory, the client does not touch them), a row in §7.
 
 ### 2.8 What not to do
@@ -327,7 +334,7 @@ is no separate route (as with 128). `GET /admin/info` is not touched: it holds i
   last-good facts and `LXD_ERROR`; last-good failed too → `post_stop(fatal)`.
 - `core_snapshot.json` test: after `post_start` the file exists and holds the facts; after `post_stop`
   there is no file; a new controller over a state dir with a leftover file calls
-  `post_stop(recover)` with `_PREV` from the file **before** `pre_start`, the file is deleted.
+  `post_stop(recover)` with `_PREV` from the file before `pre_start`, the file is deleted.
 - Output test: a hook with `echo hi; (sleep 30 &)` finishes without waiting for the background,
   `hi` is in `<event>.log`.
 - Gate test: a file with `0777`, a file in a group-writable directory, a symlink → `failed` with
@@ -337,7 +344,7 @@ is no separate route (as with 128). `GET /admin/info` is not touched: it holds i
   concurrently.
 - Accessor test: `InterfaceName()` on a tun inbound returns `tunOptions.Name` after start; the
   build under `with_lxd` on darwin/linux/windows is green, `go vet` over the lx files is clean.
-- The existing 056/057/128 tests are green.
+- The existing [056](../056-LXD_APPLY_ROLLBACK/SPEC.md)/[057](../057-LXD_MTLS_SERVICE/SPEC.md)/[128](../128-LXD_COMMANDS/SPEC.md) tests are green.
 - Manual check by the owner: the Mac launcher, `post_start` points the network service's DNS at
   `LXD_TUN_ADDRESS`, `post_stop` restores it from the snapshot; `kill -9` of the daemon → after a
   service restart `post_stop(recover)` restored the DNS, then a regular start. On RouteRich:
@@ -346,7 +353,7 @@ is no separate route (as with 128). `GET /admin/info` is not touched: it holds i
 
 ## 4. Consumer (for reference, outside the core scope)
 
-The launcher, Service window: `hooks` in `/admin/status` → a yellow mark next to the core state
+The launcher, Service window: `hooks` in `/admin/status` → a yellow badge next to the core state
 when any `post_*` is `failed`/`timeout`, with `detail` in the tooltip; `skipped: not configured`
-gives no mark. A collection of sample scripts for macOS/Linux/OpenWrt is on the documentation and
+gives no badge. A collection of sample scripts for macOS/Linux/OpenWrt is on the documentation and
 launcher side.

@@ -2,7 +2,10 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-> **Superseded.** This plan describes the first design of the `lx` block (flat `lx.wg.*` keys, the `route.lx_idle_*` aliases). The aliases were removed on 2026-11-02 and the idle keys moved into the `lx.wg.idle` sub-block; the current design is in [SPEC.md](SPEC.md).
+This plan is superseded: it describes the first design of the `lx` block (flat
+`lx.wg.*` keys, the `route.lx_idle_*` aliases). The aliases were removed on
+2026-11-02 and the idle keys moved into the `lx.wg.idle` sub-block; the current
+design is in [SPEC.md](SPEC.md).
 
 ## Files
 
@@ -26,13 +29,13 @@
 | `SPECS/FEATURES/008-ENERGY/FEATURE.md`, `009-MASQUE_WARP/FEATURE.md` | — | parameter tables under the new paths |
 | `docs-lx/lx-changelog.md` | — | next-version section |
 
-## Key decisions
+## Main decisions
 
 - **One resolve — three consumers.** `ResolveLX` lives in `option`, mutates `Options`
   into the canonical form (`LX` filled, `route.lx_idle_*` zeroed) and returns the
   resolved values. It is called by `box.New` (behaviour) and by the daemon before the
-  running-config snapshot (SPEC 037). A repeated call over the canonical form is a no-op.
-- **Through the context, not through signatures.** The router, the WG endpoint (097) and MASQUE read
+  running-config snapshot ([SPEC 037](../037-RUNNING_CONFIG_RPC/SPEC.md)). A repeated call over the canonical form is a no-op.
+- **Through the context, not through signatures.** The router, the WG endpoint ([097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)) and MASQUE read
   `*option.LXResolved` from the context: the upstream signatures of `NewRouter`/`NewOutbound`
   do not change. A missing value in the context (tests, `box.New` without the block) = all
   knobs off.
@@ -43,7 +46,7 @@
   Removing the aliases is a separate task after LxBox and the launcher switch over.
 - **`idle_teardown` is a pointer**, as today: an explicit `"0"` is a value.
 - **`build_overflow`** is parsed into an enumeration (`wait` by default, `build`);
-  any other string is an error. The 097 keys are validated, but in 098 nobody reads them.
+  any other string is an error. The [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) keys are validated, but in 098 nobody reads them.
 - **The build gate** stays in the router (stub): any non-zero `lx.wg.*` key
   without the tag → an error with the previous text and the new key path.
 - **`naive`** is an unknown sub-block: `badjson` rejects it, no separate code.

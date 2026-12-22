@@ -1,4 +1,4 @@
-# SPEC 035 — DNS group: observability (attribution, trace, state RPC, log)
+# SPEC: 035 — DNS_GROUP_OBSERVABILITY
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
@@ -6,31 +6,32 @@
 
 | Field | Value |
 |------|----------|
-| Type | F (feature) |
+| Type | F (feature) — DNS group observability: attribution, trace, state RPC, log |
 | Status | C (complete) |
 | Branch | `lx-1.14` |
-| Related | [[SPECS/TASKS/018-DNS_QUERY_STREAM]] · [[SPECS/TASKS/033-DNS_GROUP_SERVER]] · [[SPECS/TASKS/019-URLTEST]] (the GetPool model) |
+| Related | [SPEC 018](../018-DNS_QUERY_STREAM/SPEC.md) · [SPEC 033](../033-DNS_GROUP_SERVER/SPEC.md) · [SPEC 019](../019-URLTEST/SPEC.md) (the GetPool model) |
 
-Architecture changes are in [HISTORY.md](HISTORY.md). The proto can be freely
-reshaped: the v2 fields (racer/winner/ranking, etc.) were not in a release
+Architecture changes are in [HISTORY.md](HISTORY.md). The proto can be changed
+without compatibility: the v2 fields (racer/winner/ranking, etc.) were not in a release
 tag, there are no consumers.
 
 ## 1. Problem
 
-The `SubscribeDNSQueries` stream attributes a record to the tag of the transport the
-exchange was called with — for a group this is the group tag. The LxBox UI needs: the participant that
-actually answered, the chronology of probes (who was asked, with what outcome, whether there was
+Before this task the `SubscribeDNSQueries` stream did not show which participant of a DNS group answered a
+request: a record is attributed to the tag of the transport the exchange was called with, and for
+a group this is the tag of the group itself. The LxBox UI needs the participant that answered,
+the chronology of probes (who was asked, with what outcome, whether there was
 a fan, whether there was survival mode) and the live state of the group (cleanness, errors,
 wins, the current target).
 
 ## 2. Mechanism: the request trace in the context
 
-Unchanged against v2: a mutable holder in the operation ctx
+The trace is a mutable holder in the operation ctx
 (`common/dnstrack`), attached by the client only for the `group` type and only with
 a live subscription; `effective` is write-once (the leaf when nested);
 `group_path` is a prepend (inside out); `attempts` is an append as probes
-resolve; the emit reads a snapshot under the mutex, late writes are lost
-harmlessly. New: the flags `fanned` (the request had a fan) and `survival` (the answer was
+resolve; the emit reads a snapshot under the mutex, late writes are lost.
+The flags: `fanned` (the request had a fan) and `survival` (the answer was
 received from the "least dirty" one when there were no clean ones at all).
 
 ## 3. The stream contract
@@ -60,8 +61,8 @@ message DnsGroupAttempt {
 | target failure → the fan rescued | the fan winner | the target (failure) + the fan members at the moment of the answer | true | false |
 | `fastest` elections / any `parallel` request | the fan winner | the fan members at the moment of the answer | true | false |
 | survival (no clean ones) | the least dirty one that answered | one record | false | true |
-| full failure (`emitFailedQuery`) | **the group tag** | all probes made | as it happened | as it happened |
-| cache hit | **the group tag** | empty | false | false |
+| full failure (`emitFailedQuery`) | the group tag | all probes made | as it happened | as it happened |
+| cache hit | the group tag | empty | false | false |
 
 - Late live answers of the fan do not get into the event's `attempts` (they did not
   exist at the moment of the emit); the full picture is in the state RPC.
@@ -69,7 +70,7 @@ message DnsGroupAttempt {
   the answer was given and the client cancelled the operation, or the budget died) are not an outcome:
   they get neither into health nor into the trace.
 - Nested groups: only leaf probes; `dnsGroupPath` inside out.
-  If the fan touched **several** nested groups (sibling groups as
+  If the fan touched several nested groups (sibling groups as
   participants), the path is the set of touched groups in the order of entry; the branch of the
   actual answer is determined by `dnsServer` (the write-once leaf),
   not by the path.
@@ -111,8 +112,8 @@ A snapshot over all groups at once; the UI uses it to compute "when it clears"
 |---------|---------|
 | Recording an error to a participant (the reason) | debug |
 | The fan (its composition) and its winner | debug |
-| A change of the current target | **info** |
-| All failed / entering survival | **warn** |
+| A change of the current target | info |
+| All failed / entering survival | warn |
 
 ## 6. Acceptance criteria
 

@@ -8,37 +8,53 @@
 | Build tag | `with_lx_idle_suspend` (mobile builds only) |
 | State | ✅ Verified on a device |
 
+## Contents
+
+- [Purpose](#purpose)
+- [Controlled parameters](#controlled-parameters)
+  - [Manual switch](#manual-switch)
+  - [Build](#build)
+- [Inputs](#inputs)
+- [Outputs](#outputs)
+- [Data flow](#data-flow)
+- [Rules and guarantees](#rules-and-guarantees)
+- [Boundaries](#boundaries)
+- [Tasks of the feature](#tasks-of-the-feature)
+- [Documentation](#documentation)
+- [Maintenance notes](#maintenance-notes)
+
 ## Purpose
 
-In a profile with many WireGuard/AmneziaWG nodes, every live node
-holds its own set of receive buffers. With ten nodes that is
-tens of megabytes which the garbage collector has to scan constantly —
-the phone heats up and drains the battery even when traffic goes through a single node.
+The feature puts idle WireGuard and AmneziaWG nodes to sleep, frees their resources and wakes them
+on access. On top of that:
 
-The feature puts idle nodes to sleep, freeing their resources, and wakes them on access.
-Nodes that have not been accessed yet can optionally be not built at all, and the number
-of nodes built at the same time is limited by a ceiling. The client can switch a node off
-by hand: it falls asleep and does not wake on access until it is switched on.
+- nodes that have not been accessed yet can stay unbuilt;
+- the number of nodes built at the same time can be limited by a ceiling;
+- the client can switch a node off by hand: it falls asleep and does not wake on access until it is
+  switched on.
+
+Without this every live node holds its own set of receive buffers. With ten nodes that is tens of
+megabytes which the garbage collector scans constantly: the phone heats up and drains the battery
+even when traffic goes through a single node.
 
 ## Controlled parameters
 
-In the root `lx` block, sub-block `wg.idle` (SPEC 098). The former flat names `lx.wg.idle_suspend`,
-`lx.wg.idle_suspend_reachable`, `lx.wg.idle_teardown`, `lx.wg.lazy_build`, `lx.wg.build_max`,
-`lx.wg.build_overflow` are not loaded, and the error names the new name (owner 2026-11-23); the even
-earlier `route.lx_idle_*` were removed on 2026-11-02.
+The keys are in the root `lx` block, sub-block `wg.idle` ([SPEC 098](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md)). The flat names of earlier
+versions (`lx.wg.idle_suspend` and the rest) are a load error that names the new key;
+`route.lx_idle_*` are unknown keys.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `lx.wg.idle.suspend` | duration | not set = off | Idle time after which an **unreachable** node is put to sleep |
-| `lx.wg.idle.suspend_reachable` | duration | not set = do not suspend | Idle time after which a **reachable** node (a pool member, selected, final) is put to sleep. Must be no less than `lx.wg.idle.suspend` |
-| `lx.wg.idle.teardown` | duration | not set = the value of `lx.wg.idle.suspend_reachable` | How long a node may **sleep** before it is freed completely. Counted from falling asleep, not from the last access. An explicit `0` turns freeing off: nodes stay suspended, and a wake-up costs one handshake instead of a rebuild. A missing key and an explicit `0` are different states |
+| `lx.wg.idle.suspend` | duration | not set = off | Idle time after which an unreachable node is put to sleep |
+| `lx.wg.idle.suspend_reachable` | duration | not set = do not suspend | Idle time after which a reachable node (a pool member, selected, final) is put to sleep. Must be no less than `lx.wg.idle.suspend` |
+| `lx.wg.idle.teardown` | duration | not set = the value of `lx.wg.idle.suspend_reachable` | How long a node may sleep before it is freed completely. Counted from falling asleep, not from the last access. An explicit `0` turns freeing off: nodes stay suspended, and a wake-up costs one handshake instead of a rebuild. A missing key and an explicit `0` are different states |
 | `lx.wg.idle.lazy_build` | bool | `false` | Start without building devices, build on first access. Does not affect nodes with `listen_port`. Requires `lx.wg.idle.suspend` |
 | `lx.wg.idle.build_max` | integer ≥ 0 | `0` = no ceiling | No more than N built devices at a time. Without `lazy_build` it applies from the first rebuild |
 | `lx.wg.idle.build_overflow` | `wait` · `build` | `wait` | All N are taken by live connections: wait until the access deadline (no longer than 15 s) or build above the ceiling with a warning |
 
 ### Manual switch
 
-The gRPC call `SetEndpointEnabled(tag, enabled)` (`with_lx_command`) switches a
+The gRPC method `SetEndpointEnabled(tag, enabled)` (`with_lx_command`) switches a
 WG/AWG node off and on. Switching off puts the node to sleep (established connections are dropped) and
 rejects accesses with the error `WireGuard endpoint is disabled`; switching on wakes
 a sleeping node at once, and a freed or not-built one is built on the next
@@ -46,7 +62,7 @@ access. The state is not persisted: a config reload switches all nodes on.
 It works without `with_lx_idle_suspend` too. The contract and error codes are in
 [SPEC 106](../../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.md).
 
-A related key in groups: `urltest` `mode: failover` — the group holds on to a
+A related setting in groups: `urltest` with `mode: fastest` and `tolerance: false` holds on to a
 working node and probes only it every `interval`, while the other nodes sleep
 (see [URLTEST_BALANCE](../007-URLTEST_BALANCE/FEATURE.md)).
 
@@ -54,12 +70,15 @@ working node and probes only it every `interval`, while the other nodes sleep
 
 | Knob | Value |
 |------|-------|
-| `with_lx_idle_suspend` | Mobile builds only. A desktop build that receives a config with an active key of the `lx.wg.idle` block (other than the default `build_overflow: wait`) **starts and logs one warning** that the block is ignored; its WireGuard endpoints stay up (until 2026-12-13 it stopped with an error, [098](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §3). The other `lx.wg` keys (`buffers`, `connected_socket`) work in any build |
+| `with_lx_idle_suspend` | Turns on the `lx.wg.idle` block. Set only in mobile builds |
 
-The reason for the split: the feature is meant for a phone with ten idle nodes. A desktop build
-ignores the whole block, `lazy_build` and `build_max` included, and says so in the log. The memory of a working
-tunnel is governed by `lx.wg.buffers`
-([158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §10), which works in any build.
+A desktop build that receives a config with an active key of the block (other than the default
+`build_overflow: wait`) starts and logs one warning that the whole block is ignored, `lazy_build` and
+`build_max` included; its WireGuard endpoints stay up ([SPEC 098](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md), §3). The other `lx.wg` keys
+(`buffers`, `connected_socket`) work in any build.
+
+The split exists because the feature is meant for a phone with ten idle nodes. The memory of a working
+tunnel is governed by `lx.wg.buffers` ([SPEC 158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md), §10).
 
 ## Inputs
 
@@ -96,12 +115,14 @@ node freed completely — only the config is left
 Measured on a device: receive handlers 16 → 0, memory use −31 %.
 
 Lazy build (`lx.wg.idle.lazy_build`) starts a node right at the lowest level:
+
 ```
 start → node not built (never_built)
      │ first access → build (building) → node active
 ```
 
 The ceiling (`lx.wg.idle.build_max`) is checked on every build:
+
 ```
 a build is needed, N of N built
      │ there is a candidate (no live connections) → it is freed, the place is taken
@@ -128,16 +149,16 @@ a build is needed, N of N built
   woken while it is switched off by hand. It combines with the `lx.wg` keys.
 - **A disabled feature starts nothing** — without a threshold the periodic
   sweep does not start at all.
-- **The ceiling does not cut live things**: a node with an unfinished access, an established
+- **The ceiling does not cut live connections**: a node with an unfinished access, an established
   TCP stream or noticeable traffic since the previous sample is not freed.
 - **A switched-off node does not wake on access**, but it can be freed
   completely by `lx.wg.idle.teardown` or fall victim to the ceiling.
 - **"Not built" is a state, not an error**: the app shows "node not
-  up" and does not scare with a timeout.
+  up", not a timeout.
 
 ## Boundaries
 
-- **Mobile builds only** — see above.
+- **Mobile builds only**, see [Build](#build).
 - **Wake-up is not free.** A sleeping node costs roughly one network
   exchange, a completely freed one noticeably more, because it is
   restored from scratch.
@@ -147,37 +168,38 @@ a build is needed, N of N built
   in waves of N builds; a tail that did not fit in the probe timeout is
   marked unavailable on this round. A ceiling below the number of nodes used at the same time
   makes them tear each other down on every switch.
-- **The receive buffer of a working node is not configurable.** A batch is read into one shared
-  buffer of about 128 KiB, and `lx.wg.buffers.receive_copy` decides whether a received packet
-  moves from it into a small buffer
-  ([158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §10). The key
-  `lx.wg.buffers.read_datagram_count` is accepted with a warning and does nothing. Idle suspend
-  is not replaced by these settings: it frees a sleeping node entirely.
+- **The receive buffer of a working node is not configurable.** A batch is read into one shared buffer
+  of about 128 KiB, and `lx.wg.buffers.receive_copy` decides whether a received packet moves from it
+  into a small buffer ([SPEC 158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md), §10). The key
+  `lx.wg.buffers.read_datagram_count` is accepted with a warning and does nothing. These settings do not
+  replace sleep: sleep frees an idle node entirely.
 
 ## Tasks of the feature
 
 | Task | Role | Status |
 |------|------|--------|
-| [020 — MULTI_WG_IDLE_BUFFER_HEAT](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) | The whole mechanism: sleep levels, wake-up, thresholds | C |
-| [096 — NAIVE_ENGINE_POOL](../../TASKS/096-NAIVE_ENGINE_POOL/SPEC.md) | Draft: Cronet engines of naive nodes on demand and without duplicates (a single engine per node, lazy start, suspend, a shared engine through the cronet-go fork); postponed by the owner until the lx.10 release and a measurement (lx.10 has shipped; the measurement is still pending) | W |
-| [097 — LAZY_WG_DEVICE_BUILD](../../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.md) | A WG/AWG device is built on the first dial (start in the teardown state of SPEC 020 level 3), a ceiling of simultaneously built devices `lx.wg.idle.build_max`, endpoint state in observability | D |
-| [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | The root `lx` config block: `lx.wg.idle` (sleep keys and the 097 keys; the `route.lx_idle_*` aliases were removed on 2026-11-02), `lx.wg.buffers` and `lx.wg.connected_socket` (158, 160), `lx.masque.idle_timeout` (global default), `lx.naive` (reserve for 096) | D |
+| [020 — MULTI_WG_IDLE_BUFFER_HEAT](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) | The whole mechanism: sleep levels, wake-up, thresholds | D |
+| [041 — WG_HANDSHAKE_GIVEUP_REBIND](../../TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) | A node that lost its path during sleep reopens the socket and restarts the handshake (shared with [HOTFIXES](../004-HOTFIXES/FEATURE.md)) | D |
+| [096 — NAIVE_ENGINE_POOL](../../TASKS/096-NAIVE_ENGINE_POOL/SPEC.md) | A draft without code: Cronet engines of naive nodes on demand and without duplicates (one engine per node, lazy start, suspend, a shared engine through the cronet-go fork). Waits for a measurement on a live naive server | W |
+| [097 — LAZY_WG_DEVICE_BUILD](../../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.md) | A WG/AWG device is built on the first dial (the node starts at level 3 of [SPEC 020](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), freed), a ceiling of simultaneously built devices `lx.wg.idle.build_max`, endpoint state in observability | D |
+| [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | The root `lx` config block: `lx.wg.idle` (sleep keys and the keys of [SPEC 097](../../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.md)), `lx.wg.buffers` and `lx.wg.connected_socket` ([SPEC 158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md), [SPEC 160](../../TASKS/160-WG_DIRECT_SEND_COST/SPEC.md)), `lx.masque.idle_timeout` (global default), `lx.naive` (reserved for [SPEC 096](../../TASKS/096-NAIVE_ENGINE_POOL/SPEC.md)) | D |
 | [106 — WG_ENDPOINT_TOGGLE](../../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.md) | Manual switching on and off of a WG/AWG node through gRPC `SetEndpointEnabled`, the `disabled` state | D |
+| [158 — WG_QUEUED_PACKET_BUFFERS](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) | `lx.wg.buffers`: how many 64 KB receive buffers a tunnel holds (shared with [HOTFIXES](../004-HOTFIXES/FEATURE.md)) | I |
 
-The task also holds the measurements, the refutation of the initial hypothesis about the memory
-holder, the test plan and the results.
+[SPEC 020](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) also holds the measurements, the refuted first hypothesis about what holds the memory, the
+test plan and the results.
 
-A user guide with the recommended configuration —
-[docs-lx/lx-energy.md](../../../docs-lx/lx-energy.md)
-(RU: [lx-energy.ru.md](../../../docs-lx/lx-energy.ru.md)).
+## Documentation
+
+A user guide with the recommended configuration — [docs-lx/lx-energy.md](../../../docs-lx/lx-energy.md).
 
 ## Maintenance notes
 
 - **Any new periodic mechanism must respect sleep.** Regular
   sends wake sleeping nodes and zero out the savings — this includes
   timed decoys in [AWG](../003-AWG/FEATURE.md).
-- **Interaction with liveness checks.** Node checks are wake-ups too;
-  there is a separate switch for them.
+- **Liveness checks wake nodes too.** In a `urltest` group the holding mode reduces them: the group
+  probes only the working node (see [URLTEST_BALANCE](../007-URLTEST_BALANCE/FEATURE.md)).
 - **Measure on a device.** Neither heating nor battery drain can be reproduced
   on a desktop.
 - **Stopping the core overlaps with wake-ups** — see

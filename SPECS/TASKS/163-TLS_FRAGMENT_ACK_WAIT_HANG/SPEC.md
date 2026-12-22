@@ -7,15 +7,15 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: with `tls.fragment` the handshake ignores its timeout and hangs until the box is closed |
-| Status | I (implemented) — darwin verified by a test, Linux not checked on a stand |
+| Status | I (implemented) — shipped in `v1.14.4-lx.37`; darwin verified by a test, Linux not checked on a stand |
 | Source | [issue #85](https://github.com/Leadaxe/sing-box-lx/issues/85); the L×Box side of the analysis — `LxBox/research/core-tlsfragment-ack-wait-ignores-timeout.md` |
 
 ## Problem
 
-A node with `tls.fragment: true`. The server accepts the TCP connection but
-does not acknowledge data: the IP is filtered after SYN, or the backend is
-dead. A URL test of such a node does not return by its timeout and hangs
-until the box is closed or TCP gives up on retransmissions (~15 min). Without
+A URL test of a node with `tls.fragment: true` does not return by its timeout
+if the server accepted the TCP connection but does not acknowledge data: the
+IP is filtered after SYN, or the backend is dead. The test hangs until the box
+is closed or TCP runs out of retransmissions (~15 min). Without
 `fragment` the same node fails by the timeout. In L×Box the server test of a
 subscription stalls on the same node every time.
 
@@ -35,7 +35,7 @@ That context is the one of the TLS config (`tf.NewConn(conn, c.ctx, …)` in
 The handshake context never reaches the loop.
 
 When the handshake context expires, crypto/tls and uTLS close the
-connection. That does not help: the loop runs inside `SyscallConn().Control`
+connection. That does not stop the loop: it runs inside `SyscallConn().Control`
 and holds a reference on the descriptor, and `Close` waits for that reference
 to be released. The loop waits for an ACK, the close waits for the loop.
 

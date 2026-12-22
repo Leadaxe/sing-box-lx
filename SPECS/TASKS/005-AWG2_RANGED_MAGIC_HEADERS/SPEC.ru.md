@@ -9,21 +9,21 @@
 | Тип | F (feature) |
 | Статус | C (complete) |
 
-Поддержать **диапазонные magic headers** AmneziaWG 2.0 (`H1`–`H4` вида `N-M`) в конфиге sing-box-lx. Только прослойка option → IpcSet; протокольный слой (vendored `Leadaxe/wireguard-go`) уже умеет диапазоны.
+Поддержать диапазонные magic headers AmneziaWG 2.0 (`H1`–`H4` вида `N-M`) в конфиге sing-box-lx. Только прослойка option → IpcSet; протокольный слой (vendored `Leadaxe/wireguard-go`) уже умеет диапазоны.
 
 ---
 
 ## 1. Проблема / контекст
 
-- Лаунчер (LxBox) начал импортировать реальные awg2-экспорты. Живые конфиги содержат H-поля в новом формате AWG 2.0 — **диапазон** вместо числа:
+- До этой задачи ядро не принимало awg2-экспорты с диапазонными magic headers. Живые конфиги, которые импортирует LxBox, содержат H-поля в формате AWG 2.0 — диапазон вместо числа:
   ```ini
   H1 = 43613244-384550127
   H2 = 826869626-2105069164
   ```
-- Vendored merged-форк `submodules/wireguard-go` **уже умеет** диапазоны: `device/magic-header.go` — `newMagicHeader(spec)` принимает `"N"` и `"N-M"` (uint32, start ≤ end); `device/uapi.go` case `"h1".."h4"` парсит value через `newMagicHeader`.
-- Но прослойка ядра не пропускает диапазон:
-  - `option/wireguard_awg.go`: `H1..H4 uint32` — диапазон не выразить, JSON-строка `"h1": "N-M"` не анмаршалится;
-  - `transport/wireguard/device_awg.go`: `writeUint("h1", o.H1)` — в IpcSet уходит только одиночное число.
+- Vendored merged-форк `submodules/wireguard-go` уже умеет диапазоны: `device/magic-header.go` — `newMagicHeader(spec)` принимает `"N"` и `"N-M"` (uint32, start ≤ end); `device/uapi.go` case `"h1".."h4"` парсит value через `newMagicHeader`.
+- Прослойка ядра диапазон не пропускала:
+  - `option/wireguard_awg.go`: `H1..H4 uint32` — диапазон было не выразить, JSON-строка `"h1": "N-M"` не анмаршалилась;
+  - `transport/wireguard/device_awg.go`: `writeUint("h1", o.H1)` — в IpcSet уходило только одиночное число.
 
 ## 2. Цель
 
@@ -33,7 +33,7 @@
 
 ### 3.1 Опции (`option/wireguard_awg.go`)
 - `H1..H4` → тип «число-или-диапазон» (`MagicHeader` на базе string):
-  - `UnmarshalJSON`: принимает **JSON number** (обратная совместимость — существующие конфиги с `"h1": 1234567890` читаются без изменений) и **JSON string** `"N"` / `"N-M"`;
+  - `UnmarshalJSON`: принимает JSON number (обратная совместимость — существующие конфиги с `"h1": 1234567890` читаются без изменений) и JSON string `"N"` / `"N-M"`;
   - валидация: обе части — uint32, start ≤ end; мусор → явная ошибка с именем поля;
   - `MarshalJSON`: одиночное значение → number (type-fidelity как раньше), диапазон → string;
   - тип comparable — `IsSet()` (`o != AmneziaWGOptions{}`) продолжает работать.
@@ -49,7 +49,7 @@
 
 - Тесты: unmarshal number / string-число / диапазон / ошибки (start > end, > uint32, мусор); ipc-строки с диапазоном (`\nh1=43613244-384550127`); существующие AWG-фикстуры не ломаются.
 - `sing-box check` принимает конфиг с ranged H1–H4.
-- Лайв-тест против awg2-сервера с ranged-конфигом (инфраструктура lx-test из 003), либо хотя бы handshake-проверка, что uapi принимает выставленные строки без IpcError.
+- Лайв-тест против awg2-сервера с ranged-конфигом (инфраструктура lx-test из [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md)), либо хотя бы handshake-проверка, что uapi принимает выставленные строки без IpcError.
 - Сборка без `with_awg`: поведение upstream, AWG-поля → явная ошибка (как раньше).
 - `go vet`, тесты затронутых пакетов — зелёные.
 
@@ -58,7 +58,7 @@
 - Vendored `submodules/wireguard-go` — диапазоны уже поддержаны. Один overflow-баг
   в `magicHeader.Generate` (полный диапазон `0-4294967295` → `uint32`-wrap →
   `rand.Int(0)` паника) исправлен в [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md);
-  прочее в форке по-прежнему не трогаем.
+  остальное в форке не трогаем.
 - Перепин `app/android/libbox.version` в лаунчере — задача на стороне LxBox.
 - Диапазоны для S1–S4/Jc — в формате AWG 2.0 их нет (только H1–H4).
 

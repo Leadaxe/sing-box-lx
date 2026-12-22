@@ -2,7 +2,7 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
-> The plan of the first implementation. On the 1.15 line upstream has its own `sniff.WireGuard`; our file holds `WireGuardLx` for the shapes it does not take ([SPEC.md](SPEC.md)).
+> 🔀 The plan of the first implementation. On the 1.15 line upstream has its own `sniff.WireGuard`; our file holds `WireGuardLx` for the shapes it does not take ([SPEC.md](SPEC.md)).
 
 ## Decision
 
@@ -35,7 +35,7 @@ func WireGuard(_ context.Context, metadata *adapter.InboundContext, packet []byt
 ## Order
 
 QUIC and STUN come earlier: they have a cryptographic/magic-cookie check,
-and the `ip=quic` decoy (SPEC 009) must win over any size. uTP comes right
+and the `ip=quic` decoy ([SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md)) must win over any size. uTP comes right
 after us: the only overlap of forms is `01 00` with length 148, and we take it.
 
 ## Risks

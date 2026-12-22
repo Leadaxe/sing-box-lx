@@ -4,7 +4,7 @@
 
 **Feature:** [018-TRUSTTUNNEL](../../FEATURES/018-TRUSTTUNNEL/FEATURE.md) · plan — [PLAN.md](PLAN.md)
 
-The `with_trusttunnel` tag is in `LX_TAGS` since 2026-10-16 — the type is in desktop and router binaries; the AAR does not have the tag.
+The `with_trusttunnel` tag is in `LX_TAGS` since 2026-10-16 — the type is in desktop and router binaries; in the AAR since v1.14.4-lx.31 (2026-11-05).
 
 - [x] 1. Core, common part: `wire.go` (the `_udp2` frame codec of both sides, bounds, a truncated frame → `io.ErrUnexpectedEOF`), `auth.go`, `errors.go`, `useragent.go`
 - [x] 2. H2 client: one session on an `http2.ClientConn`, ALPN `h2` check, `StrictMaxConcurrentStreams`, no PING; `DialContext` returns the conn after 200, otherwise `*StatusError`

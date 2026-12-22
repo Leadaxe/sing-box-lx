@@ -7,33 +7,67 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug/perf) — `box.Close()` hangs 10+ seconds on Android when stopping many (≈30) WG/AWG endpoints, especially freshly pinged ones |
-| Status | C — the fix is implemented; the pre-pass (step 1) was restored on 2026-10-23 after the lx.37 … lx.22 regression, units for all four steps are red/green and green, the stand is green; in the field without complaints since `v1.14.0-lx.14`. Step 5 (the close watchdog, §8) was added on 2026-10-23 for issue #50: `-race` units are green, it has not fired in the field yet |
-| Owner | The order and parallelism of closing in `box.Close()` / `endpoint.Manager` + the `closing` gate and `QuiesceForShutdown` in the `wireguard` endpoint + the close watchdog `common/lxclosewatch`. The `device.Close` drain is NOT touched |
+| Status | C (complete) — the fix is implemented; the pre-pass (step 1) was restored on 2026-10-23 after the lx.37 … lx.22 regression, units for all four steps are red/green and green, the stand is green; in the field without complaints since `v1.14.0-lx.14`. Step 5 (the close watchdog, §8) was added on 2026-10-23 for issue #50: `-race` units are green, it has not fired in the field yet |
+| Owner | The order and parallelism of closing in `box.Close()` / `endpoint.Manager` + the `closing` gate and `QuiesceForShutdown` in the `wireguard` endpoint + the close watchdog `common/lxclosewatch`. The `device.Close` drain is not touched |
 | Source of step 5 | [issue #50](https://github.com/Leadaxe/sing-box-lx/issues/50): LxBox on Android, the service stop hangs forever after ~6 h of idle; one report, no dump |
+
+## Contents
+
+- [0. TL;DR](#0-tldr)
+- [State as of 2026-10-23](#state-as-of-2026-10-23)
+- [1. Symptom](#1-symptom)
+- [2. Root cause (proven by the audit + a repro trace)](#2-root-cause-proven-by-the-audit--a-repro-trace)
+- [3. Why the worker drain must not be dropped (the rejected "hard" variant)](#3-why-the-worker-drain-must-not-be-dropped-the-rejected-hard-variant)
+- [4. The fix (implemented)](#4-the-fix-implemented)
+- [5. Verification](#5-verification)
+- [6. Field plan](#6-field-plan)
+- [7. Invariants (do not break)](#7-invariants-do-not-break)
+- [8. Close watchdog — a goroutine dump on a hung stop (issue #50)](#8-close-watchdog--a-goroutine-dump-on-a-hung-stop-issue-50)
+- [9. References](#9-references)
+
+## 0. TL;DR
+
+Stopping an instance with ~30 WG/AWG endpoints hung for 10+ seconds, because
+`box.Close()` tore the endpoints down while the idle/urltest tick was still sending wake pings.
+Every `Endpoint.Close()` blocked on `resumeMu`, waiting for the ping-woken `resumeOnDial` to finish a full device rebuild +
+handshake (~0.5–5 s), and these waits added up sequentially over all
+endpoints.
+
+**The fix (4 steps + a watchdog; the worker drain is not touched — otherwise gVisor use-after-free):**
+
+1. **Tick quiesce + sockets closed ahead of time** (`box.Close` → `Router.QuiesceForShutdown`): stop the idle tick (no new wakes), `pause.DevicePause()` (quiets the urltest pause tickers) and an explicit walk over the endpoints: `QuiesceForShutdown()` of every WG/AWG endpoint sets `closing` and calls `device.Down()` asynchronously — this closes the UDP/detour socket. (A pause broadcast has not closed sockets since lx.37 — see "State".)
+2. **The `closing` gate** (`wireguard` endpoint): set in `Close()` before `resumeMu`; `resumeOnDial` sees it and refuses to wake (does not start a rebuild).
+3. **Sockets closed ahead of time** (a consequence of step 1) → every `stopping.Wait()` in `device.Close()` returns at once (the receive worker leaves `ReadFrom` immediately) instead of blocking.
+4. **Parallel close** (`endpoint.Manager.Close`): `task.Group` with `Concurrency(8)` instead of a sequential loop — the sum becomes a maximum.
+5. **Close watchdog** (`common/lxclosewatch`, §8): a pass that has not returned within 20 s writes a goroutine dump with the tags of the unclosed endpoints to the log once and keeps waiting — evidence for hangs like issue #50, the close is not touched.
+
+Result: 10 s+ → fractions of a second. The teardown runs in full: workers exit on their own,
+the netstack is released, keys are zeroed, fds are closed. Only the wait for ping wakes is
+removed.
 
 ## State as of 2026-10-23
 
-The socket-closing pre-pass (step 1) is an **explicit walk over the endpoints**, not a pause
+The socket-closing pre-pass (step 1) is an explicit walk over the endpoints, not a pause
 broadcast:
 
 - `box.Close` → `Router.QuiesceForShutdown()` → `stopIdleSuspend()` +
-  `pauseManager.DevicePause()` (now only to stop the pause tickers —
-  the urltest health check, the idle tick) + **a walk over `EndpointManager.Endpoints()`**:
+  `pauseManager.DevicePause()` (only to stop the pause tickers —
+  the urltest health check, the idle tick) + a walk over `EndpointManager.Endpoints()`:
   every endpoint that implements `adapter.ShutdownQuiescer`
   (`adapter/shutdown_quiesce_lx.go`) gets a `QuiesceForShutdown()` call.
 - The protocol WG/AWG endpoint (`protocol/wireguard/endpoint_quiesce_lx.go`):
   sets `closing` (all wake paths — `resumeOnDial`, `Start`, the wait for the build
-  budget — refuse from this moment), wakes the budget (SPEC 097) and
+  budget — refuse from this moment), wakes the budget ([SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)) and
   calls the transport.
 - The transport endpoint (`transport/wireguard/endpoint_quiesce_lx.go`):
-  `device.Down()` **asynchronously under `stateAccess`**, the way upstream's pause handler
+  `device.Down()` asynchronously under `stateAccess`, the way upstream's pause handler
   `updateNetworkPause` applies an event on the 1.15 line: the walk does not block on a
   Down hung behind a dead detour; `Close` swaps the device out under the same mutex, so a
   quiesce that arrives late finds nothing to bring down, and `Close` does the Down itself.
   The device is not closed — teardown stays with `Close`. From the call on, the pause handler
   does not bring the device Up on a network wake (`quiescedLx`, a `// lx: SPEC 030` insert in
   `updateNetworkPause`): a wake applied after the quiesce leaves the released socket closed.
-  (On the 1.14 line — under `pauseOpAccess` with a `pauseSeq` stamp, the contract of SPEC 071;
+  (On the 1.14 line — under `pauseOpAccess` with a `pauseSeq` stamp, the contract of [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md);
   the stamp stops only the events queued before the quiesce, so the call also sets `quiesced`
   before the goroutine starts, and `applyPauseEvent` does not bring the device Up on a network
   wake once it is set, a `// lx: SPEC 030` check next to the `suspended` gate.)
@@ -42,7 +76,7 @@ broadcast:
 `onPauseUpdated` of the transport endpoint answered `EventDevicePaused` with
 `device.Down()`. The upstream commit `6364d9a5f` "Fix WireGuard endpoint
 stopping on device sleep" (2026-09-08, in our tree since `v1.14.0-lx.37`) removed this
-reaction on purpose: WG now stays alive through device sleep, SPEC 020 relies on that, and it
+reaction on purpose: WG stays alive through device sleep, [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) relies on that, so it
 must not be brought back. The pause handler (`updateNetworkPause` on the 1.15 line, our `applyPauseEvent` on 1.14) handles only
 `EventNetworkPause`/`EventNetworkWake`. From lx.37 to `v1.14.3-lx.22` the pre-pass
 closed no sockets at all; every `device.Close()` waited for
@@ -56,7 +90,7 @@ not the Down. Found while re-reading the close paths for issue #50.
 `EventDevicePaused → Down()` to the pause handler (`applyPauseEvent` on the 1.14 line, `updateNetworkPause` on 1.15; three lines in an lx block of an
 upstream file) would have restored the pre-pass without new files, but it would also have brought back
 the upstream behaviour "WG goes down on device sleep", which upstream removed
-on purpose and whose absence SPEC 020 depends on (the `suspended` gate on
+on purpose and whose absence [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) depends on (the `suspended` gate on
 wake). The explicit path costs four new lx files and zero edits of upstream files
 beyond the lx blocks that already exist: the merge cost is the same, and the pause
 semantics stay upstream's.
@@ -86,7 +120,7 @@ the deadlock of the parallel close, not the gain of the pre-pass. The gain of th
 where Down is expensive or sockets are many: all N Downs start in parallel
 (not 8 at a time in the closing pool) and all N endpoints are marked `closing` before
 the closing pool reaches them (urltest probes live until the outbounds are closed,
-which happens **after** the endpoints).
+which happens after the endpoints).
 
 **CI.** Until 2026-10-23 none of `transport/wireguard`, `protocol/wireguard`,
 `route`, `lx-test/startclose` ran in CI: the upstream `test.yml`
@@ -95,51 +129,32 @@ which happens **after** the endpoints).
 startclose stands)` was added to the `lint` job (`-race` for the packages, stands without `-race`,
 tags `BASE_TAGS,with_awg,with_lx_idle_suspend`).
 
-The observation constraint for the upstream sync is a CONSTRAINT in
+The constraint for the upstream sync is recorded as a CONSTRAINT in
 [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md).
 
 **Close watchdog (step 5, 2026-10-23).** On top of the close pass sits the watchdog
 `common/lxclosewatch`: if `closeEndpoints` or the whole `Box.Close` has not
 returned within 20 s, the core writes once to the log at `Warn` a full goroutine dump and the
-tags of the endpoints that have not returned from `Close` yet — and keeps waiting. The close is
-not interrupted or sped up; this is evidence gathering for issue #50, not a fix.
+tags of the endpoints that have not returned from `Close` yet — and keeps waiting. The watchdog does
+not interrupt or speed up the close: it gathers evidence for issue #50.
 Details are in §8.
-
-## 0. TL;DR
-
-Stopping an instance with ~30 WG/AWG endpoints hung for 10+ seconds, because
-`box.Close()` tore the endpoints down **while the idle/urltest tick was still sending wake pings**.
-Every `Endpoint.Close()` blocked on `resumeMu`, waiting for the ping-woken `resumeOnDial` to finish a **full device rebuild +
-handshake** (~0.5–5 s), and these waits **added up sequentially** over all
-endpoints.
-
-**The fix (4 steps + a watchdog; the worker drain is NOT touched — otherwise gVisor use-after-free):**
-1. **Tick quiesce + sockets closed ahead of time** (`box.Close` → `Router.QuiesceForShutdown`): stop the idle tick (no new wakes), `pause.DevicePause()` (quiets the urltest pause tickers) and an explicit walk over the endpoints: `QuiesceForShutdown()` of every WG/AWG endpoint sets `closing` and calls `device.Down()` asynchronously — this closes the UDP/detour socket. (A pause broadcast has not closed sockets since lx.37 — see "State".)
-2. **The `closing` gate** (`wireguard` endpoint): set in `Close()` before `resumeMu`; `resumeOnDial` sees it and **refuses** to wake (does not start a rebuild).
-3. **Sockets closed ahead of time** (a consequence of step 1) → every `stopping.Wait()` in `device.Close()` returns at once (the receive worker leaves `ReadFrom` immediately) instead of blocking.
-4. **Parallel close** (`endpoint.Manager.Close`): `task.Group` with `Concurrency(8)` instead of a sequential loop — the sum becomes a maximum.
-5. **Close watchdog** (`common/lxclosewatch`, §8): a pass that has not returned within 20 s writes a goroutine dump with the tags of the unclosed endpoints to the log once and keeps waiting — evidence for hangs like issue #50, the close is not touched.
-
-Result: 10 s+ → fractions of a second. **Nothing is left half-closed**: workers
-exit on their own, the netstack is released normally, keys are zeroed, fds are closed —
-only the pointless wait for ping wakes is removed.
 
 ## 1. Symptom
 
 Android, ~30 WG/AWG endpoints, just pinged (the urltest health check
-woke them from idle-suspend, SPEC 020). `stop` hangs 10+ seconds → ANR risk,
+woke them from idle-suspend, [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)). Before the fix `stop` hung 10+ seconds → ANR risk,
 the user waits. Rarer on desktop (idle-suspend is more aggressive on Android).
 
 ## 2. Root cause (proven by the audit + a repro trace)
 
-The dominant cost is **`resumeMu` contention with unfinished ping wakes,
-summed sequentially**, and NOT the worker drain nor a fixed teardown cost:
+The dominant cost is `resumeMu` contention with unfinished ping wakes, summed
+sequentially. The worker drain and the fixed teardown cost are orders of magnitude smaller:
 
-- `box.Close()` closed `{endpoint}` **before** `{router}` (the order in the close
-  list). The idle/urltest tick that sends the wake belongs to the **router** and
+- `box.Close()` closed `{endpoint}` before `{router}` (the order in the close
+  list). The idle/urltest tick that sends the wake belongs to the router and
   was stopped only when it closed (`Router.Close → stopIdleSuspend`).
-- While the endpoint manager went through its **strictly sequential** close loop
-  (one by one; `taskmonitor` only **logs** at 5 s, it does not interrupt), the group
+- While the endpoint manager went through its sequential close loop
+  (one by one; `taskmonitor` only logs at 5 s, it does not interrupt), the group
   was still calling `resumeOnDial`, which holds `resumeMu` during the
   level-3 rebuild (`Rebuild()` + `Start(false)` + `Start(true)` = a new
   tun device + netstack (gVisor on 1.14, `tun.Go` on 1.15) + resolve of the peer domain + a fresh WG handshake).
@@ -152,14 +167,14 @@ summed sequentially**, and NOT the worker drain nor a fixed teardown cost:
   the sequential sum of 30 `device.Close()` is a floor of tens of ms, and it dominates
   only on a clean stop without wakes.
 
-## 3. Why the worker drain MUST NOT be dropped (the rejected "hard" variant)
+## 3. Why the worker drain must not be dropped (the rejected "hard" variant)
 
 The receive worker touches the gVisor netstack through `unsafe.Pointer`
 (`allowedips.Lookup` over the trie; `stackDevice.Write` → `DeliverNetworkPacket`).
-If the netstack is freed **without waiting** for the worker (skipping `stopping.Wait`) —
-**use-after-free → segfault** on Android (worse than a hang). And it is pointless:
-the drain is fast anyway once the socket is closed. So the fix makes teardown
-**faster by schedule**, but does NOT skip a single close step.
+If the netstack is freed without waiting for the worker (skipping `stopping.Wait`), Android
+gets a use-after-free → segfault, which is worse than a hang. Skipping gains nothing: once the
+socket is closed the drain is fast anyway. So the fix changes the teardown schedule and does
+not skip a single close step.
 
 That rationale is the 1.14 line. On 1.15 there is no gVisor: the WireGuard stack device writes into the
 `memoryTun` of the `tun.Go` stack (`stackDevice.Write` → `memoryTun.WritePackets`). The rule stands: the
@@ -168,8 +183,8 @@ Whether skipping it would be a use-after-free on 1.15 is not verified. The place
 of `tun.Go`: on linux and darwin it lives in mmap'd regions that are unmapped on release
 (`stack_go_memory_arena.go`, `stack_go_memory.go`).
 
-The only real "kill without looking" is `stopSelf()` in LxBox (the client):
-the OS kills the process and takes everything at once, so use-after-free is impossible. This is a
+Only `stopSelf()` in LxBox (the client) can close safely without the drain: the OS kills the
+whole process, so use-after-free is impossible. This is a
 client-side backstop on top of `box.Close`, not part of this spec.
 
 ## 4. The fix (implemented)
@@ -179,10 +194,10 @@ client-side backstop on top of `box.Close`, not part of this spec.
 | `route/reachability_common_lx.go` | 1 | `Router.QuiesceForShutdown()` — `stopIdleSuspend()` (a no-op without the idle-suspend tag) + `pauseManager.DevicePause()` (pause tickers) + a walk over `endpoint.Endpoints()` calling `adapter.ShutdownQuiescer.QuiesceForShutdown()`. In an always-compiled file → present in every build. |
 | `adapter/shutdown_quiesce_lx.go` | 1 | The interface `ShutdownQuiescer { QuiesceForShutdown() }` — the contract "return fast, start releasing the socket, do not wait". |
 | `protocol/wireguard/endpoint_quiesce_lx.go` | 1+2 | `QuiesceForShutdown()`: `closing=true`, `budget.Notify()`, a call to the transport. |
-| `transport/wireguard/endpoint_quiesce_lx.go` | 1 | `QuiesceForShutdown()`: `device.Down()` asynchronously under `stateAccess`, as upstream's pause handler (on the 1.14 line `pauseOpAccess` with a `pauseSeq` stamp, the SPEC 071 contract, plus a `quiesced` flag that `applyPauseEvent` checks before `Up`); the device is not closed. On 1.15 also `quiescedLx()`, which `updateNetworkPause` in `endpoint.go` checks before `Up` (a `// lx: SPEC 030` insert). |
-| `box.go` (`Close`) | 1 | A call `s.router.QuiesceForShutdown()` **at the very start** of `Close`, before the managers. |
-| `protocol/wireguard/endpoint.go` | 2 | A field `closing atomic.Bool`; set in `Close()` **before** `resumeMu.Lock()`; `resumeOnDial` checks it on the fast path and under the lock and returns `false` (do not wake). |
-| `adapter/endpoint/manager_close_lx.go` (since SPEC 117 — per-endpoint scope) | 4 | The sequential loop → `task.Group` with `Concurrency(8)`, `Run` (without FastFail — **all** closes are joined, nothing is abandoned). |
+| `transport/wireguard/endpoint_quiesce_lx.go` | 1 | `QuiesceForShutdown()`: `device.Down()` asynchronously under `stateAccess`, as upstream's pause handler (on the 1.14 line `pauseOpAccess` with a `pauseSeq` stamp, the [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) contract, plus a `quiesced` flag that `applyPauseEvent` checks before `Up`); the device is not closed. On 1.15 also `quiescedLx()`, which `updateNetworkPause` in `endpoint.go` checks before `Up` (a `// lx: SPEC 030` insert). |
+| `box.go` (`Close`) | 1 | A call `s.router.QuiesceForShutdown()` at the start of `Close`, before the managers. |
+| `protocol/wireguard/endpoint.go` | 2 | A field `closing atomic.Bool`; set in `Close()` before `resumeMu.Lock()`; `resumeOnDial` checks it on the fast path and under the lock and returns `false` (do not wake). |
+| `adapter/endpoint/manager_close_lx.go` (since SPEC 117 — per-endpoint scope) | 4 | The sequential loop → `task.Group` with `Concurrency(8)`, `Run` (without FastFail: all closes are joined). |
 | `common/lxclosewatch/watchdog.go` | 5 | The watchdog: a timer for the threshold, a callback "who has not returned yet", a `runtime.Stack(all)` dump in chunks of ≤ 3 KiB at line boundaries, a `completed after` record, a process-wide cooldown. |
 | `adapter/endpoint/manager_close_lx.go`, `manager.go` (lx block `fast-close`) | 5 | The watchdog around `task.Group.Run`; `endpointClosers` carry a tag next to the scope to name the unclosed endpoints. |
 | `box_close_watchdog_lx.go` + one line in `box.go` | 5 | The Box-level watchdog around `scope.Close()` — catches a hang before the endpoint pass. |
@@ -191,15 +206,15 @@ Step 3 is a consequence of step 1 (sockets closed ahead of time) and needs no se
 
 **The teardown invariants are untouched:** the full `device.Down()`+`device.Close()`
 drain, the `stopping.Wait()` joins, key zeroing (`peer.Stop → ZeroAndFlushAll`),
-fd release (`BindClose`, `EgressPool`, `rate.limiter`) — everything runs as
-before. Only the **schedule** changes, not the set of steps → the safety analysis
-holds by construction.
+fd release (`BindClose`, `EgressPool`, `rate.limiter`) — all of it runs in full.
+The schedule changes, the set of steps is the same, so the safety analysis holds by
+construction.
 
 ## 5. Verification
 
 - **Mechanism units** (`protocol/wireguard/endpoint_fast_close_lx_test.go`,
   `with_lx_idle_suspend`): `resumeOnDial` returns `false` when `closing`
-  (fast path and under the lock); `Close` sets `closing`. **Red/green proven:** without
+  (fast path and under the lock); `Close` sets `closing`. Red/green is proven: without
   the edits to endpoint.go they do not compile (no `closing` field) → with the fix PASS.
 - **Pre-pass units** (step 1): `transport/wireguard/endpoint_quiesce_lx_test.go`
   (a live device, the socket is released after `QuiesceForShutdown`, not after
@@ -207,11 +222,11 @@ holds by construction.
   `protocol/wireguard/endpoint_quiesce_lx_test.go` (the `closing` gate).
 - **e2e smoke** (`lx-test/startclose/wireguard_fast_close_lx_test.go`): 20 live
   WG endpoints (dead peers → busy receive workers), `box.Close()` in
-  **~1 ms**, no panic or deadlock in the parallel close. This is a smoke test (it does not
+    ~1 ms, no panic or deadlock in the parallel close. This is a smoke test (it does not
   reproduce the resumeMu race itself — that is in the units), it gates a hang/deadlock
   of the parallelism. In CI — an lx-ci step (see "State").
-- **Regression:** SPEC 020 idle-suspend units (protocol/wireguard + route) PASS;
-  SPEC 028 AWG-over-AWG + SPEC 029 detour-order stands PASS (Close/manager
+- **Regression:** [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) idle-suspend units (protocol/wireguard + route) PASS;
+  [SPEC 028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) AWG-over-AWG + [SPEC 029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.md) detour-order stands PASS (Close/manager
   were touched — the detour is not broken).
 - **Watchdog (step 5):** `adapter/endpoint/manager_close_watchdog_lx_test.go` and
   `common/lxclosewatch/watchdog_test.go` — see §8.3; `-race` is green, both packages
@@ -231,9 +246,9 @@ speeds up the Go Close itself so it does not burn CPU/battery in the background)
 
 - No teardown step is skipped (no netstack use-after-free, keys
   are zeroed, fds are closed).
-- The parallel close **joins all** goroutines before returning (Run without
+- The parallel close joins all goroutines before returning (Run without
   FastFail); concurrency is capped (memory under the gVisor teardown).
-- SPEC 020 suspend/resume is intact: `QuiesceForShutdown` reuses
+- [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) suspend/resume is intact: `QuiesceForShutdown` reuses
   `stopIdleSuspend` + `DevicePause` (already existing) and does not touch the transport's
   reaction to a pause (WG lives through device sleep — upstream `6364d9a5f`);
   the `closing` abort returns `false` = "do not wake" — the same contract as
@@ -252,37 +267,37 @@ speeds up the Go Close itself so it does not burn CPU/battery in the background)
 
 ### 8.1 Why
 
-For [issue #50](https://github.com/Leadaxe/sing-box-lx/issues/50) there is
-nothing to fix: one report without a dump. Re-reading the close paths (2026-10-23)
+For [issue #50](https://github.com/Leadaxe/sing-box-lx/issues/50) the cause is
+not found: there is one report without a dump. Re-reading the close paths (2026-10-23)
 showed that the core context is cancelled in `daemon.Instance.Close` before
 `box.Close`, so the pause manager's `WaitActive` and the bounded dials of
 `ClientBind` are not to blame, and all the candidate mutexes (`bindAccess`,
 `pauseOpAccess` — on 1.15 upstream's `stateAccess`, `resumeMu`) converge on the `stopping.Wait` of wireguard-go — that is, on
 a receive/send worker that does not leave `ReadFrom`/`Write` on an established
-detour connection. This is a hypothesis; the proof is a goroutine dump **at the moment of
-the hang**, and the client cannot take it: Android kills the service before
+detour connection. This is a hypothesis; the proof is a goroutine dump at the moment of
+the hang, and the client cannot take it: Android kills the service before
 anyone attaches pprof, and libbox's `GoroutineDump()`
 (`experimental/libbox/debug.go`) has to be called from the app, which at that
 moment is itself waiting for `Close`.
 
-The owner's decision: fix only on evidence. Step 5 gives the core the
-ability to gather the evidence itself — into the log that every client has.
+The owner's decision: fix only on evidence. With step 5 the core
+gathers the evidence itself — into the log that every client has.
 
 ### 8.2 What was done
 
 **`common/lxclosewatch` — the close watchdog.** `Start(logger, what, threshold,
 pending)` arms a timer for `threshold` (by default `DefaultThreshold =
 20 s`); `Stop()` disarms it when the close pass has returned. If the timer
-fires first, the watchdog writes to the core log at `Warn` level **once**:
+fires first, the watchdog writes to the core log at `Warn` level once:
 
 1. a header — `<what>: still running after 20s; not returned yet: [tags];
    goroutines=N; goroutine dump follows in M parts`;
 2. a full `runtime.Stack(buf, true)` dump (the buffer grows by doubling from 1 MiB to
-   64 MiB), cut into chunks of ≤ 3 KiB **at line boundaries** — logcat
+   64 MiB), cut into chunks of ≤ 3 KiB at line boundaries — logcat
    truncates a record at ~4 KiB, so no frame is lost; each chunk is
    a separate `goroutine dump [i/M]` record;
 3. the marker `goroutine dump end`;
-4. when the close has returned after all — `<what>: completed after X s (watchdog
+4. when the close has returned — `<what>: completed after X s (watchdog
    had fired)`, so the log shows that the hang resolved on its own and the
    process was not killed.
 
@@ -308,7 +323,7 @@ skipped (dumped X s ago)` — the state of the goroutines has not changed since.
 
 The threshold is a constant in an lx file, not an environment variable: the core has no
 `LX_*` knob through env (the only `LookupEnv` in lx code is a foreign Tailscale knob,
-SPEC 111), and the main consumer (LxBox) has no way for the user to set env. The choice of 20 s: above `C.StopTimeout` (5 s), on which the upstream
+[SPEC 111](../111-TAILSCALE_CONTROL_NOISE_443/SPEC.md)), and the main consumer (LxBox) has no way for the user to set env. The choice of 20 s: above `C.StopTimeout` (5 s), on which the upstream
 `taskmonitor` already writes `close <name> take too much time to finish!`, and below the
 window after which Android considers a service hung and kills the process.
 
@@ -324,7 +339,7 @@ exists, a live snapshot is richer — see 8.4.
   blocking `Close`; threshold 100 ms; the log shows the header
   `close endpoints: still running after 0.10s; not returned yet: [wg-stuck]`
   (the fast endpoint is absent from the list), the frame `(*blockingEndpoint).Close` in
-  the dump and `goroutine dump end`; `root.Close()` does **not return**
+  the dump and `goroutine dump end`; `root.Close()` does not return
   until the fake is released, and returns without an error after — with a
   `completed after` record. `…SilentOnFastClose`: a fast pass leaves
   nothing in the log.
@@ -347,7 +362,7 @@ exists, a live snapshot is richer — see 8.4.
 | `lxd` `/admin/pprof/goroutine?debug=2` ([SPEC 065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md)) | a full dump over HTTP | only in `lxd` with the admin plane enabled; not on Android |
 | `experimental/boxdd` | crash/OOM reports | a hang is not a crash |
 
-For LxBox: the pprof hook §207 on the device is the client side, the core does not
+In LxBox the pprof hook (§207 of the LxBox project) is the client side, the core does not
 have it; that is why the log is mandatory. In `lxd`, on a live hang the dump can also be taken
 by hand through `GET /admin/pprof/goroutine?debug=2` — it is more detailed than the log
 (grouping), but the watchdog writes its own regardless of it.

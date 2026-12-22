@@ -7,20 +7,29 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — a stale upstream constant, still alive in upstream; plus the optional field `tls.reality.client_version` for servers with other version bounds |
-| Status | I (implemented) — the default `26.3.27` is in releases since v1.14.0-lx.22-rc.1 and was confirmed by a field run on 2026-09-13 on the stand of [SPEC 083 §2](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) (Xray v26.7.11 with `minClientVer` unset — works, a control build with `1.8.1` — `hs.c.conn == conn: false`). The field `client_version` (2026-12-11, issue [#88](https://github.com/Leadaxe/sing-box-lx/issues/88)) is covered by units, a loopback REALITY server with version bounds and a loopback Xray 26.7.28 stand; not yet in a release. History — [HISTORY.md](HISTORY.md) |
+| Status | I (implemented) — the default `26.3.27` is in releases since v1.14.0-lx.22-rc.1 and was confirmed by a field run on 2026-09-13 on the stand of [SPEC 083 §2](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) (Xray v26.7.11 with `minClientVer` unset — works, a control build with `1.8.1` — `hs.c.conn == conn: false`). The field `client_version` (2026-12-11, issue [#88](https://github.com/Leadaxe/sing-box-lx/issues/88)) is covered by units, a loopback REALITY server with version bounds and a loopback Xray 26.7.28 stand; released in `v1.14.9-lx.54`. History — [HISTORY.md](HISTORY.md) |
 
 An Xray server since v26.7.11 by default requires a client of version ≥ 26.3.27.
 The upstream sing-box declares in the REALITY handshake a hard-coded version
-(`1.8.2` today) and therefore is **silently** dropped — without an error,
-by a switch to the decoy site. The fork declares exactly the required minimum
+(`1.8.2` today), and the server drops it silently: there is no error, the decoy
+site answers instead of the node. The fork declares the required minimum
 `26.3.27`. A server whose operator set other bounds (`minClientVer`,
 `maxClientVer`) is reached with the optional per-node field
 `tls.reality.client_version`.
 
 Build tag: none (inside `with_utls`; without the field the client declares
-`26.3.27`). Scope: **client-only**.
+`26.3.27`). Scope: client-only.
 
 ---
+
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. Evidence](#2-evidence)
+- [3. Requirements](#3-requirements)
+- [4. Acceptance criteria](#4-acceptance-criteria)
+- [5. Boundaries](#5-boundaries)
+- [6. Removal condition](#6-removal-condition)
 
 ## 1. Problem
 
@@ -36,7 +45,7 @@ hello.SessionId[2] = 2
 The constant was hard-coded in
 [common/tls/reality_client.go](../../../common/tls/reality_client.go) by the
 commit `fe053e26b` (December 2023) as `1.8.1`; on 2026-11-14 upstream raised it
-to `1.8.2` (`0a03261e7`). Both values are far below the Xray threshold.
+to `1.8.2` (`0a03261e7`). Both values are below the Xray threshold.
 
 ### 1.1 What changed on the Xray side
 
@@ -51,12 +60,11 @@ added a default for an unset `minClientVer`:
 
 The first release with this default is **v26.7.11** (v26.6.27 does not carry it
 yet). The threshold `26.3.27` is the latest Xray version that was not released
-as a prerelease, so the operators of updated servers get the cutoff **without
-any action of their own**.
+as a prerelease. The operators of updated servers get the cutoff without any
+action of their own.
 
 Before the commit, an unset `minClientVer` left `config.MinClientVer == nil`, and
-the very first clause of the comparison made the check vacuously true — that is,
-there was no check at all.
+the first condition of the comparison always held — there was no check.
 
 ### 1.2 The comparison mechanics
 
@@ -73,22 +81,19 @@ if (config.MinClientVer == nil || Value(hs.c.ClientVer[:]...) >= Value(config.Mi
 }
 ```
 
-Two consequences that matter to us:
-
-- the comparison is **`>=`**, not a strict `>`: a client that declares exactly
-  `26.3.27` passes. There is no reason to declare more than required;
-- upstream's `1.8.2` = 67586 against the threshold 1704731 — a miss with a huge
-  margin.
+The comparison is not strict (`>=`): a client that declares `26.3.27` passes, and
+there is no reason to declare more. Upstream's `1.8.2` = 67586 against the
+threshold 1704731 does not pass.
 
 ### 1.3 Why the symptom does not look like a refusal
 
 The version is one of four AND conditions, and their only effect is the
 assignment `hs.c.conn = conn`. When any condition fails, the server does not
-close the connection but transparently proxies it to `config.Dest` — the real
-decoy site with its real certificate. This is done on purpose, so that a prober
+close the connection but transparently proxies it to `config.Dest` — the decoy
+site with its own certificate. REALITY is designed this way so that a prober
 cannot tell a REALITY server by the shape of a refusal.
 
-Hence the shape of the complaint: the handshake "succeeds", there is no error,
+So the complaint looks like this: the handshake "succeeds", there is no error,
 but the traffic goes to somebody else's site. On the client this is visible only
 as `uConn.Verified == false` (in upstream's terms — "received real certificate
 (potential MITM or redirection)"), and is indistinguishable from a wrong
@@ -96,7 +101,7 @@ shortId, a drifted clock or a foreign public key.
 
 ### 1.4 Blast radius
 
-All REALITY clients of the fork without exception: `SessionId[0..2]` is written
+All REALITY clients of the fork: `SessionId[0..2]` is written
 in one place (`common/tls/reality_client.go`), shared by all protocols over
 REALITY (VLESS, trojan, vmess, XHTTP-over-REALITY). The external condition is an
 Xray server ≥ v26.7.11 with `minClientVer` unset. All clients of the ecosystem
@@ -141,7 +146,7 @@ same as a wrong key (§1.3), so the client cannot tell which one to try.
   `v26.6.27`.
 - Upstream's declared version — by a direct read of the file: `1.8.1` since
   `fe053e26b` (2023), `1.8.2` since `0a03261e7` (2026-11-14).
-- The field run — 2026-09-13, the SPEC 083 §2 stand (Xray v26.7.11 and v26.7.28
+- The field run — 2026-09-13, the [SPEC 083 §2](../083-REALITY_KEY_SHARE/SPEC.md) stand (Xray v26.7.11 and v26.7.28
   on loopback): with `26.3.27` — HTTP 204 on all fingerprints; a control build
   with `1.8.1` — in the server log `hs.c.ClientVer: [1 8 1]`,
   `hs.c.conn == conn: false`, on the client `reality verification failed`.
@@ -181,7 +186,7 @@ same as a wrong key (§1.3), so the client cannot tell which one to try.
   the in-tree REALITY server. Red without the inserts, green with them.
 - Field: a VLESS+REALITY node on an Xray server ≥ v26.7.11 with `minClientVer`
   unset works (before the fix — a switch to the dest site). ✅ 2026-09-13, the
-  SPEC 083 §2 stand.
+  [SPEC 083 §2](../083-REALITY_KEY_SHARE/SPEC.md) stand.
 
 ## 5. Boundaries
 
@@ -205,9 +210,9 @@ Upstream sing-box itself raises the constant in `common/tls/reality_client.go`
 to the Xray threshold or above — then the default part of the patch is removed.
 The field stays while upstream has no equivalent option.
 
-**Check on every upstream merge**: the file is upstream's and is actively touched
-(`kTLS`, `ECH`, `TLS spoof` — all by 世界), so a conflict is likely, and a silent
-rollback of the edit by a counter change is even more so. An additional risk: the
+Check on every upstream merge: the file is upstream's and changes often
+(`kTLS`, `ECH`, `TLS spoof` — all by 世界), so both a conflict and a silent
+rollback of the edit by a counter change are likely. A second risk: the
 threshold on the Xray side may rise again, and then a new bump of the three bytes
 will be needed — it is not tracked automatically, the signal will be complaints
 of the form "the REALITY node does not work, there is no error".

@@ -27,7 +27,7 @@
 
 ## Decisions taken while implementing
 
-- Reason and client travel in the request context (`withHookOrigin`), so the `Apply`/`Rollback`/`Stop` signatures stay as the 056/057 tests use them; a context without an origin means `apply` with no client.
+- Reason and client travel in the request context (`withHookOrigin`), so the `Apply`/`Rollback`/`Stop` signatures stay as the [056](../056-LXD_APPLY_ROLLBACK/SPEC.md)/[057](../057-LXD_MTLS_SERVICE/SPEC.md) tests use them; a context without an origin means `apply` with no client.
 - `POST /admin/rollback` and `POST /admin/start` share `Rollback`: with a live core it is a reload (`post_reload`, reason `rollback`, `LXD_ERROR` empty — a manual rollback), without one it is a start (`pre_start`/`post_start`, reason `start`).
 - `post_stop(fatal)` after a failed apply carries the facts of the instance that was live before the swap (what no longer exists), not of the config that failed — that one never existed; the boot case keeps the spec wording (facts from the config, interface only explicit).
 - Facts of a live instance are collected before the swap/close (`liveFacts`): config facts from the active content plus actual names via `TunInterfaceNames`.

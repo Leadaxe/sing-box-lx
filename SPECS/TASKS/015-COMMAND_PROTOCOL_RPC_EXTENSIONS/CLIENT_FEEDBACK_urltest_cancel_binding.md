@@ -2,7 +2,7 @@
 
 > 🌐 Русская версия: **[CLIENT_FEEDBACK_urltest_cancel_binding.ru.md](CLIENT_FEEDBACK_urltest_cancel_binding.ru.md)**.
 
-> **STATUS: RESOLVED ✅** (the core's answer is at the end of the file). Layer 2 is unblocked on the current
+> 🧭 **Resolved** (the core's answer is at the end of the file). Layer 2 is unblocked on the current
 > binding `v1.14.0-lx.1` through **a separate ping `CommandClient` + `Disconnect()`** —
 > no changes to the native surface are required. The file is kept as a request↔answer exchange;
 > the action item stays with LxBox: create a pingClient instance and run an on-device verify.

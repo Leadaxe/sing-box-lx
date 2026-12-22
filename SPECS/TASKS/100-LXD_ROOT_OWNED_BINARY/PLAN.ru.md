@@ -21,7 +21,7 @@
 
 Апстримных файлов — ноль (`cmd_run.go` не тронут: `Run` оборачивается из `init()` нашего файла).
 
-## Ключевые решения
+## Решения по реализации
 
 - **Предикат отделён от stat.** `rootOwnedViolation(path, uid, mode)` не трогает диск;
   обходы берут stat из переменной пакета `ownerLstat` — тесты подставляют таблицу или
@@ -33,7 +33,7 @@
   `plist_path` сайдкара. Отсюда «copy → install без повторного копирования» и no-op
   повторного copy.
 - **`serviceEnv`** отделяет state machine от машины: источник, флаги root/chown,
-  области, `launchctl` — поля. Табличный тест гоняет настоящие install/copy/uninstall/
+  области, `launchctl` — поля. Табличный тест гоняет сами install/copy/uninstall/
   status во временном каталоге без root и launchd.
 - **Сайдкар несёт `plist_path` и `label`**: uninstall снимает только свою копию; status
   отличает installed, copy only и полуразобранные состояния.

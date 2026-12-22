@@ -1,4 +1,4 @@
-# SPEC 033 — DNS group: the `group` type, the TTL model, modes
+# SPEC: 033 — DNS_GROUP_SERVER
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
@@ -6,14 +6,15 @@
 
 | Field | Value |
 |------|----------|
-| Type | F (feature) |
+| Type | F (feature) — DNS group: the `group` type, the TTL model, modes |
 | Status | C (complete) |
 | Branch | `lx-1.14` |
-| Related | [[SPECS/TASKS/035-DNS_GROUP_OBSERVABILITY]] |
+| Related | [SPEC 035](../035-DNS_GROUP_OBSERVABILITY/SPEC.md) |
 
-The task is the whole group selection mechanism (v1 split it into 033 failover +
-034 race; in v2 the modes are facets of one mechanism, task 034 is merged here
-per §3.2; the chronology and reasons are in [HISTORY.md](HISTORY.md)).
+A DNS server of type `group` chooses which of its participants answers a request: the modes
+`stable`, `fastest` and `parallel` run on one mechanism with two TTL records. The spec
+describes the whole selection mechanism; the former task 034 (race) is merged here, the
+chronology and reasons are in [HISTORY.md](HISTORY.md).
 
 ## 1. Contract
 
@@ -60,9 +61,9 @@ type memberRecord struct {           // per participant, under the shared mutex
   while `electionRunning` → a random clean one.
 - `parallel`: there is no target — straight to the fan over the clean ones.
 - No clean ones: the least dirty (min live errors; a tie — the oldest
-  last error; a full tie — random), one attempt, **no fan**;
+  last error; a full tie — random), one attempt, no fan;
   the result is marked in the trace as "survival mode".
-- The survival invariant: the least dirty one iterates over **all** `members`, not a
+- The survival invariant: the least dirty one iterates over all `members`, not a
   subset of the "clean" ones — dirtiness ranks but does not exclude from the pool,
   so there is always a candidate when `members` is non-empty (a random choice does not
   get a zero argument even when all the detours are not up yet).
@@ -70,14 +71,14 @@ type memberRecord struct {           // per participant, under the shared mutex
 ### Budget and fan
 
 - The request budget = `ctx.Deadline()` (the client always sets it; fallback
-  `C.DNSTimeout`). A single target gets a sub-deadline = **half of the
-  remainder**; the fan is guaranteed the remainder.
-- The fan: over the clean ones minus the failed target, **under the request ctx** (without
+  `C.DNSTimeout`). A single target gets a sub-deadline = half of the
+  remainder; the fan is guaranteed the remainder.
+- The fan: over the clean ones minus the failed target, under the request ctx (without
   detaching — a "latecomer" = after the first success, before the deadline). The first
   success → the answer + a win (except `parallel`); late answers are
   discarded but erase their server's errors.
-- Guard: a failure of a fan member while `ctx.Err() != nil` is **not
-  recorded** as an error (only the target is penalised). A failure of the target itself is always recorded —
+- Guard: a failure of a fan member while `ctx.Err() != nil` is not
+  recorded as an error (only the target is penalised). A failure of the target itself is always recorded —
   its sub-deadline was respected.
 - `fastest` elections — the same fan (over all the clean ones), under the CAS flag
   `electionRunning`.
@@ -85,7 +86,7 @@ type memberRecord struct {           // per participant, under the shared mutex
 ### Config
 
 `option.GroupDNSServerOptions{Servers, Mode, ErrorTTL, WinTTL}` —
-the fields `interval`/`down_time` are **removed** (an old config fails on an
+the fields `interval`/`down_time` are removed (an old config fails on an
 unknown field: there are no consumers, compatibility is not maintained);
 `mode: failover|race` → the error "unknown mode". The v1 validations (non-empty
 `servers`, duplicates, self-inclusion) stay.
@@ -127,7 +128,7 @@ set of struct fields changes inside the existing block).
   - NXDOMAIN/empty is a valid answer and a win in the fan;
   - a nested group — one participant/one outcome for the outer one.
 - A live `box.New`: a v2 config is accepted; `mode: failover` and
-  `down_time` are rejected; the race trace (see 035) on a slow participant.
+  `down_time` are rejected; the race trace (see [SPEC 035](../035-DNS_GROUP_OBSERVABILITY/SPEC.md)) on a slow participant.
 - DoD: build ± tags, vet, gofmt, `sing-box check` with all three
   modes.
 

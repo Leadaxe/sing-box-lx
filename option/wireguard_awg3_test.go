@@ -15,12 +15,12 @@ func TestAWG3OptionsUnmarshal(t *testing.T) {
 	t.Parallel()
 	var options option.WireGuardEndpointOptions
 	err := json.Unmarshal([]byte(`{
-		"private_key": "S+OfsezHHNoj0an9U5uZhUE2X30RbM5KeI8quL2BrXI=",
+		"private_key": "ORALhvI+jiwJkWIqquh9VBPujrsOz75InRulSljNReU=",
 		"address": ["10.8.1.7/32"],
 		"jc": 4, "jmin": 10, "jmax": 50,
 		"s1": 55, "s2": 42, "s3": 40, "s4": 12,
 		"h1": 1, "h2": 2, "h3": 3, "h4": 4,
-		"header_protection_key": "pBNbQ3vIFMTZCbCkQtLObNUtsM9hAi+ZhlrgZbH0Xgc=",
+		"header_protection_key": "x3za0H7DznSii2eF/MOPWzlQp5sQeV7vjuJgRBvIpds=",
 		"content_padding_addition": "10-100",
 		"rekey_after_time": "100-120",
 		"rekey_timeout": "3-7",
@@ -30,14 +30,14 @@ func TestAWG3OptionsUnmarshal(t *testing.T) {
 		"random_trailers": true,
 		"disable_cookies": true,
 		"peers": [{
-			"address": "77.239.123.44", "port": 30565,
-			"public_key": "Zc3Wyk7OEsDsw5ouoROUSazkW1aIyXv6KI3tSkSm5FU=",
+			"address": "203.0.113.30", "port": 30565,
+			"public_key": "kHwbjOjXfvHCK65vlzepbagb/r1GkgxRr9BPiPjpDbA=",
 			"allowed_ips": ["0.0.0.0/0"],
 			"persistent_keepalive_interval": "25-35"
 		}]
 	}`), &options)
 	require.NoError(t, err)
-	require.Equal(t, "pBNbQ3vIFMTZCbCkQtLObNUtsM9hAi+ZhlrgZbH0Xgc=", options.HeaderProtectionKey)
+	require.Equal(t, "x3za0H7DznSii2eF/MOPWzlQp5sQeV7vjuJgRBvIpds=", options.HeaderProtectionKey)
 	require.Equal(t, option.AWGRange("10-100"), options.ContentPaddingAddition)
 	require.Equal(t, option.AWGRange("100-120"), options.RekeyAfterTime)
 	require.Equal(t, option.AWGRange("3-7"), options.RekeyTimeout)

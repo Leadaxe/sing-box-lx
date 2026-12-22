@@ -17,7 +17,7 @@ release 2 is scoped from its field experience.
 - [x] `make -f Makefile.lx lx-proto`; revert protogen noise and gofumpt in `submodules/wireguard-go`
 - [x] `common/lxtrace`: holder, `Begin`/`End`/`Mark`/`Attr`/`LostRace`/`Routed`, nesting via ctx, stream emit, resolve-cycle check, stage cap 512, root cause per SPEC §5.2; stub without the tag
 - [x] Handler + stub: validation, semaphore of 4, timeout, source metadata (`PackageManager` only when present), cancellation
-- [x] Through a node: the 058 path + trace
+- [x] Through a node: the [058](../058-GET_URL_VIA_OUTBOUND/SPEC.md) path + trace
 - [x] Through the router: `net.Pipe` → `RouteConnectionEx`, error from `onClose`
 - [x] Insertion in `route/route.go`: `lxtrace.Routed` before the trackers (`route` stage + `DEPTH_ROUTE` stop, TCP and UDP)
 
@@ -45,7 +45,7 @@ release 2 is scoped from its field experience.
 ### Stage 4 — libbox and CLI
 
 - [x] Request with setters, handler, session, getters, iterators
-- [x] 038 guard with no exceptions
+- [x] [038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md) guard with no exceptions
 - [x] `api connection-test`
 
 ### Stage 5 — verification
@@ -104,7 +104,7 @@ release 2 is scoped from its field experience.
 
 ### Stage 13 — response headers (2026-11-29)
 
-- [x] `ConnectionTestResult.responseHeaders` / `headersTruncated` under the rules of SPEC 058 §2.4; not in stage attrs, the trace or the log
+- [x] `ConnectionTestResult.responseHeaders` / `headersTruncated` under the rules of [SPEC 058](../058-GET_URL_VIA_OUTBOUND/SPEC.md) §2.4; not in stage attrs, the trace or the log
 - [x] libbox `Headers()` / `HeadersTruncated()`; CLI prints the headers under the `http:` line
 - [x] Unit test: a 302 is the answer with `Location` among the headers, nothing leaks into stages; live through WARP: `cdn-cgi/trace` 200 with `Server` and `Cf-Ray`, `http://google.com/` 301 with `Location`
 
@@ -131,6 +131,6 @@ release 2 is scoped from its field experience.
 - [x] `http3` with an empty tag — an explicit error
 - [x] Tests: criteria 17–20 and 22 (`-race`); HTTP/3 with a tag was not run (the path is upstream)
 - [x] Measurement on the NanoPi (criterion 21): speed within 3.4 %, RPM lower by 21–38 % (the way it is measured), figures in the report and the changelog
-- [ ] Release; the version goes to the AI PM
+- [x] Release: `v1.14.7-lx.44`
 - [ ] Open: the speed ceiling of the pipe on a channel faster than 100 Mbps; a comparable RPM through the router
 - [ ] Open: HTTP/3 through the router (a pipe with backpressure instead of dropping)

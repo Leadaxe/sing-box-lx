@@ -13,9 +13,19 @@
 | Source | The goroutine dump of a router with lxd, core `v1.14.6-lx.43`, 2026-12-10 (the same dump as [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md)): the process had run for 4 days and held 1097 UDP sessions from the tailnet, from 7 hours to 3 days old |
 | Related | [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md) (the close hang found in the same dump) |
 
+## Contents
+
+- [1. What the user sees and what they should see](#1-what-the-user-sees-and-what-they-should-see)
+- [2. Cause](#2-cause)
+- [3. What is done](#3-what-is-done)
+- [4. Verification](#4-verification)
+- [5. What remains open](#5-what-remains-open)
+- [6. Files](#6-files)
+- [7. Closed upstream](#7-closed-upstream)
+
 ## 1. What the user sees and what they should see
 
-**Now.** A router that serves a tailnet — as an exit node, a subnet router or
+**Before the fix.** A router that serves a tailnet — as an exit node, a subnet router or
 a service on its own Tailscale address — accumulates UDP sessions. Every UDP
 flow from a tailnet device keeps two goroutines and two sockets (one in the
 Tailscale netstack, one outbound) until the core stops. On the router in the

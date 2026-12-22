@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: the Clash API delay test ignores the `certificate` section |
-| Status | I (implemented) — package tests and a loopback stand on both lines; not checked on a device |
+| Status | I (implemented) — package tests and a loopback stand on both lines; not checked on a device. Released in `v1.14.10-lx.59` |
 | Source | [issue #96](https://github.com/Leadaxe/sing-box-lx/issues/96) (Grey0808, with a fix branch and tests), 2026-12-21. Taken by the owner's decision of 2026-12-21; a task of its own by the owner's word of 2026-12-21 |
 
 ## Problem

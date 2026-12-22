@@ -1,4 +1,4 @@
-# SPEC 159 — replacing a rule set that the config references
+# SPEC: 159 — LXD_RESOURCE_REPLACE
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
@@ -7,17 +7,26 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — guard B2 of [SPEC 063](../063-LXD_RESOURCE_STORE/SPEC.md) did not allow updating a rule set on a machine while its config references it |
-| Status | I (implemented) — code, units and a live run on macOS 2026-11-23; not checked on Linux/OpenWrt |
+| Status | I (implemented) — shipped in `v1.14.4-lx.36`; code, units and a live run on macOS 2026-11-23; not checked on OpenWrt |
 | Source | The owner's router, daemon 1.14.4-lx.35, 2026-11-23: on Deploy the launcher (its SPEC 185) uploads updated `.srs`, the daemon answers 409. Owner's decisions 2026-11-23: fix it in the daemon; check + replace; keep the previous copy until the new one has started at least once; leave 409 for busy non-rule-sets |
 | Build tag | `with_lxd` |
 
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. Solution](#2-solution)
+- [3. Client (launcher)](#3-client-launcher)
+- [4. Verification](#4-verification)
+- [5. Out of scope](#5-out-of-scope)
+
 ## 1. Problem
 
-`PUT /admin/resources/{name}` was rejected with 409 if `/resources/<name>` appears in the active
-config or in last-good. Stopping the core does not help: last-good on disk keeps referencing
-the file. An updated rule set never reached the machine.
+An updated rule set did not reach the machine while its config references it:
+`PUT /admin/resources/{name}` answered 409 if `/resources/<name>` appears in the active
+config or in last-good. Stopping the core did not help: last-good on disk keeps referencing
+the file.
 
-The guard protected one thing: a config the daemon can roll back to must come up. A new rule set
+The guard protected the rollback: a config the daemon can roll back to must come up. A new rule set
 under the same name does not interfere with that as long as the core can load it.
 
 ## 2. Solution
@@ -31,7 +40,7 @@ under the same name does not interfere with that as long as the core can load it
 | `.srs` / `.json` | the running core re-read the new rule set | **200**, `"replace": "confirmed"` |
 | `.srs` / `.json` | the running core did not accept the rule set within 10 s | **422**, the file is returned to the previous one |
 | `.srs` / `.json` | there is nobody to confirm | **200**, `"replace": "pending"` |
-| another extension | — | **409**, as in SPEC 063 |
+| another extension | — | **409**, as in [SPEC 063](../063-LXD_RESOURCE_STORE/SPEC.md) |
 
 `DELETE` of a busy name — 409, as before. A free name is written without a check and without a copy,
 as before: a config that starts to reference it will be checked by `apply`.
@@ -44,9 +53,9 @@ as before: a config that starts to reference it will be checked by `apply`.
 extension, like the core without an explicit `format`. A rule set with a rule that does not build (a bad
 regular expression) does not reach the disk.
 
-The check does not know one thing: whether a specific config will accept the rule set. The DNS router rejects some
-rule sets for some rules, both at start and on a live re-read. Only
-the core decides this — hence the previous copy.
+The check does not show whether a specific config will accept the rule set: the DNS router can reject a rule set
+for its rule both at start and on a live re-read. Only the core decides this, so the daemon keeps
+the previous copy.
 
 ### 2.3. The previous copy
 
@@ -66,6 +75,7 @@ a route rule, a DNS rule, `route_address_set` or
 re-read by the core, and its content is thrown away after start. The daemon asks the rule set itself about this
 (`ReloadsOnChangeLx` in `route/rule/rule_set_local_lx.go`) and waits only for those the core
 watches.
+
 All rule sets responded — the copy is deleted, `confirmed`. Not responded in 10 s — the previous bytes
 are put back in place, 422; the reason for the core's refusal is in its log (`reload rule-set <tag>: …`).
 
@@ -101,8 +111,8 @@ The copies survive a daemon restart: loading follows the same scheme.
 
 `resourceReferenced` looked in the config text for `/resources/<name>`. A config with native
 Windows paths contains `\\resources\\<name>` (a backslash escaped in JSON), and the name
-was considered free: the SPEC 063 guard did not fire on Windows, and the replace went past the check and
-the previous copy. Now the separators are normalized to `/` before the comparison (`referencesResource`).
+was considered free: the [SPEC 063](../063-LXD_RESOURCE_STORE/SPEC.md) guard did not fire on Windows, and the replace went past the check and
+the previous copy. The separators are normalized to `/` before the comparison (`referencesResource`).
 Found by the `test-windows` job in lx-ci.
 
 ## 3. Client (launcher)
@@ -150,6 +160,6 @@ A request can take up to 10 s.
 
 ## 5. Out of scope
 
-- Versioning of resources (B3 of SPEC 063): there is one copy and it lives only until confirmation.
+- Versioning of resources (B3 of [SPEC 063](../063-LXD_RESOURCE_STORE/SPEC.md)): there is one copy and it lives only until confirmation.
 - Replacing busy files of other types.
 - A truncated tail of `.srs` that the decoder does not read to the end: the core reads such a file.

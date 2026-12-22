@@ -10,12 +10,12 @@
 
 ## Что в ядре (probe v2.1)
 
-> **Эволюция канала:** v1 писал в `os.Stderr` → на CPH2411/ColorOS он уходит в
-> `/dev/null` (нем). v2 перешёл на `device.Logger` → core-log, но через `Verbosef`
-> (DEBUG-уровень) — а **DEBUG отсекается внутри libbox-тракта на Android** (проверено
-> эмпирически: при `log.level=debug` в core-log ноль debug-записей, INFO/Error идут).
-> **v2.1 пишет через `Errorf` (Error-уровень), который на Android до core-log
-> доходит.** Полный разбор — в `PROBE-V2-TASK.md`.
+**Эволюция канала:** v1 писал в `os.Stderr` → на CPH2411/ColorOS он уходит в
+`/dev/null` (нем). v2 перешёл на `device.Logger` → core-log, но через `Verbosef`
+(DEBUG-уровень) — а **DEBUG отсекается внутри libbox-тракта на Android** (проверено
+эмпирически: при `log.level=debug` в core-log ноль debug-записей, INFO/Error идут).
+**v2.1 пишет через `Errorf` (Error-уровень), который на Android до core-log
+доходит.** Полный разбор — в [PROBE-V2-TASK.ru.md](PROBE-V2-TASK.ru.md).
 
 - `submodules/wireguard-go/conn/bind_std.go`: `StdNetBind.Open` больше **не** печатает
   в stderr; вместо этого геттер `OffloadState()` — отдаёт `ipv4/ipv6 Tx/RxOffload` +
@@ -85,9 +85,9 @@ gh run download <run-id> -D dist/lx-gro-probe-010
 
 5. Скопировать строку `lx-gro-probe: …` и вернуть её нам.
 
-> Замечание: строка пишется один раз при поднятии device (старт туннеля), после
-> `IpcSet`. Если в core-log пусто — либо путь пошёл в `ClientBind` (проверьте, что
-> endpoint **без** `detour`), либо не включён `core_logs_enabled`.
+Замечание: строка пишется один раз при поднятии device (старт туннеля), после
+`IpcSet`. Если в core-log пусто — либо путь пошёл в `ClientBind` (проверьте, что
+endpoint **без** `detour`), либо не включён `core_logs_enabled`.
 
 ---
 

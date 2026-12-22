@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — the client outbound `chain`: a multi-hop path of nodes and groups, switching positions off on the fly, the common `lx.detour` block and knobs of the final config |
-| Status | D — the `detour` rewrite model in `lx` since 2026-11-26, in releases since `v1.14.4-lx.37`; the fix of `GetOutboundConfig` on a config with comments — since `v1.14.4-lx.40`. Unit tests, the `lx-test/chain` stands (shadowsocks hops, a live WireGuard on a position) are green; there is no field check of the model on a device in the records |
+| Status | D (done) — the `detour` rewrite model in `lx` since 2026-11-26, in releases since `v1.14.4-lx.37`; the fix of `GetOutboundConfig` on a config with comments — since `v1.14.4-lx.40`. Unit tests, the `lx-test/chain` stands (shadowsocks hops, a live WireGuard on a position) are green; there is no field check of the model on a device in the records |
 | Build tag | `with_lx_chain` (the `chain` type, hops, the rewrite) · `with_lx_command` (RPC). The `lx.detour` block and MTU alignment — without a tag |
 | Related | [FEATURE 015](../../FEATURES/015-CHAIN/FEATURE.md) · [ALGORITHM.md](ALGORITHM.md) (the rules, the source of truth) · [120 MTU_ALIGN](../120-MTU_ALIGN/SPEC.md) (MTU alignment) · [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (`lx.sniff_guard`) · [037](../037-RUNNING_CONFIG_RPC/SPEC.md) (`GetRunningConfig`) · [017](../017-CONNECTION_DETOUR_CHAIN/SPEC.md) (`detourList`) · [139](../139-CONNECTION_TEST/SPEC.md) (connection test) · [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) (datagrams through a stream `detour`) · [029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.md) (endpoint start order) · [FEATURE 006](../../FEATURES/006-OBSERVABILITY/FEATURE.md) |
 | Assembled from | [073](HISTORY.md#task-073) (2026-08) · [075](HISTORY.md#task-075) (2026-08) · [165](HISTORY.md#task-165) (2026-11) |
@@ -16,9 +16,21 @@ The task gathers everything that was done on the chain: the first model on runti
 
 The rules, invariants and scenarios are in [ALGORITHM.md](ALGORITHM.md); it applies as is, this file is the contract on top of it. The link model and the reason it was dropped are in the entry [073](HISTORY.md#task-073-history).
 
+## Contents
+
+- [1. What the core does](#1-what-the-core-does)
+- [2. Config](#2-config)
+- [3. Load errors](#3-load-errors)
+- [4. RPC and status](#4-rpc-and-status)
+- [5. What the client sees](#5-what-the-client-sees)
+- [6. Guarantees](#6-guarantees)
+- [7. Limits](#7-limits)
+- [8. What verified it](#8-what-verified-it)
+- [9. Open](#9-open)
+
 ## 1. What the core does
 
-A chain is an outbound of type `chain` with a list of positions in packet order: `[0]` is the entry, it touches the real network, the last one is the node whose address the target sees. A position is a node, an endpoint or a group of any nesting.
+A chain is an outbound of type `chain` with a list of positions in packet order: `[0]` is the entry, it is the first to reach the network, the last one is the node whose address the target sees. A position is a node, an endpoint or a group of any nesting.
 
 **At load** (the lx preprocessing in `applyLXOptions`, `box_lx.go`, before the nodes are created) chains rewrite the config ([165 §2](HISTORY.md#task-165)):
 
@@ -72,13 +84,13 @@ What the core does with any node under `detour` — its own or from a chain: MTU
 | `false` | `off` | off — upstream behaviour |
 | an object | what is written; without the key — `clamp` | what is written; without the key — the core catalogue |
 
-The parsing is rules Р1–Р9. `strip` and `strip.filters` accept `true`, `false` or an object; the `filters` object overwrites the catalogue entirely: a filter not named is off, `"filters": {}` removes nothing. `except_outbounds` is a list of outbound or endpoint tags; a single string is also accepted as a list of one tag. `mtu_align` is `off`, `fill`, `clamp`; what each mode does and how the capacity is counted is in [120 MTU_ALIGN](../120-MTU_ALIGN/SPEC.md), not repeated here. From the chain there is one thing: the hop's capacity is `min(position, hop below)` (М2).
+The parsing is rules Р1–Р9. `strip` and `strip.filters` accept `true`, `false` or an object; the `filters` object overwrites the catalogue entirely: a filter not named is off, `"filters": {}` removes nothing. `except_outbounds` is a list of outbound or endpoint tags; a single string is also accepted as a list of one tag. `mtu_align` is `off`, `fill`, `clamp`; what each mode does and how the capacity is counted is in [120 MTU_ALIGN](../120-MTU_ALIGN/SPEC.md), not repeated here. The chain adds one rule: the hop's capacity is `min(position, hop below)` (М2).
 
 In the final config the block is written expanded: all subkeys and all filters explicitly (Р9).
 
 ### 2.3 The `strip` filters
 
-A filter does not let a node apply a mechanism when there is no real core socket under the connection. The decision is at every handshake (С2), a node without `detour` and a node from `except_outbounds` are not affected (С1). The node's options do not change, filters do not get into `changes`; what was removed is written to the log as an Info line `<node>: strip <filter>: no kernel socket under detour`, once per node and filter for the life of the box (С4).
+A filter does not let a node apply a mechanism when there is no core socket under the connection. The decision is at every handshake (С2), a node without `detour` and a node from `except_outbounds` are not affected (С1). The node's options do not change, filters do not get into `changes`; what was removed is written to the log as an Info line `<node>: strip <filter>: no kernel socket under detour`, once per node and filter for the life of the box (С4).
 
 | Filter | What is not applied without a core socket | The price in the tunnel |
 |--------|-------------------------------------------|-------------------------|
@@ -165,7 +177,7 @@ The list for config generators and UI ([165 §5](HISTORY.md#task-165)); it is al
 
 ## 7. Limits
 
-- **A `direct` probe in a group on a position ≥ 1** goes by the direct path, while the traffic with `direct` selected goes through the hop below: a group may choose `direct` by a latency that the real path does not have. The probe can be brought to the traffic path only by an insertion into the upstream probe code; we do not do it (Л1).
+- **A `direct` probe in a group on a position ≥ 1** goes by the direct path, while the traffic with `direct` selected goes through the hop below: a group may choose `direct` by a latency that the traffic path does not have. The probe can be brought to the traffic path only by an insertion into the upstream probe code; we do not do it (Л1).
 - **A loop through DNS:** if the `detour` of a DNS server leads to an intercepted node, and the node of a lower position resolves its server through this DNS, a loop appears at run time; the start-order check does not see it (Л2).
 - **A group on a position ≥ 1 is entirely in the chain:** a route straight to it also goes by the chain's path. At load there is one Warn line with a list of such groups (Л3, Т5).
 - The core does not look for rings itself; user-readable explanations and assembling chains without rings and conflicts are the clients' task (К1).

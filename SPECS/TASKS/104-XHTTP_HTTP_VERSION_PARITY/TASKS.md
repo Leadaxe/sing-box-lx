@@ -14,7 +14,7 @@ Order — per [PLAN.md](PLAN.md): spec → docs → implementation → tests and
 
 - [x] 2.1 FEATURE 002: "HTTP version", modes, build, rules and guarantees, boundaries, `h_keep_alive_period`
 - [x] 2.2 `docs-lx/protocols-transports.md` and `.ru.md`: the HTTP version subsection, troubleshooting, the `alpn: ["h3"]` example, `h_keep_alive_period`
-- [x] 2.3 Task 002: `URL_PARSING.md` §6, `PARAM_MAP.md` (`alpn`), `IMPLEMENTATION_REPORT.md` item 2
+- [x] 2.3 [Task 002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.md): `URL_PARSING.md` §6, `PARAM_MAP.md` (`alpn`), `IMPLEMENTATION_REPORT.md` item 2
 
 ## 3. Implementation
 

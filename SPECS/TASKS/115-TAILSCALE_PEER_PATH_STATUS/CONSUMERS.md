@@ -25,7 +25,7 @@ The device list for the Network tab still comes from the `SubscribeTailscaleStat
 
 `DIRECT` on an idle peer is normal: the path is chosen, there is no traffic. Draw the activity dot by `active`, as before. Show `lastHandshake` as an age (`now − lastHandshake`); the age of the snapshot does not affect it; `0` means "no handshake yet".
 
-**Is the exit node working?** `exitNode.online` — what the control plane sees; `exitNode.path != NONE` and a fresh `lastHandshake` — there is a tunnel to it; `health` — what is in the way (no DERP, exit node offline, and so on).
+**Exit node state.** `exitNode.online` — what the control plane sees; `exitNode.path != NONE` and a fresh `lastHandshake` — there is a tunnel to it; `health` — what is in the way (no DERP, exit node offline).
 
 ## 3. Errors
 
@@ -33,6 +33,6 @@ The device list for the Network tab still comes from the `SubscribeTailscaleStat
 
 ## 4. What is not there
 
-- A tick in the stream; a path change is not an event.
+- A tick in the stream; a path change produces no event.
 - Binding a connection to a peer — the next spec (`Connection.tailscalePeerID`).
 - Verdicts "fast/slow", a history of switches, per-path counters.

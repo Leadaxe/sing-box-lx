@@ -1,11 +1,7 @@
----
-icon: material/alert-decagram
----
-
 # lx changelog
 
 Changes in the `sing-box-lx` fork (the `lx` features layered on top of upstream
-sing-box). Upstream's own changelog is in [changelog.md](../docs/changelog.md); this file
+sing-box). Upstream's own changes are in [its releases](https://github.com/SagerNet/sing-box/releases); this file
 tracks only the fork. Versions are tagged `vX.Y.Z-lx.N`; releases are built by
 `lx-release.yml`. Tags carrying an `-rc.N` / `-alpha.N` / `-beta.N` suffix publish
 as GitHub **pre-releases** and never become "Latest".
@@ -15,18 +11,13 @@ per tag). The user-facing release page body comes from `docs-lx/releases/v<versi
 when that file exists (bilingual, LxBox format — see `docs-lx/releases/TEMPLATE.md`;
 required for stable tags); this changelog section is the fallback used for pre-releases.
 
-> **Language.** Unlike the rest of `docs-lx/`, this file has no `.ru.md` twin, and its
-> entries are written in Russian. Two reasons: `lx-release.yml` extracts a section from
-> **this exact path** as the pre-release body, so a split would need the CI contract
-> changed, and translating years of history would rewrite the record of what was said at
-> the time. User-facing notes are bilingual where it counts — in
-> [`releases/`](releases/), which is what a reader of a release page actually sees.
->
-> **Язык.** В отличие от остального `docs-lx/`, у этого файла нет пары `.ru.md`,
-> а записи ведутся по-русски: `lx-release.yml` берёт секцию **именно отсюда** в тело
-> пререлиза, а перевод многолетней истории переписал бы запись о том, что говорилось
-> тогда. Пользовательские ноты билингвальны там, где это важно, — в
-> [`releases/`](releases/).
+Unlike the rest of `docs-lx/`, this file has no `.ru.md` twin, and its entries are written
+in Russian: `lx-release.yml` takes the pre-release body from this path. The notes in
+[`releases/`](releases/) are bilingual.
+
+В отличие от остального `docs-lx/`, у этого файла нет пары `.ru.md`, а записи ведутся
+по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
+[`releases/`](releases/) двуязычные.
 
 #### v1.15.0-lx.1-rc.9
 

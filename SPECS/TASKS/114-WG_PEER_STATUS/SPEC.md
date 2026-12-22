@@ -7,12 +7,24 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — the state of a WG/AWG endpoint and of each of its peers via the unary request `GetWireGuardStatus(tag)` |
-| Status | D — in releases since `v1.14.2-lx.12`, per-session status since `v1.14.4-lx.27`; units, a live unit on a pair of endpoints and a stand on two binaries are green; not checked on a device (LxBox, launcher) |
+| Status | D (done) — in releases since `v1.14.2-lx.12`, per-session status since `v1.14.4-lx.27`; units, a live unit on a pair of endpoints and a stand on two binaries are green; not checked on a device (LxBox, launcher) |
 | Build tag | the core (`adapter`, `transport/wireguard`, `protocol/wireguard`) — no tag, does nothing without a call; RPC, libbox call and CLI — `with_lx_command`; the live unit — no tag on the 1.15 line |
 | Related | [FEATURE 006](../../FEATURES/006-OBSERVABILITY/FEATURE.md), [FEATURE 008](../../FEATURES/008-ENERGY/FEATURE.md) (sleep and the toggle), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) (`endpointState`), [106](../106-WG_ENDPOINT_TOGGLE/SPEC.md) (toggle, `disabled`), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (idle suspend), [071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) (network pause), [115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) (the same pattern for Tailscale) |
 | Consolidated from | [114](HISTORY.md#task-114) (2026-10), [145](HISTORY.md#task-145) (2026-11) |
 
 This consolidated task collects everything done on WG/AWG peer status: the `GetWireGuardStatus` call itself ([114](HISTORY.md#task-114)) and per-session status after disable, sleep and network pause ([145](HISTORY.md#task-145), changes the contract of 114 §2.1–2.3). New changes in this area go here too: new behavior is an edit of this SPEC.md plus a record in [HISTORY.md](HISTORY.md), not a new number (owner's decision 2026-12-08).
+
+## Contents
+
+- [1. What the core does](#1-what-the-core-does)
+- [2. Peer session](#2-peer-session)
+- [3. RPC contract](#3-rpc-contract)
+- [4. How it works](#4-how-it-works)
+- [5. For consumers](#5-for-consumers)
+- [6. Limits](#6-limits)
+- [7. How it was verified](#7-how-it-was-verified)
+- [8. Conflict zone on sync](#8-conflict-zone-on-sync)
+- [9. Open](#9-open)
 
 ## 1. What the core does
 

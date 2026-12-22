@@ -11,5 +11,5 @@
 - [x] The start pass gives received files to the owner.
 - [x] The `sudo` step of lx-ci for the root tests.
 - [x] `docs-lx/lxd-daemon(.ru).md`, statuses, the changelog.
-- [x] §6: a non-root daemon checks the folder and the chain above by 183 §2.1.
+- [x] §6: a non-root daemon checks the folder and the chain above by [183](../183-LXD_FOREIGN_DIRS/SPEC.md) §2.1.
 - [ ] A run on a router (OpenWrt, a USB disk `vfat`) — not done.

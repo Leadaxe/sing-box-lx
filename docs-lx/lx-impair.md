@@ -1,8 +1,8 @@
 # sing-box-lx — the `impair` test outbound: a controlled bad link inside the core
 
-> RU: [lx-impair.ru.md](lx-impair.ru.md) · Feature: [IMPAIR](../SPECS/FEATURES/020-IMPAIR/FEATURE.md)
+> 🌐 Русская версия: **[lx-impair.ru.md](lx-impair.ru.md)** · Feature: [IMPAIR](../SPECS/FEATURES/020-IMPAIR/FEATURE.md)
 
-`impair` is an outbound **for testing**. It dials like `direct`, or through its own `detour`, and
+`impair` is an outbound for testing. It dials like `direct`, or through its own `detour`, and
 degrades everything that goes through it on purpose: a bottleneck with a queue, added delay and its
 jitter, random and bursty loss, rate swings, short stalls and outages on a schedule. It needs no root
 and no netem and degrades both directions from one end. What to degrade, how much and when is set by
@@ -12,7 +12,26 @@ Use it to test balancing, failover, `urltest`, chains and transports against rea
 real network is too fast or too even: the link is degraded inside the client core, without a netem
 stand.
 
-It has no place in a production config. On start it always logs a warning with the line it builds:
+## Contents
+
+- [What it writes to the log](#what-it-writes-to-the-log)
+- [Build tag `with_lx_impair`](#build-tag-with_lx_impair)
+- [Two placements](#two-placements)
+- [Keys](#keys)
+- [Sublinks](#sublinks)
+- [Schedule](#schedule)
+- [Profiles](#profiles)
+- [Runtime control](#runtime-control)
+- [How datagrams and streams are degraded](#how-datagrams-and-streams-are-degraded)
+- [CPU cost](#cpu-cost)
+- [Errors](#errors)
+- [Recipe: a group of three proxies, each swinging within 3–12 Mbit/s](#recipe-a-group-of-three-proxies-each-swinging-within-312-mbits)
+- [Recipe: an evening on the metro](#recipe-an-evening-on-the-metro)
+- [Recipes for balancing tests](#recipes-for-balancing-tests)
+
+## What it writes to the log
+
+`impair` has no place in a production config. On start it always logs a warning with the line it builds:
 
 ```text
 WARN impair outbound slow-se: traffic through the direct dialer is degraded on purpose (test tool): up rate 10mbit delay 20ms; down rate 10mbit delay 20ms; 1 sublinks; schedule of 3 entries repeating every 4m0s
@@ -39,8 +58,10 @@ INFO impair outbound slow-se up: 18234 units 25317890 bytes; dropped queue 0 los
 INFO impair outbound slow-se down: 61020 units 88410332 bytes; dropped queue 7 loss 130 outage 0; stream stalls 35
 ```
 
+## Build tag `with_lx_impair`
+
 The build tag `with_lx_impair` is in `LX_TAGS` and in the AAR: release binaries for desktops, routers
-and Android have `impair`. It adds about 150 KB and does nothing until a config declares
+and Android have `impair`. It adds 150 KB and does nothing until a config declares
 `"type": "impair"`. A custom build without the tag rejects the type at load time:
 
 ```text
@@ -157,7 +178,7 @@ write `false`.
 ## Sublinks
 
 A sublink degrades only some of the connections: one site, one port, every tenth connection, a tenth
-of UDP flows. It is a **second stage** after the outbound's line, not a replacement: a matching
+of UDP flows. It is a second stage after the outbound's line, not a replacement: a matching
 connection goes through the outbound's line first and then through its sublink. The sublink's
 `link_params` count from neutral values, not from the outbound's line, and an outage of the
 outbound's line breaks the sublink's connections too.
@@ -322,9 +343,12 @@ enough, no keys needed:
 export BOX_API_URL=127.0.0.1:9090
 ```
 
-Without `secret` the service lets in anyone who reaches the port, so listen on `127.0.0.1` only.
-The commands are in builds with `with_lx_command`. A build without `with_lx_impair` has no `impair`
-outbound, and the commands answer `InvalidArgument` ("not an impair outbound").
+> ⚠️ Without `secret` the service lets in anyone who reaches the port. Listen on `127.0.0.1` only, or
+> set `secret`.
+
+The commands are in builds with `with_lx_command`. An unknown tag gives `NotFound`, the tag of
+another outbound `InvalidArgument` (`not an impair outbound: <tag>`), a core that is not started
+`FailedPrecondition`.
 
 In an app on libbox (Android, iOS) the commands are methods of `CommandClient`; the answer is an
 `ImpairStatus` object with the status JSON in its `Content` field:
@@ -411,7 +435,7 @@ is a stub, so only what `impair` adds is counted):
 
 There are no allocations per unit of data (0 allocs/op). At a real rate the datagram delivery
 goroutine wakes at most once per 250 µs and sends in one batch everything that came due in that time,
-so no more than 4000 wake-ups per second per direction. On a two-core router the estimate is an
+so no more than 4000 wake-ups per second per direction. For a two-core router the estimate is an
 order of magnitude higher: 1 % of a core per 10 Mbit/s.
 
 ## Errors

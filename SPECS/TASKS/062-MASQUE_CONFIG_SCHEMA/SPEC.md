@@ -7,18 +7,31 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — the config schema of the `masque` outbound and parsing of old keys |
-| Status | C — nested `tls` and `vhttp` in releases since `v1.14.0-lx.26`; the `network` key was removed in `v1.14.3-lx.18`; flat TLS aliases are read with a warning, no removal date is set. Both forms were checked on live WARP over h3; `tls.disable_sni` was not checked on the wire |
+| Status | C (complete) — nested `tls` and `vhttp` in releases since `v1.14.0-lx.26`; the `network` key was removed in `v1.14.3-lx.18`; flat TLS aliases are read with a warning, no removal date is set. Both forms were checked on live WARP over h3; `tls.disable_sni` was not checked on the wire |
 | Build tag | — none of its own; the `masque` type is built with the upstream tag `with_quic` |
 | Related | [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md); [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) — the outbound itself; [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — `vhttp: auto`; [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — automatic fragmentation; [091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) — order of the `uri`/`vhttp` checks; [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — the 1.15 line |
 | Consolidated from | [062](HISTORY.md#task-062) (2026-08), [131](HISTORY.md#task-131) (2026-10) |
 
-> **The 1.15 line:** the `masque` outbound is removed there since 2026-12-21, a config with `type: masque` does not load; WARP is set on the upstream endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §13). This spec describes the 1.14 line.
+> 🔀 **The 1.15 line:** the `masque` outbound is removed there since 2026-12-21, a config with `type: masque` does not load; WARP is set on the upstream endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §13). This spec describes the 1.14 line.
 
 The task collects everything done to the `masque` config schema: the move to the common sing-box convention (nested `tls`, the HTTP version in `vhttp`) and the removal of old keys. New edits in this area go here too: new behavior by editing SPEC.md and adding an entry to [HISTORY.md](HISTORY.md), not under a new number (the owner's decision 2026-12-08).
 
+## Contents
+
+- [1. What the core does now](#1-what-the-core-does-now)
+- [2. Schema keys](#2-schema-keys)
+- [3. What of the `tls` block takes effect](#3-what-of-the-tls-block-takes-effect)
+- [4. Warnings for inapplicable keys](#4-warnings-for-inapplicable-keys)
+- [5. Aliases that are still read](#5-aliases-that-are-still-read)
+- [6. What is rejected with a load error](#6-what-is-rejected-with-a-load-error)
+- [7. Rules and guarantees](#7-rules-and-guarantees)
+- [8. Boundaries](#8-boundaries)
+- [9. How it was verified](#9-how-it-was-verified)
+- [10. Open](#10-open)
+
 ## 1. What the core does now
 
-`masque` was the only outbound with its own dialect: flat `sni` / `skip_cert_verify` / `fragment*` instead of a `tls` block, and `network` meaning "HTTP version", while in all other outbounds it is a list of `tcp`/`udp` ([062 §0](HISTORY.md#task-062)). Now the schema is brought to the common one:
+`masque` was the only outbound with its own dialect: flat `sni` / `skip_cert_verify` / `fragment*` instead of a `tls` block, and `network` meaning "HTTP version", while in all other outbounds it is a list of `tcp`/`udp` ([062 §0](HISTORY.md#task-062)). The schema is brought to the common one:
 
 - TLS is configured with the standard `tls` block — the same `OutboundTLSOptionsContainer` as in vless/trojan/vmess.
 - The HTTP version is the `vhttp` key.
@@ -41,10 +54,10 @@ The name `vhttp` was chosen by the owner 2026-08-12. `transport` was rejected: i
 
 ## 3. What of the `tls` block takes effect
 
-**h3.** `quic.DialEarly` takes a bare `*crypto/tls.Config` from `masque.PrepareTLSConfig`. Only three fields are read from the block:
+**h3.** `quic.DialEarly` takes a `*crypto/tls.Config` from `masque.PrepareTLSConfig`. Only three fields are read from the block:
 
 - `server_name` — the name in the ClientHello. An empty value is replaced by the profile default (`cloudflare` has a neutral host, see [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md)), and without a default by the `server` address.
-- `disable_sni` — a ClientHello with no SNI at all. An empty `server_name` does not give this, it is replaced by the default. Needed for endpoints that present the real certificate only to a greeting without a name ([062 §8 step 6](HISTORY.md#task-062)).
+- `disable_sni` — a ClientHello without SNI. An empty `server_name` does not give this, it is replaced by the default. Needed for endpoints that present their own certificate only to a greeting without a name ([062 §8 step 6](HISTORY.md#task-062)).
 - `insecure` — on the `cloudflare` profile removes the endpoint key pinning. On a profile without pinning (`standard`) it removes the ordinary chain verification.
 
 **h2.** `buildH2TLSClient` hands the whole user block to the common `tls.NewClientWithOptions` and overrides four fields:
@@ -56,7 +69,7 @@ The name `vhttp` was chosen by the owner 2026-08-12. `transport` was rejected: i
 
 Six keys that masque does not apply (§4) are removed from the block first: `engine`, `utls`, `reality`, `ech`, `kernel_tx`, `kernel_rx`. By `utls`, `reality` and the system `engine` (`apple`, `windows`) the common layer picks a client without a standard `*tls.Config`, applies `ech`, and rejects kTLS outside Linux; before `v1.14.8-lx.51` an outbound with such a key on h2 and in `auto` was not created ([entry 2026-12-08](HISTORY.md#ignored-keys-2026-12-08)).
 
-Pinning and the `insecure` decision are put back on top, on the final `*tls.Config`, from `PrepareTLSConfig`. So fragmentation (`fragment`, `fragment_fallback_delay`, `record_fragment`) and other fields of the common layer work on h2 ([021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) F4).
+Pinning and the `insecure` decision are put back on top, on the final `*tls.Config`, from `PrepareTLSConfig`. So fragmentation (`fragment`, `fragment_fallback_delay`, `record_fragment`) and the remaining fields of the common layer work on h2 ([021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) F4).
 
 **auto.** Builds both clients in advance: h3 by the h3 rules, h2 by the h2 rules.
 
@@ -80,7 +93,7 @@ The fragmentation warning depends on the final version. It is given by an explic
 
 The keys `ech`, `utls` and `reality` need `enabled: true`: a block with `enabled: false` is silent.
 
-The warning and the ignoring do not depend on the HTTP version: on h3 these keys are not read at all (§3), on h2 and in `auto` they are removed before the common TLS layer.
+The warning and the ignoring do not depend on the HTTP version: on h3 these keys are not read (§3), on h2 and in `auto` they are removed before the common TLS layer.
 
 ## 5. Aliases that are still read
 
@@ -189,7 +202,7 @@ There is no test for the `fragment_fallback_delay` conflict. Ignoring of inappli
 
 ## 10. Open
 
-- **The removal date of the flat TLS aliases.** The promised `v1.14.0-lx.30` passed long ago, there is no owner's decision ([131 §6](HISTORY.md#task-131)). If removing: delete `legacy_options_lx.go`, the alias fields and the `OptionMASQUELegacyFields` note in one wave, as with `network`.
+- **The removal date of the flat TLS aliases.** The promised `v1.14.0-lx.30` has passed, there is no owner's decision ([131 §6](HISTORY.md#task-131)). If removing: delete `legacy_options_lx.go`, the alias fields and the `OptionMASQUELegacyFields` note in one wave, as with `network`.
 - **Outdated comments in the code.** `option/masque_lx.go` still says "Removed in v1.14.0-lx.30" on each alias and on the `tls` container. The comment on `OptionMASQUELegacyFields` in `experimental/deprecated/constants.go` names the same target. Fix together with the decision on the date.
 - **Docs disagree with the code about booleans.** [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) and `docs-lx/protocols-transports.md`/`.ru.md` §3.10 call any disagreement between the old and new form an error. In the code only `sni` and `fragment_fallback_delay` give an error; for booleans an old `true` overrides (§5). The same place says that every flat field writes the deprecation line; in the code it is one per process.
 - **On h3 everything except three fields is silently ignored** (§3): `min_version`, `cipher_suites`, `certificate` and others. There is no warning; whether to add one was not decided.

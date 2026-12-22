@@ -25,7 +25,7 @@
 
 `DIRECT` у idle-пира — нормально: путь выбран, трафика нет. Точку активности рисуйте по `active`, как раньше. `lastHandshake` показывайте возрастом (`now − lastHandshake`), давность снимка на это не влияет; `0` — «хендшейка не было».
 
-**Exit-node работает?** `exitNode.online` — виден control-plane; `exitNode.path != NONE` и свежий `lastHandshake` — с ним есть туннель; `health` — что мешает (нет DERP, exit-node offline и т.п.).
+**Состояние exit-node.** `exitNode.online` — виден control-plane; `exitNode.path != NONE` и свежий `lastHandshake` — с ним есть туннель; `health` — что мешает: нет DERP, exit-node offline.
 
 ## 3. Ошибки
 
@@ -33,6 +33,6 @@
 
 ## 4. Чего нет
 
-- Тика в потоке; смена пути событием не является.
+- Тика в потоке; смена пути события не даёт.
 - Привязки соединения к пиру — следующая спека (`Connection.tailscalePeerID`).
 - Вердиктов «быстро/медленно», истории переключений, счётчиков по путям.

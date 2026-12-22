@@ -2,11 +2,21 @@
 
 > 🌐 Русская версия: **[TEST_PLAN.ru.md](TEST_PLAN.ru.md)**.
 
-> This is the plan and the results of the task's **earlier mechanism** — the default ClientHello
+> ⚠️ This is the plan and the results of the task's earlier mechanism — the default ClientHello
 > split under `detour` (described in [HISTORY.md](HISTORY.md)). The verification of
 > `lx.sniff_guard` is in [SPEC.md](SPEC.md) §6. The entries use the hypothesis language of that
 > time ("broken leg", "PMTU hole"): the facts are correct, the cause is SNI sniffing on the relay,
 > see HISTORY §1.2. References to "§3" below lead to the earlier spec, kept in HISTORY.
+
+## Contents
+
+- [Stand](#stand)
+- [Baseline (taken 2026-08-12, before the implementation)](#baseline-taken-2026-08-12-before-the-implementation)
+- [What to check after the implementation](#what-to-check-after-the-implementation)
+- [Risk of a false green](#risk-of-a-false-green)
+- [RESULTS (2026-08-12)](#results-2026-08-12)
+- [Run 2026-11-13 — `lx.sniff_guard`, loopback stands of SPEC §6](#run-2026-11-13--lxsniff_guard-loopback-stands-of-spec-6)
+- [AmneziaWG (the same day, the same stand)](#amneziawg-the-same-day-the-same-stand)
 
 ## Stand
 
@@ -128,7 +138,7 @@ clean. `go test -race` for `common/tls`, `protocol/masque`, `protocol/vless`, `o
 
 ---
 
-# Run 2026-11-13 — `lx.sniff_guard`, loopback stands of SPEC §6
+## Run 2026-11-13 — `lx.sniff_guard`, loopback stands of SPEC §6
 
 The stand is `lx-test/sniffguard/` (`stand.sh`, `gen.py`, README). Everything is on `127.0.0.1`,
 without TUN, pf and external addresses. The sniffer is Xray `26.7.28` (built from the Go module

@@ -10,7 +10,7 @@
 |------|--------------|
 | `option/dns.go` | inside the lx block of `dns-group`: the field `Hosts badoption.Listable[string] \`json:"hosts,omitempty" reference:"dns_server"\`` after `Servers` |
 | `dns/transport/group/group.go` | `Transport`: `hostsTags []string`, `hosts []*hostsMember`. `NewTransport`: validation of `hosts` (duplicates, self-inclusion, intersection with `servers`), adapter dependencies = `servers` + `hosts`. `Start`: resolving the `hosts` tags, checking the type `C.DNSTypeHosts` and the presence of `DNSTransportWithPreferredDomain`; the error text for `hosts` in `servers` — `server type hosts is not allowed in servers, put it under "hosts": <tag>` (for `fakeip` — the previous one). `Exchange`: after `PushGroup`, before `selectTarget` — `if response, ok := t.exchangeHosts(ctx, message); ok { return response, nil }` |
-| `dns/transport/group/hosts.go` (new) | `hostsMember{tag, transport adapter.DNSTransport, preferred adapter.DNSTransportWithPreferredDomain}`; `exchangeHosts(ctx, message) (*mDNS.Msg, bool)`: the `Qtype` A/AAAA gate, name canonicalization, a loop over `t.hosts`: `PreferredDomain` → the SPEC 139 stage (`beginMemberLx`/`endMemberLx` take `*member` — give them a common minimal input: tag, type, outbound) → `Exchange` → on `err == nil && Rcode == NOERROR`: `SetEffectiveServer`, `RecordAttempt{answered, rtt}`, debug log, `return response, true`; otherwise the next one |
+| `dns/transport/group/hosts.go` (new) | `hostsMember{tag, transport adapter.DNSTransport, preferred adapter.DNSTransportWithPreferredDomain}`; `exchangeHosts(ctx, message) (*mDNS.Msg, bool)`: the `Qtype` A/AAAA gate, name canonicalization, a loop over `t.hosts`: `PreferredDomain` → the [SPEC 139](../139-CONNECTION_TEST/SPEC.md) stage (`beginMemberLx`/`endMemberLx` take `*member` — give them a common minimal input: tag, type, outbound) → `Exchange` → on `err == nil && Rcode == NOERROR`: `SetEffectiveServer`, `RecordAttempt{answered, rtt}`, debug log, `return response, true`; otherwise the next one |
 | `dns/transport/group/conntest_lx.go` | unchanged: `hostsMember` embeds `member`, `beginMemberLx`/`endMemberLx` get `&h.member` |
 | `dns/transport/group/hosts_test.go` (new) | tests of SPEC §5: a fake `hosts` (`C.DNSTypeHosts`, `PreferredDomain` by a name→addresses map, `Exchange` = `dns.FixedResponse` / NXDOMAIN like the real one) + one test through the manager with a real `hosts.RegisterTransport` and `option.HostsDNSServerOptions{Predefined: …}`; the helper `newTestGroupWithHosts` next to `newTestGroup` |
 | `dns/transport/group/group_test.go` | `TestManagerRejectsLocalSourceMember`: the new error text for `hosts`, a separate `fakeip` case |
@@ -30,15 +30,15 @@
   after the exchange stays as insurance against a race with a file reread.
 - **The layer is before `selectTarget` and outside `access`.** `t.hosts` is
   immutable after `Start`, the exchange with `hosts` is local and does not
-  block; do not drag it under the group mutex (the rule of PLAN 033: do not
+  block; do not drag it under the group mutex (the rule of PLAN [033](../033-DNS_GROUP_SERVER/SPEC.md): do not
   call a member's `Exchange` under the lock).
 - **The adapter dependencies include `hosts`**: otherwise the manager may
   start the group before the `hosts` transport; a cycle with `hosts` is
   impossible, but the check is uniform.
-- **An `answered` probe on a hit.** The SPEC 035 trace is a chronology of
+- **An `answered` probe on a hit.** The [SPEC 035](../035-DNS_GROUP_OBSERVABILITY/SPEC.md) trace is a chronology of
   probes; without it the event "hosts answered" is visible only by
   `effective`. On a miss — nothing: a miss is not a probe.
-- **The SPEC 139 stage on a hit** — otherwise the address source disappears
+- **The [SPEC 139](../139-CONNECTION_TEST/SPEC.md) stage on a hit** — otherwise the address source disappears
   in the connection test.
 - **The message to the network is the same.** `hosts.Exchange` does not
   mutate the request; no copy is needed.
@@ -60,7 +60,7 @@ GOTOOLCHAIN=$(cat go.version) go build ./...
 GOTOOLCHAIN=$(cat go.version) go run ./cmd/sing-box check -c <config of SPEC §3>
 ```
 
-`lx-ci.yml` runs `./dns/transport/group/` in the SPEC 139 job (`-race`) — the
+`lx-ci.yml` runs `./dns/transport/group/` in the [SPEC 139](../139-CONNECTION_TEST/SPEC.md) job (`-race`) — the
 new tests get into CI without editing the workflow.
 
 ## Pitfalls

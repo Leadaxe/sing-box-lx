@@ -7,9 +7,19 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: after one direction of a TCP connection ends, the core waits for the other one without a limit |
-| Status | I (implemented) — rule tests under `-race`; NanoPi stand on both lines passed on 2026-12-13 (acceptance item 6). The splice path of the 1.15 line (part 2): fork tests as root in `lx-ci`; the NanoPi stand is pending (item 8). Not checked: on an Android device, with real WARP, the cost through a tunnel |
+| Status | I (implemented) — rule tests under `-race`; NanoPi stand on both lines passed on 2026-12-13 (acceptance item 6). The splice path of the 1.15 line (part 2): fork tests as root in `lx-ci`; the NanoPi stand is pending (item 8). Not checked: on an Android device, with real WARP, the cost through a tunnel. Released in `v1.14.9-lx.56` and `v1.15.0-lx.1-rc.5` |
 | Source | a user report 2026-12-13: core memory 351 MB against a 200 MB limit, 4665 goroutines in `route.(*ConnectionManager).connectionCopy`. The NanoPi stand of 2026-12-13 (200 connections per run) reproduced it on `direct`, WireGuard and MASQUE of the 1.15 line and on WireGuard of the 1.14 line. The limit — the owner's decision 2026-12-13 |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
+
+## Contents
+
+- [Problem](#problem)
+- [Behaviour](#behaviour)
+- [Design](#design)
+- [The splice path of the 1.15 line](#the-splice-path-of-the-115-line)
+- [Acceptance](#acceptance)
+- [Removal condition](#removal-condition)
+- [Related](#related)
 
 ## Problem
 
@@ -29,7 +39,7 @@ field this ended with thousands of goroutines and the memory limit exceeded.
 
 | Before | Now |
 |---|---|
-| One side finished, the core waits for the other without a limit | One side finished cleanly (no error); if then no byte passes in either direction for **2 minutes**, the core closes the whole connection. While data flows the timer restarts and the connection lives without a limit |
+| One side finished, the core waits for the other without a limit | One side finished cleanly (no error); if then no byte passes in either direction for 2 minutes, the core closes the whole connection. While data flows the timer restarts and the connection lives without a limit |
 
 - Both directions alike: the application finished first or the remote side did.
 - TCP only (`NewConnection`); UDP is not touched.

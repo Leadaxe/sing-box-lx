@@ -8,7 +8,7 @@
 
 - [x] 1.1 SPEC.md, PLAN.md, TASKS.md; сверка с Xray `splithttp` (`GetNormalizedPath`/`GetNormalizedQuery`, `ApplyPaddingToQuery`)
 - [x] 1.2 FEATURE 002: `path` с `?query`, правило, строка 119 в «Задачах фичи»
-- [x] 1.3 `URL_PARSING.md` задачи 002: `path` передаётся целиком
+- [x] 1.3 `URL_PARSING.md` [задачи 002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.ru.md): `path` передаётся целиком
 - [x] 1.4 Строка 119 в Roadmap `SPECS/README.md`
 
 ## 2. Реализация

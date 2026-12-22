@@ -11,6 +11,27 @@
 | Source | the owner's decisions of 2026-12-21 ([HISTORY](HISTORY.md)); a run on the NanoPi board against a live WARP 2026-12-21 |
 | Lines | 1.15 (`lx-1.15`) only: the endpoint `masque-client` exists there. Code: `protocol/masque/client_mtu_lx.go`, `transport/masque/client_mtu_lx.go`, `transport/http/client_h3_requests_lx.go`, `common/lxmtu/masque_h3.go`, the default of the profile in `option/masque_client_lx.go` and `// lx: SPEC 196` insertions in `protocol/masque/client.go`, `transport/masque/client.go`, `transport/masque/client_conntest_lx.go`, `transport/http/client_h3.go` |
 
+## Contents
+
+- [Problem](#problem)
+- [Limit calculation](#limit-calculation)
+  - [Packet layout](#packet-layout)
+  - [Every byte and its proof](#every-byte-and-its-proof)
+  - [What is not in the sum](#what-is-not-in-the-sum)
+  - [Packet number: 3 bytes and 4](#packet-number-3-bytes-and-4)
+  - [Two size checks in quic-go](#two-size-checks-in-quic-go)
+  - [Match with the measurement](#match-with-the-measurement)
+  - [Result](#result)
+- [IPv6 through WARP: only whole packets](#ipv6-through-warp-only-whole-packets)
+  - [Proof](#proof)
+  - [Effect](#effect)
+  - [What it asks of the configuration](#what-it-asks-of-the-configuration)
+- [Behaviour](#behaviour)
+- [Not covered](#not-covered)
+- [Acceptance](#acceptance)
+- [Removal condition](#removal-condition)
+- [Related](#related)
+
 ## Problem
 
 Over HTTP/3 one inner IP packet travels as one QUIC datagram. The QUIC library

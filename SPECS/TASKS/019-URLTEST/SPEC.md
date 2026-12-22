@@ -2,12 +2,12 @@
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-**Feature:** [URLTEST_BALANCE](../../FEATURES/007-URLTEST_BALANCE/FEATURE.md)
+**Features:** [URLTEST_BALANCE](../../FEATURES/007-URLTEST_BALANCE/FEATURE.md) · [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md)
 
 | Field | Value |
 |------|----------|
 | Type | F (feature) — `urltest` group modes: `fastest`, hold, ordered `failover`, `balancer` with a pool and sticky; a shared check layer. A standing task for the area |
-| Status | I — in releases: balancer self-healing since `v1.14.4-lx.37`, modes and the shared layer since `v1.14.4-lx.40`, the `fastest` revision of 2026-12-07 in `v1.14.7-lx.49`; the light group list and `GetGroup` ship in `v1.14.8-lx.51` (tag not cut yet). Only the pool and sticky are verified on a device (2026-07-15); the rest is unit tests and loopback stands, not run on a device or in the field |
+| Status | I (implemented) — in releases: balancer self-healing since `v1.14.4-lx.37`, modes and the shared layer since `v1.14.4-lx.40`, the `fastest` revision of 2026-12-07 in `v1.14.7-lx.49`; the light group list and `GetGroup` since `v1.14.8-lx.51`, `base_domain` and chains since `v1.14.10-lx.58`. Only the pool and sticky are verified on a device (2026-07-15); the rest is unit tests and loopback stands, not run on a device or in the field |
 | Build tag | — for group logic (`protocol/group`); group status fields, `GetGroup`, `GetPool`, `sing-box api group pool` — under `with_lx_command` |
 | Algorithm | [ALGORITHM.md](ALGORITHM.md) — the shared layer and the `fastest`, hold and `failover` policies; [ALGORITHM_BALANCER.md](ALGORITHM_BALANCER.md) — `balancer` pool self-healing. The selection rules live there, this file is the contract |
 | Related | [FEATURE 007](../../FEATURES/007-URLTEST_BALANCE/FEATURE.md); [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md) (register of behaviour changes without a knob); [FEATURE 006](../../FEATURES/006-OBSERVABILITY/FEATURE.md) (group status); [015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md) (`URLTestOutbound`, group RPC); [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (node idle suspend, reachability gate); [050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) (run cancellation on close); [052](../052-NETSTACK_CONNECT_DEADLINE/SPEC.md) (15-second open errors); [139](../139-CONNECTION_TEST/SPEC.md) (connection test); [161](../161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) (handshake deadline of proxy nodes); [164](../164-IMPAIR_OUTBOUND/SPEC.md) (`impair` for stands) |
@@ -17,6 +17,21 @@ The task collects everything done in the `urltest` area, and new changes to the 
 behaviour goes in by editing this file (and, if the rules change, editing ALGORITHM first) and by an
 entry in [HISTORY.md](HISTORY.md), not by a new task number (owner's decision 2026-12-08).
 The texts of earlier tasks, analyses and rejected options are in the HISTORY.md entries.
+
+## Contents
+
+- [1. Modes](#1-modes)
+- [2. `balancer`: pool and sticky](#2-balancer-pool-and-sticky)
+- [3. Config](#3-config)
+- [4. Shared check layer](#4-shared-check-layer)
+- [5. Error opening a live connection](#5-error-opening-a-live-connection)
+- [6. What the group exposes](#6-what-the-group-exposes)
+- [7. Guarantees](#7-guarantees)
+- [8. Limits](#8-limits)
+- [9. Differences from upstream without a knob and the cost of a merge](#9-differences-from-upstream-without-a-knob-and-the-cost-of-a-merge)
+- [10. How it is verified](#10-how-it-is-verified)
+- [11. Owner's decisions that are not reopened](#11-owners-decisions-that-are-not-reopened)
+- [12. Open](#12-open)
 
 ## 1. Modes
 
@@ -264,7 +279,7 @@ A unary snapshot; for a group that is not `balancer` — an empty list, not an e
 
 ### 6.4. Other
 
-- **The connection list** shows the node through which the connection actually went, after a retry —
+- **The connection list** shows the node through which the connection went; after a retry —
   the retry node; the daemon repeats the "new connection" event when the node is selected.
 - **`URLTestOutbound`** (a measurement of one item or a group from the app) returns the result only in
   the reply to the call.
@@ -278,7 +293,7 @@ A unary snapshot; for a group that is not `balancer` — an empty list, not an e
 ## 7. Guarantees
 
 The full lists are [ALGORITHM §6](ALGORITHM.md#6-what-must-hold) and
-[ALGORITHM_BALANCER §6](ALGORITHM_BALANCER.md#6-what-must-hold). For a consumer the main points are:
+[ALGORITHM_BALANCER §6](ALGORITHM_BALANCER.md#6-what-must-hold). For a consumer:
 
 - in `fastest` and hold a node's record is erased only by a probe; a connection error never does (I8);
 - one connection gets no more than one second attempt from the group, and it does not move the
@@ -300,7 +315,7 @@ The full lists are [ALGORITHM §6](ALGORITHM.md#6-what-must-hold) and
 ## 8. Limits
 
 - There is no UDP check (STUN): a node with live TCP and dead UDP is not detected in any mode.
-- There is no leaving a slow but live node: if it answers, it is alive. Whoever needs speed takes
+- There is no leaving a slow but live node: if it answers, it is alive. For selection by speed there is
   `fastest` with a numeric `tolerance`.
 - Penalties are counted per connection, not per destination: a burst to one site gives as many
   penalties as it has connections.

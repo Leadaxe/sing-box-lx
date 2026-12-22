@@ -14,11 +14,11 @@
 
 ## 1. Purpose
 
-A client (the launcher through `lxd`) disables a WG/AWG node without editing the config or restarting the core: the device is brought down, and dials through the node are rejected until the node is enabled again. The owner's decision; the design is fixed.
+A client (the launcher through `lxd`) disables a WG/AWG node without editing the config or restarting the core: the device is brought down, and dials through the node are rejected until the node is enabled again. The owner's decision.
 
 ## 2. Semantics
 
-Disabling reuses the sleep of SPEC 020: an awake node is put to sleep the same way the idle tick does it, and the `disabled` flag keeps a dial from waking it.
+Disabling reuses the sleep of [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md): an awake node is put to sleep the same way the idle tick does it, and the `disabled` flag keeps a dial from waking it.
 
 | State before | `SetEnabled(false)` | `SetEnabled(true)` |
 |---|---|---|
@@ -33,7 +33,7 @@ Disabling reuses the sleep of SPEC 020: an awake node is put to sleep the same w
 - A dial through a disabled node (`DialContext`, `ListenPacket`, the L3 forward `WritePackets`) gets `WireGuard endpoint is disabled`; the former `WireGuard is not ready yet` error stays for all other refusals.
 - Idle tick: `SuspendIfIdle` exits at once, `TeardownIfSlept` works — a disabled node sleeps and can be released completely. The budget (`lx.wg.idle.build_max`) may pick a disabled node with a built device as a victim, like any sleeping one.
 - `IdleState()` reports `disabled` over any sleep level; only `building` and `down` on close have a higher priority.
-- **Not persisted.** A new box (reload, `/admin/apply`) creates all endpoints enabled.
+- The state is not persisted between boxes: a new box (reload, `/admin/apply`) creates all endpoints enabled.
 
 ## 3. RPC
 
@@ -76,9 +76,9 @@ Upstream files: `protocol/wireguard/endpoint.go` (lines inside our `// lx:` zone
 
 ## 5. Boundaries
 
-- The handler is shared by `lxd` and libbox. LxBox calls `CommandClient.SetEndpointEnabled`; the reply is an object, not a bare string (SPEC 037). The client file has no tag: against a build without `with_lx_command` the method gets `Unimplemented` from the server.
+- The handler is shared by `lxd` and libbox. LxBox calls `CommandClient.SetEndpointEnabled`; the reply is an object, not a bare string ([SPEC 037](../037-RUNNING_CONFIG_RPC/SPEC.md)). The client file has no tag: against a build without `with_lx_command` the method gets `Unimplemented` from the server.
 - Without `with_lx_idle_suspend` (desktop) there is no tick: a disabled node stays Down with a built device until it is enabled or closed.
-- For groups a disabled node is a dead node (owner's decision 2026-09-26): urltest steers traffic away with a penalty and the failover dial of SPEC 054; a selector with a disabled node selected returns an error on every dial until the selection is changed or the node is enabled. The core neither warns nor switches; the client checks `GetGroups` itself if it wants to.
+- For groups a disabled node is a dead node (owner's decision 2026-09-26): urltest steers traffic away with a penalty and the failover dial of [SPEC 054](../019-URLTEST/HISTORY.md#task-054); a selector with a disabled node selected returns an error on every dial until the selection is changed or the node is enabled. The core neither warns nor switches; the client checks `GetGroups` itself if it wants to.
 
 ## 6. What to watch on merge
 
@@ -90,4 +90,4 @@ Upstream files: `protocol/wireguard/endpoint.go` (lines inside our `// lx:` zone
 
 - `protocol/wireguard/endpoint_toggle_lx_test.go`: disable of an awake node (Suspend, `disabled`, dial/listen/L3 refusal with the new error, the tick leaves it alone), of a sleeping and of a torn-down one; enable (Resume, `up`); a Resume error (the node sleeps, the next dial wakes it); idempotence; `SetEnabled` after `Close`; `TeardownIfSlept` on a disabled node; enable of a torn-down and a `never_built` node without a build, build on the next dial; budget victim.
 - `daemon/started_service_endpoint_lx_test.go`: the codes `NotFound`/`InvalidArgument`/`FailedPrecondition`/`Unavailable`, `state` in the reply; `_stub_lx_test.go`: `Unimplemented`.
-- `experimental/libbox/command_client_endpoint_lx_test.go`: the request and `State` through a substituted `StartedServiceClient`, the gRPC error code reaches the caller; the shape of `EndpointToggleResult` (exported scalars only). The SPEC 037 guard `TestCommandClientNoPointerBearingCValueReturns` covers the new method.
+- `experimental/libbox/command_client_endpoint_lx_test.go`: the request and `State` through a substituted `StartedServiceClient`, the gRPC error code reaches the caller; the shape of `EndpointToggleResult` (exported scalars only). The [SPEC 037](../037-RUNNING_CONFIG_RPC/SPEC.md) guard `TestCommandClientNoPointerBearingCValueReturns` covers the new method.

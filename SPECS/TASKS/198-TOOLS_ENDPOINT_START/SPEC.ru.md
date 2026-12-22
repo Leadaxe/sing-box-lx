@@ -11,6 +11,15 @@
 | Источник | [issue #102](https://github.com/Leadaxe/sing-box-lx/issues/102), найдено 2026-12-21 при проверке узла `masque-client` командой `tools fetch`. Команда владельца 2026-12-21: написать спеку, код и прогнать на плате |
 | Линии | 1.14 (`lx`) и 1.15 (`lx-1.15`). Ожидание туннеля: `openvpn-client` и `openconnect` — на обеих линиях, `masque-client`, `ikev2-client` и `sstp-client` — только на 1.15: эти endpoint есть только там |
 
+## Оглавление
+
+- [Проблема](#проблема)
+- [Поведение](#поведение)
+- [Код](#код)
+- [Приёмка](#приёмка)
+- [Не закрыто](#не-закрыто)
+- [Условие снятия](#условие-снятия)
+
 ## Проблема
 
 Что видит пользователь: в конфиге есть туннельный endpoint (`wireguard`, `tailscale`,
@@ -33,13 +42,13 @@ sing-box -c config.json tools fetch -o <endpoint tag> https://example.com
 `tools synctime`, `tools stun` и `tools networkquality`: все пять берут box из
 одного места.
 
-Почему. Команды `tools` запускают box не полностью. Они останавливаются после
+Причина: команды `tools` запускают box не полностью. Они останавливаются после
 pre-start: каждый компонент инициализирован, outbound, DNS и роутер прошли
 стадию start. Прокси-outbound после этого готов. Туннельный endpoint нет: он
 поднимает устройство стадией позже, на post-start, до которой команды `tools`
 не доходят.
 
-Причина апстримная: файлы `tools` в форке не отличаются от апстрима, и
+Дефект апстримный: файлы `tools` в форке не отличаются от апстрима, и
 post-start как стадия endpoint тоже апстримный.
 
 ## Поведение
@@ -82,7 +91,7 @@ endpoint с ожиданием она сначала поднимает тунн
 
 Опции нет.
 
-### Что стоит знать пользователю
+### Второй клиент и группы
 
 - Команда поднимает настоящий туннель этого узла. Рядом с работающим ядром на
   том же конфиге это второй клиент с теми же ключами: сервер WARP или WireGuard
@@ -103,11 +112,11 @@ endpoint с ожиданием она сначала поднимает тунн
   `C.TCPTimeout`. Ошибка закрывает box, как ошибка `PreStart()`.
 - `adapter/endpoint/manager_stage_lx.go`: `Manager.StartEndpointStage(endpoint,
   stage)` выполняет одну стадию одного endpoint через его собственный scope
-  (SPEC 030) — тот же, что у полного старта.
+  ([SPEC 030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md)) — тот же, что у полного старта.
 - `adapter/endpoint_ready_lx.go`: необязательный интерфейс
   `adapter.EndpointReadyWaiter` с методом `WaitEndpointReady(ctx)`.
 - Только 1.15: `protocol/masque/tools_ready_lx.go`, `ClientEndpoint.WaitEndpointReady`:
-  будит уснувший туннель (SPEC 110), как это делает dial, возобновляет
+  будит уснувший туннель ([SPEC 110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md)), как это делает dial, возобновляет
   `on_demand`, затем ждёт клиента туннеля. Тест: `protocol/masque/tools_ready_lx_test.go`.
 - `protocol/openvpn/tools_ready_lx.go`, `protocol/openconnect/tools_ready_lx.go`,
   `ClientEndpoint.WaitEndpointReady`: ждёт клиента туннеля, затем — пока endpoint
@@ -150,7 +159,7 @@ endpoint с ожиданием она сначала поднимает тунн
   конфиг отклоняется с `SSTP is not included in this build, rebuild with -tags
   with_sstp`.
 
-## Условие удаления
+## Условие снятия
 
 Команды `tools` апстрима сами поднимают endpoint из `-o`, или endpoint
 становятся готовыми на стадии start. Тогда вставка в `cmd/sing-box/cmd_tools.go`

@@ -7,8 +7,18 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) |
-| Status | I (implemented) — in the code of `lx` and `lx-1.15`, covered by the tests of [Acceptance](#acceptance); released in v1.14.10-lx.58 and v1.15.0-lx.1-rc.7, not checked in L×Box and the launcher: neither reads the fields yet. The lines differ, see [The line 1.14](#the-line-114) |
+| Status | I (implemented) — in `lx` and `lx-1.15`, released in `v1.14.10-lx.58` and `v1.15.0-lx.1-rc.7`; covered by the tests of [Acceptance](#acceptance). Not checked in L×Box and the launcher: neither reads the fields yet. The lines differ, see [The line 1.14](#the-line-114) |
 | Source | [issue #94](https://github.com/Leadaxe/sing-box-lx/issues/94) (cyannuk): a program that embeds the core gets log lines with terminal colour codes and with the seconds since the core started in place of the clock. The owner's decisions of 2026-12-20 are in [Decisions](#decisions) |
+
+## Contents
+
+- [Problem](#problem)
+- [Behaviour](#behaviour)
+- [Cost of a merge](#cost-of-a-merge)
+- [Not covered](#not-covered)
+- [Decisions](#decisions)
+- [Acceptance](#acceptance)
+- [Related](#related)
 
 ## Problem
 
@@ -66,7 +76,7 @@ section of the config does not apply to it:
 The shared layer is one receiver for all its subscribers. It takes, keeps and
 sends objects only; there is no glued form and nothing to ask for.
 
-| | Before | Now |
+| | Before the change | After it |
 |---|---|---|
 | The request of `SubscribeLog` | empty | empty |
 | `Log.Message.level` | the level | the level |
@@ -80,8 +90,8 @@ sends objects only; there is no glued form and nothing to ask for.
   The time fields carry their unit in the name.
 - libbox: `LogEntry` gets the same fields, there is no option to set.
 - The power and the out-of-memory reports of libbox are text files: their lines
-  are built from the objects when a report is written, as they looked before.
-- `sing-box api logs` prints what it printed before: it builds the line from the
+  are built from the objects when a report is written, in the same form as before the change.
+- `sing-box api logs` prints what it printed before the change: it builds the line from the
   object.
 - A line that did not come through the log of the core — the error of a failed
   start, a line the application itself wrote through libbox — has the text, the

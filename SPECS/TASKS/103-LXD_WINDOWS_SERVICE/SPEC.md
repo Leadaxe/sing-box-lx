@@ -6,11 +6,11 @@
 
 | Field | Value |
 |-------|-------|
-| Type | F (feature) — `lxd` as a Windows service (SCM) with a protected copy of the core, carrying the SPEC 100 model over |
+| Type | F (feature) — `lxd` as a Windows service (SCM) with a protected copy of the core, carrying the [SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) model over |
 | Status | D (done) — shipped in `v1.14.2-lx.2` (rc.1–rc.3); a live run on Windows 10 through the launcher: a service-context defect was found and closed in rc.3 (§4.4), the full install/status/uninstall cycle was confirmed by the owner 2026-09-25 |
 | Branch | `spec103-lxd-windows-service` (from `lx`) |
 | Base | `85c19039f` (after `v1.14.2-lx.1`) |
-| Release | target `v1.14.2-lx.2` |
+| Release | `v1.14.2-lx.2` |
 | Related | [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) (copy model, sidecar, verdicts, exit codes), [057](../057-LXD_MTLS_SERVICE/SPEC.md) (`--service`, `daemon.json`, invite), [065](../065-LXD_OBSERVABILITY_PLANE/SPEC.md) (`/admin/logs`); launcher: SPEC 141 (the pair of this task, §3 — the agreed interface), SPEC 139 (launcher without privileges), SPEC 140 (installer) |
 
 The owner's decision 2026-09-24: "we do it as a Windows service". The interface with the launcher
@@ -20,6 +20,34 @@ was agreed by the core session on 2026-09-24 (launcher SPEC 141, §3).
 `with_lxd && windows`, name decoupling in `execcopy.go`, a cancellation branch in `daemon.go`),
 `cmd/sing-box/cmd_lxd_lx.go` and the new `cmd/sing-box/*_windows_lx.go`,
 `.github/workflows/lx-ci.yml`, documentation.
+
+## Contents
+
+- [1. Motivation](#1-motivation)
+- [2. Solution: an SCM service runs a protected copy](#2-solution-an-scm-service-runs-a-protected-copy)
+  - [2.1 Paths](#21-paths)
+  - [2.2 The "protected path" invariant](#22-the-protected-path-invariant)
+  - [2.3 The data directory: taking ownership](#23-the-data-directory-taking-ownership)
+  - [2.4 Placing the set (shared by install and copy)](#24-placing-the-set-shared-by-install-and-copy)
+  - [2.5 The Windows sidecar](#25-the-windows-sidecar)
+  - [2.6 `--service=install` (elevated)](#26---serviceinstall-elevated)
+  - [2.7 `--service=copy` (elevated)](#27---servicecopy-elevated)
+  - [2.8 `--service=uninstall` (elevated)](#28---serviceuninstall-elevated)
+  - [2.9 States and `--service=status` (without privileges)](#29-states-and---servicestatus-without-privileges)
+  - [2.10 The daemon under the SCM](#210-the-daemon-under-the-scm)
+  - [2.11 Self-check at start](#211-self-check-at-start)
+  - [2.12 The daemon log](#212-the-daemon-log)
+  - [2.13 Invite to a file (all platforms)](#213-invite-to-a-file-all-platforms)
+  - [2.14 DLL search](#214-dll-search)
+  - [2.15 Privileges and platform details](#215-privileges-and-platform-details)
+  - [2.16 Under SYSTEM](#216-under-system)
+- [3. Interface for the launcher](#3-interface-for-the-launcher)
+- [4. Boundaries and open points](#4-boundaries-and-open-points)
+  - [4.1 Boundaries](#41-boundaries)
+  - [4.2 Core decisions on open points (2026-09-24)](#42-core-decisions-on-open-points-2026-09-24)
+  - [4.3 Checked only on a live Windows](#43-checked-only-on-a-live-windows)
+  - [4.4 The rc.1/rc.2 defect and the fix (rc.3)](#44-the-rc1rc2-defect-and-the-fix-rc3)
+- [5. Acceptance criteria](#5-acceptance-criteria)
 
 ---
 
@@ -32,18 +60,18 @@ everything that makes it a service is a stub:
   return "macOS only", `ServiceInstallIsAdvisory = true`.
 - `lxd/logredirect_stub.go`: `logRotationSupported = false`, the daemon does not own the log.
 - `lxd/execsafe_other.go`: `lstatOwner` is always an error; `CheckServiceExecutable` reads
-  `os.Geteuid()`, which is `-1` on Windows, so the self-check is not run at all.
+  `os.Geteuid()`, which is `-1` on Windows, so the self-check is not run.
 
 On Windows the launcher starts the core with administrator rights from
 `%LOCALAPPDATA%\singbox-launcher\bin` — a directory any user process can write to
-(launcher SPEC 141 §1). Replacing `sing-box.exe` or `libcronet.dll` there gives code with high
-integrity at the next VPN start: the same class of defect SPEC 100 closed on macOS.
+(launcher SPEC 141 §1). Whoever replaces `sing-box.exe` or `libcronet.dll` there runs their own
+code with high integrity at the next VPN start: the same class of defect [SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) closed on macOS.
 The second reason is VPN before the user logs in: a service with autostart is needed that brings up
 last-good without the launcher.
 
 ## 2. Solution: an SCM service runs a protected copy
 
-The SPEC 100 semantics are carried over one to one: launchd → SCM, uid 0 and mode → owner and
+The [SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) semantics are carried over one to one: launchd → SCM, uid 0 and mode → owner and
 DACL, `ProgramArguments[0]` → argv[0] from `BinaryPathName`, a copy of one file → a set of files.
 The states, verdicts, exit codes and texts of the `lxd:` lines are the same, unless stated otherwise.
 
@@ -72,10 +100,10 @@ not contradict invariant 2.2: a foreign SID is forbidden to write, reading is al
 (`internal/wintun/dll_windows_*.go`) and loads it from memory (`memmod`), not from disk.
 
 The SCM service name is `sing-box-lxd` (it matches the base name of the copy; the launchd label
-`com.leadaxe.sing-box-lxd` is not used on Windows). In `lxd/execcopy.go` the sidecar is currently
-named `execCopyName + ".install.json"`; with `.exe` in the copy name this would give
-`sing-box-lxd.exe.install.json`, so the base name and the copy's file name must be decoupled
-(on macOS the names do not change).
+`com.leadaxe.sing-box-lxd` is not used on Windows). In `lxd/execcopy.go` the base name
+(`execCopyBase`) and the copy's file name (`execCopyName`, with `.exe` on Windows) are separate:
+the sidecar is named after the base name, otherwise it would be `sing-box-lxd.exe.install.json`.
+On macOS the names do not change.
 
 ### 2.2 The "protected path" invariant
 
@@ -112,7 +140,7 @@ directory`; `<path>: not on a fixed NTFS volume`.
 
 The predicate is separated from reading the ACL: it takes the owner's SID string and a list of ACEs (type,
 flags, mask, SID string) and does not touch the system, so its table test runs on Linux in
-CI. The portable parts of SPEC 100 — `ServiceVerdict`, the severity order, exit codes,
+CI. The portable parts of [SPEC 100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) — `ServiceVerdict`, the severity order, exit codes,
 `evaluateSelfCheck` — stay shared; on Windows `execsafe_windows.go` is built instead of
 `execsafe_other.go`.
 
@@ -128,8 +156,8 @@ would inherit a foreign DACL). Over the tree, each link from a handle without fo
    the norm gets the owner Administrators and its own explicit protected DACL (a directory —
    `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`, a file — `D:P(A;;FA;;;SY)(A;;FA;;;BA)`), rather than
    inheritable ACEs: an intermediate empty or inherit-only DACL could be read as
-   a NULL DACL before inheritance is applied. The owner SYSTEM on files and directories created by the daemon with the root's inheritable ACEs
-   is the norm, such nodes are not touched.
+   a NULL DACL before inheritance is applied. The owner SYSTEM on files and directories the
+   daemon created with the root's inheritable ACEs is the norm, such nodes are not touched.
 3. Output lines — one per link where something changed:
    `lxd: took ownership of <path> (was <name> (<SID>))`, `lxd: replaced DACL on <path>`.
    An already normalized tree — one line `lxd: data dir <path> is protected`.
@@ -153,7 +181,7 @@ delete such things.
 4. Extra files: everything that is not a member of the current set, not the sidecar and not a leftover of item 3. A file
    that is named in the previous sidecar and dropped out of the set (for example, the previous build's `libcronet.dll`) is deleted. An unknown file is a refusal:
    `<path>: unknown file in the copy directory; remove it: Remove-Item <path>` (the analog of
-   the "legacy layout" of SPEC 100 §2.1).
+   the "legacy layout" of [SPEC 100 §2.1](../100-LXD_ROOT_OWNED_BINARY/SPEC.md)).
 5. Idempotency by set: the member names and the sha256 of each match the source —
    the files are not touched, `lxd: binary set unchanged (sha256 <hex exe>[, libcronet.dll <hex>]), copy skipped`.
 6. Replacing a set member: a temporary file in the same directory (`CREATE_NEW`) → copying the bytes →
@@ -190,7 +218,7 @@ Codes: `state_dir_foreign_before_install` (4.2 item 6). New codes are added to t
 `service` is the name of the SCM service the copy is bound to; `""` means a copy without a service. `files` is
 the whole set, `sha256` is the hash of the copy's file (equal to the source's hash). The macOS sidecar (`sha256`,
 `plist_path`, `label`) does not change, neither in keys nor in values:
-Windows writes a separate structure (PLAN, "Key decisions"). If the set did not change and the sidecar says the same
+Windows writes a separate structure ([PLAN](PLAN.md), "Implementation decisions"). If the set did not change and the sidecar says the same
 (`files`, `service`), it is not rewritten: `lxd: already up to date <hex exe>`. When installing
 from the copy itself, `source` is taken from the previous sidecar.
 
@@ -216,17 +244,17 @@ from the copy itself, `source` is taken from the previous sidecar.
    `SERVICE_INTERROGATE`; without `START`, `STOP`, `CHANGE_CONFIG`, `WRITE_DAC`, `WRITE_OWNER`,
    `DELETE`.
 8. Start and wait for `RUNNING` for up to 30 s.
+9. The status report (2.9) on the service; a verdict other than `OK` is an install error (code 1).
+10. The summary (`printServiceSummary`) and the invite — 2.13.
 
 If after the service is stopped (item 4) the placement of the set or the service configuration failed,
 install starts the service back on the previous image (`.old` is returned into place if
 the replacement got as far as `rename`) and only then returns the error: a failed update must not
 leave the host without a VPN. The line `lxd: install failed, previous service image restarted`.
-9. The status report (2.9) on the service; a verdict other than `OK` is an install error (code 1).
-10. The summary (`printServiceSummary`) and the invite — 2.13.
 
 A repeated install with the same binary does not touch the files, keeps `daemon.json`, the secret and the clients,
-and restarts the service (like bootout/bootstrap on macOS): for the SPEC 140 installer
-this is a VPN blink.
+and restarts the service (like bootout/bootstrap on macOS): an install through the installer
+(the launcher's SPEC 140) interrupts the VPN for the time of the restart.
 
 `--service=install-user` on Windows is an error:
 `--service=install-user is not supported on Windows; use --service=install`.
@@ -235,10 +263,10 @@ this is a VPN blink.
 
 2.3 and 2.4 without a service: the SCM is not touched. The sidecar gets `service: ""`, and if the service
 `sing-box-lxd` exists and the previous sidecar is bound to it, the binding is kept
-(SPEC 100 §2.5). A running service keeps executing the previous image until restarted:
+([SPEC 100 §2.5](../100-LXD_ROOT_OWNED_BINARY/SPEC.md)). A running service keeps executing the previous image until restarted:
 `lxd: the service still runs the previous image until restarted`. Repeating with the same
-binary is a no-op. For the classic launcher with privileges (SPEC 141 §8): the copy is then started by the
-launcher itself.
+binary is a no-op. The command is for the launcher's classic mode with privileges (SPEC 141 §8): the
+copy is then started by the launcher itself.
 
 ### 2.8 `--service=uninstall` (elevated)
 
@@ -261,7 +289,7 @@ launcher itself.
 
 ### 2.9 States and `--service=status` (without privileges)
 
-The state table is SPEC 100 §2.7 with the plist replaced by an SCM service.
+The state table is [SPEC 100 §2.7](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) with the plist replaced by an SCM service.
 
 status does not require elevation and changes nothing. The SCM is opened with `SC_MANAGER_CONNECT`,
 the service with `SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | READ_CONTROL`: `mgr.Connect()` from
@@ -313,10 +341,9 @@ without this the SCM cancels the start by timeout (error 1053). The handler's `E
 Errors before the log is opened (`daemon.json` cannot be read) — only exit code 1: the Event Log is not
 used, the SCM writes the code into the system journal itself.
 
-Right now the `lxd.Run` loop (`lxd/daemon.go`, `for { select … }` from line 241) waits only for
-`serveErr` and signals and does not react to context cancellation: a `<-ctx.Done()` branch must be added
-with the same handling as SIGTERM (`applyAccess`, `closed`, `shutdown`).
-The branch is shared by all platforms.
+The `lxd.Run` loop (`lxd/daemon.go`, `for { select … }`) waits for `serveErr`, signals and context
+cancellation: the `<-ctx.Done()` branch handles the stop the same way as SIGTERM (`applyAccess`,
+`closed`, `shutdown`). The branch is shared by all platforms.
 
 ### 2.11 Self-check at start
 
@@ -330,13 +357,13 @@ against invariant 2.2 — the chain of ancestors, the directory and the files of
 | `lxd --allow-unsafe-exec` | `WARN`, start |
 | the token is not elevated | no check |
 
-The refusal text follows SPEC 100 §2.8: ``lxd: refusing to run as a Windows service from
+The refusal text follows [SPEC 100 §2.8](../100-LXD_ROOT_OWNED_BINARY/SPEC.md): ``lxd: refusing to run as a Windows service from
 <binary>: <violation>; run `sing-box lxd --service=install` to reinstall from a protected
 copy``. The `sing-box run` wrapper (already in `cmd_lxd_lx.go`, `init`) gives a `WARN` on Windows
 with an elevated token and a binary not from a protected copy.
 
 When the check passes in service context — one `INFO` line, on both platforms
-(the wish of SPEC 100 §5 item 8): macOS — `lxd: self-check ok: root-owned <path>, launchd
+(the wish of [SPEC 100 §5](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) item 8): macOS — `lxd: self-check ok: root-owned <path>, launchd
 service com.leadaxe.sing-box-lxd`; Windows — `lxd: self-check ok: protected <path>, windows
 service sing-box-lxd`.
 
@@ -378,7 +405,7 @@ prefers `log_file` over the path `DefaultLogPath(stateDir)` (which would give
 
 ### 2.13 Invite to a file (all platforms)
 
-New flags:
+Two flags write the invite to a file:
 
 - `lxd --service=install --invite-out <file> [--invite-name <name>]` — the default name is
   `singbox-launcher`; without `--invite-out` the invite is minted as now, with the name from
@@ -407,7 +434,7 @@ does not touch the clients.
 
 ### 2.14 DLL search
 
-A new file `cmd/sing-box/dllsearch_windows_lx.go`, tag `with_lxd && windows`: `init()`
+The file `cmd/sing-box/dllsearch_windows_lx.go`, tag `with_lxd && windows`: `init()`
 calls `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_APPLICATION_DIR |
 LOAD_LIBRARY_SEARCH_SYSTEM32)`. The `init` of package `main` runs after the `init` of all
 dependencies and before `main`; that the dependencies' `init` do not load DLLs without a path must be
@@ -425,23 +452,24 @@ Checked against the code:
   by full path, but it controls the search for the library's own dependencies.
 - `wintun.dll` is loaded from memory (`memmod`), its imports are system DLLs.
 
-A hole remains: a set without `libcronet.dll` (the source has none) plus a naive outbound in the config
-→ a `PATH` search under SYSTEM, and a directory in the system `PATH` that is writable by the user
-allows DLL planting. It is closed by pinning the failure — §4.2 item 2.
+`SetDefaultDllDirectories` does not cover one case: the set has no `libcronet.dll` (the source had
+none), while the config has a naive outbound. The library is then searched through `PATH` under SYSTEM,
+and a directory in the system `PATH` that is writable by the user allows DLL planting. This case is
+closed by §4.2 item 2.
 
 ### 2.15 Privileges and platform details
 
-- `prepareServiceConfig` checks `os.Getuid() != 0` (`cmd_lxd_lx.go:372`); on Windows this is
-  always `-1`. A platform predicate "privileged" is needed: Unix — euid 0, Windows —
-  an elevated token; it is also used in install/copy/uninstall.
+- `prepareServiceConfig` checks the rights with a platform predicate "privileged": Unix — euid 0,
+  Windows — an elevated token (`os.Getuid()` on Windows is always `-1`). The same predicate is used
+  in install/copy/uninstall.
 - `printServiceSummary`: the `restart command` line is per platform. Windows —
   `Restart-Service sing-box-lxd` (PowerShell as administrator): the pair
   `sc.exe stop … && sc.exe start …` does not wait for the stop, and `start` fails with 1056 while the service
   is in `STOP_PENDING`. The hint when minting fails (`sudo <binary> lxd client add`) is also
   per platform.
-- `client add`/`list`/`remove` without privileges: `FindServiceStateDir` cannot read
-  `daemon.json` under the DACL of 2.1 and silently falls back to `lxd-state`; an access error must
-  give `run as administrator`.
+- `client add`/`list`/`remove` without privileges: `daemon.json` under the DACL of 2.1 cannot be
+  read, and the command answers with the error `run as administrator` instead of silently falling
+  back to `lxd-state`.
 - The text of the flags `--service`, `--exec-dir` (the default path) is per platform.
 
 ### 2.16 Under SYSTEM
@@ -470,7 +498,7 @@ The numbering is launcher SPEC 141 §3.
 | 6 | status | 2.9, codes 0/2/3/4/5/1 |
 | 7 | invite | 2.13; for a "fresh invite" — `client add --name singbox-launcher --invite-out <file>` |
 | 8 | logs | `logs\lxd.log` with the rotation of 2.12; `classic.log` — the launcher's file |
-| 9 | `/admin/info` | `executable`, `executable_sha256` — already present (SPEC 100 §2.9) |
+| 9 | `/admin/info` | `executable`, `executable_sha256` — already present ([SPEC 100 §2.9](../100-LXD_ROOT_OWNED_BINARY/SPEC.md)) |
 | 10 | under SYSTEM | 2.16 |
 | 11 | channel | TCP loopback + mTLS |
 | 12 | DLL search | 2.14 |
@@ -513,7 +541,7 @@ installed; `--invite-name` exists only on install, on `client add` the name is s
    relative config paths (`cache.db`, the default tailscale `state_directory`)
    resolve into `state\`, not into `System32`. The service arguments stay as on macOS.
    A `Chdir` error is a start refusal into the log.
-2. **`libcronet.dll` from `PATH`.** Pinned: in service context and with an elevated `run`,
+2. **`libcronet.dll` from `PATH`.** The `PATH` search is off: in service context and with an elevated `run`,
    if `<exe directory>\libcronet.dll` is absent, at start `cronet.LoadLibrary(<exe directory>\libcronet.dll)`
    is called — `loadOnce` remembers the error, and the
    naive outbound gets it instead of a `PATH` search. The file has the tag
@@ -600,4 +628,3 @@ the SCM stop); `lxd.Run` without the registry returns an error; panics of the ad
    `ProgramData\sing-box-lxd`, the sidecar, `Get-FileHash` (SPEC 141 §12 item 1); `sc stop` →
    `NOT RUNNING`; `sc config binPath=` to a foreign exe → `UNSAFE`, the service does not start from
    a foreign binary; rotation of `lxd.log`; the launcher pairs through `--invite-out`; the items of §4.3.
-   After it — status D.

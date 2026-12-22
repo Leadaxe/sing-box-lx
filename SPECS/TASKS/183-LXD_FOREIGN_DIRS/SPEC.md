@@ -7,11 +7,24 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — a function of the daemon whose folder another user can write is skipped with a `WARN`, instead of root writing, truncating or deleting there |
-| Status | I (implemented) 2026-12-11, released in v1.14.8-lx.53 and v1.15.0-lx.1-rc.2 — owner's decisions and AI PM's answers 2026-12-11 ([HISTORY](HISTORY.md)); unit tests on macOS, the root tests in lx-ci, cross-built for Linux and Windows; not run on a router or under the Windows service ([report](IMPLEMENTATION_REPORT.md)) |
+| Status | I (implemented) 2026-12-11, released in `v1.14.8-lx.53` and `v1.15.0-lx.1-rc.2`; the Taildrop records in `path_problems` (§3.2) — in `v1.14.9-lx.54` and `v1.15.0-lx.1-rc.2` — owner's decisions and AI PM's answers 2026-12-11 ([HISTORY](HISTORY.md)); unit tests on macOS, the root tests in lx-ci, cross-built for Linux and Windows; not run on a router or under the Windows service ([report](IMPLEMENTATION_REPORT.md)) |
 | Branch | `lx` |
 | Build tag | `with_lxd`; package `lxd/`, `cmd/sing-box/cmd_lxd_lx.go` |
 | Release | lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) and [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) |
 | Related | [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) (the directories, the core's log, the start checks), [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) (Taildrop: `taildrop_owner`, the Taildrop folders), [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) (cleanup of Tailscale state), [063](../063-LXD_RESOURCE_STORE/SPEC.md) (resources), [100](../100-LXD_ROOT_OWNED_BINARY/SPEC.md) and [135](../135-LXD_HOOKS/SPEC.md) (the root-owned chain of the hooks) |
+
+## Contents
+
+- [1. Problem](#1-problem)
+- [2. The trusted folder](#2-the-trusted-folder)
+- [3. Messages](#3-messages)
+- [4. The functions](#4-the-functions)
+- [5. When the check runs](#5-when-the-check-runs)
+- [6. What changes for users](#6-what-changes-for-users)
+- [7. Edge cases](#7-edge-cases)
+- [8. Tests](#8-tests)
+- [9. Files](#9-files)
+- [10. Answers](#10-answers)
 
 ## 1. Problem
 
@@ -165,7 +178,7 @@ A request that needs a function that is off gets `503 Service Unavailable`, body
 
 **What.** With `tailscale.dir` not trusted, the daemon deletes nothing in it:
 
-- the automatic deletion (176 G3, `tailscale_gc.go:339`) is off, as with `tailscale.state_gc: false` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §6): the counter, the records and `touch` work, a directory that expired is deleted after the folder is fixed, on the next pass;
+- the automatic deletion ([176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) G3, `tailscale_gc.go:339`) is off, as with `tailscale.state_gc: false` ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §6): the counter, the records and `touch` work, a directory that expired is deleted after the folder is fixed, on the next pass;
 - the deletion on request (`DELETE` by name or tag, `tailscale_state.go:142`, `:159`, `:204`) answers `503` (§3.3);
 - the daemon does not create the nodes' directories in the zone before the core starts (`prepareNodeDirs`, `tailscale_path.go:489`); the core creates them itself, as outside the daemon, so their mode depends on the umask the core inherits, which [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §7.4 wanted to avoid (§10, answer 7). The daemon's `mkdirPrivate` (`dirs.go:128`) runs `Chmod` by name after `Mkdir` (`dirs.go:145-148`): in a zone of another user the new directory can be replaced by a link between the two, and root changes the mode of the link's target to `0700` (`/etc`).
 
@@ -173,7 +186,7 @@ The nodes work: the core keeps its state in the zone. An explicit zone is the op
 
 `WARN lxd: tailscale.dir /srv/ts: /srv belongs to uid 1000 (alice), mode 0755; unused Tailscale state is not cleaned up. Give /srv to root (chown root /srv) or set another tailscale.dir`
 
-**What the skip adds.** The deletion goes through `os.Root` with links refused (`openTailscaleStateRoot`, `tailscale_state.go:286`) and cannot leave the zone today. The skip keeps to the principle (root does not act in another user's folder) and closes the `Chmod` of `prepareNodeDirs` above for the nodes in the zone, which is the real hole here. An explicit `state_directory` outside the zone ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §6, kept as set) goes through the same `mkdirPrivate`, and the trust of `tailscale.dir` does not cover it; that stays open in this task.
+**What the skip adds.** The deletion goes through `os.Root` with links refused (`openTailscaleStateRoot`, `tailscale_state.go:286`) and cannot leave the zone today. The skip keeps to the principle (root does not act in another user's folder) and closes the `Chmod` of `prepareNodeDirs` above for the nodes in the zone: through a planted link it reaches outside. An explicit `state_directory` outside the zone ([180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §6, kept as set) goes through the same `mkdirPrivate`, and the trust of `tailscale.dir` does not cover it; that stays open in this task.
 
 **When.** At start (`PrepareDaemonDirs`, `dirs.go:56`) and before every pass (`tailscaleGCPass`, `tailscale_gc.go:282`, hourly), every deletion on request (`removeTailscaleState`, `tailscale_state.go:204`) and every `prepareNodeDirs`. A few `Lstat` each.
 
@@ -193,7 +206,6 @@ The kept copies of [159](../159-LXD_RESOURCE_REPLACE/SPEC.md) are not touched ei
 
 The rule lives in [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §2, with its `WARN` texts and tests; this task does not restate it. In short (AI PM, 2026-12-11): an explicitly set value that cannot be used turns Taildrop off on every node through `disable_taildrop` in the core's copy; an absent key on a system without `nobody` takes uid and gid `65534` without a lookup, and Taildrop works.
 
-
 ### 4.6 The core's working directory (`core.dir`)
 
 **What.** With `core.dir` not trusted, the daemon starts and the control channel works, but the core does not start:
@@ -209,7 +221,7 @@ The rule lives in [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md) §2, with its `W
 
 **Without a restart.** The check runs again before every start of the core: `Apply` (`apply.go:270`, before `coreContent` at `:279`), `Rollback` (`apply.go:470`), `Start` (`apply.go:520`), `bootstrap` (`daemon.go:467`, before the hook). Once the operator fixed the folder, the next apply or start passes: the daemon creates what is missing (§2.2), enters `core.dir` (`os.Chdir`, before the core starts) and starts the core. A folder that fails while the core runs (root changed it) refuses the next start; the running core keeps running.
 
-This replaces the refusal of the start of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 for this case. The same holds for the other refusals of 180 §3.2 for `core.dir`: a file in its place, a folder that cannot be created, `Chdir` failing in a trusted folder — the daemon starts, the core does not, with the cause in the `WARN`, `/admin/status` and `path_problems` (§10, answer 6). Two directories that overlap stay a refusal of the start: that is a wrong `daemon.json`. The state directory keeps its refusals.
+This replaces the refusal of the start of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 for this case. The same holds for the other refusals of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 for `core.dir`: a file in its place, a folder that cannot be created, `Chdir` failing in a trusted folder — the daemon starts, the core does not, with the cause in the `WARN`, `/admin/status` and `path_problems` (§10, answer 6). Two directories that overlap stay a refusal of the start: that is a wrong `daemon.json`. The state directory keeps its refusals.
 
 ### 4.7 What stays
 
@@ -284,7 +296,7 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 - A config whose `log.output` points into such a folder logs into the daemon's log: on OpenWrt into `logread`.
 - Nothing changes for the service defaults (§2.5). It does change for an existing installation whose state directory lies in another user's folder (`sudo sing-box lxd` from a home folder) or on a disk mounted writable for everyone: the daemon does not start (§4.8) and waits for the fix (§4.9). `lxd update` to lx.53 on such a machine does not roll back: the service process is up, the control channel does not answer, and an unanswered status probe is not a reason for a rollback ([129](../129-LXD_UPDATE/SPEC.md), `waitForCore` in `lxd/update.go`); the update stands and the daemon waits for the folder to be fixed. The owner accepted this risk (2026-12-11): the check and the move of the folders can only come in the same release, and a release with the check alone first would be a delay for nothing. From lx.53 on the check has already passed on every machine that runs (§7; §10, answer 5).
 - Under a service manager a start error that persists and a control address that does not exist yet keep the process waiting up to an hour instead of exiting (§4.9, §4.10); procd and systemd stop the service after 10 quick exits within 10 minutes (§4.11).
-- How it reaches users: release lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) and [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md); no released version has the configurable folders yet.
+- How it reaches users: release lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) and [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md); no version released before lx.53 has the configurable folders.
 
 ## 7. Edge cases
 
@@ -328,7 +340,7 @@ A folder that passes stays trusted unless root changes it: only root or the daem
 - `lxd/resources.go`, `lxd/resource_replace.go`: the gate of §4.4.
 - `lxd/tailscale_gc.go`, `lxd/tailscale_state.go`: the gate of §4.3.
 - `lxd/clientinfo.go`: `existingFiles` reads regular files only.
-- `.github/workflows/lx-ci.yml`: the root tests of §8 in the `sudo` step of 181.
+- `.github/workflows/lx-ci.yml`: the root tests of §8 in the `sudo` step of [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md).
 - `docs-lx/lxd-daemon.md` and `.ru.md`: the rule of §2, the table of §2.5, what each `WARN` means, the waiting and the restart limits.
 - `lxd/startwait.go` (new): §4.9; `lxd/daemon.go`: §4.10; `lxd/service_linux.go`, `scripts-lx/openwrt/lxd-openwrt-setup.sh`: §4.11.
 
@@ -341,7 +353,7 @@ AI PM answered the questions of the draft on 2026-12-11, each as recommended ([H
 3. **The reading routes of resources** (§4.4): reading is off too, with upload and deletion.
 4. **The state directory** (§4.8): first out of scope; the owner (2026-12-11) moved it into this task: «да сразу в проверке папок делать не плодить задачи». It is the only refusal of the start.
 5. **Existing installations** in another user's folder or on a world-writable disk (§2.5, §6): accepted; the `WARN` names the fix, and the rollback of `lxd update` keeps the machine working when `core.dir` fails. An untrusted state directory (§4.8, added later) is not rolled back on the move to lx.53; the owner accepted the risk (§6).
-6. **The other refusals of 180 for `core.dir`** (§4.6): overlaps stay a refusal of the start; a file in its place, a folder that cannot be created and a failed `Chdir` become "the core does not start".
+6. **The other refusals of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) for `core.dir`** (§4.6): overlaps stay a refusal of the start; a file in its place, a folder that cannot be created and a failed `Chdir` become "the core does not start".
 7. **Deletion on request and node folders in an untrusted zone** (§4.3): `503` to `DELETE` by name or tag; the daemon does not create the nodes' folders there.
 8. **One walk shared with [181](../181-LXD_TAILDROP_FILE_OWNER/SPEC.md)** (§2.2, §9): whichever task is coded first writes the helper, the second uses it.
 9. **Start errors that persist** (§4.9): the error once, a check every minute, the exit after an hour (owner, 2026-12-11: «перепроверяет раз в минуту, но через час закрывается»).

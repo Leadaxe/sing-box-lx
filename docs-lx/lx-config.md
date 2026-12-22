@@ -12,7 +12,7 @@
 > [xray-protocols-explained](xray-protocols-explained.md), [amneziawg-explained](amneziawg-explained.md) and [masque-explained](masque-explained.md) —
 > how it works, why, how the fork does it and how it differs from vanilla.
 
-## Table of contents
+## Contents
 
 - [Features and build tags](#features-and-build-tags)
 - [0. Every field at a glance (exhaustive example)](#0-every-field-at-a-glance-exhaustive-example)
@@ -37,7 +37,7 @@
 
 ## Features and build tags
 
-`sing-box-lx` is upstream [sing-box](https://github.com/SagerNet/sing-box) plus a small set of client-side features, each gated behind a build tag:
+`sing-box-lx` is upstream [sing-box](https://github.com/SagerNet/sing-box) plus the features in this table. A feature with a build tag exists only in a build with that tag; the rest are in every build:
 
 | Feature | Build tag | Where it lives in config | Included in |
 |---------|-----------|--------------------------|-------------|
@@ -46,23 +46,29 @@
 | **MASQUE** (CONNECT-IP / WARP): the WARP layer and sleep for the upstream `masque-client` endpoint | — (HTTP/3 needs `with_quic`, it is in `LX_TAGS`) | `endpoints[].type: "masque-client"` + `profile`, `private_key`, `public_key` — [§4](#4-masque--cloudflare-warp) | desktop + mobile |
 | **TrustTunnel** outbound and inbound | `with_trusttunnel` (+ `with_quic` for HTTP/3) | `outbounds[].type` / `inbounds[].type: "trusttunnel"`; fields — [protocols-transports.md §6](protocols-transports.md#6-trusttunnel-outbound-and-inbound), the global `lx.trusttunnel.idle_timeout` — [lx-block.md](lx-block.md#lxtrusttunnel--trusttunnel-outbounds) | desktop + mobile |
 | **Idle-suspend** | `with_lx_idle_suspend` | `lx.wg.idle.suspend` (+ `suspend_reachable`, `teardown`) | mobile only (AAR) |
-| **Root `lx` block** | — (always parsed) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail`, `lx.impair_profiles` — the fork's global knobs, [lx-block.md](lx-block.md) | desktop + mobile |
+| **Root `lx` block** | — (always parsed) | `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail`, `lx.impair_profiles` — the fork's global settings, [lx-block.md](lx-block.md) | desktop + mobile |
 | **DNS server group** | — (always built) | `dns.servers[].type: "group"` | desktop + mobile |
 | **VLESS `encryption`** | — (always built) | `encryption` on a `vless` outbound | desktop + mobile |
 | **`lxd` daemon** | `with_lxd` | not a config key — the `sing-box lxd` subcommand + `<state-dir>/daemon.json`; see [lxd-daemon.md](lxd-daemon.md) | desktop / server (not Win7, not AAR) |
 | **`urltest` load balancer**: `balancer`, `failover`, `tolerance: false` | — (always built) | `mode`, `tolerance` and `balancer` on `urltest`: a pool with stickiness and self-heal, a reserve in list order, or holding a node until it fails — [§3](#3-urltest-node-selection-modes) | desktop + mobile |
 | **`chain` outbound** | `with_lx_chain` | `outbounds[].type: "chain"` — a multi-hop path of groups and nodes | desktop + mobile |
 | **`impair` outbound** | `with_lx_impair` | `outbounds[].type: "impair"` — a link degraded on purpose for testing, [§15](#15-impair-outbound--a-degraded-link-for-testing) | desktop + mobile |
+| **REALITY `key_share` and `client_version`** | `with_utls` | `tls.reality` on an outbound, [§7](#7-reality-key_share--hybrid-or-classical-clienthello) | desktop + mobile |
+| **LAN protocol sniffers** | — (always built) | the `sniffer` list of the `sniff` action and the `protocol` matcher, [§11](#11-protocol-sniffers-for-lan-traffic) | desktop + mobile |
+| **CommandClient extensions** | `with_lx_command` | not a config key — client API methods, [§8](#8-observability-commandclient-extensions) | desktop + mobile |
+| **Taildrop off** | `with_tailscale` | `disable_taildrop` on a `tailscale` endpoint, [§14](#14-tailscale-turning-taildrop-off) | desktop + mobile |
 
-`make -f Makefile.lx lx-build` builds the desktop/CLI binary: the output is `sing-box` with version `…-lx.N`.
-The build has every tag of `LX_TAGS` in `Makefile.lx`, that is every feature of the table except `with_lx_idle_suspend`.
-Without a tag the feature is absent: an `xhttp` transport or an AWG field is rejected at load time with an explicit error, with no silent downgrade.
+`make -f Makefile.lx lx-build` builds the desktop/CLI binary: the output is `sing-box` with version
+`…-lx.N`. The build has every tag of the table except `with_lx_idle_suspend`; the full list is
+`LX_TAGS` in `Makefile.lx`. Without its tag a feature is absent: an `xhttp` transport, an AWG field
+or `"type": "chain"` fails the load with an error that names the reason. The `lx.wg.idle` keys are
+the exception: a build without their tag ignores them with a warning.
 
-The `with_lx_idle_suspend` tag goes only into the mobile AAR (`make -f Makefile.lx lx-libbox`), not
-into the desktop `LX_TAGS`. It suspends idle WireGuard/AmneziaWG endpoints and frees their
-receive buffers: on a device, 8 suspended endpoints freed 134 MB. The `lx.wg.idle` keys and the
-desktop binary ignoring them with a warning are in [lx-block.md](lx-block.md#lxwg--wireguard--amneziawg-endpoints); the energy
-model and the recommended mobile configuration are in [lx-energy.md](lx-energy.md).
+The `with_lx_idle_suspend` tag goes only into the mobile AAR (`make -f Makefile.lx lx-libbox`), not into
+the desktop `LX_TAGS`. It suspends idle WireGuard/AmneziaWG endpoints and frees their receive
+buffers. The `lx.wg.idle` keys and what a desktop
+binary does with them are in [lx-block.md](lx-block.md#lxwg--wireguard--amneziawg-endpoints); the
+energy model and the recommended mobile configuration are in [lx-energy.md](lx-energy.md).
 
 Upstream's `on_demand` key (1.15) on a WireGuard endpoint combines with `lx.wg`: such an endpoint
 sleeps as soon as nothing in the routing tree references it, the others by the `lx.wg` windows. The
@@ -72,7 +78,7 @@ The `stack` key of a `tun` inbound is deprecated upstream and prints a warning. 
 `with_gvisor` tag, so `stack: "gvisor"` and `stack: "mixed"` load and run on the sing-tun stack, as
 without the key.
 
-> ⚠️ All keys/UUIDs below are placeholders. Never commit real private keys / pre-shared keys to a repository.
+> ⚠️ The keys and UUIDs below are placeholders: a config with them does not connect. Put in your own, and keep a config with a private or pre-shared key out of any repository.
 
 ---
 
@@ -90,9 +96,10 @@ working setup: some fields are mutually exclusive or server-only. The whole exam
 XHTTP is the Xray transport (`splithttp`/`xhttp`): the proxy goes inside ordinary HTTP requests,
 so it passes through a CDN. It attaches to VLESS, VMess and Trojan through the `transport` block
 and works with TLS and REALITY; it is incompatible with XTLS-Vision. The HTTP version is set by
-`tls.alpn`: HTTP/2 by default, exactly `["h3"]` — HTTP/3, exactly `["http/1.1"]` — HTTP/1.1.
-REALITY is always HTTP/2, a node without TLS — HTTP/1.1. Second-version fields are opt-in; without them the wire is the same as the first-version client. It needs the
-`with_xhttp` build tag.
+`tls.alpn`: HTTP/2 by default, exactly `["h3"]` — HTTP/3, exactly
+`["http/1.1"]` — HTTP/1.1. REALITY is always HTTP/2, a node without TLS — HTTP/1.1. The placement and
+padding fields are opt-in: without them the client sends the session id and the packet number in
+the path and the padding in `Referer`. It needs the `with_xhttp` build tag.
 
 | Key | Default | What it sets |
 |-----|---------|--------------|
@@ -110,7 +117,7 @@ REALITY is always HTTP/2, a node without TLS — HTTP/1.1. Second-version fields
 | `session_length` | — | the session id length, `"min-max"` or `"n"`; only with `session_table` |
 | `uplink_data_placement` | `auto` (= `body`) | where upload data goes: `body`, `header`, `cookie`; the last two are `packet-up` only |
 | `uplink_data_key` | `X-Data` / `x_data` | the header or cookie name carrying upload data |
-| `uplink_chunk_size` | by placement | the upload chunk size in base64 characters, `"min-max"` |
+| `uplink_chunk_size` | `"3000-4000"` in `header`, `"2048-3072"` in `cookie` | the upload chunk size in base64 characters, `"min-max"` |
 | `uplink_http_method` | `POST` | the upload request method; `GET` is `packet-up` only |
 | `x_padding_obfs_mode` | `false` | configurable `x_padding_*` padding instead of the padding in `Referer` |
 | `x_padding_placement` | `queryInHeader` | where the padding goes: `cookie`, `header`, `query`, `queryInHeader` |
@@ -120,6 +127,9 @@ REALITY is always HTTP/2, a node without TLS — HTTP/1.1. Second-version fields
 | `sc_max_each_post_bytes` | `"1000000-1000000"` | the threshold after which an upload POST is split |
 | `sc_min_posts_interval_ms` | `"30-30"` | the pause between upload POSTs, ms |
 | `xmux` | — | the HTTP connection pool: `max_connections` (`3-3`), `max_concurrency`, `c_max_reuse_times`, `h_max_request_times` (`600-900`), `h_max_reusable_secs` (`1800-3000`), `h_keep_alive_period` |
+
+The `xmux` defaults apply only to an absent or empty block: once any of its keys is set, the ranges
+left out are unlimited. `max_connections` and `max_concurrency` exclude each other.
 
 `sc_max_concurrent_posts`, `server_max_header_bytes`, `no_sse_header`, `sc_max_buffered_posts` and
 `sc_stream_up_server_secs` are accepted for compatibility with Xray links; the client does not use
@@ -138,9 +148,9 @@ them.
 }
 ```
 
-📖 Every key, `xmux`, HTTP versions, examples behind a CDN and diagnostics are in
-[protocols-transports.md §1](protocols-transports.md#1-xhttp-transport); how XHTTP works is in
-[xray-protocols-explained.md](xray-protocols-explained.md).
+> 📖 Every key, `xmux`, HTTP versions, examples behind a CDN and diagnostics are in
+> [protocols-transports.md §1](protocols-transports.md#1-xhttp-transport); how XHTTP works is in
+> [xray-protocols-explained.md](xray-protocols-explained.md).
 
 ---
 
@@ -150,7 +160,8 @@ AmneziaWG is WireGuard that hides the shape of its packets from DPI: junk packet
 handshake, padding, its own headers and decoys that look like another protocol. It is an ordinary
 `wireguard` endpoint with extra fields at the endpoint root, as in the `[Interface]` section of an
 `awg-quick` file; without them the endpoint works as plain WireGuard. The parameters are not
-negotiated: the client and the server must match. AWG 3.x is the Amnezia `amnezia-awg2` container
+negotiated: `s1`–`s4`, `h1`–`h4` and `header_protection_key` must match the server, the rest act on
+the client only. AWG 3.x is the Amnezia `amnezia-awg2` container
 with `protocol_version` 3.x. It needs the `with_awg` build tag.
 
 | Key | Default | What it sets |
@@ -159,7 +170,7 @@ with `protocol_version` 3.x. It needs the `with_awg` build tag.
 | `s1`, `s2` | `0` | junk before the INIT and RESPONSE handshake messages |
 | `s3`, `s4` | `0` | AWG 2.0: junk before the cookie reply and before every data packet; with `s4` the default `mtu` is 1280, not 1408 |
 | `h1`–`h4` | `1`–`4`, as in WireGuard | magic headers of the four message types: a number or a non-overlapping `"min-max"` range |
-| `i1`–`i5` | `""` | decoys before the handshake in tag format: `<b 0x…>`, `<r N>`, `<c>`, `<t>`, `<rc N>`, `<rd N>` |
+| `i1`–`i5` | `""` | decoys before the handshake in tag format: `<b 0x…>`, `<r N>`, `<t>`, `<rc N>`, `<rd N>` |
 | `id`, `ip`, `ib` | `""` | sugar instead of a hand-written `i1`: a `quic`, `dns`, `stun` or `sip` decoy with domain `id` and browser `ib` |
 | `header_protection_key` | — | AWG 3.x: the header encryption key, set by the server; with it `s1`–`s4` are at least 12 |
 | `content_padding_addition` | — | AWG 3.x: extra padding inside data packets, a number or `"min-max"` |
@@ -183,9 +194,9 @@ with `protocol_version` 3.x. It needs the `with_awg` build tag.
 }
 ```
 
-📖 Every key, the decoy format, the sugar profiles, the MTU budget, `awg.conf` mapping and an
-AWG 3.1 example are in [protocols-transports.md §2](protocols-transports.md#2-amneziawg-203x-awg2-awg3);
-how AmneziaWG works is in [amneziawg-explained.md](amneziawg-explained.md).
+> 📖 Every key, the decoy format, the sugar profiles, the MTU budget, `awg.conf` mapping and an
+> AWG 3.1 example are in [protocols-transports.md §2](protocols-transports.md#2-amneziawg-203x-awg2-awg3);
+> how AmneziaWG works is in [amneziawg-explained.md](amneziawg-explained.md).
 
 ---
 
@@ -234,8 +245,9 @@ A reserve: `main-a` and `main-b` first, `reserve` only while both are silent:
 }
 ```
 
-The former `mode: failover`, which held the fastest node, is now `mode: fastest` with
-`tolerance: false`; a config with `mode: failover` starts and works by list order.
+To hold the fastest node until it fails, use `mode: fastest` with `tolerance: false`: `failover`
+goes by list order. Old configs with other mode names — [Former names and
+migration](lx-urltest.md#7-former-names-and-migration).
 
 **`balancer` self-heal** works between scheduled checks and has no config keys:
 
@@ -252,12 +264,12 @@ The former `mode: failover`, which held the fastest node, is now `mode: fastest`
 Pool state: `sing-box api group pool <tag>` and `GetPool` (a build with `with_lx_command`,
 [§8](#8-observability-commandclient-extensions)).
 
-📖 How each mode works — [lx-urltest.md](lx-urltest.md); [pool self-heal](lx-urltest.md#pool-self-heal)
-with failure scenarios and limits; [`failover`](lx-urltest.md#4-failover--first-live-node-in-list-order);
-[`tolerance: false`](lx-urltest.md#holding-a-node-tolerance-false); how a group checks its nodes —
-[lx-urltest.md §5](lx-urltest.md#5-how-a-group-checks-its-nodes); the
-feature — [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md); the self-heal rules —
-[skipping a dead slot in round-robin](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138).
+> 📖 How each mode works — [lx-urltest.md](lx-urltest.md); [pool self-heal](lx-urltest.md#pool-self-heal)
+> with failure scenarios and limits; [`failover`](lx-urltest.md#4-failover--first-live-node-in-list-order);
+> [`tolerance: false`](lx-urltest.md#holding-a-node-tolerance-false); how a group checks its nodes —
+> [lx-urltest.md §5](lx-urltest.md#5-how-a-group-checks-its-nodes); the
+> feature — [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md); the self-heal rules —
+> [skipping a dead slot in round-robin](../SPECS/TASKS/019-URLTEST/HISTORY.md#task-138).
 
 ---
 
@@ -353,9 +365,9 @@ Without the profile the endpoint connects to your own server per RFC 9484, for e
 - **The log names the HTTP version** of each session: `tunnel established over h3` or
   `tunnel established over h2 (h3 failed: <error>)` after a fallback.
 
-📖 How it works and why, examples behind a relay and common failures: see
-[masque-explained.md](masque-explained.md); all keys, load errors and migration from the `masque`
-outbound: see [protocols-transports.md §3](protocols-transports.md#3-masque-connect-ip--warp).
+> 📖 How it works and why, examples behind a relay and typical failures are in
+> [masque-explained.md](masque-explained.md); all keys, load errors and migration from the `masque`
+> outbound are in [protocols-transports.md §3](protocols-transports.md#3-masque-connect-ip--warp).
 
 ---
 
@@ -379,15 +391,17 @@ asked. No build tag is needed.
 { "type": "group", "tag": "public", "servers": ["google", "cloudflare"], "mode": "stable" }
 ```
 
-📖 How the group picks a server, `hosts` for the servers' own addresses and examples are in
-[lx-dns-group.md](lx-dns-group.md).
+> 📖 How the group picks a server, `hosts` for the servers' own addresses and examples are in
+> [lx-dns-group.md](lx-dns-group.md).
+
+---
 
 ## 6. VLESS `encryption` — post-quantum layer
 
 The `encryption` field on a `vless` outbound turns on the `mlkem768x25519plus` handshake inside
 VLESS. The layer sits below VLESS and above the transport, independent of REALITY. A server with
 `decryption` configured silently drops a connection without this layer right after the transport
-comes up; the field fixes that. The fork carries only the client half; no build tag is needed.
+comes up. The fork carries only the client half; no build tag is needed.
 
 | Key | Default | What it sets |
 |-----|---------|--------------|
@@ -405,9 +419,9 @@ comes up; the field fixes that. The fork carries only the client half; no build 
 > ⚠️ In a subscription the value comes as `settings.vnext[0].users[0].encryption`. A config
 > generator must move it to the flat `encryption` field next to `uuid`.
 
-📖 The string segments, load errors and the subscription check are in
-[protocols-transports.md §5.5](protocols-transports.md#55-the-encryption-field-on-vless); how the
-layer works is in [xray-protocols-explained.md §5](xray-protocols-explained.md#5-vless-encryption-the-post-quantum-layer).
+> 📖 The string segments, load errors and the subscription check are in
+> [protocols-transports.md §5.5](protocols-transports.md#55-the-encryption-field-on-vless); how the
+> layer works is in [xray-protocols-explained.md §5](xray-protocols-explained.md#5-vless-encryption-the-post-quantum-layer).
 
 ---
 
@@ -422,7 +436,7 @@ choice is set per node.
 | Key | Default | What it sets |
 |-----|---------|--------------|
 | `tls.reality.key_share` | `""` | `""` — as the fingerprint carries; `"classical"` — strip the hybrid (Xray < v26.9.8 only); `"hybrid"` — require the hybrid, an error at once on a fingerprint without it |
-| `tls.reality.client_version` | unset = `26.3.27` | The client version the server checks against its `minClientVer` / `maxClientVer`: three numbers 0–255 separated by dots, for example `"0.0.1"`. Only for a server whose operator set other bounds; a malformed value fails at load |
+| `tls.reality.client_version` | unset = `26.3.27` | the client version the server checks against its `minClientVer` / `maxClientVer`: three numbers 0–255 separated by dots, for example `"0.0.1"`. Only for a server whose operator set other bounds; a malformed value fails at load |
 
 ```json
 "reality": { "enabled": true, "public_key": "…", "short_id": "0123abcd", "key_share": "classical" }
@@ -430,9 +444,9 @@ choice is set per node.
 
 For a new server on such a network, ClientHello splitting (`"fragment": "record"`) and `detour` remain.
 
-📖 Which fingerprint sends what, hello sizes and errors are in
-[protocols-transports.md §5.2](protocols-transports.md#52-fingerprints-and-the-hybrid-key-share);
-how REALITY works is in [xray-protocols-explained.md §2](xray-protocols-explained.md#2-reality).
+> 📖 Which fingerprint sends what, hello sizes and errors are in
+> [protocols-transports.md §5.2](protocols-transports.md#52-fingerprints-and-the-hybrid-key-share);
+> how REALITY works is in [xray-protocols-explained.md §2](xray-protocols-explained.md#2-reality).
 
 ---
 
@@ -447,8 +461,10 @@ config keys: the methods work in a build with `with_lx_command` (part of
 |--------|-------------------------|
 | `URLTestOutbound(tag, link, timeout)` | an on-demand delay test of one node; the delay comes only in the reply and does not change the core's delay record |
 | `GetRules()` | the route and DNS rule table and its finals, with a match count and traffic per rule |
-| `GetGroups()` | outbound groups and their choice |
-| `GetGroup(tag)` | one group in full: members with their penalties, check runs, settings |
+| `GetURLViaOutbound(tag, link, timeout, maxBytes, headers)` | an HTTP GET through one node with the response body: the exit IP, for example |
+| `StartConnectionTest(request, handler)` | a test of one connection stage by stage: rules, group, DNS, tunnel, TLS |
+| `GetGroups()` | outbound groups and their choice; at most 10 nodes per group |
+| `GetGroup(tag)` | one group with all its nodes, settings and check state |
 | `GetOutbounds()` | a flat list of outbounds and endpoints; for WG/AWG and Tailscale — state, for WG/AWG also idle time |
 | `GetPool(groupTag)` | the `balancer` pool slots with state and counters |
 | `GetPoolState(groupTag)` | the same plus moved keys, address problems and the freeze |
@@ -459,14 +475,12 @@ config keys: the methods work in a build with `with_lx_command` (part of
 | the `CommandDNS` command in the client options | a live stream of DNS queries into the handler's `WriteDNSQuery`; `DNSIncludeAnswers` adds the answers (gRPC `SubscribeDNSQueries`) |
 | `ClearDNSCache()` | clears the DNS answer cache, the system DNS cache and the reverse mapping; FakeIP is not touched |
 | `GetChainStatus(tag)` | the state of one `chain` outbound by position |
-| `SetChainPositionEnabled(chainTag, position, enabled)` | turns one chain position off and on at runtime |
-| `SetEndpointEnabled(tag, enabled)` | turns a WG/AWG endpoint off and on at runtime |
-| `GetWireGuardStatus(tag)` | one WG/AWG endpoint: device state, idle time, handshake, address and traffic per peer |
-| `GetTailscaleStatus(endpointTag)`, `TailscaleLogin(endpointTag, authKey)` | a fresh status of a `tailscale` endpoint; a login without restarting the core |
-| `GetURLViaOutbound(tag, link, timeout, maxBytes, headers)` | the raw response body of a URL fetched through one node |
-| `StartConnectionTest(request, handler)` | an active connection test with a trace of its stages |
+| `SetChainPositionEnabled(chainTag, position, enabled)` | turns a chain position off and on at runtime |
+| `SetEndpointEnabled(tag, enabled)` | turns a WG/AWG or Tailscale endpoint off and on at runtime |
+| `GetWireGuardStatus(tag)`, `GetTailscaleStatus(tag)` | the state of one endpoint and its peers; for WG/AWG also idle time, handshake and traffic per peer |
+| `TailscaleLogin(tag, authKey)` | starts a Tailscale login without restarting the core |
 | `StartSTUNTestWithStages(server, tag, handler)` | a STUN test; with an empty tag it goes through the router and reports its stages |
-| `SetImpair`, `ScheduleImpair`, `GetImpairStatus` | control of an `impair` outbound at runtime — [§15](#15-impair-outbound--a-degraded-link-for-testing) |
+| `SetImpair`, `ScheduleImpair`, `GetImpairStatus` | change and show the line of an `impair` outbound, [§15](#15-impair-outbound--a-degraded-link-for-testing) |
 
 Connections in the stream carry a `detourList` field — the path through `detour` to the final
 outbound.
@@ -475,7 +489,8 @@ outbound.
 sing-box api group pool auto     # the balancer pool of group auto (a build with with_lx_command)
 ```
 
-The fields of each method and their values are in [lx-observability.md](lx-observability.md).
+> 📖 The fields of the methods and their values are in [lx-observability.md](lx-observability.md), the
+> same calls over gRPC in [lxd-grpc-api.md](lxd-grpc-api.md).
 
 ---
 
@@ -485,16 +500,16 @@ A relay that reads the SNI from the ClientHello and sends the connection to that
 `sniffing` with `destOverride` without `routeOnly`) takes a node with a masking SNI (REALITY, WARP)
 to someone else's host. Such a relay cannot parse a split ClientHello. Without the
 `lx.sniff_guard` block the core splits the ClientHello as upstream — only on nodes with `fragment`;
-under a `detour` without a kernel socket below, the node's `segment` or `disorder` split is
-dropped by `lx.detour.strip` by default, `"fragment": "record"` stays. The block turns protection on for paths through relays and learns from
-connection outcomes; its keys are in [§13](#13-the-lx-root-block).
+under a `detour` without a kernel socket below, the node's `segment` or
+`disorder` split is dropped by `lx.detour.strip` by default, `"fragment": "record"` stays. The block turns protection on for
+paths through relays and learns from connection outcomes; its keys are in [§13](#13-the-lx-root-block).
 
 ```json
 "lx": { "sniff_guard": { "tls": { "method": "record_fragment" } } }
 ```
 
-📖 The measurement, the old default, node keys and every mode of the block are in
-[lx-block.md](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni).
+> 📖 The methods, the path labels and the node keys next to the block are in
+> [lx-block.md](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni).
 
 ---
 
@@ -514,7 +529,8 @@ under `detour`. It needs the `with_lx_chain` build tag (in the desktop `LX_TAGS`
 | `rewrite` | `{}` | a merge-patch to the config of taken-over nodes by node type at positions ≥ 1; it cannot touch `detour` |
 | `interrupt_exist_connections` | `false` | on a position toggle, also cut the user connections through the chain |
 
-`idle_timeout`, `strip_evasion` and `strip` in a chain fail the load and name the replacement.
+`idle_timeout`, `strip_evasion` and `strip` in a chain fail the load, and the error says what replaced
+them.
 
 ```jsonc
 {
@@ -525,7 +541,7 @@ under `detour`. It needs the `with_lx_chain` build tag (in the desktop `LX_TAGS`
 }
 ```
 
-How the hops work, the load errors, the toggle, observability and limits are in [lx-chain.md](lx-chain.md).
+> 📖 How the hops work, the load errors, the toggle, observability and limits are in [lx-chain.md](lx-chain.md).
 
 ---
 
@@ -543,7 +559,7 @@ obfuscated tunnels and RTP are not recognised.
 |------|---------|--------------------|
 | `wireguard` | UDP | WireGuard handshake and data packets by size |
 | `openvpn` | UDP, TCP | the first OpenVPN packet: plain, tls-auth, tls-crypt |
-| `ike` | UDP | IKE (IPsec): `IKE_SA_INIT` |
+| `ike` | UDP | the first IKE (IPsec) packet, IKEv2 and IKEv1 |
 | `tailscale-disco` | UDP | the Tailscale disco ping; the tunnel itself shows as `wireguard` |
 | `sip` | UDP, TCP | a SIP request; sets `domain` from the Request-URI |
 
@@ -554,15 +570,20 @@ obfuscated tunnels and RTP are not recognised.
 On the 1.14 line the disco ping was named `tailscale`. Here that name in `sniffer` is the load error
 `unknown sniffer: tailscale`, and in `protocol` it matches nothing: write `tailscale-disco`.
 
-📖 The signs of each protocol, sniffer order, a router example and what is not recognised are in
-[lx-sniff.md](lx-sniff.md); where sniffing sits on a connection's path and why a `reject` below `sniff`
-gives a break rather than a refusal is in [lx-connection-path.md](lx-connection-path.md).
+> 📖 The signs of each protocol, sniffer order, a router example and what is not recognised are in
+> [lx-sniff.md](lx-sniff.md); where sniffing sits on a connection's path and why a `reject` below `sniff`
+> gives a break rather than a refusal is in [lx-connection-path.md](lx-connection-path.md).
+
+---
 
 ## 12. Validate & build
 
+`make -f Makefile.lx lx-build` builds the binary, `sing-box check -c <file>` checks a config without
+starting it.
+
 ```sh
-git clone --recurse-submodules <repo>           # with_awg needs the submodule
-make -f Makefile.lx lx-build                     # builds ./sing-box with every tag of LX_TAGS
+git clone --recurse-submodules <repo>           # the forked submodules are needed for the build
+make -f Makefile.lx lx-build                     # builds ./sing-box with every LX_TAGS tag
 ./sing-box check -c lx-test/config/xhttp_reality.json
 ./sing-box check -c lx-test/config/awg2_basic.json
 ./sing-box check -c lx-test/config/awg3_full.json     # AmneziaWG 3.1 field set
@@ -573,22 +594,27 @@ make -f Makefile.lx lx-check                     # build + check every lx-test/c
 make -f Makefile.lx lx-libbox                    # → build/ffi/libbox.aar (SDK 24) + libbox-legacy.aar (SDK 21)
 ```
 
-The CI (`.github/workflows/lx-ci.yml`) builds the binary with the XHTTP, AWG, CommandClient and
-`lxd` tags and without them, runs `check` on the XHTTP and AWG sample configs with the first build
-and makes sure the second one rejects them. It also builds a cross-platform matrix and the Android `libbox.aar`. Pushing a
-`v*-lx.*` tag runs `lx-release.yml`. It publishes as GitHub Release assets the desktop binaries,
-`libbox-<ver>.aar` and `libbox-legacy-<ver>.aar`, and two legacy binaries:
+On a push the CI (`.github/workflows/lx-ci.yml`) builds the binary with the fork's tags and without
+them and runs `check` on the sample configs; the build without the tags must reject them. The
+cross-platform matrix and the Android `libbox.aar` are built there on a manual run.
 
-- Windows 7 (32-bit), `sing-box-<ver>-windows-386-legacy-windows-7.zip`: built with a Win7-patched
-  Go, without `with_naive_outbound` (`cronet-go` has no windows/386 build) and without `with_lxd`.
-- macOS 10.13–12 on Intel, `darwin-amd64-legacy-macos-10.13`: without `with_naive_outbound`.
+Pushing a `v*-lx.*` tag runs `lx-release.yml`, which publishes the GitHub Release assets:
+
+- binaries for macOS, Windows and Linux, the static musl builds for routers included;
+- `libbox-<ver>.aar` and `libbox-legacy-<ver>.aar` for Android;
+- `sing-box-<ver>-windows-386-legacy-windows-7.zip` for 32-bit Windows 7: a patched Go, without
+  `naive` (`cronet-go` has no windows/386 build) and without the `lxd` daemon;
+- `sing-box-<ver>-darwin-amd64-legacy-macos-10.13.tar.gz` for Intel Macs on macOS 10.13–12: a
+  patched Go, without `naive`.
+
+---
 
 ## 13. The `lx` root block
 
-The fork's global knobs live in one root `lx` block, by subsystem. Everything that describes a
+The fork's global settings live in one root `lx` block, by subsystem. Everything that describes a
 specific node stays in its object, as upstream. All sub-blocks and keys are optional; an empty
 `lx` equals an absent one, and a misspelt key is a load error. `GetRunningConfig` returns the block
-canonical: empty sub-blocks are dropped.
+without empty sub-blocks.
 
 | Key | Default | What it sets |
 |-----|---------|--------------|
@@ -656,8 +682,8 @@ without a name, to the outbound. The recommended form is `"lx": {"fast_fail": tr
 `"tcp_lookahead": {"ip_version": [6]}`; forms, the probe, the algorithm and examples are in
 [lx-connection-path.md](lx-connection-path.md#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection).
 
-📖 Each sub-block with its logic, load errors and examples is in [lx-block.md](lx-block.md); the
-sleep energy model is in [lx-energy.md](lx-energy.md).
+> 📖 Each sub-block with its logic, load errors and examples is in [lx-block.md](lx-block.md); the
+> sleep energy model is in [lx-energy.md](lx-energy.md).
 
 ---
 
@@ -671,7 +697,7 @@ sleep energy model is in [lx-energy.md](lx-energy.md).
 { "type": "tailscale", "tag": "ts", "disable_taildrop": true }
 ```
 
-With `true` the node accepts no files: the sender gets a 403 `Taildrop is disabled on this node`. Sending from the node is refused as well, and the status reports `canShareFiles = false`. Files received earlier stay in `taildrop_directory` and can still be opened and deleted. Other devices on the tailnet still see the node as a target: that is set by the Tailscale admin console, not by the node.
+With `true` the node accepts no files: the sender gets a 403 `Taildrop is disabled on this node`. Sending from the node is refused as well, and the status reports `canShareFiles = false`. Files received earlier stay on disk in `taildrop_directory`, but the core does not read the folder: they cannot be listed, opened or deleted through the API until the key is removed. Other devices on the tailnet still see the node as a target: that is set by the Tailscale admin console, not by the node.
 
 ---
 
@@ -679,12 +705,11 @@ With `true` the node accepts no files: the sender gets a 403 `Taildrop is disabl
 
 The `impair` outbound degrades the connections that go through it on purpose: a bottleneck with a
 queue, delay and its jitter, bursty loss, rate swings, stalls and outages on a schedule, for all
-connections or only some. It dials like
-`direct` or through its own `detour`, degrades both directions from one end, and needs no root and
-no netem. Use it to test balancing, failover and chains against real servers over a bad link. The
-build tag `with_lx_impair` is in the desktop `LX_TAGS` and in the AAR; until a config declares
-`"type": "impair"` it does nothing. On start `impair` logs a warning that the link is degraded on
-purpose.
+connections or only some. Use it to test balancing, failover and chains against your own servers
+over a bad link. It dials like `direct` or through its own `detour`, degrades both directions from
+one end, and needs no root and no netem. The build tag `with_lx_impair` is in the desktop `LX_TAGS`
+and in the AAR; until a config declares `"type": "impair"` it does nothing. On start `impair` logs a
+warning that the link is degraded on purpose.
 
 Outbound keys besides the dial keys of `direct`:
 
@@ -722,9 +747,9 @@ road to the proxy server is degraded.
 The link changes at runtime with `sing-box api impair set|schedule|status` and the matching gRPC
 commands.
 
-Every key with its range, sublinks, the schedule, profiles, runtime control, how datagrams and
-streams are degraded, the errors and recipes for `balancer` and `failover` tests — in
-[lx-impair.md](lx-impair.md).
+> 📖 Every key with its range, sublinks, the schedule, profiles, runtime control, how datagrams and
+> streams are degraded, the errors and recipes for `balancer` and `failover` tests are in
+> [lx-impair.md](lx-impair.md).
 
 ---
 
@@ -741,7 +766,7 @@ Once the rules are in place, the core changes kernel settings in `/proc/sys`:
 | `net.ipv6.conf.all.forwarding` | the TUN has an IPv6 address | `1` | `1` |
 | `net.ipv6.conf.<name>.accept_ra` that was `1` | the TUN has an IPv6 address and `net.ipv6.conf.all.forwarding` was not `1` yet; set right before forwarding is switched on | `2` | `2` |
 
-`rp_filter` is set to `0` because with the reverse-path check on, the kernel drops the redirected packets of LAN clients on the interface they came in on. A write the kernel refuses goes to the log as a warning `write /proc/sys/…`, and the start goes on. Upstream sing-box writes these values and puts none of them back. On Android the core leaves these settings alone.
+`rp_filter` is set to `0` because with the reverse-path check on, the kernel drops the redirected packets of LAN clients on the interface they came in on. A write the kernel refuses goes to the log as a warning `write /proc/sys/…` (for `accept_ra`, a `debug` line `overrule /proc/sys/…`), and the start goes on. Upstream sing-box writes these values and puts none of them back. On Android the core leaves these settings alone.
 
 The fork puts `rp_filter` back:
 
@@ -773,4 +798,4 @@ Two sing-box processes with `auto_redirect` in one network namespace keep separa
 
 After a kill or a crash `sysctl net.ipv4.conf.all.rp_filter` shows `0`. The next start finds only zeros and remembers nothing, so its clean stop does not bring the values back either. The log of that start keeps the line `rp_filter is already 0 everywhere, nothing to restore on stop`: it shows that the values were zero before the start. They return with a reboot or with `sysctl -w net.ipv4.conf.<name>.rp_filter=<value>` for each key, with the value the machine had before.
 
-The fix, its acceptance runs and the conditions for dropping it — [rp_filter restore after auto_redirect](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md).
+> 📖 The task with its acceptance runs — [rp_filter restore after auto_redirect](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md).

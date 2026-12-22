@@ -6,15 +6,22 @@
 
 | Field | Value |
 |------|----------|
-| Type | B — upstream tailscale defect, surfaces in lxd as a hung Stop/Apply |
+| Type | B (bug) — upstream tailscale defect, surfaces in lxd as a hung Stop/Apply |
 | Status | W (wait) — not planned, owner decision 2026-10-06; analysis recorded, no patch |
 | Branch | `lx` |
 | Base | `be6558602` (v1.14.2-lx.11 + merge upstream/stable) |
-| Related | Issue [#34](https://github.com/Leadaxe/sing-box-lx/issues/34); SPEC 111, 112 (sibling tailscale tasks); `lxd/apply.go` (Stop/Apply) |
+| Related | Issue [#34](https://github.com/Leadaxe/sing-box-lx/issues/34); [SPEC 111](../111-TAILSCALE_CONTROL_NOISE_443/SPEC.md), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) (sibling tailscale tasks); `lxd/apply.go` (Stop/Apply) |
 
 **Touches:** nothing. A patch would need a fork of `sagernet/tailscale` (a GOMODCACHE module,
 not a submodule) or a new option in `protocol/tailscale`. Both paths are written down below and
 deferred.
+
+## Contents
+
+- [Why](#why)
+- [What](#what)
+- [Test](#test)
+- [Documents](#documents)
 
 ## Why
 
@@ -33,7 +40,7 @@ function `bindSocket`:
 1. The normal UDP branch closes the previous socket before every bind attempt
    (`ruc.closeLocked()` inside the port loop), then installs the new one via `setConnLocked`.
 2. The `debugAlwaysDERP()` branch calls `ruc.setConnLocked(newBlockForeverConn(), ...)`
-   **without** `closeLocked()`. The previous pconn stays open and its reference is lost.
+   without `closeLocked()`. The previous pconn stays open and its reference is lost.
 3. `blockForeverConn` is a stub whose reads block until its own `Close()`. The wireguard-go
    receive goroutines `RoutineReceiveIncoming` (udp4 and udp6) sit in `ReadFromUDPAddrPort` of
    the previous stub, and nothing will ever close it.

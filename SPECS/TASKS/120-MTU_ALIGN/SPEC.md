@@ -2,12 +2,12 @@
 
 > 🌐 Русская версия: **[SPEC.ru.md](SPEC.ru.md)**.
 
-**Feature:** [CHAIN](../../FEATURES/015-CHAIN/FEATURE.md)
+**Features:** [CHAIN](../../FEATURES/015-CHAIN/FEATURE.md) · [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
 
 | Field | Value |
 |------|----------|
 | Type | F (feature) — aligning the `mtu` and the QUIC packet size of a node that sits above an IP tunnel with the `detour` path |
-| Status | D — in releases: the mechanism since lx.14, the stream-protocol boundary, the 1280 floor and `s4` since lx.26, the key in the `lx.detour` block since lx.37. The field case [144](HISTORY.md#task-144) (criterion 10) is not verified on a device; the tail of issue #37 waits for the reporter's log |
+| Status | D (done) — in releases: the mechanism since lx.14, the stream-protocol boundary, the 1280 floor and `s4` since lx.26, the key in the `lx.detour` block since lx.37. The field case [144](HISTORY.md#task-144) (criterion 10) is not verified on a device; the tail of issue #37 waits for the reporter's log |
 | Build tag | none: the `common/lxmtu` package and the pre-pass in `box_lx.go` are always in the build; `chain` hops are behind `with_lx_chain` |
 | Request | [Leadaxe/sing-box-lx#37](https://github.com/Leadaxe/sing-box-lx/issues/37) — hysteria2 through a `detour` to masque (WARP) is silent with an IPv6 server |
 | Related | [FEATURE 015](../../FEATURES/015-CHAIN/FEATURE.md) · [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) (masque below) · [165](../073-CHAIN/HISTORY.md#task-165) (the `lx.detour` block, chain hops, change records) · [073](../073-CHAIN/HISTORY.md#task-073) (the first chain MTU logic) · [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (the outer QUIC of masque) · [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) (DF cleared on the outer socket) · [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (the root `lx` block) · [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) · [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) · [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) (not this line: receiving through a stream `detour`) |
@@ -15,13 +15,26 @@
 
 This consolidated task collects everything done on path MTU alignment: the common mechanism ([120](HISTORY.md#task-120)) and the corrections to the capacity model ([144](HISTORY.md#task-144)). New changes in this area go here too: new behavior is an edit of this SPEC.md plus a record in [HISTORY.md](HISTORY.md), not a new number (owner's decision 2026-12-08).
 
+## Contents
+
+- [1. What the core does](#1-what-the-core-does)
+- [2. The config knob](#2-the-config-knob)
+- [3. Capacity of the node below](#3-capacity-of-the-node-below)
+- [4. What the node above receives](#4-what-the-node-above-receives)
+- [5. Groups and dynamics](#5-groups-and-dynamics)
+- [6. masque below](#6-masque-below)
+- [7. Observability](#7-observability)
+- [8. Limits](#8-limits)
+- [9. How it was verified](#9-how-it-was-verified)
+- [10. Open](#10-open)
+
 ## 1. What the core does
 
 A node can sit above an IP tunnel: through `detour`, through a group under `detour`, or as a node at a `chain` position whose `detour` the chain rewrote to its hop. Such a node gets a packet size that fits into that tunnel: for a tunnel, `mtu`; for a QUIC proxy, `initial_packet_size` together with `disable_path_mtu_discovery: true`. Without this, quic-go inside hysteria2 sends 1328-byte packets over IPv6 into a tunnel with `mtu` 1280, the tunnel cuts them into fragments, and WARP loses them ([120 §1.1](HISTORY.md#task-120)).
 
 The computation runs once at start, from the config, before the nodes are created. The order in `applyLXOptions` (`box_lx.go`): parsing the `lx` block, rewriting `detour` by chains ([165](../073-CHAIN/HISTORY.md#task-165)), checking `except_outbounds`, alignment (`alignPathMTU`), then the `sniff_guard` graph. Alignment edits copies of the option structs (`copyAlignable`): the upstream constructors of hysteria2, tuic, hysteria, wireguard and masque read the already aligned values, while the config "as written" for `GetRunningConfig` stays untouched. The mechanism touches no upstream files.
 
-Values are only lowered. Every changed field is visible in the start log and in `GetOutboundConfig` (§6).
+Values are only lowered. Every changed field is visible in the start log and in `GetOutboundConfig` (§7).
 
 ## 2. The config knob
 

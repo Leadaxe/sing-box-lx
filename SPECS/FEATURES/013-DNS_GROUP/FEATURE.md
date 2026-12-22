@@ -6,19 +6,33 @@
 |-------|-------|
 | Type | Product feature |
 | Build tag | — (`with_lx_command` is needed to expose the group state in the UI) |
-| State | ✅ Implemented (v2, TTL model; units + live `box.New` + adversarial review; there was no separate field check — in the field since rc.2 with no complaints, closed by the owner 2026-09-24); 143 — the hosts layer, I (2026-10-30) |
+| State | ✅ Implemented: the TTL model (closed by the owner 2026-09-24) and the `hosts` layer (2026-10-30). Checked by units and a live `box.New` |
+
+## Contents
+
+- [Purpose](#purpose)
+- [Controlled parameters](#controlled-parameters)
+  - [Build](#build)
+- [Inputs](#inputs)
+- [Outputs](#outputs)
+- [Model: two records with TTL](#model-two-records-with-ttl)
+- [Data flow](#data-flow)
+- [Recovery after "everything is down"](#recovery-after-everything-is-down)
+- [Rules and guarantees](#rules-and-guarantees)
+- [Boundaries](#boundaries)
+- [Tasks of the feature](#tasks-of-the-feature)
+- [Documentation](#documentation)
+- [Maintenance notes](#maintenance-notes)
 
 ## Purpose
 
-The failure of one DNS server brings down resolution as a whole, even if the config has
-other working servers: `dns.final` is the **default** server, not a reserve;
-a query directed into a server by a rule gets an error on that server's failure, with no
-retry.
+The DNS server type `group` is several servers under one tag with a selection strategy: when one
+server fails, another one answers the query. A group fits everywhere a server tag is accepted —
+in `final` and in rules; the DNS rules schema does not change.
 
-The feature adds the DNS server type `group`: several servers under one tag
-with a selection strategy. A group fits everywhere a server tag is accepted —
-in `final` and in rules — and closes both paths with one mechanism, without touching
-the DNS rules schema.
+Without a group the failure of one DNS server breaks resolution even if the config has
+other working servers: `dns.final` is the default server, not a reserve, and a query directed
+to a server by a rule gets an error on that server's failure, with no retry.
 
 ## Controlled parameters
 
@@ -38,11 +52,11 @@ A block in the list of DNS servers:
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `servers` | list of tags | required | Servers of the group. **The order is not significant** in any mode |
-| `hosts` | list of tags | none | A layer of local names before target selection; only servers of type `hosts`; **the order is significant** |
+| `servers` | list of tags | required | Servers of the group. The order is not significant in any mode |
+| `hosts` | list of tags | none | A layer of local names before target selection; only servers of type `hosts`; the order is significant |
 | `mode` | `stable` · `fastest` · `parallel` | `stable` | Target selection strategy, see below |
 | `error_ttl` | duration | `2m` | How long a server error record lives |
-| `win_ttl` | duration | `5m` | How long a win record lives. **For `fastest` only**; outside it, it is ignored with a warning in the log |
+| `win_ttl` | duration | `5m` | How long a win record lives. For `fastest` only; outside it, it is ignored with a warning in the log |
 
 ### Build
 
@@ -50,15 +64,27 @@ No build tag is introduced: the new server type is additive, and a config withou
 exactly like upstream. Exposing the group state to the client is part of
 [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md), behind its tag `with_lx_command`.
 
+## Inputs
+
+- **Config** — the `group` block in the list of DNS servers.
+- **A DNS query** directed to the group's tag by `final`, by a rule or by another group.
+- **A network change event** — resets the records of all servers.
+
+## Outputs
+
+- **The answer** of one member, or a resolve error when all have failed.
+- **The group state, the probe trace and a decision log** — through
+  [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md).
+
 ## Model: two records with TTL
 
-Servers have **no states** (down/up/backoff do not exist). There are two
+Servers have no states (down/up/backoff do not exist). There are two
 tables of records that expire by TTL:
 
 | Record | Created | Lives | Additionally |
 |--------|---------|-------|--------------|
-| **error** | a failed exchange (transport / timeout / SERVFAIL) — regular or in the fan-out | `error_ttl` | writing an error **erases the live wins** of this server |
-| **win** | **only** the first successful answer in the fan-out (competitive — otherwise the current server reinforces itself and is never re-elected) | `win_ttl` | a successful exchange of the server **erases its live errors** (this is not a win — there is no self-reinforcement) |
+| **error** | a failed exchange (transport / timeout / SERVFAIL) — regular or in the fan-out | `error_ttl` | writing an error erases the live wins of this server |
+| **win** | only the first successful answer in the fan-out (competitive — otherwise the current server reinforces itself and is never re-elected) | `win_ttl` | a successful exchange of the server erases its live errors (this is not a win — there is no self-reinforcement) |
 
 **Clean** = zero live errors. `NXDOMAIN` and an empty answer are valid answers
 (and a win if they came first in the fan-out), not an error. A network change → amnesty
@@ -125,21 +151,21 @@ The service and the strategy recover at different moments:
   → all clean → normal work immediately (in `fastest` the first query is
   a fan-out-election).
 - **Path 2 — drain by TTL** (the network blinked without an event): the first query
-  after revival goes to the least dirty one → success **erases its
-  errors** → it is clean, stickiness holds it — **answers flow from the first
-  query**. The rest drain within `error_ttl`. In `fastest`
+  after revival goes to the least dirty one → success erases its
+  errors → it is clean, stickiness holds it — answers flow from the first
+  query. The rest drain within `error_ttl`. In `fastest`
   only optimality is delayed (the choice of the fastest) — by no more than
   `error_ttl`; nobody has wins → an election on the first query after
   the drain.
 
-The accelerator "success of a dirty one → an extraordinary election" was rejected: a flapper
-turns it into a fan-out generator.
+A success of a dirty server does not trigger an extraordinary election: a flapping server
+would turn it into constant fan-outs.
 
 ## Rules and guarantees
 
 - **A failure is a transport error, a timeout or `SERVFAIL`.** `NXDOMAIN`
-  and an empty answer are valid answers: asking them again of another server
-  turns resolution into a lottery.
+  and an empty answer are valid answers. The group does not ask another server again:
+  otherwise the answer would depend on which server was asked.
 - **A win is competitive only.** A regular success of the current one does not count —
   otherwise it reinforces itself and is never re-elected.
 - **Anti-storm.** No clean ones → one attempt to the least dirty one, fan-outs
@@ -160,8 +186,7 @@ turns it into a fan-out generator.
   one record; the inner fan-out is invisible from outside.
 - **Composition** — `servers` holds only servers with a real network exchange:
   the group chooses which network server to trust now, while `fakeip`
-  and `hosts` have no network, no delay, nothing to fail and nothing to recover —
-  they have nothing to do in this choice. `fakeip`/`hosts` in `servers` is a
+  and `hosts` have no network, no delay and no failures. `fakeip`/`hosts` in `servers` is a
   load error, `hosts` is attached only by the `hosts` key. `servers` is non-empty (and `[]` is an error), including
   when `hosts` is set. The `hosts` key takes only tags of type `hosts`, with no
   duplicates and no overlap with `servers`; these tags are start dependencies of the group.
@@ -202,17 +227,16 @@ turns it into a fan-out generator.
 - **Name leakage is a property of the group, not of the mode.** Any mode on failure sends
   the query name to all clean ones, `parallel` — with every query. The only
   isolation is not to mix internal and public servers in one group.
-- **The fast liar.** `fastest` measures speed, not quality: an intercepting
-  resolver with instant answers is the eternal winner. Filtering liars is
-  outside the model.
-- **`parallel` is expensive by definition**: N× traffic on every query
-  and a full zeroing of the sleep of DNS detours ([ENERGY](../008-ENERGY/FEATURE.md)) —
-  a mode for those who buy this knowingly.
+- **`fastest` does not check answers.** It measures speed, not quality: an intercepting
+  resolver with instant answers always wins. The group does not filter out
+  false answers.
+- **`parallel` costs N× traffic on every query**, and DNS detours do not fall asleep under it
+  ([ENERGY](../008-ENERGY/FEATURE.md)).
 - **A target timeout is the expensive path**: the query pays a share of the target's budget, then
   the fan-out. A preemptive hedged fan-out (by a threshold of ~300ms) is a possible extension,
   not the MVP.
 - **Amnesty does not come on every class of network change** — drain by TTL
-  is not rare but a working safety net; its price is up to `error_ttl` of
+  covers the rest; its price is up to `error_ttl` of
   suboptimality with a live service.
 - **Does not replace upstream's rule-level `race`/`evaluate`.** Upstream
   orchestrates queries inside a single resolve with no memory between queries;
@@ -232,9 +256,13 @@ turns it into a fan-out generator.
 | [035 — DNS_GROUP_OBSERVABILITY](../../TASKS/035-DNS_GROUP_OBSERVABILITY/SPEC.md) | Observability: attribution, trace, `GetDNSGroups`, log | C |
 | [143 — DNS_GROUP_HOSTS_OVERLAY](../../TASKS/143-DNS_GROUP_HOSTS_OVERLAY/SPEC.md) | The `hosts` key: local names before network members (issue #60) | D |
 
-The history of v1 (modes `failover`/`race`, `down_time`/`interval`, separate
-tasks 034 and 036 — both merged per §3.2: 034 → 033, 036 → 035, the numbers
-are free) is in the HISTORY.md of the corresponding tasks.
+The first version (modes `failover`/`race`, tasks 034 and 036) is in the HISTORY.md of tasks
+[033](../../TASKS/033-DNS_GROUP_SERVER/HISTORY.md) and [035](../../TASKS/035-DNS_GROUP_OBSERVABILITY/HISTORY.md).
+
+## Documentation
+
+- [lx-dns-group](../../../docs-lx/lx-dns-group.md) — the fields, how the group picks a server, examples.
+- [lx-config §5](../../../docs-lx/lx-config.md#5-dns-server-group) — how to turn it on.
 
 ## Maintenance notes
 

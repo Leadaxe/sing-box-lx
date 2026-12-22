@@ -3,8 +3,21 @@
 > 🌐 Русская версия: **[CONSTITUTION.ru.md](CONSTITUTION.ru.md)**.
 
 Project principles. If this document conflicts with any SPEC/PLAN/FEATURE, this document wins.
-Architectural landmarks and implementation references live elsewhere, in [README.md → "Landmarks
+Architectural landmarks and implementation references are in [README.md → "Landmarks
 and references"](README.md#landmarks-and-references).
+
+## Contents
+
+- [1. Mission](#1-mission)
+- [2. Implementation priorities (in descending order)](#2-implementation-priorities-in-descending-order)
+- [3. Rules (prohibitions and invariants)](#3-rules-prohibitions-and-invariants)
+  - [3.1 Scope](#31-scope)
+  - [3.2 Isolation of changes](#32-isolation-of-changes)
+  - [3.3 Edits of upstream files](#33-edits-of-upstream-files)
+  - [3.4 Synchronization with upstream](#34-synchronization-with-upstream)
+  - [3.5 Distribution](#35-distribution)
+  - [3.6 Extensions of the libbox command protocol (app ↔ core bridge)](#36-extensions-of-the-libbox-command-protocol-app--core-bridge)
+- [4. License](#4-license)
 
 ---
 
@@ -24,8 +37,8 @@ for the launcher, LxBox and routers.** What it gives, in order of value to the u
 The fork is permanent: the transport features it started with were rejected by upstream
 ([XHTTP](https://github.com/SagerNet/sing-box/issues/3550),
 [AmneziaWG](https://github.com/SagerNet/sing-box/issues/4045)), and there is nowhere to merge them back.
-Consistency with upstream is achieved differently — **by a thin layer and a sync with every release
-of `upstream/stable`**: minimum code, minimum touched upstream files, because every line
+Consistency with upstream is achieved differently — by a thin layer and a sync with every release
+of `upstream/stable`: minimum code, minimum touched upstream files, because every line
 of diff is a cost on every merge. The set of features grows, the method does not change: a feature that cannot be
 fitted into §2–3 is rethought, not accepted.
 
@@ -35,7 +48,7 @@ The register of features with their current state is [FEATURES/](FEATURES/README
 
 ## 2. Implementation priorities (in descending order)
 
-§1 says **what** matters to the product; this section says **how** it is done. The order here does not rank
+§1 says what matters to the product; this section says how it is done. The order here does not rank
 features by value; it sets what to sacrifice when choosing between two implementations of the same feature.
 
 1. **Consistency with upstream / minimal diff.** Of two implementations, the one chosen is the one
@@ -73,8 +86,8 @@ the feature is rethought, not item 1.
     is written before tasks and before code and records the full scope as a black box ("what, not how"); then
     the scope is cut into tasks `TASKS/NNN-NAME`. Methodology — [README.md](README.md).
 - **Protocol sides.** The client side is the first priority; the server and inbound side
-  is in scope as second priority: accepted by the same criteria, but in a conflict over resources
-  or over the form of isolation it yields to the client side.
+  is in scope only where a feature is incomplete without it (owner's decision 2026-09-17), by the
+  same criteria.
 - **Hotfixes of upstream bugs.** A patch of our own is allowed if the bug is reproduced in real practice
   (device, router, stand with a live server), the scenario is recognized as real, and the patch has a test and a
   **removal condition** — an event in upstream after which the patch is removed. Every such patch is recorded in the register
@@ -89,6 +102,8 @@ the feature is rethought, not item 1.
   `with_lx_impair`, `with_lx_idle_suspend`).
   A new field or type that behaves like upstream when not set does not require a tag. One invariant:
   **in a build without our tags and with a config without our fields our features are off; fixes for upstream bugs always apply.**
+  Those fixes are the hotfixes of the [HOTFIXES](FEATURES/004-HOTFIXES/FEATURE.md) register: they
+  change upstream behavior without an option, and each is named there.
 - **The gating template is `include/*_stub.go`** (like upstream's `include/wireguard.go` +
   `wireguard_stub.go`): the real registration under the tag, a stub with a clear error without the tag.
 - **The Go module path stays `github.com/sagernet/sing-box`**, the binary is `sing-box`; the `-lx` suffix
@@ -107,7 +122,7 @@ the feature is rethought, not item 1.
 
 ### 3.3 Edits of upstream files
 
-- Allowed **only where there is no other way**: dispatchers, option structures, constant lists,
+- Allowed only where there is no other way: dispatchers, option structures, constant lists,
   `go.mod`, the seam in `daemon/*.proto` (§3.6). Regenerated artifacts (`*.pb.go`, `*_grpc.pb.go`)
   are not edited by hand and carry no markers: their form is set by the marked `.proto`, and on merge they
   are regenerated.
@@ -123,16 +138,16 @@ the feature is rethought, not item 1.
 ### 3.4 Synchronization with upstream
 
 - **Manual merge of `upstream/stable`, not rebase.** The `lx` branch is the working and release branch and is never
-  force-pushed. Drift is measured by merge-base and **only against `upstream/stable`**: `testing` is
+  force-pushed. Drift is measured by merge-base and only against `upstream/stable`: `testing` is
   the next minor in alpha, always ahead and rebuilt by force-push; the GitHub "behind
-  testing" banner is not drift, and `rev-list` counters lie after a force-push. Ritual —
+  testing" banner is not drift, and `rev-list` counters are wrong after a force-push. Ritual —
   [docs-lx/lx-release-runbook.md](../docs-lx/lx-release-runbook.md).
 - `origin` = `Leadaxe/sing-box-lx`, `upstream` = `SagerNet/sing-box`; tags are pulled from `upstream`.
 - **Fork submodules are part of the delta:** `submodules/wireguard-go`
   ([Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx)),
   `submodules/sing-tun` (Leadaxe/sing-tun-lx),
   `submodules/utls` (Leadaxe/utls-lx), `submodules/sing-quic` (Leadaxe/sing-quic-lx) — connected by `replace` in `go.mod`. Submodule drift is closed
-  **before** the core merge; a counter-bump of these dependencies from upstream is not accepted blindly — it would silently
+  before the core merge; a counter-bump of these dependencies from upstream is not accepted blindly — it would silently
   roll back our patches.
 - **Removing our own in favor of upstream's.** When upstream provides a capability or fixes a bug that we
   kept ourselves, our implementation is removed in favor of the upstream form (removal conditions are in the HOTFIXES
@@ -151,7 +166,7 @@ Three surfaces, for three priority consumers; one JSON config for all:
   install scripts (`scripts-lx/`).
 
 The build identity is in the version: `sing-box version` / `Libbox.version()` → `X.Y.Z-lx.N`, the source is
-the tag `vX.Y.Z-lx.N`. The tag sets of desktop and AAR differ by design (Clash API is needed only on desktop).
+the tag `vX.Y.Z-lx.N`. The tag sets of desktop and AAR differ on purpose (Clash API is needed only on desktop).
 
 ### 3.6 Extensions of the libbox command protocol (app ↔ core bridge)
 
@@ -176,8 +191,8 @@ all of the conditions are met:
    `.proto` by the target `make -f Makefile.lx lx-proto` with pinned plugin versions
    (`LX_PROTOC_GEN_GO_VERSION`, `LX_PROTOC_GEN_GO_GRPC_VERSION`).
 6. **The point where the tag is baked into the AAR** is `LX_FFI_TAGS_ADD` in `Makefile.lx`.
-7. **CI proves both builds**: without the tag — upstream behavior (`*_stub.go` returns Unimplemented),
-   with the tag — the RPC is served.
+7. **CI proves both builds**: both compile; the `*_stub.go` stub is in the binary without the tag
+   and absent from the binary with it.
 8. **The merge cost is in the SPEC**: the list of touched shared files (`.proto`, the fact of regeneration,
    `LX_FFI_TAGS_ADD` in `Makefile.lx`). Going beyond "a few lines in `.proto` + regeneration + a tag line" means
    the feature is rethought.

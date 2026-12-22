@@ -1,14 +1,16 @@
 # sing-box-lx — energy optimization on mobile (idle-suspend × urltest)
 
-> 🌐 Русская версия: **[lx-energy.ru.md](lx-energy.ru.md)**.
->
-> Features: [ENERGY](../SPECS/FEATURES/008-ENERGY/FEATURE.md) (idle-suspend), [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md) (balancer/pool/failover), [AWG](../SPECS/FEATURES/003-AWG/FEATURE.md). Config keys of all lx features: [lx-config.md](lx-config.md).
+> 🌐 Русская версия: **[lx-energy.ru.md](lx-energy.ru.md)** · Features: [ENERGY](../SPECS/FEATURES/008-ENERGY/FEATURE.md), [URLTEST_BALANCE](../SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md), [AWG](../SPECS/FEATURES/003-AWG/FEATURE.md)
 
-This document explains why the fork saves battery on Android and how to control it. Upstream sing-box keeps a WireGuard/AmneziaWG endpoint alive 24/7 regardless of traffic. Its recv-workers hold read buffers, about 128 KB each, and its stack and peers hold memory too. Keepalive and handshake timers wake the radio. The fork selectively suspends idle endpoints and bounds health-check probes so they do not wake sleepers.
+The fork puts idle WireGuard/AmneziaWG endpoints to sleep and bounds health-check probes so that they do not wake the sleepers.
 
-The document is about WireGuard and AmneziaWG endpoints. `masque-client` endpoints sleep by their own key, `lx.masque.idle_timeout`, by traffic alone: the rules of this document (reachability, the tick, the gates) do not apply to them, and neither does the `with_lx_idle_suspend` tag. Rules and costs: [masque-explained §5](masque-explained.md#5-idle-and-wake-up).
+Upstream sing-box keeps every endpoint alive 24/7 regardless of traffic. Its recv-workers hold read buffers, about 128 KB each, and its stack and peers hold memory too. Keepalive and handshake timers wake the radio.
 
-## Table of contents
+By default nothing sleeps. The key `lx.wg.idle.suspend` turns the feature on, in the mobile build only (the AAR, tag `with_lx_idle_suspend`). It pays off when the config has several WireGuard nodes and most of them carry no traffic. A ready config is in [§8](#8-recommended-mobile-configuration).
+
+This document is about WireGuard and AmneziaWG endpoints. `masque-client` endpoints sleep by their own key, `lx.masque.idle_timeout`, by traffic alone: the rules of this document (reachability, the tick, the gates) and the `with_lx_idle_suspend` tag do not apply to them. Rules and costs: [masque-explained §5](masque-explained.md#5-idle-and-wake-up).
+
+## Contents
 
 - [1. The savings come from three layers: reachability, tick, endpoint](#1-the-savings-come-from-three-layers-reachability-tick-endpoint)
 - [2. An endpoint is reachable if a new connection can land on it](#2-an-endpoint-is-reachable-if-a-new-connection-can-land-on-it)
@@ -64,8 +66,8 @@ An endpoint is reachable if a new connection can land on it right now. The walk 
 The walk descends as follows, transitively, with cycles cut:
 
 - a selector → its current choice only (`Now()`);
-- a balancer urltest → its whole current pool;
-- a legacy urltest → the currently selected node;
+- a `balancer` urltest → its whole current pool;
+- a `fastest` or `failover` urltest → the currently selected node (the TCP one);
 - an ordinary outbound → its detour chain.
 
 The set is cached and recomputed only on events: a selector switch, a urltest auto-switch (including the very first selection), a pool rebuild, a config reload. Between events the tick reads the ready map: one map lookup plus a couple of atomics per endpoint.
@@ -86,9 +88,8 @@ The set is cached and recomputed only on events: a selector switch, a urltest au
 ```
 
 The keys live in the `lx.wg.idle` block of the root `lx` block ([lx-block.md](lx-block.md)).
-The flat `lx.wg.idle_suspend` and the rest of the old layout fail to load with an error naming the new key.
-The keys `route.lx_idle_suspend` / `route.lx_idle_suspend_reachable` / `route.lx_idle_teardown`
-were removed on 2026-11-02: a config with them fails to load as one with unknown keys.
+A flat `lx.wg.idle_suspend` fails to load with an error naming the new key, and
+`route.lx_idle_suspend` fails as an unknown key: [Removed keys](lx-block.md#removed-keys).
 
 | | Unreachable endpoint | Reachable endpoint | Any sleeping endpoint |
 |---|---|---|---|
@@ -98,7 +99,7 @@ were removed on 2026-11-02: a config with them fails to load as one with unknown
 
 The third level is deep sleep. A freeze (`Down`) releases recv-buffers and timers, but the netstack stays. A node that has slept through one more window is torn down entirely; nothing but its config remains. The sleep window counts from the moment of falling asleep, not from the last dial, so it does not depend on which threshold put the node to sleep. Teardown leaves live connections alone: a node with flows never falls asleep (§4), and only sleepers are torn down.
 
-The core checks that the reachable threshold is set together with `lx.wg.idle.suspend` and is not below it. Recommendation: `>=` the `idle_timeout` of your urltest groups; §7 explains why.
+The core checks that `suspend_reachable` and `teardown` are set together with `lx.wg.idle.suspend` and that `suspend_reachable` is not below it; otherwise it does not start. Recommendation: `>=` the `idle_timeout` of your urltest groups; §7 explains why.
 
 Idle time is the time since the last dial through the endpoint, i.e. since a new connection was created. Data on established connections bypasses the dial path; gates §4.5–4.6 protect it.
 
@@ -125,7 +126,7 @@ What each level buys, measured on a CPH2411 device with a 1.14 core, where one r
 | Level | Frees | Measured |
 |---|---|---|
 | 1–2 (`Down`) | recv-workers + their buffers (~8 MB/worker, 2 per device), timers | −134 MB with 8 endpoints suspended (`bufsArrs` 223.93→89.89 MB) |
-| 3 (`Close`) | netstack + Device objects + every device goroutine | ~5.9 MB/node; with 3 nodes the heap barely moved (36.7→36.3 MB) |
+| 3 (`Close`) | netstack + Device objects + every device goroutine | ~5.9 MB/node; with 3 nodes the heap went from 36.7 to 36.3 MB |
 
 The level-3 delta is small for a reason outside the feature: 63% of the heap (23.4 MB) is held by the global `sing/common/buf` pool (`GetOutboundBuffer → buf.Get`). The pool is process-wide, deliberately survives both `Down` and `Close`, and never returns memory to the OS. Against it, three netstacks are noise.
 
@@ -133,11 +134,11 @@ Level 1 delivers most of the RAM savings. Level 3 pays off with dozens of nodes,
 
 Only a dial through the endpoint wakes it (`DialContext`/`ListenPacket`/L3 forwarding). The dial re-opens the socket and workers, and the first packet waits for a fresh handshake: +1 RTT (14–21 ms on a nearby server, up to ~450 ms intercontinental). Throughput is unaffected.
 
-The +1 RTT cannot be removed. Waking with the crypto session intact (`BindUpdate` leaves the keys alone) was rejected for two reasons. A WireGuard session lives 120 s and is invalid past 180 s, while sleep lasts minutes, so the handshake happens anyway. On mobile, a network change (Wi-Fi↔LTE) during sleep makes the endpoint the server knows stale, and on CGNAT paths the "saving" turns into a timeout instead of a normal handshake. Full reasoning: [idle suspend of WireGuard endpoints](../SPECS/TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), section "ОТВЕРГНУТО: путь A".
+The +1 RTT cannot be removed. Waking with the crypto session intact (`BindUpdate` leaves the keys alone) was rejected for two reasons. A WireGuard session lives 120 s and is invalid past 180 s, while sleep lasts minutes, so the handshake happens anyway. On mobile, a network change (Wi-Fi↔LTE) during sleep makes the endpoint the server knows stale, and on CGNAT paths the "saving" turns into a timeout instead of a normal handshake. Full reasoning: [idle suspend of WireGuard endpoints](../SPECS/TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), section "REJECTED: path A".
 
-Two frequent questions about waking:
-- **The attempt itself wakes, not its success.** The wake happens at dial entry, before anything is sent. If the connection then fails (target unreachable), the tunnel is already awake and will fall asleep again after its window. Any app whose traffic is routed into this tunnel wakes it; traffic going direct or through another channel does not.
-- **An open TCP socket keeps the tunnel awake** (the established-flows gate, §4.5). So for TCP there is no "app writes into a socket while the tunnel already sleeps" case. A silent UDP/QUIC session may fall asleep; QUIC then re-establishes with a fresh dial, and that dial wakes the tunnel.
+**The attempt itself wakes, not its success.** The wake happens at dial entry, before anything is sent. If the connection then fails (target unreachable), the tunnel is already awake and will fall asleep again after its window. Any app whose traffic is routed into this tunnel wakes it; traffic going direct or through another channel does not.
+
+**An open TCP socket keeps the tunnel awake** (the established-flows gate, §4.5). So for TCP there is no "app writes into a socket while the tunnel already sleeps" case. A silent UDP/QUIC session may fall asleep; QUIC then re-establishes with a fresh dial, and that dial wakes the tunnel.
 
 Two events do not wake an endpoint: screen-on and a network change (pause-wake). The transport remembers a `suspended` flag and skips such devices. Otherwise one screen cycle would wake every device and desync the bookkeeping until restart.
 
@@ -150,10 +151,10 @@ A health-check probe is an ordinary dial through the node, so it wakes a sleepin
 | Mechanism | Level | Effect |
 |---|---|---|
 | `idle_timeout` (upstream, 30m) | group | no traffic through the group for longer → the probe ticker stops for good; the next dial (`Touch`) restarts it and runs an immediate re-test |
-| Reachability gate (lx) | group | group unreachable (selector left) → cycles are skipped immediately, without waiting for idle_timeout; the ticker stays alive and self-recovers |
+| Reachability gate (lx) | group | with `lx.wg.idle.suspend` set: group unreachable (selector left) → cycles are skipped immediately, without waiting for idle_timeout; the ticker stays alive and self-recovers |
 | `tolerance: false` and `mode: failover` (lx) | mode | hold (`fastest` with `tolerance: false`): only the held node is probed each `interval` (one probe instead of N), other nodes only when the held one fails (full run) or on a manual test. `failover`: the current node and the nodes above it; nodes below only while the group looks for a replacement for a silent or failed current node |
-| balancer pool (lx) | mode | only pool members are probed (e.g. 3), not all N nodes; out-of-pool nodes only when refilling holes |
-| Manual test | — | a forced check, not skipped by the reachability gate: every node in `fastest` and `balancer`, from the top to the first live node in `failover`; a request that comes during such a check or less than 5 s after it gets its result ([lx-urltest.md §5](lx-urltest.md#5-how-a-group-checks-its-nodes)) |
+| balancer pool (lx) | mode | with `pool_tolerance: 0` the pool and a reserve of half its size are probed (3 + 2 nodes with `pool: 3`), not all N nodes; the rest only when the group looks for a replacement |
+| Manual test | — | a forced check, not skipped by the reachability gate: every node in `fastest` and `balancer`, the current node and every node above it in `failover`; a request that comes during such a check or less than 5 s after it gets its result ([lx-urltest.md §5](lx-urltest.md#5-how-a-group-checks-its-nodes)) |
 
 An active `fastest` group probes every member each `interval` and wakes sleepers. These are upstream semantics: picking the best node requires measuring all of them. Where that cost matters, set `tolerance: false`: the group holds the working node and probes only it, so the other nodes sleep for as long as the held one answers.
 
@@ -227,6 +228,7 @@ Threshold coordination rules:
 | `pool_tolerance <= 15000` | core (lx), start error | — |
 
 Notes:
+
 - `pool_tolerance > 0` is discouraged on mobile: in that mode the group measures all candidates every cycle and wakes every sleeper outside the pool.
 - `persistent_keepalive_interval` on peers is compatible with suspend: the timer is stopped while asleep, and keepalive noise does not block falling asleep (§4.6). An awake node with keepalive keeps waking the radio; that is the user's choice.
 - Without `lx.wg.idle.suspend` the whole feature is off (kill switch, zero overhead). It exists only in the mobile AAR (`with_lx_idle_suspend`); a desktop binary given this key starts, logs one warning and keeps its endpoints up.
@@ -241,6 +243,8 @@ Notes:
 ## 10. Suspend, wake and teardown show up in the log
 
 - `lx idle: suspend <tag> idle=…` / `lx idle: wake <tag> by=dial` — edge-triggered pairs in the log. Frequent suspend↔wake pairs for one tag mean flapping: check threshold coordination (§8) and that the probe gates are active.
+- `lx idle: teardown <tag> slept=…` — the node slept past `lx.wg.idle.teardown` and was torn down; `lx idle: rebuild <tag> by=dial` — the next dial built it again; `lx idle: lazy <tag> (device not built)` — `lazy_build` left it unbuilt at start (§11).
+- `lx idle: wake <tag> failed: …` — the wake did not work; the endpoint stays asleep, and the next dial tries again.
 - A sleeping node has 0 recv-workers for its device (goroutine profile) and zero rx/tx.
 - A node won't sleep although it should: check whether it is reachable (selector, pool, rule, DNS detour — §2) and whether it carries established TCP or bulk UDP.
 - Probes run at night: check whether there is traffic through the group (`Touch` keeps the ticker alive). Background push connections count as traffic too.
@@ -290,11 +294,12 @@ Probes under a cap run in waves: a group of K nodes with `build_max: N` is measu
 
 ## 12. A manual switch turns an endpoint off without a config change
 
-The gRPC `SetEndpointEnabled(tag, enabled)` (`with_lx_command`, served by `lxd`) switches a WG/AWG endpoint off and on without a config change. The response carries the endpoint state after the call. LxBox calls it through libbox `CommandClient.SetEndpointEnabled`, which returns an `EndpointToggleResult` object (`State`).
+The gRPC `SetEndpointEnabled(tag, enabled)` (`with_lx_command`, served by `lxd`) switches a WG/AWG endpoint off and on without a config change; it works for a Tailscale endpoint too. The response carries the endpoint state after the call. LxBox calls it through libbox `CommandClient.SetEndpointEnabled`, which returns an `EndpointToggleResult` object (`State`). For a WG/AWG endpoint:
 
 - **Off:** an awake endpoint is suspended the same way the idle tick does it, so established connections through it are cut. Every dial, UDP listen and L3-forwarded packet is refused with `WireGuard endpoint is disabled`; nothing wakes it. The idle tick can still tear it down after `idle.teardown`, and the build budget can evict it.
 - **On:** a suspended endpoint is woken at once (one handshake on the next packet). A torn-down or never-built one stays as it is and is built by the next dial, through the budget. If the wake fails, the call returns `Unavailable`; the endpoint is on but asleep and the next dial retries.
 - **Not persisted:** a reload or `/admin/apply` creates every endpoint switched on.
 - Works without `with_lx_idle_suspend`; on desktop a switched-off endpoint keeps its device, Down, until it is switched on or closed.
+- **In the log:** `lx endpoint: disable <tag>` and `lx endpoint: enable <tag>`.
 
-Errors: `NotFound` (no endpoint with that tag), `InvalidArgument` (not a WG/AWG endpoint), `FailedPrecondition` (core not started, endpoint closing), `Unimplemented` (build without `with_lx_command`).
+Errors: `NotFound` (no endpoint with that tag), `InvalidArgument` (an endpoint of another type), `FailedPrecondition` (core not started, endpoint closing), `Unimplemented` (build without `with_lx_command`).

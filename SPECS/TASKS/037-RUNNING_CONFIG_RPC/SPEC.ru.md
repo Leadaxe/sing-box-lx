@@ -1,4 +1,4 @@
-# SPEC 037 — GetRunningConfig: канонический снапшот работающего конфига
+# SPEC: 037 — RUNNING_CONFIG_RPC
 
 > 🌐 English version: **[SPEC.md](SPEC.md)**.
 
@@ -6,20 +6,20 @@
 
 | Поле | Значение |
 |------|----------|
-| Тип | F (feature) — расширение libbox command-протокола (CONSTITUTION §3.6) |
+| Тип | F (feature) — `GetRunningConfig`: канонический снапшот работающего конфига, расширение libbox command-протокола (CONSTITUTION §3.6) |
 | Статус | C (complete) — код + тесты + сборки; отгружено в `v1.14.0-lx.16` |
 | Ветка | `lx` |
-| Связанные | [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] (инфраструктура §3.6, образец handler'ов) · [[SPECS/TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION]] · [[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]] (форма возврата libbox) |
+| Связанные | [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md) (инфраструктура §3.6, образец handler'ов) · [SPEC 014](../014-CLASH_API_TO_COMMANDCLIENT_MIGRATION/SPEC.ru.md) · [SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.ru.md) (форма возврата libbox) |
 
 ## 1. Проблема
 
-После правки профиля без рестарта ядра клиент (LxBox) живёт в окне
-рассинхрона: его текст профиля ≠ то, что реально крутится. `GetOutbounds()`
-отдаёт только `tag/type/urlTestTime/urlTestDelay` — этого хватает отличить
+До этой задачи клиент (LxBox) после правки профиля без рестарта ядра не мог показать
+работающий конфиг: текст профиля у него уже другой, а `GetOutbounds()`
+отдаёт только `tag/type/urlTestTime/urlTestDelay`. Этого хватает отличить
 «узел исчез» от «конфиг разошёлся», но не хватает для «View details» /
-«Copy JSON» (нужен сам outbound целиком). Ядро при этом **нигде не хранит**
-конфиг после старта: `newInstance` парсит `profileContent`, мутирует options
-и выбрасывает обе формы после `box.New`.
+«Copy JSON» (нужен сам outbound целиком). Ядро не хранило
+конфиг после старта: `newInstance` парсил `profileContent`, мутировал options
+и выбрасывал обе формы после `box.New`.
 
 ## 2. Контракт
 
@@ -33,18 +33,18 @@ message RunningConfig {
 // lx:end lx_command
 ```
 
-Семантика `content` — **единственный источник правды о том, что запущено**:
+`content` — единственный источник правды о том, что запущено:
 
-- Это **post-override** снапшот: включены мутации `newInstance` — tun
+- Это post-override снапшот: включены мутации `newInstance` — tun
   `AutoRedirect`/`IncludePackage`/`ExcludePackage` из `OverrideOptions` и
-  подмешанный OOM-killer-сервис. То есть именно тот `option.Options`,
+  подмешанный OOM-killer-сервис. Это тот `option.Options`,
   который ушёл в `box.New`, а не присланный клиентом текст.
-- Это **re-marshal распарсенной структуры**, НЕ байт-в-байт исходник:
+- Это re-marshal распарсенной структуры, а не байт-в-байт исходник:
   порядок полей, omitempty, нормализация `[] → null`. Сравнение с профилем
   на клиенте — только семантическое, не текстовый diff.
-- **Per-node JSON выводится на клиенте** извлечением тега из этого
-  документа. Отдельного per-tag RPC нет намеренно: один примитив-источник
-  вместо двух, которые могут разойтись; конфиги — десятки КБ, не проблема.
+- Per-node JSON выводится на клиенте извлечением тега из этого
+  документа. Отдельного per-tag RPC нет намеренно: два источника могли бы
+  разойтись, а конфиг целиком весит десятки КБ.
 
 Ошибки (модель `GetGroups`, не Variant-B):
 
@@ -61,11 +61,11 @@ func (c *CommandClient) GetRunningConfig() (*RunningConfig, error)
 func (c *RunningConfig) Content() string
 ```
 
-Документ отдаётся **объектом с геттером, а не строкой**. Это требование
-биндинга, а не стилистика: метод gomobile, возвращающий голый `string`
+Документ отдаётся объектом с геттером, а не строкой. Это требование
+биндинга: метод gomobile, возвращающий голый `string`
 (равно как и `[]byte`), кладёт в cgo-фрейм структуру с указателем и
 роняет процесс на android/arm64 — разбор в
-[[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]]. Возврат объекта
+[SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.ru.md). Возврат объекта
 (refnum через мост) — та же форма, что у `Rule`/`PoolSlot`/итераторов.
 
 ## 3. Механизм
@@ -97,9 +97,8 @@ func (c *RunningConfig) Content() string
   `instance_command_lx.go` / `instance_command_lx_stub.go`: без
   `with_lx_command` возвращает `""` — безтеговая сборка эквивалентна
   upstream и по поведению, и по памяти (нет копии конфига на инстанс).
-- **Fail-soft.** Ошибка marshal (практически невозможна для распарсенных
-  options) даёт `""`, а не срыв старта сервиса: наблюдаемость не имеет права
-  ронять запуск. Handler на `""` отвечает `Unavailable`.
+- **Fail-soft.** Ошибка marshal (для распарсенных options не ожидается) даёт
+  `""` и не срывает старт сервиса. Handler на `""` отвечает `Unavailable`.
 - **Marshal не требует registry** — registry нужен только unmarshal'у
   (`Outbound.UnmarshalJSONContext`); это то же свойство, на котором стоит
   upstream `FormatConfig`.

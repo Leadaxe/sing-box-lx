@@ -8,15 +8,18 @@
 | Build tag | — (the rules apply to every feature) |
 | State | Live register |
 
-The daemon `lxd` runs as root and embeds the core, so whatever the core or the daemon does with
-a path, it does as root. A mistake there is not a broken feature but root handed to someone
-else. This feature holds the rules every such place follows and the register of tasks that
-introduced them.
+## Purpose
+
+The feature holds the rules for everything the daemon `lxd` does as root with a path or with data from
+outside, and the register of tasks that introduced them.
+
+The daemon runs as root and embeds the core, so whatever either of them does with a path, it does as
+root. A mistake there gives root to another user of the machine.
 
 A task belongs to its product feature first; when it also sets or applies a rule from here, it
 carries a second link: `**Features:** LXD_DAEMON · SECURITY`.
 
-## 1. Whom we defend against
+## Whom we defend against
 
 | Who | What they can do |
 |-----|------------------|
@@ -24,11 +27,13 @@ carries a second link: `**Features:** LXD_DAEMON · SECURITY`.
 | A peer of the tailnet | send a file over Taildrop: its bytes and its name, dot files included |
 | The network | anything not behind the daemon's authentication |
 
-Whom we do **not** defend against: root on the machine and the operator who edits `daemon.json`.
+The rules do not defend against root on the machine and the operator who edits `daemon.json`.
 They already have everything the daemon has; a rule that tries to stop them only makes the
 daemon harder to run.
 
-## 2. Rules
+## Rules and guarantees
+
+Tasks refer to the rules by the numbers 2.1–2.5; the numbers do not change.
 
 Each rule names the task that introduced it. A new place in the code that falls under a rule
 follows it as written; changing a rule is a task of its own.
@@ -40,10 +45,10 @@ directory or file (not a link), belongs to root and has no write bit for group a
 
 - **The service binary**: the service runs a root-owned copy; the copy is checked when it is
   placed, and the daemon checks its own binary at start (macOS; Windows by owner and ACL).
-- **Hooks**: the check runs **before every run**, not once at start: a script replaced after the
+- **Hooks**: the check runs before every run, not once at start: a script replaced after the
   daemon started must not slip through.
 - **Named commands** run text the operator wrote into `daemon.json`; the client passes only a
-  name. The operator is trusted (section 1), so the text itself is not checked.
+  name. The operator is trusted ([Whom we defend against](#whom-we-defend-against)), so the text itself is not checked.
 
 Source: [100](../../TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.md) (the invariant and the service
 binary), [103](../../TASKS/103-LXD_WINDOWS_SERVICE/SPEC.md) (Windows),
@@ -56,9 +61,9 @@ A **trusted folder** is one that no one but root (or the daemon's own user) can 
 
 - its owner is root or the daemon's user;
 - no one else writes it: no write bit for group and others;
-- a sticky folder on the path (`/tmp`) is allowed: others create entries in it but cannot
+- a sticky folder above it (`/tmp`) is allowed: others create entries in it but cannot
   remove or replace root's;
-- a link on the path is allowed only if it is root's own.
+- a link on the path is allowed only if it belongs to root or the daemon's user.
 
 Root creates, writes, truncates and deletes files only inside a trusted folder. Otherwise
 whoever owns the folder can put a link in place of a file and make root write or delete
@@ -91,32 +96,33 @@ Source: [181](../../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md).
 ### 2.5 Files the daemon creates get the least rights
 
 A file the daemon creates gets the narrowest mode its readers need and never an execute bit.
+The exception is the hook stubs in `<state_dir>/hooks/` (`0755`): root runs them after the check of 2.1.
 
 Source: [180](../../TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.md),
 [181](../../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md).
 
-## 3. How to apply
+## How to apply
 
 - **Every new task** in which root writes, truncates, deletes or runs something by a path, or
-  accepts data from outside, is checked against section 2 while its `SPEC.md` is written. The
+  accepts data from outside, is checked against rules 2.1–2.5 while its `SPEC.md` is written. The
   task gets a second link to SECURITY and a line in the register below.
 - **A task that cannot follow a rule** says so in its `SPEC.md` and gets the owner's decision;
   a rule is not bent in the code silently.
 - **Audits.** Security is one of the axes of [AUDITS](../010-AUDITS/FEATURE.md); a finding
-  on that axis is checked against section 2, and a fix that sets a new rule adds it here.
+  on that axis is checked against rules 2.1–2.5, and a fix that sets a new rule adds it here.
 
-## 4. Tasks of the feature
+## Tasks of the feature
 
-| Task | What it closes |
-|------|----------------|
-| [100 — LXD_ROOT_OWNED_BINARY](../../TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.md) | The macOS service ran a binary a user could replace as root; root now runs only a root-owned copy, checked along the whole path |
-| [181 — LXD_TAILDROP_FILE_OWNER](../../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md) | A file from a tailnet peer was root's; received files now belong to an unprivileged owner, the folders stay root's, and a folder that cannot be used turns Taildrop off |
-| [183 — LXD_FOREIGN_DIRS](../../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) | The daemon wrote and deleted in folders other users could change; it now works only in trusted folders and skips the function otherwise; an untrusted state directory refuses the start |
+| Task | What it closes | Status |
+|------|----------------|--------|
+| [100 — LXD_ROOT_OWNED_BINARY](../../TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.md) | The macOS service ran a binary a user could replace as root; root now runs only a root-owned copy, checked along the whole path | D |
+| [181 — LXD_TAILDROP_FILE_OWNER](../../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md) | A file from a tailnet peer was root's; received files now belong to an unprivileged owner, the folders stay root's, and a folder that cannot be used turns Taildrop off | I |
+| [183 — LXD_FOREIGN_DIRS](../../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) | The daemon wrote and deleted in folders other users could change; it now works only in trusted folders and skips the function otherwise; an untrusted state directory refuses the start | I |
 
-## 5. Security parts of other tasks
+### Security in tasks of other features
 
 These tasks belong to their product feature; security is one part of them, so they carry no
-second link. They are listed so that a change to them is checked against section 2.
+second link. A change to them is checked against rules 2.1–2.5.
 
 | Task | Its security part |
 |------|-------------------|

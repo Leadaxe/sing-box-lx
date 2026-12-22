@@ -19,7 +19,7 @@ Contract — [SPEC.md](SPEC.md) (EN, primary) / [SPEC.ru.md](SPEC.ru.md).
 ## Stage 2. Seams
 
 1. `protocol/masque/outbound.go`, `connectH3WithBudget`: `rawConn` starts with
-   `lxdatagram.TruncateReads(udpConn, o.logger)`, then the SPEC 146 check as it was (one line
+   `lxdatagram.TruncateReads(udpConn, o.logger)`, then the [SPEC 146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) check as it was (one line
    `// lx: SPEC 150`).
 2. `protocol/hysteria2/outbound.go`: `Dialer: lxdatagram.Dialer(outboundDialer, logger)` in
    `hysteria2.NewClient`.

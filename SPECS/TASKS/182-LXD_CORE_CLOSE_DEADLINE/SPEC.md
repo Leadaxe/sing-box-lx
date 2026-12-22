@@ -7,10 +7,20 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — the daemon does not wait forever for a core that does not close |
-| Status | I (implemented) 2026-12-11, released in v1.14.8-lx.53 and v1.15.0-lx.1-rc.2 — the behavior is approved by the owner on 2026-12-10, with the owner's amendments (the exit follows the watchdog report, the status field, no restart limit in the OpenWrt service templates) |
+| Status | I (implemented) 2026-12-11, released in `v1.14.8-lx.53` and `v1.15.0-lx.1-rc.2` — the behavior is approved by the owner on 2026-12-10, with the owner's amendments (the exit follows the watchdog report, the status field, no restart limit in the OpenWrt service templates); on 2026-12-11 the restart limit was set by [183](../183-LXD_FOREIGN_DIRS/SPEC.md) §4.11, see rule 10 |
 | Branch | `lx` |
 | Build tag | `with_lxd`; package `lxd/` |
 | Source | Field case 2026-12-10: an apply on a router hung on the close of the old core ([178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md)), and the tunnel did not come back until the service was restarted by hand |
+
+## Contents
+
+- [1. What the user sees and what they should see](#1-what-the-user-sees-and-what-they-should-see)
+- [2. Rules](#2-rules)
+- [3. Who restarts the daemon](#3-who-restarts-the-daemon)
+- [4. Consequences](#4-consequences)
+- [5. Out of scope](#5-out-of-scope)
+- [6. Tests](#6-tests)
+- [7. Files](#7-files)
 
 ## 1. What the user sees and what they should see
 
@@ -56,7 +66,7 @@ a close pass begins it logs what has not closed and a goroutine dump
    - *the hard limit*: T0 + 30 s. It covers a hang outside the watched
      passes and a report that is not finished in time.
 
-   A typical hang therefore ends at about T0 + 20 s plus the time to write
+   A typical hang therefore ends at T0 + 20 s plus the time to write
    the dump. A close that returns earlier disarms the deadline and nothing
    else happens.
 4. **No setting.** 30 s is a constant.
@@ -149,7 +159,7 @@ The daemon does not restart itself; the init system does.
   returned. A usual close takes up to a couple of seconds; 20 s is already
   the threshold of the close watchdog.
 
-## 5. What it did not become
+## 5. Out of scope
 
 - No "applying" state in the status: during the wait it still says
   `started` with the old config, now for at most 30 s.

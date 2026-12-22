@@ -1,4 +1,4 @@
-# Plan
+# PLAN: 161 — HTTP_CONNECT_OUTAGE_LEAK
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
@@ -25,7 +25,7 @@ This is the plan of the 1.14 line. On the 1.15 line the bound is a context in `t
    `SPECS/README.md`, `docs-lx/lx-changelog.md` and the documents of this task
    (`SPEC.md`, `PLAN.md`, `TASKS.md`, `IMPLEMENTATION_REPORT.md`). This is the full
    list of changed files; dependencies, submodules and the launcher are outside the change.
-6. The task number is the next free one in `SPECS/TASKS` at the moment of merging; now 161, it is not fixed in `lx`.
+6. The task number is the next free one in `SPECS/TASKS` at the moment of merging; now 161, it is not reserved in `lx`.
 7. In an isolated export of HEAD with pinned gitlinks, run only the new
    test by name, a build without tags with `-checklinkname=0` and the canonical lx build. Compare the original and
    the fixed binary on a stand with a real HTTP proxy and a controlled

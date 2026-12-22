@@ -1,6 +1,6 @@
 # sing-box-lx — команды `sing-box api` и `sing-box tools`
 
-> EN: [lx-cli.md](lx-cli.md) · Фича: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md)
+> 🌐 English version: **[lx-cli.md](lx-cli.md)** · Фича: [OBSERVABILITY](../SPECS/FEATURES/006-OBSERVABILITY/FEATURE.ru.md)
 
 `sing-box api` обращается к работающему ядру: показывает соединения, группы и узлы, запускает тесты и
 меняет часть состояния. `sing-box tools` работающее ядро не нужно: команда сама читает конфиг, поднимает
@@ -198,7 +198,7 @@ sing-box api peers [тег endpoint'а]
 | Колонка | Что в ней |
 |---|---|
 | `ENDPOINT`, `STATE` | тег и состояние endpoint'а: `up`, `asleep`, `never_built`, `torn_down`, `disabled` и другие ([список](lx-observability.ru.md)) |
-| `PEER` | открытый ключ, сокращённый как в журнале ядра, `fIrJ…Gmz4` |
+| `PEER` | открытый ключ, сокращённый как в логе ядра, `fIrJ…Gmz4` |
 | `ADDRESS` | адрес пира |
 | `HANDSHAKE` | сколько прошло с последнего рукопожатия, `never` — его не было |
 | `RX (TOTAL)`, `TX (TOTAL)` | байты текущей сессии, в скобках — с постройки устройства |
@@ -244,7 +244,7 @@ sing-box api dns clear-cache
 | `api stun`, `api networkquality` без `-o` | тест идёт по правилам маршрутизации, как обычное соединение, а не сразу в outbound по умолчанию; `api stun` ещё печатает стадии, как `api connection-test`. С `-o` — как в апстриме |
 | `api networkquality --http3` без `-o` | ошибка, которая просит тег узла |
 | `api group show` | читает группу целиком через `GetGroup`: список групп несёт не больше 10 узлов каждой |
-| `api logs` | ядро отдаёт журнал отдельными значениями, команда собирает из них строку, какую печатает консоль ядра |
+| `api logs` | ядро отдаёт лог отдельными значениями, команда собирает из них строку, какую печатает консоль ядра |
 
 Первым трём нужен `with_lx_command` в ядре. Условия теста по правилам:
 [lx-observability.ru.md](lx-observability.ru.md).
@@ -255,7 +255,7 @@ sing-box api dns clear-cache
 |---|---|
 | `api status` | состояние, время работы, память, горутины, соединения, трафик |
 | `api version` | версия ядра; предупреждение, если его версия API не та, что у команды |
-| `api logs` | журнал ядра; `-f` печатает дальше, `--level` и `--search` отбирают |
+| `api logs` | лог ядра; `-f` печатает дальше, `--level` и `--search` отбирают |
 | `api outbounds` | список outbound'ов и endpoint'ов с задержкой |
 | `api group list` | список групп |
 | `api group show <группа>` | одна группа: тип, выбор, узлы с задержками |
@@ -314,7 +314,7 @@ endpoint и те, через которые он идёт по `detour`; ост�
 | `tailscale` | запускает узел и не ждёт, пока он подключится |
 
 Если туннель не поднялся, команда завершается с
-`wait for endpoint/<тип>[<тег>]: context deadline exceeded`; причина — в журнале выше.
+`wait for endpoint/<тип>[<тег>]: context deadline exceeded`; причина — в логе выше.
 
 - Команда поднимает настоящий туннель с ключами из конфига. Рядом с работающим ядром на том же конфиге это
   второй клиент с теми же ключами: сервер WARP или WireGuard переводит сессию на команду и обратно.

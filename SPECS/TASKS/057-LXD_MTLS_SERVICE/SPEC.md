@@ -7,21 +7,30 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — mTLS channel with client enrollment, system service, start/stop, run-state memory |
-| Status | C (complete) — in the tree, units green, device-verified on macOS: mTLS enrollment, both service roles (user without sudo + system under sudo), a crash loop on a cwd-relative path caught and fixed |
+| Status | D (done) — in the tree, units green, device-verified on macOS: mTLS enrollment, both service roles (user without sudo + system under sudo), a crash loop on a cwd-relative path caught and fixed |
 | Branch | `lx` |
-| Base | `02357244a` (SPEC 055) + the SPEC 056 diff |
+| Base | `02357244a` ([SPEC 055](../055-LXD_DAEMON_SKELETON/SPEC.md)) + the [SPEC 056](../056-LXD_APPLY_ROLLBACK/SPEC.md) diff |
 | Related | [SPEC 055](../055-LXD_DAEMON_SKELETON/SPEC.md), [SPEC 056](../056-LXD_APPLY_ROLLBACK/SPEC.md), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) |
 
 **Touches:** only package `lxd/` (new files tlsca/clients/localclient/service_*) and
-`cmd/sing-box/cmd_lxd_lx.go`. Not a single edit in upstream files.
+`cmd/sing-box/cmd_lxd_lx.go`. Upstream files are not touched.
+
+## Contents
+
+- [Why](#why)
+- [Design (the owner's, 2026-08-08)](#design-the-owners-2026-08-08)
+- [Verification](#verification)
+- [From the 056 review (included in this same code)](#from-the-056-review-included-in-this-same-code)
+- [From the 055–057 review (multi-agent, 2026-08-08; included right after)](#from-the-055057-review-multi-agent-2026-08-08-included-right-after)
+- [Revision of the ownership model (2026-08-09): daemon.json is the daemon's home](#revision-of-the-ownership-model-2026-08-09-daemonjson-is-the-daemons-home)
 
 ## Why
 
 The design session with the owner (2026-08-08) fixed the daemon's CLI contract and
-the access model. The skeleton (055) + apply (056) gave a local loopback channel without
-encryption; a remote server needs a mutually authenticated channel,
+the access model. The skeleton ([055](../055-LXD_DAEMON_SKELETON/SPEC.md)) and apply ([056](../056-LXD_APPLY_ROLLBACK/SPEC.md)) give a local loopback channel without
+encryption. A remote server needs a mutually authenticated channel,
 client enrollment on the WG-peer model, control of the core's life separate from the
-config, and state recovery after a restart. Plus installing the daemon as a
+config, state recovery after a restart and installing the daemon as a
 system service with one command.
 
 ## Design (the owner's, 2026-08-08)
@@ -33,9 +42,8 @@ system service with one command.
 **Config source and start.** `--config-force <file>` — always boot from it;
 otherwise last-good; otherwise the `-c` seed; otherwise idle. `--run` forces the core up;
 without it the start is decided by the run-state memory (`was_running` in state-dir:
-"1"/"0", **absence of the file = fresh state** — the intent was never written,
-and if a config exists the core starts: the 056 contract "`-c` on a clean host
-boots" is alive). The upstream boxdd model: a restart restores "as it was";
+"1"/"0"; no file = a fresh state, the intent was never written, and if a config
+exists the core starts: the [056](../056-LXD_APPLY_ROLLBACK/SPEC.md) contract "`-c` on a clean host boots" is kept). The upstream boxdd model: a restart restores "as it was";
 an explicit `/admin/stop` writes "0" and survives restarts, a successful apply and
 auto-rollback write "1".
 
@@ -44,27 +52,23 @@ the daemon and the channel; stop writes "stopped" into the memory (a restart wil
 
 **mTLS + enrollment.** The daemon is its own CA (`--tls`): on the first start it
 self-signs the server pair (ECDSA P-256, stable fingerprint in state-dir;
-an IO error reading the pair or a key without a cert = start refused, a silent regeneration
-is forbidden — it silently invalidates all pins). The TLS config advertises ALPN
+an IO error reading the pair or a key without a cert = start refused, there is no regeneration: it would invalidate all pins without a warning). The TLS config advertises ALPN
 `h2, http/1.1` — without `h2` the gRPC plane over TLS is unreachable for
 grpc clients. No registered clients → it prints an invitation
-`address#fingerprint#code`, **only to an interactive terminal** (stdout TTY): under
-a service the code is not written to the persistent log (a 0644 log outlives a code without a TTL;
-the log gets a hint about `client add`). The launcher pins the server by the fingerprint from the
+`address#fingerprint#code`, only to an interactive terminal (stdout TTY): under
+a service the code is not written to the persistent log (the code has no TTL and the 0644 log is kept; the log gets a hint about `client add`). The launcher pins the server by the fingerprint from the
 string, generates its own client pair, `POST /admin/enroll` with the code → the server
 pins the client cert. The code is one-time (it burns after one client is enrolled),
 without a TTL (it cannot be guessed — `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, 3 groups
 of 4). All planes (admin REST and gRPC observation) require a pinned
 client cert; enroll is the only route to trust, behind a one-time
 code. The operator routes (`/admin/clients`, `/admin/client-code`,
-`/admin/client-remove`) are a deliberate exception from the pin for the CLI on the
-host itself: **loopback-only** (RemoteAddr) + Bearer; minting a code = issuing trust, and it is not
-reachable from the network. `client add [--name]` mints a new code on a live daemon (day
-N, without a restart; the operator's label wins over the name suggested by the client at
+`/admin/client-remove`) are an exception from the pin for the CLI on the
+host itself: loopback-only (RemoteAddr) + Bearer; minting a code = issuing trust, and it is not
+reachable from the network. `client add [--name]` mints a new code on a live daemon (without a restart; the operator's label wins over the name suggested by the client at
 enroll), `list`/`remove` — viewing and revoking.
 
-**Secret.** ⚠️ The paragraph below is the original design, **cancelled by the revision** "daemon.json
-is the daemon's home": `--secret-file`, env and `--secret` are removed entirely, the secret
+**Secret.** ⚠️ The paragraph below is the original design, cancelled by the revision "daemon.json is the daemon's home": `--secret-file`, env and `--secret` are removed entirely, the secret
 lives only in daemon.json, and Bearer is an operator mandate, not a second factor
 on top of the pin. Kept for the history of the decision.
 
@@ -79,13 +83,13 @@ a system LaunchDaemon (root, for a server: TUN, before login, `/Library/…`);
 `install-user` is a user LaunchAgent (no sudo, desktop UX like ordinary
 .app bundles, `~/Library/…`, `gui/<uid>`). Both roles carry the daemon's command line
 (minus `--service`) into the plist (`RunAtLoad`+`KeepAlive` = the launchd analog of
-`Restart=always`), **making all paths absolute** (state-dir/config-force/`-c`) — otherwise
+`Restart=always`), making all paths absolute (state-dir/config-force/`-c`) — otherwise
 a launchd unit with cwd `/` crash-loops on a relative `--state-dir`; the service's default
 state-dir is `<support>/state` (absolute). install itself creates the log/state
 directories (`0700` — the server key, trusted clients and last-good are inside).
 `print` is a dry run of the plist (system scope). `uninstall` removes whichever scope
 it finds (user first, then system; the system one without root is rejected with a
-sudo hint) and by default **leaves** the state (clients/last-good/
+sudo hint) and by default leaves the state (clients/last-good/
 keys — so that a reinstall keeps the enrollment), printing a hint about
 `--purge`; `--purge` removes the support directory (a custom `--state-dir` outside the
 support directory is not touched). Non-interactive (no Y/N) — uninstall runs
@@ -110,7 +114,7 @@ from scripts/a service without a TTY. Linux/Windows are stubs.
   launchd `state = running`, `runs = 1`, `never exited`, the port is listened on,
   the invitation is in the log; `KeepAlive` restarted it after `kill -9` (new pid);
   `uninstall` without `--purge` left the state + a hint, with `--purge` it removed the directory.
-  The system `install` (sudo, by the owner): the first run **caught a crash loop**
+  The system `install` (sudo, by the owner): the first run caught a crash loop
   (`runs=5`, `last exit code=1`, `mkdir lxd-state: read-only file system` —
   the relative state-dir resolved to `/`); after the fix with absolute paths —
   `state = running`, `runs = 1`, `never exited`, pid from root, port 19093 LISTEN,
@@ -127,8 +131,8 @@ ReadFile distinguishes "no file" from an IO error; http.Server with timeouts
 ## From the 055–057 review (multi-agent, 2026-08-08; included right after)
 
 Closed on confirmed findings: the operator routes became loopback-only
-(critical: minting a code was reachable from the network, bypassing the pin); ALPN `h2` in the
-TLS config (gRPC over mTLS was dead — confirmed by a probe, the negotiated
+(minting a code was reachable from the network, bypassing the pin); ALPN `h2` in the
+TLS config (gRPC over mTLS did not work — confirmed by a probe, the negotiated
 ALPN was empty); the invitation is not written to the service log (a code without a TTL settled in
 the world-readable `lxd.log`); install with `--secret` refuses (the secret was silently
 dropped from the plist); a fresh state with an explicit `-c` boots without `--run`
@@ -146,23 +150,21 @@ lx-ci (go test -race, vet, the gofmt filter covers `lxd/`).
 
 ## Revision of the ownership model (2026-08-09): daemon.json is the daemon's home
 
-The problem of the original model: the Bearer secret — the DAEMON's credentials — lived in
-the client's directory (the launcher's `bin/daemon/secret`, passed through
-`--secret-file` into the plist). Inverted ownership: reinstalling/removing the launcher
-broke the service on the next start, the launcher wrote the secret inside its own
+In the original model the Bearer secret — the daemon's credentials — lay in the
+client's directory (the launcher's `bin/daemon/secret`, passed through
+`--secret-file` into the plist). So reinstalling or removing the launcher broke the service on the next start, the launcher wrote the secret inside its own
 .app bundle, the secret "belonged" to one client.
 
-The new model — the daemon is fully self-sufficient in its state-dir:
+In the new model everything the daemon needs lies in its state-dir:
 
 - **`<state-dir>/daemon.json`** (0600, atomic write) — the daemon's base settings:
   `listen`, `tls`, `secret`, log rotation limits
   (`log_max_size_mb`/`log_max_backups`/`log_max_age_hours`). The plist degenerates to
   `sing-box lxd --state-dir <dir>`; changing settings = editing the file + restarting the
   service, not a reinstall.
-- **Exactly one source of truth (revision 2026-08-10, final):
-  connection flags DO NOT EXIST.** `--listen`/`--tls`/`--secret`/
-  `--secret-file` and the env secret are removed entirely — the question "who wins"
-  is impossible by construction. daemon.json exists → it and only it; no file →
+- **One source of truth (revision 2026-08-10): there are no connection flags.** `--listen`/`--tls`/`--secret`/
+  `--secret-file` and the env secret are removed, so there is no precedence between sources.
+  daemon.json exists → the settings come only from it; no file →
   fixed dev defaults (plain h2c on 127.0.0.1:9091, no secret),
   the file is not created implicitly. `--service=install` decides everything itself: the address is
   the existing one from the file (a reinstall does not move the channel under paired
@@ -174,10 +176,10 @@ The new model — the daemon is fully self-sufficient in its state-dir:
   read only daemon.json (no file — an error: a fileless dev daemon
   runs plain without a client registry, `client …` against it is meaningless).
 - **The secret is generated by the daemon** (`--service=install` if absent), a reinstall
-  keeps the existing one. Clients do NOT know the secret and do not store it.
+  keeps the existing one. Clients do not know the secret and do not store it.
 - **Authentication is split by role:** a trusted client certificate is the
-  FULL mandate of the mTLS plane (admin + gRPC, Bearer on top is not required;
-  Bearer without a cert does NOT open the pinned zone). Bearer is the operator mandate of the
+  full mandate of the mTLS plane (admin + gRPC, Bearer on top is not required;
+  Bearer without a cert does not open the pinned zone). Bearer is the operator mandate of the
   loopback routes (`client-code`/`clients`/`client-remove`) and the only
   gate of plain h2c (dev). The gRPC secret interceptor is disabled under TLS — the cert pin
   already sits in the h2c wrapper.
@@ -194,13 +196,13 @@ The new model — the daemon is fully self-sufficient in its state-dir:
 
 ### The daemon log: the daemon owns the file and rotates it (2026-08-11)
 
-launchd `StandardOutPath` is an eternal append (growth to 39 MB in about
-1.5 days was observed with info-level core logs), `newsyslog.conf` cannot handle paths with spaces
-(`/Library/Application Support/…`), and it does not cover the user scope at all.
+launchd `StandardOutPath` is appended without a limit (growth to 39 MB in about
+1.5 days was observed with info-level core logs), `newsyslog.conf` cannot handle
+paths with spaces (`/Library/Application Support/…`) and does not cover the user scope.
 So rotation is in-process, the same for both installation scopes:
 
-- At start, if stdout is **not a terminal** (a service), the daemon reopens
-  `<support>/lxd.log` and dup2s it onto fd 1/2: EVERYTHING gets into rotation — its
+- At start, if stdout is not a terminal (a service), the daemon reopens
+  `<support>/lxd.log` and dup2s it onto fd 1/2: all output gets into rotation — its
   own log, the core's log, runtime panics. The plist does not change: the launchd redirect
   to the same path stays as an emergency channel for output before the capture
   (existing installations get rotation without a reinstall). In a terminal
@@ -216,15 +218,14 @@ So rotation is in-process, the same for both installation scopes:
 
 ### `--service` on linux: print the recipe only (2026-08-11)
 
-**Principle: on linux `--service` ONLY PRINTS.** Everything that changes the disk —
-the unit/init script, `daemon.json`, removing the state — is done by the operator. launchd
-is one vendor with one API; linux is a zoo (systemd, OpenWrt/procd,
-containers with neither), and a wrong guess that mutates `/etc` is worse than an exact
-printout. Read-only has no half-states: a recipe that is not applied partially
+On linux `--service` only prints. Everything that changes the disk — the unit/init
+script, `daemon.json`, removing the state — is done by the operator. launchd has one
+vendor and one API; on linux the init differs (systemd, OpenWrt/procd, containers
+with neither), and a wrong guess would damage `/etc`. An installer that writes nothing
 will not leave the host between two configurations.
 
-- **Init detection:** `/proc/1/comm` is the main judge (who actually runs the machine,
-  not what lies on disk); fallbacks are `/etc/openwrt_release` and
+- **Init detection:** `/proc/1/comm` decides first (it is the running init, not what lies on
+  disk); fallbacks are `/etc/openwrt_release` and
   `/run/systemd/system` (the same check as in `sd_booted()`; `/run` is tmpfs,
   a chroot cannot fake it). The paths are factored into variables — tests substitute the root.
 - **install/print** print: a link to the right section of
@@ -232,16 +233,16 @@ will not leave the host between two configurations.
   detected init), an explicit "NOTHING was installed", then the steps — the daemon's home
   + `daemon.json`, the unit/init script, the enable commands, the pairing step.
   `print` is identical to install by construction.
-- **The secret never reaches the screen:** the recipe contains
+- **The secret is not printed on the screen:** the recipe contains
   `$(head -c 32 /dev/urandom | xxd -p -c 64)` — generated at execution, it does not
   settle in the scrollback or in the ssh session log.
-- **uninstall** prints the removal steps; `--purge` prints `rm -rf` and does NOT
+- **uninstall** prints the removal steps; `--purge` prints `rm -rf` but does not
   delete: the state holds the client registry and the server key.
 - **Default homes:** procd — `/etc/sing-box-lxd/state` (on OpenWrt `/var` is
   tmpfs, `/etc` is a persistent overlay), systemd — `/var/lib/…`, user scope —
   XDG `~/.local/state/…`. For procd the recipe additionally warns about
   NAND wear without extroot and about `/etc/sysupgrade.conf`.
-- In the shared install branch (`cmd/sing-box`) a gate appeared,
+- In the shared install branch (`cmd/sing-box`) there is a gate,
   `lxd.ServiceInstallIsAdvisory`: where the installer only prints, it must not
   materialize daemon.json or mint an invitation (the daemon is not running yet).
 
@@ -272,7 +273,7 @@ recipe is written separately.
   openrc script has no limits; we have no openrc recipe.
 - **Verification.** `TestRaiseNofile` — a table of cases on fake calls
   (root with the system limit, already raised, `nr_open` below the target, a service without
-  rights); `TestRaiseNofileOnHost` — on a real kernel the limit does not drop and
+  rights); `TestRaiseNofileOnHost` — on the host kernel the limit does not drop and
   matches the report; `TestProcdRecipeContents`, `TestSystemdRecipeContents`
   — the lines in the recipes. The tests are linux-only: they run in `lx-ci`, they are not
   run on the Mac. Not verified on a router.

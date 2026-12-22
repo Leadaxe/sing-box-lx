@@ -1,8 +1,8 @@
-# PLAN 058 — GetURLViaOutbound
+# PLAN: 058 — GET_URL_VIA_OUTBOUND
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
-Класс §3.6 «мост» по образцу SPEC 015/037: шов в `.proto` под `// lx:`-маркером,
+Класс §3.6 «мост» по образцу [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md)/[037](../037-RUNNING_CONFIG_RPC/SPEC.ru.md): шов в `.proto` под `// lx:`-маркером,
 handler за `with_lx_command`, stub-двойник, обёртка в CommandClient. Донор
 механики — `URLTestOutbound` (сосед по файлу): резолв тега в двух менеджерах,
 отмена per-call ctx, Variant B.
@@ -30,7 +30,7 @@ handler за `with_lx_command`, stub-двойник, обёртка в CommandCl
 - **Клиент строится на вызов, не кешируется.** `DisableKeepAlives` +
   `CloseIdleConnections` в defer: держать сокет через узел после ответа
   диагностика не должна (на WG это ещё и удерживает туннель от засыпания —
-  ср. SPEC 020).
+  ср. [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)).
 - **certificate-store как у `libbox.NewHTTPClient`.** Системный пул x509
   в mobile-процессе пуст → HTTPS без него не поднимется на Android.
   Store создаётся на вызов и закрывается в defer: живёт миллисекунды,
@@ -50,7 +50,7 @@ handler за `with_lx_command`, stub-двойник, обёртка в CommandCl
   всё равно нужен билдер (мост не умеет коллекций кроме `[]byte`).
 - **`Host` из пары заголовков перекладывается в `request.Host`** — в Go
   это отдельное поле, установка через `Header.Set` игнорируется.
-- Возврат libbox — объект с геттерами (SPEC 038), не голая строка.
+- Возврат libbox — объект с геттерами ([SPEC 038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.ru.md)), не голая строка.
 
 ## Зона касания upstream
 
