@@ -1012,8 +1012,8 @@ sing-box-lx:
     "host": "cdn.example.com",
     "path": "/xhttp",
     "x_padding_bytes": "100-1000",
-    "sc_max_each_post_bytes": 1000000,
-    "sc_min_posts_interval_ms": 30,
+    "sc_max_each_post_bytes": "1000000",
+    "sc_min_posts_interval_ms": "30",
     "xmux": {
       "max_concurrency": "16-32",
       "max_connections": 0,
@@ -1043,7 +1043,7 @@ sing-box-lx:
 | `tlsSettings.alpn` | `tls.alpn` — решает версию HTTP | [Версия HTTP](protocols-transports.ru.md#версия-http), [§4.3](#43-версия-http-выводится-а-не-задаётся) |
 | `tlsSettings.serverName`, `fingerprint` | `tls.server_name`, `tls.utls.fingerprint` | как в [§2.8](#28-пример-xray-и-sing-box-lx) |
 | `security: "reality"` + `realitySettings` | `tls.reality` | как в [§2.8](#28-пример-xray-и-sing-box-lx); `mode: auto` при этом даёт `stream-one` |
-| диапазоны `"16-32"` | те же строки или число | [§1.9 Формы записи диапазонов](protocols-transports.ru.md#19-формы-записи-диапазонов) |
+| диапазоны `"16-32"` | те же строки; число без кавычек принимает только `xmux`, в остальных полях пишите строку: `"1000000"` | [§1.9 Формы записи диапазонов](protocols-transports.ru.md#19-формы-записи-диапазонов) |
 
 Серверные поля Xray (`scMaxBufferedPosts`, `scStreamUpServerSecs`,
 `noSSEHeader`) принимаются и игнорируются:

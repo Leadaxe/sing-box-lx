@@ -7,8 +7,8 @@
 The `group` type in `dns.servers[]` puts several DNS servers behind one tag: if one server does
 not answer, the query goes to the others. Upstream has no such fallback. There `dns.final` is a
 default server, not a spare, and a query that a rule routes to a server fails without a retry on
-a network error, a timeout or `SERVFAIL`. No build tag is needed; a config without `group` works
-as upstream.
+a network error, a timeout or `SERVFAIL`. No build tag is needed; without `group` servers
+are picked as in upstream.
 
 ## Contents
 

@@ -45,9 +45,10 @@ Packet (UDP) sniffers, in order: `dns`, `quic`, `stun`, `wireguard`, `openvpn`, 
 Stream (TCP): `tls`, `http`, `dns`, `bittorrent`, `ssh`, `rdp`, `sip`, `openvpn`.
 
 In the UDP list the fork's sniffers run before `bittorrent` because upstream's uTP
-check accepts any packet of 20+ bytes whose first bytes are `01 00`. A WireGuard
-handshake initiation starts with the same bytes. If `bittorrent` ran first, plain
-WireGuard from a LAN device would be routed by the torrent rule.
+check accepts packets of 20+ bytes whose first bytes are `01 00`. A WireGuard
+handshake initiation starts with the same bytes. The check skips a plain WireGuard
+handshake, but not one with non-zero reserved bytes. If `bittorrent` ran first, WARP
+from a LAN device could be routed by the torrent rule.
 
 No upstream sniffer file is modified: every fork sniffer is a separate `*_lx.go`
 with its own, stricter check of the packet shape.

@@ -400,7 +400,7 @@ git merge upstream/stable             # merge, не rebase
   | Сабмодуль | Что теряется |
   |---|---|
   | `wireguard-go` | обфускация AWG, [ребинд после неудачного рукопожатия](../SPECS/TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) |
-  | `sing-tun` | [самолечение acceptLoop](../SPECS/TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md) |
+  | `sing-tun` | [самолечение acceptLoop](../SPECS/TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md), [возврат `rp_filter` при закрытии auto-redirect](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md) |
   | `gvisor` | [nil-guard в `handleConnecting`](../SPECS/TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.ru.md) |
   | `utls` | [пресет Chrome 155, освобождение состояния рукопожатия](../SPECS/TASKS/086-UTLS_FORK/SPEC.ru.md) |
   | `sing-quic` | [порядок датаграмм клиента](../SPECS/TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md) |

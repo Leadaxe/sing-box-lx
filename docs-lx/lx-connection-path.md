@@ -151,8 +151,8 @@ main pass: sniffing, rules, dial ───► outbound
 
 The **early pass** (pre-match in the sing-box documentation) runs on the first packet of a new
 flow: a TCP SYN or the first UDP datagram, before the app has been answered. It runs on the `tun`
-inbound, in the `auto_redirect` queue on Linux, and for L3 traffic of WireGuard, OpenVPN and
-OpenConnect endpoint peers. Here a refusal is always possible: the SYN has not been answered yet.
+inbound, in the `auto_redirect` queue on Linux, and for L3 traffic of WireGuard, Tailscale,
+OpenVPN and OpenConnect endpoint peers. Here a refusal is always possible: the SYN has not been answered yet.
 The early pass ends in one of these outcomes: accept the flow, carry it as packets, let it past
 the core (`bypass`), refuse, drop silently, or hand it to the core's DNS server.
 

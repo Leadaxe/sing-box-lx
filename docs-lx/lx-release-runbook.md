@@ -400,7 +400,7 @@ often:
   | Submodule | What is lost |
   |---|---|
   | `wireguard-go` | AWG obfuscation, [rebind after a handshake give-up](../SPECS/TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) |
-  | `sing-tun` | [acceptLoop self-heal](../SPECS/TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) |
+  | `sing-tun` | [acceptLoop self-heal](../SPECS/TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md), [`rp_filter` put back when auto-redirect closes](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) |
   | `gvisor` | [nil guard in `handleConnecting`](../SPECS/TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) |
   | `utls` | [Chrome 155 preset, handshake state release](../SPECS/TASKS/086-UTLS_FORK/SPEC.md) |
   | `sing-quic` | [client datagram order](../SPECS/TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md) |

@@ -655,7 +655,7 @@ QUIC-рукопожатие. Модель энергопотребления ц�
 |---|---|
 | Build-тег | `with_trusttunnel`, в `LX_TAGS` с 2026-10-16; HTTP/3 нужен ещё `with_quic`, он в наборе |
 | Где есть | Desktop-бинари и статические сборки для роутеров — с lx.21; Android AAR, основной и legacy, — с lx.31 |
-| Без тега | `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` при загрузке конфига; остальное ядро — апстрим байт в байт |
+| Без тега | `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` при загрузке конфига; остальное ядро не меняется |
 | В UI | Clash API и libbox показывают тип как «TrustTunnel» |
 | Обсуждение | [Leadaxe/sing-box-lx#46](https://github.com/Leadaxe/sing-box-lx/issues/46) |
 

@@ -1042,8 +1042,8 @@ sing-box-lx:
     "host": "cdn.example.com",
     "path": "/xhttp",
     "x_padding_bytes": "100-1000",
-    "sc_max_each_post_bytes": 1000000,
-    "sc_min_posts_interval_ms": 30,
+    "sc_max_each_post_bytes": "1000000",
+    "sc_min_posts_interval_ms": "30",
     "xmux": {
       "max_concurrency": "16-32",
       "max_connections": 0,
@@ -1073,7 +1073,7 @@ everything is flat inside `transport`, and names are converted to snake_case.
 | `tlsSettings.alpn` | `tls.alpn`, decides the HTTP version | [HTTP version](protocols-transports.md#http-version), [§4.3](#43-the-http-version-is-derived-not-set) |
 | `tlsSettings.serverName`, `fingerprint` | `tls.server_name`, `tls.utls.fingerprint` | as in [§2.8](#28-example-xray-and-sing-box-lx) |
 | `security: "reality"` + `realitySettings` | `tls.reality` | as in [§2.8](#28-example-xray-and-sing-box-lx); `mode: auto` then gives `stream-one` |
-| ranges `"16-32"` | the same strings or a number | [§1.9 Range value forms](protocols-transports.md#19-range-value-forms) |
+| ranges `"16-32"` | the same strings; a bare number is accepted only in `xmux`, elsewhere write it as a string: `"1000000"` | [§1.9 Range value forms](protocols-transports.md#19-range-value-forms) |
 
 Xray server fields (`scMaxBufferedPosts`, `scStreamUpServerSecs`,
 `noSSEHeader`) are accepted and ignored:
