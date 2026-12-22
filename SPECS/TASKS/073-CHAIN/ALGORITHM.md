@@ -317,9 +317,11 @@ an error with the names `X`, `Y`, `N`.
 **Т12. A switched-off entry.** `[A, B]`, position 0 is switched off. The node `B` → hop 0 → Х5 →
 the core's direct dialer. The filter sees a real core socket and leaves the split (С2).
 
-**Т13. The connection carrier.** `c-proton = [o-direct, o-proton]`, the group chose
-`NL-FREE#114`. In the connection's observability the path is: `c-proton → o-proton → NL-FREE#114 →
-c-proton#0 → o-direct` (Х7). The same path that was shown with copies.
+**Т13. The connection carrier and path.** `c-proton = [o-direct, o-proton]`, the group chose
+`NL-FREE#114`. A connection routed to the chain shows the nodes of the positions, without groups and
+hops: `c-proton → NL-FREE#114 → o-direct`. A connection routed to the group `o-proton` shows the way
+of its node, hops included: `o-proton → NL-FREE#114 → c-proton#0 → o-direct`. The carrier is a node in
+both cases, never a hop (Х7).
 
 **Т14. rewrite and alignment.** A chain has `rewrite: {wireguard: {mtu: 1200}}`, below it
 a WG tunnel. The node gets two `changes` entries for the `mtu` field: `1420 → 1200` from
