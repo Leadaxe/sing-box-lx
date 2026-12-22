@@ -72,15 +72,15 @@ func (w *pathWidthLx) updateLocked() {
 	w.wide.Store(count > 0 && w.sockets[count-1].wide)
 }
 
+// widened marks a socket wide. The line is about the sign in force (S8): an old
+// connection that becomes wide next to a newer narrow one changes nothing.
 func (w *pathWidthLx) widened(socket *pathWidthConnLx) {
 	w.access.Lock()
-	isOpen := slices.Contains(w.sockets, socket)
-	if isOpen {
-		socket.wide = true
-		w.updateLocked()
-	}
+	socket.wide = true
+	w.updateLocked()
+	isInForce := len(w.sockets) > 0 && w.sockets[len(w.sockets)-1] == socket
 	w.access.Unlock()
-	if isOpen {
+	if isInForce {
 		w.logger.Debug("path carries full-size packets, new TCP connections over IPv6 use them")
 	}
 }
