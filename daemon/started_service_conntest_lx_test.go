@@ -493,6 +493,9 @@ func TestStartConnectionTest_ViaRouter_Reject_LX(t *testing.T) {
 			if result.RootCause != route.Id {
 				t.Fatalf("rootCause = %d, want route %d", result.RootCause, route.Id)
 			}
+			if rule, action := attrOf(route, "rule"), attrOf(route, "action"); rule != "route[0] domain=reject.test" || action != "reject" {
+				t.Fatalf("rule = %q, action = %q, want the reject rule named", rule, action)
+			}
 			for _, stage := range stream.finalStages() {
 				if stage.Kind != "route" && stage.Result == ConnectionTestStageResult_STAGE_FAILED {
 					t.Fatalf("stage %s is FAILED after the refusal, want SKIPPED", stage.Kind)

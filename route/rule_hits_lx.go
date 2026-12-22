@@ -24,9 +24,17 @@ func (r *Router) initRuleHits() {
 // countRuleHit counts a match of route.rules[index] in the main matching loop
 // (rule П1), or of the final outbound at index len(route.rules) (П7).
 // Connections of a connection test (SPEC 139) carry a trace and are not counted
-// (П5).
+// (П5): the match goes to the trace, which names it in the `route` stage.
 func (r *Router) countRuleHit(ctx context.Context, index int) {
-	if uint(index) >= uint(len(r.ruleHits)) || lxtrace.From(ctx) != nil {
+	if uint(index) >= uint(len(r.ruleHits)) {
+		return
+	}
+	if trace := lxtrace.From(ctx); trace != nil {
+		var rule adapter.Rule // nil for the final outbound
+		if index < len(r.rules) {
+			rule = r.rules[index]
+		}
+		trace.RuleMatched(index, rule)
 		return
 	}
 	r.ruleHits[index].Add(1)

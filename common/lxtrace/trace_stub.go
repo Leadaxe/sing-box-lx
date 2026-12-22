@@ -121,6 +121,10 @@ func Routed(ctx context.Context, metadata *adapter.InboundContext, rule adapter.
 	return false
 }
 
+func (t *Trace) RuleMatched(index int, rule adapter.Rule) {}
+
+func (t *Trace) AttrRefusedRule(s *Stage) {}
+
 func (t *Trace) Finish(cause error) Summary { return Summary{} }
 
 func (t *Trace) RouteRecorded() bool { return false }

@@ -106,6 +106,7 @@ type Trace struct {
 	truncated  uint32
 	finished   bool
 	routed     bool // Routed wrote the route stage
+	matched    []matchedRule
 	emitClosed bool // Finish closed emitQueue; emit must not send any more
 
 	emitQueue chan StageSnapshot
@@ -666,6 +667,74 @@ func rootCause(stages []*Stage) uint32 {
 	return candidates[0].id
 }
 
+// matchedRule is a match of the router: an entry of route.rules, or the final
+// outbound (a nil rule at the index after the last one). A negative index is a rule
+// whose match was not reported.
+type matchedRule struct {
+	index int
+	rule  adapter.Rule
+}
+
+func (m matchedRule) String() string {
+	if m.rule == nil {
+		return "final"
+	}
+	if m.index < 0 {
+		return m.rule.String()
+	}
+	text := "route[" + strconv.Itoa(m.index) + "]"
+	if description := m.rule.String(); description != "" {
+		text += " " + description
+	}
+	return text
+}
+
+func (m matchedRule) action() string {
+	if m.rule == nil {
+		return "route"
+	}
+	if action := m.rule.Action(); action != nil {
+		return action.String()
+	}
+	return ""
+}
+
+// RuleMatched notes that the router matched the connection of the test against a
+// rule, in the order of matching: the last match before the route decision or the
+// refusal is the rule that made it, the ones before it are the non-final actions
+// applied on the way (SPEC 139 §4).
+func (t *Trace) RuleMatched(index int, rule adapter.Rule) {
+	t.access.Lock()
+	t.matched = append(t.matched, matchedRule{index, rule})
+	t.access.Unlock()
+}
+
+// AttrRefusedRule names on a `route` stage the rule at which the router refused the
+// connection: a reject, a failed resolve, a rule or a final whose outbound cannot
+// take it. A connection refused before the rules has nothing to name.
+func (t *Trace) AttrRefusedRule(s *Stage) {
+	if t == nil || s == nil {
+		return
+	}
+	t.access.Lock()
+	matched := t.matched
+	t.matched = nil
+	t.access.Unlock()
+	if len(matched) > 0 {
+		s.attrRule(matched[len(matched)-1], matched[:len(matched)-1])
+	}
+}
+
+func (s *Stage) attrRule(rule matchedRule, applied []matchedRule) {
+	s.Attr("rule", rule.String())
+	if action := rule.action(); action != "" {
+		s.Attr("action", action)
+	}
+	for _, earlier := range applied {
+		s.Attr("applied", earlier.String()+" => "+earlier.action())
+	}
+}
+
 // Routed records the route decision as a `route` stage (SPEC 139 §4) and
 // reports whether the test stops here (DepthRoute / DepthDNS). It is the
 // single insertion point in route/route.go, placed before the trackers, so
@@ -680,17 +749,15 @@ func Routed(ctx context.Context, metadata *adapter.InboundContext, rule adapter.
 	if s != nil {
 		t.access.Lock()
 		t.routed = true
+		matched := t.matched
+		t.matched = nil
 		t.access.Unlock()
 		s.Attr("network", metadata.Network)
-		if rule != nil {
-			s.Attr("rule", rule.String())
-			if action := rule.Action(); action != nil {
-				s.Attr("action", action.String())
-			}
-		} else {
-			s.Attr("rule", "final")
-			s.Attr("action", "route")
+		selected := matchedRule{index: -1, rule: rule}
+		if last := len(matched) - 1; last >= 0 && matched[last].rule == rule {
+			selected, matched = matched[last], matched[:last]
 		}
+		s.attrRule(selected, matched)
 		if outbound != nil {
 			s.Attr("outbound", outbound.Tag())
 			s.Attr("outbound_type", outbound.Type())
