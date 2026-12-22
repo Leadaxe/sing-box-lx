@@ -499,7 +499,9 @@ actual path, not the expected one.
    connections except the DNS queries the depth itself requires.
 10. **Only on an explicit action.** The test spends traffic: on metered
     nodes it uses up the quota, and idle WG/AWG endpoints wake up. At most 4 tests
-    run at once.
+    run at once. A client that keeps the stream open but does not read it
+    for 30 s loses the test: the call ends with `DeadlineExceeded` and the
+    slot is free again. The same holds for the routed STUN test (§3.5).
 11. **One overall timeout.** When it expires, unfinished stages become
     `FAILED` with cause `timeout`; the root is the deepest of them.
 12. **Without a test the production path pays nothing** except checking

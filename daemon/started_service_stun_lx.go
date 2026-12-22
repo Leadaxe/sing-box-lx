@@ -54,14 +54,16 @@ func (s *StartedService) startSTUNTestLx(instance *Instance, request *STUNTestRe
 	default:
 		return true, stream.Send(&STUNTestProgress{IsFinal: true, Error: errConnectionTestBusy.Error(), Routed: true})
 	}
-	defer func() { <-connectionTestSlots }()
-	test := &stunTest{
-		instance:  instance,
-		stream:    stream,
-		dialDone:  make(chan struct{}),
-		routeDone: make(chan struct{}),
-	}
-	return true, test.run(request.Server)
+	return true, runGuardedStream(stream, func(stream *guardedStream[STUNTestProgress]) error {
+		defer func() { <-connectionTestSlots }()
+		test := &stunTest{
+			instance:  instance,
+			stream:    stream,
+			dialDone:  make(chan struct{}),
+			routeDone: make(chan struct{}),
+		}
+		return test.run(request.Server)
+	})
 }
 
 // stunServerAddress parses the server as stun.Run does, so the routed

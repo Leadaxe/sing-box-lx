@@ -63,8 +63,10 @@ func (s *StartedService) StartConnectionTest(request *ConnectionTestRequest, ser
 	default:
 		return sendConnectionTestResult(server, &ConnectionTestResult{Error: errConnectionTestBusy.Error()})
 	}
-	defer func() { <-connectionTestSlots }()
-	return test.run(server)
+	return runGuardedStream(server, func(server *guardedStream[ConnectionTestProgress]) error {
+		defer func() { <-connectionTestSlots }()
+		return test.run(server)
+	})
 }
 
 func sendConnectionTestResult(server grpc.ServerStreamingServer[ConnectionTestProgress], result *ConnectionTestResult) error {
@@ -737,9 +739,11 @@ func (t *connectionTest) observe(snapshot lxtrace.StageSnapshot) lxtrace.StageSn
 			// The header target is the hop's own destination (SPEC 139 §4):
 			// the test's target for the first hop, the address handed to the
 			// detour for a detour.
-			target, firstHop := t.target, true
-			if snapshot.Kind == stageDetour {
-				target, firstHop = snapshotAttr(snapshot, "destination"), false
+			// t.target is set before the first hop is dialed, but after the app's DNS
+			// queries, whose detour stages may be handled here at that moment.
+			target, firstHop := snapshotAttr(snapshot, "destination"), snapshot.Kind == stageDial
+			if firstHop {
+				target = t.target
 			}
 			if extra := t.synthesizeAfterDial(t.ctx, snapshot, target, firstHop); len(extra) > 0 {
 				snapshot.Attrs = append(append([]lxtrace.Attr(nil), snapshot.Attrs...), extra...)
