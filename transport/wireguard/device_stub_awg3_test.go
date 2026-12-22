@@ -18,6 +18,8 @@ func TestAwgKeepaliveSpecStub(t *testing.T) {
 	got, err = awgKeepaliveSpec("")
 	require.NoError(t, err)
 	require.Equal(t, "", got)
+	_, err = awgKeepaliveSpec("70000")
+	require.ErrorContains(t, err, "out of range")
 	_, err = awgKeepaliveSpec("25-35")
 	require.Error(t, err)
 	require.ErrorContains(t, err, "with_awg")

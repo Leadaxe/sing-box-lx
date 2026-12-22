@@ -128,6 +128,13 @@ func TestAwgKeepaliveSpec(t *testing.T) {
 	}
 	_, err := awgKeepaliveSpec("35-25")
 	require.Error(t, err)
+	got, err := awgKeepaliveSpec("65535")
+	require.NoError(t, err)
+	require.Equal(t, "65535", got)
+	for _, spec := range []option.AWGRange{"65536", "25-65536"} {
+		_, err = awgKeepaliveSpec(spec)
+		require.ErrorContains(t, err, "out of range", spec)
+	}
 
 	lines := peerConfig{publicKeyHex: "aa", keepalive: "25-35"}.GenerateIpcLines()
 	require.True(t, strings.HasSuffix(lines, "\npersistent_keepalive_interval=25-35"), lines)

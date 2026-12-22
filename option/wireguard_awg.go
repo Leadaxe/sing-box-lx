@@ -93,6 +93,27 @@ func (r AWGRange) Spec() (string, error) {
 	return string(normalized), err
 }
 
+// SpecMax is Spec with an upper bound for the value (the end of a range), for
+// the fields the device stores in fewer than 32 bits.
+func (r AWGRange) SpecMax(limit uint32) (string, error) {
+	spec, err := r.Spec()
+	if err != nil || spec == "" {
+		return "", err
+	}
+	_, end, isRange := strings.Cut(spec, "-")
+	if !isRange {
+		end = spec
+	}
+	value, err := strconv.ParseUint(end, 10, 32)
+	if err != nil {
+		return "", err
+	}
+	if value > uint64(limit) {
+		return "", E.New("value ", end, " is out of range: must be <= ", limit)
+	}
+	return spec, nil
+}
+
 // IsRange reports whether the value is a genuine "min-max" span (min < max)
 // rather than a single number or unset — the AWG-only form of the fields
 // plain WireGuard has as a number (persistent_keepalive_interval).
