@@ -10,7 +10,7 @@ name: lx-ci
 #     code lives. Doc-only commits are skipped anyway (paths-ignore below).
 #   * Doc-only commits (md/docs/SPECS/LICENSE) skip CI entirely (paths-ignore).
 #   * push / pull_request → only the cheap jobs:
-#       - `lint`        : go vet (lx packages) + gofmt on lx-owned files
+#       - `lint`        : go vet and tests (lx packages) + gofmt
 #       - `build-check` : one native build (with_xhttp,with_awg) + sing-box check,
 #                         plus a tagless baseline build for the negative check.
 #   * `cross` (6 platforms) and `android` (gomobile AAR) are HEAVY → they run only
@@ -79,7 +79,7 @@ jobs:
             ./option/ ./constant/ ./transport/v2ray/ ./transport/v2rayxhttp/ \
             ./protocol/wireguard/ ./transport/wireguard/ ./lxd/
           # trusttunnel (SPEC 133/134): upstream-form files, so no _lx suffix —
-          # the packages are listed here and in the gofmt filter explicitly.
+          # the packages are listed here explicitly.
           go vet \
             -tags "${BASE_TAGS},with_trusttunnel" \
             ./transport/trusttunnel/ ./protocol/trusttunnel/ ./include/
@@ -107,19 +107,14 @@ jobs:
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" \
             ./lxd/ ./cmd/sing-box/
 
-      - name: gofmt (lx-owned files only)
+      # The whole tree: upstream enforces gofumpt on its own files, so they are
+      # clean as well, and a list of ours would miss new packages.
+      - name: gofmt
         run: |
-          # Only our downstream files — never the whole upstream tree.
-          # Generated *.pb.go are excluded (machine output, not hand-edited).
-          files=$(git ls-files '*.go' | grep -E 'v2rayxhttp|_xhttp|_awg|_lx(_test)?\.go|_command_lx|^lxd/|trusttunnel|^protocol/impair/|lx_impair' | grep -v '\.pb\.go' || true)
-          echo "checking:"; echo "$files"
-          if [ -n "$files" ]; then
-            bad=$(gofmt -l $files)
-            if [ -n "$bad" ]; then
-              echo "gofmt needs running on:"; echo "$bad"; exit 1
-            fi
+          bad=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
+          if [ -n "$bad" ]; then
+            echo "gofmt needs running on:"; echo "$bad"; exit 1
           fi
-          echo "OK: lx files are gofmt-clean"
 
       # The lxd daemon package only exists behind with_lxd — without an
       # explicit test step its suite is "[no test files]" everywhere and rots
@@ -149,8 +144,13 @@ jobs:
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_lx_command" \
             ./protocol/tailscale/
-          (cd lxd && sudo "$RUNNER_TEMP/lxd.test" -test.count=1 -test.v -test.run 'Root|Taildrop|Trust|DaemonDirs')
-          (cd protocol/tailscale && sudo "$RUNNER_TEMP/tailscale.test" -test.count=1 -test.v -test.run 'Taildrop')
+          set -o pipefail
+          {
+            (cd lxd && sudo "$RUNNER_TEMP/lxd.test" -test.count=1 -test.v -test.run 'Root|Taildrop|Trust|DaemonDirs')
+            (cd protocol/tailscale && sudo "$RUNNER_TEMP/tailscale.test" -test.count=1 -test.v -test.run 'Taildrop')
+          } 2>&1 | tee "$RUNNER_TEMP/root.log"
+          # A renamed test would leave -run with nothing to run and the step green.
+          if grep -q 'no tests to run' "$RUNNER_TEMP/root.log"; then exit 1; fi
 
       - name: go test (HTTP outbound, race)
         run: go test -race -count=1 ./protocol/http/
@@ -295,7 +295,10 @@ jobs:
       # not ours to gate.
       - name: go test (sing-tun fork, SPEC 040 accept loop, SPEC 173 rp_filter log, race)
         working-directory: submodules/sing-tun
-        run: go test -race -count=1 -v -run 'TestSystemAcceptLoop|TestRPFilterLog' .
+        run: |
+          set -o pipefail
+          go test -race -count=1 -v -run 'TestSystemAcceptLoop|TestRPFilterLog' . 2>&1 | tee "$RUNNER_TEMP/run.log"
+          if grep -q 'no tests to run' "$RUNNER_TEMP/run.log"; then exit 1; fi
 
       # The wireguard-go fork is a module of its own too. Its device package
       # carries the AWG classifier and the handshake recovery (SPEC 041); a
@@ -311,7 +314,10 @@ jobs:
       # without holding up another session. Only the lx tests run.
       - name: go test (sing-quic fork, SPEC 193 datagram order, race)
         working-directory: submodules/sing-quic
-        run: go test -race -count=1 -v -run 'TestClientReceive' ./hysteria2/ ./tuic/ ./hysteria/
+        run: |
+          set -o pipefail
+          go test -race -count=1 -v -run 'TestClientReceive' ./hysteria2/ ./tuic/ ./hysteria/ 2>&1 | tee "$RUNNER_TEMP/run.log"
+          if grep -q 'no tests to run' "$RUNNER_TEMP/run.log"; then exit 1; fi
 
   # SPEC 103 §4.2 p. 9: the Windows service code runs its tests on Windows —
   # the handler, the command line round trip, the file-level half of the
@@ -366,18 +372,12 @@ jobs:
       - uses: actions/setup-go@v6
         with: { go-version: '${{ steps.go_pin.outputs.version }}' }
 
-      - name: Build (full lx — with_xhttp,with_awg,with_lx_command,with_lxd)
-        run: make -f Makefile.lx lx-build LX_TAGS="${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd"
+      # LX_TAGS itself, the set of the release, and every config of lx-test/config.
+      - name: Build (full LX_TAGS) and check the sample configs
+        run: make -f Makefile.lx lx-check
 
       - name: Version
         run: ./sing-box version
-
-      - name: Check feature configs (must pass)
-        run: |
-          ./sing-box check -c lx-test/config/xhttp_reality.json
-          ./sing-box check -c lx-test/config/awg2_basic.json
-          ./sing-box check -c lx-test/config/awg2_ranged.json
-          ./sing-box check -c lx-test/config/awg3_full.json
 
       - name: Build baseline (no lx features) for the negative check
         run: make -f Makefile.lx lx-build LX_TAGS="${BASE_TAGS}" LX_OUTPUT=sing-box-baseline
@@ -437,6 +437,11 @@ jobs:
       matrix:
         goos: [linux, darwin, windows]
         goarch: [amd64, arm64]
+        # The reduced tag sets of lx-release.yml, which nothing else compiles
+        # before a tag (Windows 7 with stock Go here).
+        include:
+          - { goos: windows, goarch: "386", drop: "with_naive_outbound with_lxd" }
+          - { goos: linux, goarch: mips, gomips: softfloat, drop: "with_naive_outbound with_purego" }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
@@ -453,9 +458,10 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
+          GOMIPS: ${{ matrix.gomips }}
         run: |
           make -f Makefile.lx lx-build \
-            LX_TAGS="${BASE_TAGS},with_xhttp,with_awg" \
+            LX_TAGS="$(make -f Makefile.lx -s lx-print-tags LX_TAGS_DROP="${{ matrix.drop }}")" \
             LX_OUTPUT="sing-box-${{ matrix.goos }}-${{ matrix.goarch }}"
 
       - uses: actions/upload-artifact@v6
