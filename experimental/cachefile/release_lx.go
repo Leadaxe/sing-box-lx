@@ -79,6 +79,18 @@ func (c *CacheFile) isReleased() bool {
 	return c.releaseState.released.Load()
 }
 
+// dropPendingIfReleased empties the write queue of an instance that lost its
+// file: a flush could only fail and put everything back, forever.
+func (c *CacheFile) dropPendingIfReleased() bool {
+	if !c.isReleased() {
+		return false
+	}
+	c.pendingAccess.Lock()
+	defer c.pendingAccess.Unlock()
+	c.pending = newPendingWrites()
+	return true
+}
+
 // Release closes the database and unregisters the instance. It is idempotent:
 // later calls return nil. After Release, view, batch and update return
 // os.ErrClosed and resetDB never reopens the file.

@@ -13,6 +13,7 @@ import (
 	"github.com/sagernet/bbolt"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/json/badoption"
 	"github.com/sagernet/sing/common/logger"
 
 	"github.com/stretchr/testify/require"
@@ -144,4 +145,44 @@ func TestNormalCloseUnregisters(t *testing.T) {
 	b := startTestCacheFile(t, path, log)
 	require.Zero(t, log.warnCount())
 	require.NoError(t, checkDatabase(b.DB))
+}
+
+// An instance that lost the file keeps running and keeps queueing DNS answers.
+// They have nowhere to go: the queue is dropped, not put back and retried.
+func TestReleasedInstanceDropsPendingWrites(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache.db")
+	log := newRecordingLogger()
+	a := New(context.Background(), log, option.CacheFileOptions{
+		Path:          path,
+		StoreDNS:      true,
+		FlushInterval: badoption.Duration(5 * time.Millisecond),
+	})
+	scope := adapter.NewScope(context.Background(), logger.NOP())
+	require.NoError(t, a.Start(adapter.StartStateInitialize, scope))
+	defer scope.Close()
+
+	b := startTestCacheFile(t, path, nil)
+	expireAt := time.Now().Add(time.Hour)
+	for i := range 3 {
+		a.SaveDNSCacheAsync("dns", fmt.Sprint("host", i, ".example."), 1, []byte{1, 2, 3}, expireAt, logger.NOP())
+	}
+	pending := func() (count int, size int) {
+		a.pendingAccess.RLock()
+		defer a.pendingAccess.RUnlock()
+		return a.pending.count, a.pending.size
+	}
+	require.Eventually(t, func() bool {
+		count, size := pending()
+		return count == 0 && size == 0
+	}, 2*time.Second, 5*time.Millisecond)
+	// The flush timer must not be armed again by itself.
+	time.Sleep(50 * time.Millisecond)
+	require.Zero(t, log.warnCount())
+	_, _, loaded := a.LoadDNSCache("dns", "host0.example.", 1)
+	require.False(t, loaded)
+
+	// The instance that owns the file still writes it.
+	require.NoError(t, b.SaveDNSCache("dns", "owner.example.", 1, []byte{4}, expireAt))
+	_, _, loaded = b.LoadDNSCache("dns", "owner.example.", 1)
+	require.True(t, loaded)
 }
