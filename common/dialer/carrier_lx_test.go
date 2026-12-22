@@ -140,7 +140,7 @@ func TestLookupHidesSniffGuard(t *testing.T) {
 	})
 	err := guard.Node("node").Dial(context.Background(), func(ctx context.Context) error {
 		ctx, record := adapter.ContextWithCarrierRecord(ctx)
-		lookup := withoutSniffGuardLx(ctx)
+		lookup := WithoutSniffGuardLx(ctx)
 		require.Nil(t, lxsniffguard.AttemptFromContext(lookup))
 		require.NotNil(t, adapter.CarrierRecordFromContext(lookup))
 		adapter.RecordCarrier(lookup, &funcOutbound{tag: "dns-detour"})
@@ -150,5 +150,5 @@ func TestLookupHidesSniffGuard(t *testing.T) {
 	})
 	require.NoError(t, err)
 	bare := context.Background()
-	require.Equal(t, bare, withoutSniffGuardLx(bare))
+	require.Equal(t, bare, WithoutSniffGuardLx(bare))
 }
