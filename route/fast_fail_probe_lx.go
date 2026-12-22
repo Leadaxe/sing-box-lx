@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/netip"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-tun"
+	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/bufio"
 	F "github.com/sagernet/sing/common/format"
 	M "github.com/sagernet/sing/common/metadata"
@@ -63,6 +65,7 @@ type fastFailProbeOutcomeLx struct {
 	state   fastFailMarkStateLx // unknown: the node answered over neither family
 	address netip.Addr
 	elapsed time.Duration
+	refused string // for the log: the servers that refused the handshake
 }
 
 // fastFailProbesLx keeps the marks and runs the probes.
@@ -89,7 +92,8 @@ func newFastFailProbesLx(ctx context.Context, logger log.ContextLogger, config *
 	}
 }
 
-// eligible is PR1: not a group, not block or dns, not of a type in exclude.
+// eligible is PR1: not a group, not block or dns, not of a type in exclude,
+// and a node that carries TCP: the probe is TCP and says nothing of the rest.
 func (p *fastFailProbesLx) eligible(outbound adapter.Outbound) bool {
 	if outbound == nil {
 		return false
@@ -101,7 +105,7 @@ func (p *fastFailProbesLx) eligible(outbound adapter.Outbound) bool {
 	case C.TypeBlock, C.TypeDNS:
 		return false
 	}
-	return !p.config.Exclude[outbound.Type()]
+	return !p.config.Exclude[outbound.Type()] && common.Contains(outbound.Network(), N.NetworkTCP)
 }
 
 // markLocked is the mark of the outbound, after the resets of PR7: a new
@@ -241,7 +245,7 @@ func (p *fastFailProbesLx) run(mark *fastFailMarkLx, path string, pair []netip.A
 		outcome = p.probe(outbound, pair)
 		full = outcome.state != fastFailMarkUnknownLx
 		if !full {
-			p.logger.DebugContext(p.ctx, prefix, "pair ", pair[0], ", ", pair[1], " does not answer, next in ", int(fastFailRetryLx.Minutes()), "m")
+			p.logger.DebugContext(p.ctx, prefix, "pair ", pair[0], ", ", pair[1], " does not answer, next in ", int(fastFailRetryLx.Minutes()), "m", outcome.refused)
 		}
 	}
 	if full {
@@ -250,8 +254,12 @@ func (p *fastFailProbesLx) run(mark *fastFailMarkLx, path string, pair []netip.A
 		case fastFailMarkWorksLx:
 			p.logger.DebugContext(p.ctx, prefix, "works (", outcome.address, ", ", outcome.elapsed.Milliseconds(), " ms)")
 		case fastFailMarkFailsLx:
-			p.logger.DebugContext(p.ctx, prefix, "fails, no TLS answer in ", p.config.Timeout)
+			p.logger.DebugContext(p.ctx, prefix, "fails, no TLS answer in ", p.config.Timeout, outcome.refused)
 		default:
+			if outcome.refused != "" {
+				p.logger.DebugContext(p.ctx, prefix, "no TLS answer over IPv4 or IPv6 in ", p.config.Timeout, ", no mark", outcome.refused)
+				break
+			}
 			p.logger.DebugContext(p.ctx, prefix, "node does not answer over IPv4 or IPv6 in ", p.config.Timeout, ", no mark")
 		}
 	}
@@ -292,10 +300,16 @@ func (p *fastFailProbesLx) probe(outbound adapter.Outbound, addresses []netip.Ad
 			answers <- answer{address: address, err: p.handshake(ctx, outbound, address)}
 		}(address)
 	}
-	var control bool
+	var (
+		control bool
+		refused string
+	)
 	for range addresses {
 		result := <-answers
 		if result.err != nil {
+			if fastFailHandshakeRefusedLx(result.err) {
+				refused += F.ToString("; ", result.address, " refused the handshake: ", result.err)
+			}
 			continue
 		}
 		if result.address.Is6() {
@@ -304,9 +318,9 @@ func (p *fastFailProbesLx) probe(outbound adapter.Outbound, addresses []netip.Ad
 		control = true
 	}
 	if control {
-		return fastFailProbeOutcomeLx{state: fastFailMarkFailsLx}
+		return fastFailProbeOutcomeLx{state: fastFailMarkFailsLx, refused: refused}
 	}
-	return fastFailProbeOutcomeLx{state: fastFailMarkUnknownLx}
+	return fastFailProbeOutcomeLx{state: fastFailMarkUnknownLx, refused: refused}
 }
 
 // fastFailHandshakeLx is one attempt of PR4: TCP to port 443 through the
@@ -328,6 +342,14 @@ func fastFailHandshakeLx(ctx context.Context, outbound adapter.Outbound, address
 	})
 	defer tlsConn.Close()
 	return tlsConn.HandshakeContext(ctx)
+}
+
+// fastFailHandshakeRefusedLx reports whether the server answered with a TLS
+// alert: packets go both ways, but it has no TLS 1.3 or no X25519MLKEM768. The
+// verdict stays that of silence, only the log tells them apart.
+func fastFailHandshakeRefusedLx(err error) bool {
+	var opError *net.OpError
+	return errors.As(err, &opError) && opError.Op == "remote error"
 }
 
 // initFastFailLx turns on the IPv6 probe: the mark store, and a connection

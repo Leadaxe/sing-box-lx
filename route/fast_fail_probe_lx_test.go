@@ -2,8 +2,11 @@ package route
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
+	"io"
 	"net"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"sync"
@@ -676,6 +679,82 @@ func TestFastFail_PR1_WhatIsProbed(t *testing.T) {
 	if !probes.eligible(&ffOutbound{C.TypeDirect, "direct"}) || !probes.eligible(&ffOutbound{C.TypeTailscale, "ts"}) {
 		t.Error("direct and tailscale are probed")
 	}
+}
+
+// ffUDPOnly is a node declared with `network: udp`.
+type ffUDPOnly struct{ ffOutbound }
+
+func (o *ffUDPOnly) Network() []string { return []string{N.NetworkUDP} }
+
+// PR1: the probe is TCP, so a node that carries no TCP is not judged by it:
+// its IPv6 goes by auto alone, and traffic through it starts no probe.
+func TestFastFail_PR1_NodeWithoutTCP(t *testing.T) {
+	router := newFastFailProbeRouterLx(t, ffAll(t), "udp-only", `[]`, &ffUDPOnly{ffOutbound{C.TypeHysteria2, "udp-only"}})
+	ffRun(t, router.Router, ffCase{name: "udp over IPv6", network: N.NetworkUDP, destination: ffGlobalV6, want: ffContinue})
+	router.fastFailProbeLx.traffic(router.manager.outbounds["udp-only"])
+	router.wait(t, "udp-only")
+	if calls := router.handshake.calls.Load(); calls != 0 {
+		t.Fatalf("%d handshakes through a node without TCP", calls)
+	}
+}
+
+// ffPipe is a node whose far end is a TLS server on a pipe.
+type ffPipe struct {
+	ffOutbound
+	server *tls.Config
+}
+
+func (o *ffPipe) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	client, server := net.Pipe()
+	go func() {
+		defer server.Close()
+		_ = tls.Server(server, o.server).HandshakeContext(ctx)
+	}()
+	return client, nil
+}
+
+// PR4: a server without X25519MLKEM768 or TLS 1.3 refuses the handshake. The
+// verdict is that of silence, the log names the refusal.
+func TestFastFail_PR4_HandshakeRefused(t *testing.T) {
+	certServer := httptest.NewUnstartedServer(nil)
+	certServer.StartTLS()
+	certificates := certServer.TLS.Certificates
+	certServer.Close()
+	for name, server := range map[string]*tls.Config{
+		"no group":   {Certificates: certificates, CurvePreferences: []tls.CurveID{tls.X25519}},
+		"no TLS 1.3": {Certificates: certificates, MaxVersion: tls.VersionTLS12},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			err := fastFailHandshakeLx(ctx, &ffPipe{ffOutbound{C.TypeVLESS, "pipe"}, server}, netip.MustParseAddr("1.1.1.1"))
+			if err == nil || !fastFailHandshakeRefusedLx(err) {
+				t.Fatalf("not a refused handshake: %v", err)
+			}
+		})
+	}
+	for _, err := range []error{errors.New("no answer"), io.EOF, context.DeadlineExceeded, &net.OpError{Op: "dial", Err: errors.New("refused")}} {
+		if fastFailHandshakeRefusedLx(err) {
+			t.Errorf("%v is taken for a refused handshake", err)
+		}
+	}
+
+	router := newFastFailProbeRouterLx(t, ffAll(t), "vless-node", `[]`)
+	router.handshake.answer()
+	router.fastFailProbeLx.handshake = func(ctx context.Context, outbound adapter.Outbound, address netip.Addr) error {
+		router.handshake.calls.Add(1)
+		if address == netip.MustParseAddr("8.8.8.8") {
+			return &net.OpError{Op: "remote error", Err: errors.New("tls: handshake failure")}
+		}
+		return errors.New("no answer")
+	}
+	ffRun(t, router.Router, ffCase{name: "first", destination: ffGlobalV6, want: ffReject})
+	router.wait(t, "vless-node")
+	router.expectLine(t, "fast-fail: ipv6 probe through outbound/vless[vless-node]: no TLS answer over IPv4 or IPv6 in 5s, no mark; 8.8.8.8 refused the handshake: remote error: tls: handshake failure")
+	if router.state("vless-node") != fastFailMarkUnknownLx {
+		t.Fatalf("mark %d, want unknown", router.state("vless-node"))
+	}
+	ffRun(t, router.Router, ffCase{name: "after the refusal", destination: ffGlobalV6, want: ffReject})
 }
 
 // Q5: an IPv6 flow at a urltest probes only the node it selects now.
