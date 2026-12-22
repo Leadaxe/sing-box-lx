@@ -28,17 +28,18 @@
 | `upstream/stable` в `lx` | `b66874723` — v1.14.10, мерж `f5bd99fde` (2026-12-19). Дрейф мерить раннбуком §2 перед каждым тегом |
 | `upstream.version` | `1.14.10` |
 | Go | `go.version` = `go1.27.5`, самый свежий выпуск (решение владельца 2026-12-12); у апстрима и в ногах macOS 10.13 и Windows 7 — `1.26.12`; `go` в `go.mod` — `1.26.0` |
-| `go.mod` | четыре `replace` на форк-сабмодули; `x/*`, `grpc`, `genproto`, `go-jose`, `klauspost/compress`, `pion/dtls`, `pion/transport` новее апстрима, помечены `lx:` |
+| `go.mod` | пять `replace` на форк-сабмодули; `x/*`, `grpc`, `genproto`, `go-jose`, `klauspost/compress`, `pion/dtls`, `pion/transport` новее апстрима, помечены `lx:` |
 | `CRONET_GO_VERSION`, NDK, JDK, protoc | совпадают с апстримом или помечены `lx:` (NDK r28c) |
 
-Форк-сабмодули (гитлинки на `f5bd99fde` и позже):
+Форк-сабмодули (гитлинки `lx` на 2026-12-22):
 
 | Сабмодуль | Гитлинк | Что держим поверх апстрима (в том числе) |
 |---|---|---|
 | `sing-tun` | `382ff0b` — мерж апстримного пина `72d5a0b` | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md) самолечение accept-цикла, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md) возврат `rp_filter` |
-| `wireguard-go` | `2a1d5c9` — мерж апстримного пина `e688bed` | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) |
+| `wireguard-go` | `2774bce` — `2a1d5c9` (мерж апстримного пина `e688bed`) плюс наш коммит | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md), [195](../195-WG_WARP_SESSION_REFUSAL/SPEC.ru.md) |
 | `gvisor` | `117243a` | [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.ru.md) |
 | `utls` | `5b1d579` | [086](../086-UTLS_FORK/HISTORY.md#task-086), [087](../086-UTLS_FORK/HISTORY.md#task-087), [118](../086-UTLS_FORK/HISTORY.md#task-118), [122](../086-UTLS_FORK/HISTORY.md#task-122) |
+| `sing-quic` | `39411bc` — апстримный пин `a512d10` плюс наши коммиты | [193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md) |
 
 ## 3. Последний синк и что по нему осталось
 
