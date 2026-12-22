@@ -114,7 +114,13 @@ func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName s
 	}
 	m.isExpensive = isExpensive
 	m.isConstrained = isConstrained
-	err := m.networkManager.UpdateInterfaces()
+	// lx:begin SPEC 184, a stop may release the network manager while this call runs
+	networkManager := m.networkManagerLx()
+	if networkManager == nil {
+		return
+	}
+	// lx:end
+	err := networkManager.UpdateInterfaces() // lx
 	if err != nil {
 		m.logger.Error(E.Cause(err, "update interfaces"))
 	}
@@ -130,7 +136,7 @@ func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName s
 		return
 	}
 	oldInterface := m.defaultInterface
-	newInterface, err := m.networkManager.InterfaceFinder().ByIndex(int(interfaceIndex32))
+	newInterface, err := networkManager.InterfaceFinder().ByIndex(int(interfaceIndex32)) // lx
 	if err != nil {
 		m.defaultInterfaceAccess.Unlock()
 		m.logger.Error(E.Cause(err, "find updated interface: ", interfaceName))
