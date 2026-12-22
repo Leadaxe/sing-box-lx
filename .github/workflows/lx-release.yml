@@ -553,6 +553,14 @@ jobs:
           fi
           echo "OK: statically linked, no libdl.so.2"
 
+      # The runner executes amd64 and 386 natively; the other legs only link.
+      - name: Verify the binary runs (amd64, 386)
+        if: matrix.arch == 'amd64' || matrix.arch == '386'
+        run: |
+          set -xeuo pipefail
+          ./dist/sing-box version
+          ./dist/sing-box check -c lx-test/config/xhttp_reality.json
+
       - name: Package
         run: |
           NAME="sing-box-${{ steps.ver.outputs.version }}-${{ matrix.asset }}"
