@@ -58,6 +58,9 @@ ephemeral port and an immediate re-initiation — with three triggers:
 1. **Give-up (v1, the safety net).** The initiation cycle is exhausted (~90 s of retries under
    traffic demand) → a single rebind. Covers all paths without exception,
    including non-Android builds and the path dying while the screen is on.
+   The re-initiation follows at once only if a packet asked for the tunnel
+   since the last retry; otherwise the next packet starts a new cycle on the
+   new socket.
 2. **Early give-up on a provably dead session (v2).** In the retry branch of the
    cycle: if unanswered initiations ≥ 3 and the session is provably dead
    (see the dead-session predicate below) — the same rebind, without waiting for the cycle to be exhausted.
@@ -94,8 +97,15 @@ This rule holds for every device built on the fork, including ones where the
 rebind is off (see "Who it is enabled for"): it changes only how demand
 interacts with a pending cycle, not when a cycle starts or gives up.
 
+**The mechanism does not feed itself.** A new cycle starts only on outgoing
+traffic to the peer (a `persistent_keepalive_interval` set by the user counts as
+traffic) or on the nudge. After a give-up without traffic the device is silent, as
+in upstream: a node with a dead server sends nothing, keeps its socket and falls
+asleep by idleness.
+
 **Initiation after rebind.** After the socket is recreated, each peer gets
-one initiation, immediately and through the new socket, on any trigger:
+one initiation, immediately and through the new socket, on any trigger except a
+give-up without traffic:
 
 - The `rekeyMinTimeout` limit (no more than one initiation per ~5 s) is lifted for
   an initiation sent before the rebind started: it went into the old socket, there will be no reply
@@ -111,7 +121,9 @@ one initiation, immediately and through the new socket, on any trigger:
 - On the early trigger, the next retry of the cycle does not send an initiation itself — the
   rebind sends it. Two initiations in a row are treated by the server as a repeat: it
   accepts the first and drops the second, while the client waits for a reply to the second — the same ~5 s.
-  The attempt counter and the retransmit timer go as usual. If the socket
+  The attempt counter and the retransmit timer go as usual: this initiation is a
+  retry of the running cycle and does not restart the count, so the cycle still
+  ends in the give-up. If the socket
   could not be recreated, the retry sends the initiation itself, the cycle does not lose a step.
 
 **Who it is enabled for.** In the `wireguard-go` fork the mechanism is off until the consumer
@@ -193,7 +205,10 @@ The contract (invariants of all three triggers):
       (`TestDemandDoesNotResetPendingAttempts`); after `RekeyTimeout`, demand
       does not send a fresh initiation ahead of the retry timer
       (`TestDemandLeavesPendingCycleToRetryTimer`) — both in
-      `lx_demand_attempts_test.go`; a nudge during a pending cycle sends an
+      `lx_demand_attempts_test.go`; without traffic the cycle ends in the give-up
+      and the device is silent, with traffic it re-initiates at once
+      (`TestSelfHealSilentWithoutTraffic`, `TestGiveUpReinitiatesOnlyUnderTraffic`
+      in `lx_giveup_rebind_test.go`); a nudge during a pending cycle sends an
       initiation through the new socket at once
       (`TestNudgeReinitiatesDuringPendingCycle`, `lx_nudge_pending_test.go`)
 - [x] races: the nudge against `Close()`/suspend under `-race`
