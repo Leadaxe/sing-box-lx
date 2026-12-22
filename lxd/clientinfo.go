@@ -153,7 +153,8 @@ func (c *clientInfo) invalidate() {
 // later providers overwrite earlier ones for the fields they own.
 func (c *clientInfo) build() clientInfoSnapshot {
 	clients := make(map[string]*clientEntry)
-	var sources []string
+	// Never nil: an empty list is `[]` in the response, as clients is `{}`.
+	sources := []string{}
 
 	// lease: name + mac, the only source of a DHCP hostname.
 	if files := existingFiles(c.leaseFiles); len(files) > 0 {
