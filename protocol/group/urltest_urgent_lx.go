@@ -331,16 +331,28 @@ func (u *urgentRun) state() (active bool, moved bool, lastEnd int64) {
 // A move off a member without history interrupts the connections, a move off a
 // bad one does not (I13).
 func (g *URLTestGroup) reselectLost() {
+	g.leaveSelected(func(selected adapter.Outbound) (leave, interrupt bool) {
+		dead := g.memberRecord(selected) == nil
+		return dead || g.memberPenalty(selected) >= penaltyBad, dead
+	}, g.logSwitchLx)
+}
+
+// leaveSelected moves every selection leave names to the next member of the mode
+// (H1, H7 in the hold, S2 without the tolerance in fastest) at once, outside the end
+// of a run; logMove writes the line of a move. The connections are interrupted when
+// leave asked for it for a selection that moved. It returns the members the
+// selections moved to.
+func (g *URLTestGroup) leaveSelected(leave func(selected adapter.Outbound) (leave, interrupt bool), logMove func(network string, from, to adapter.Outbound)) (moved []adapter.Outbound) {
 	_, hold := g.pol().(*holdPolicy)
-	var interrupt, changed bool
+	var interrupt bool
 	g.updateAccess.Lock()
 	for _, network := range urgentNetworks {
 		selected := g.selectedFor(network)
 		if selected == nil {
 			continue
 		}
-		record := g.memberRecord(selected)
-		if record != nil && g.memberPenalty(selected) < penaltyBad {
+		leaves, interrupts := leave(selected)
+		if !leaves {
 			continue
 		}
 		var next adapter.Outbound
@@ -357,20 +369,21 @@ func (g *URLTestGroup) reselectLost() {
 		} else {
 			g.selectedOutboundTCP.Store(next)
 		}
-		changed = true
-		g.logSwitchLx(network, selected, next)
-		if record == nil {
-			interrupt = true
+		logMove(network, selected, next)
+		interrupt = interrupt || interrupts
+		if !containsOutbound(moved, next) {
+			moved = append(moved, next)
 		}
 	}
 	g.updateAccess.Unlock()
 	if interrupt {
 		g.interruptGroup.Interrupt(g.interruptExternalConnections)
 	}
-	if changed {
+	if len(moved) > 0 {
 		invalidateReachability(g.ctx)
 		g.history.NotifyUpdated()
 	}
+	return moved
 }
 
 // --- the first probes of the batch (S1) --------------------------------------------
