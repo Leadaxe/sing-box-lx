@@ -785,8 +785,10 @@ func (k *link) commitStream(arrive int64, st *streamState, size int) int64 {
 	}
 	due = max(due, st.lastDue)
 	st.lastDue = due
-	k.stats.Units++
-	k.stats.Bytes += uint64(size)
+	if size > 0 { // the end of a stream carries no data
+		k.stats.Units++
+		k.stats.Bytes += uint64(size)
+	}
 	return due
 }
 

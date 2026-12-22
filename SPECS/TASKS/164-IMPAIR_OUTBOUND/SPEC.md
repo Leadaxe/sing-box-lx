@@ -85,7 +85,8 @@ outbound has only the `direct` dial keys (`detour`, `connect_timeout`, …), `se
 8. Datagrams: dropped when the queue is full, by `loss` (bursts by the Gilbert model), during an outage;
    delay jitter reorders them only with `reorder: true`.
 9. Streams: data is neither lost nor reordered; a full queue and an outage at any stage delay
-   writing and reading; `loss` causes a connection stall of `stream_stall` on average every
+   writing and reading; the end of the carrier's stream and its read error reach the reader the same way,
+   after `delay` and not during an outage; `loss` causes a connection stall of `stream_stall` on average every
    1448/`loss` bytes. `Close` returns immediately, reads and writes after it fail, and what was written
    before it (`Write`, `CloseWrite`) is delivered to the carrier in the background for no longer than 5 s (`flushLimit`), then the
    carrier is closed; what did not make it is lost. An outage with `reset` and closing the outbound break

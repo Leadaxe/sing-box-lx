@@ -18,6 +18,7 @@ import (
 // admits each to the down bottleneck — waiting when the queue is full, and
 // meanwhile not reading the carrier, so its receive window closes and the
 // far sender slows down — and Read returns a segment only once it is due.
+// The end of the carrier's stream and its read error take the same way.
 // Loss is a stall of the connection's delivery (model.admitStream).
 
 // lineCap bounds the bytes held in one direction's delay line of one
@@ -33,7 +34,7 @@ type seg struct {
 	due int64
 	bp  *[]byte
 	n   int
-	fin bool // CloseWrite marker
+	fin bool // sending: CloseWrite marker; receiving: the carrier ended (rxEnd)
 }
 
 // segQueue is a FIFO ring of segments.
@@ -110,7 +111,8 @@ type streamConn struct {
 	rxQ     segQueue
 	rxBytes int
 	rxOff   int
-	rerr    error
+	rxEnd   error         // what ended the carrier; Read returns it when its marker is due
+	rerr    error         // rxEnd once Read has reached the marker
 	rxSig   chan struct{} // to Read: a segment was queued or the carrier ended
 	rxSpace chan struct{} // to the reader: the line has room
 	rDead   deadline
@@ -334,11 +336,19 @@ func (c *streamConn) flush() {
 
 func (c *streamConn) readLoop() {
 	timer := newStoppedTimer()
-	fail := func(err error) {
-		c.rxMu.Lock()
-		c.rerr = err
-		c.rxMu.Unlock()
-		signal(c.rxSig)
+	// admit takes n bytes (0: the end of the stream) through the down
+	// bottleneck; false: the connection closed meanwhile.
+	admit := func(n int) (due int64, ok bool) {
+		for {
+			due, wait, reset := c.sh.model.admitStream(c.sub, dirDown, &c.st, n)
+			c.sh.handleReset(reset)
+			if wait == 0 {
+				return due, true
+			}
+			if !sleep(timer, wait, c.closed, nil, nil) {
+				return 0, false
+			}
+		}
 	}
 	for {
 		for {
@@ -357,19 +367,10 @@ func (c *streamConn) readLoop() {
 		bp := segPool.Get().(*[]byte)
 		n, err := c.under.Read(*bp)
 		if n > 0 {
-			var due int64
-			for {
-				var wait time.Duration
-				var reset bool
-				due, wait, reset = c.sh.model.admitStream(c.sub, dirDown, &c.st, n)
-				c.sh.handleReset(reset)
-				if wait == 0 {
-					break
-				}
-				if !sleep(timer, wait, c.closed, nil, nil) {
-					segPool.Put(bp)
-					return
-				}
+			due, ok := admit(n)
+			if !ok {
+				segPool.Put(bp)
+				return
 			}
 			c.rxMu.Lock()
 			c.rxQ.push(seg{due: due, bp: bp, n: n})
@@ -380,7 +381,15 @@ func (c *streamConn) readLoop() {
 			segPool.Put(bp)
 		}
 		if err != nil {
-			fail(err)
+			due, ok := admit(0)
+			if !ok {
+				return
+			}
+			c.rxMu.Lock()
+			c.rxEnd = err
+			c.rxQ.push(seg{due: due, fin: true})
+			c.rxMu.Unlock()
+			signal(c.rxSig)
 			return
 		}
 	}
@@ -402,10 +411,16 @@ func (c *streamConn) Read(p []byte) (int, error) {
 			now := c.sh.now()
 			head := c.rxQ.front()
 			if head.due <= now && !down {
+				if head.fin {
+					c.rxQ.pop()
+					c.rerr = c.rxEnd
+					c.rxMu.Unlock()
+					continue
+				}
 				total := 0
 				for c.rxQ.size > 0 && total < len(p) {
 					s := c.rxQ.front()
-					if s.due > now {
+					if s.fin || s.due > now {
 						break
 					}
 					k := copy(p[total:], (*s.bp)[c.rxOff:s.n])

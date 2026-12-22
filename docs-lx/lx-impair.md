@@ -381,7 +381,8 @@ this: on average every 1448/`loss` bytes (one TCP segment in `1/loss`, exponenti
 this connection stops for `stream_stall`, and everything behind the lost segment waits for it
 (head-of-line blocking). Several losses in one chunk give one stop. `loss_burst` and `reorder` do not
 apply to streams: a stream always arrives in order. During a silent outage data "in flight" freezes
-too and arrives after it.
+too and arrives after it. So does the end of the stream: a server that closes the connection during the
+outage is noticed only when the line is back.
 
 During a silent outage of sending or a random `stall` a connection (both TCP and a UDP socket) does
 not open: the attempt waits for it to end, but no longer than the connect timeout (the outbound's
