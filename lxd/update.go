@@ -554,24 +554,70 @@ func (env updateEnv) refreshInstallMarker(target, version, source string) (resto
 	}
 }
 
-// latestReleaseTag resolves the newest release including pre-releases through
-// the API; the stable path needs no API at all (releases/latest/download/…).
-func latestReleaseTag(env updateEnv) (string, error) {
-	body, _, err := env.fetch("https://api.github.com/repos/" + updateRepo + "/releases?per_page=1")
+// releaseListPages bounds the search for a release of the running line: 30
+// releases a page, newest first. The other line may have published many since.
+const releaseListPages = 10
+
+// sameLine: the upstream major and minor are the same. A change of line is a
+// decision of the operator, not of an update: the config may need a
+// migration, and there is no way back (no downgrades).
+func (v lxVersion) sameLine(other lxVersion) bool {
+	return v.major == other.major && v.minor == other.minor
+}
+
+func (v lxVersion) lineName() string {
+	return strconv.Itoa(v.major) + "." + strconv.Itoa(v.minor)
+}
+
+// lineReleaseTag finds the newest release of the line of installed through
+// the API, with prerelease the rc builds too; "" = the line has none. With
+// installed nil (not a release build) every line fits.
+func lineReleaseTag(env updateEnv, installed *lxVersion, prerelease bool) (string, error) {
+	for page := 1; page <= releaseListPages; page++ {
+		tag, count, err := lineReleaseOnPage(env, page, installed, prerelease)
+		if err != nil {
+			return "", E.Cause(err, "list releases")
+		}
+		if tag != "" || count == 0 {
+			return tag, nil
+		}
+	}
+	return "", nil
+}
+
+func lineReleaseOnPage(env updateEnv, page int, installed *lxVersion, prerelease bool) (tag string, count int, err error) {
+	body, _, err := env.fetch("https://api.github.com/repos/" + updateRepo + "/releases?per_page=30&page=" + strconv.Itoa(page))
 	if err != nil {
-		return "", E.Cause(err, "list releases")
+		return "", 0, err
 	}
 	defer body.Close()
-	var releases []struct {
-		TagName string `json:"tag_name"`
+	// Release by release: the list carries every asset, megabytes a page.
+	decoder := json.NewDecoder(io.LimitReader(body, 16<<20))
+	if _, err = decoder.Token(); err != nil {
+		return "", 0, err
 	}
-	if err := json.NewDecoder(io.LimitReader(body, 1<<20)).Decode(&releases); err != nil {
-		return "", E.Cause(err, "parse release list")
+	var newest lxVersion
+	for decoder.More() {
+		var release struct {
+			TagName    string `json:"tag_name"`
+			Prerelease bool   `json:"prerelease"`
+		}
+		if err = decoder.Decode(&release); err != nil {
+			return "", 0, err
+		}
+		count++
+		version, versionErr := parseLxVersion(release.TagName)
+		if versionErr != nil || !prerelease && (release.Prerelease || version.hasRC) {
+			continue
+		}
+		if installed != nil && !version.sameLine(*installed) {
+			continue
+		}
+		if tag == "" || compareLxVersion(version, newest) > 0 {
+			tag, newest = release.TagName, version
+		}
 	}
-	if len(releases) == 0 || releases[0].TagName == "" {
-		return "", E.New("the release list is empty")
-	}
-	return releases[0].TagName, nil
+	return tag, count, nil
 }
 
 func fetchText(env updateEnv, url string) (string, error) {
@@ -585,6 +631,54 @@ func fetchText(env updateEnv, url string) (string, error) {
 		return "", err
 	}
 	return string(content), nil
+}
+
+// findUpdate is step 2: the asset of the newest release of the running
+// version's line. The latest stable release needs no API; the list is asked
+// only for --prerelease and when that release is of another line.
+func findUpdate(env updateEnv, line *lxVersion, prerelease bool) (releaseAsset, error) {
+	if !prerelease {
+		asset, err := assetOf(env, "/releases/latest/download")
+		if err != nil {
+			return releaseAsset{}, err
+		}
+		latest, _ := parseLxVersion(asset.version)
+		if line == nil || latest.sameLine(*line) {
+			return asset, nil
+		}
+		env.say("the latest stable release %s is of another line, staying on %s", asset.version, line.lineName())
+	}
+	tag, err := lineReleaseTag(env, line, prerelease)
+	if err != nil {
+		return releaseAsset{}, err
+	}
+	if tag == "" {
+		if line == nil {
+			return releaseAsset{}, E.New("no release found")
+		}
+		if prerelease {
+			return releaseAsset{}, E.New("no release of the ", line.lineName(), " line found")
+		}
+		return releaseAsset{}, E.New("no stable release of the ", line.lineName(), " line yet (pre-release builds: --prerelease)")
+	}
+	return assetOf(env, "/releases/download/"+tag)
+}
+
+// assetOf reads SHA256SUMS of one release and picks this platform's asset.
+func assetOf(env updateEnv, release string) (releaseAsset, error) {
+	sums, err := fetchText(env, "https://github.com/"+updateRepo+release+"/SHA256SUMS")
+	if err != nil {
+		return releaseAsset{}, E.Cause(err, "download SHA256SUMS")
+	}
+	asset, err := parseChecksums(sums, env.platform, env.packed)
+	if err != nil && env.packed {
+		// The UPX copy is optional in CI and may be missing from a release;
+		// the plain binary still updates, the room check below guards the
+		// overlay against its full size.
+		env.say("no UPX-packed copy in this release, falling back to the plain binary")
+		asset, err = parseChecksums(sums, env.platform, false)
+	}
+	return asset, err
 }
 
 // runUpdate is the whole flow (SPEC 129 §2.2); it returns the exit code and
@@ -621,26 +715,11 @@ func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
 	_ = os.Remove(oldPath)
 
 	// 2. What is available.
-	base := "https://github.com/" + updateRepo + "/releases/latest/download"
-	if options.Prerelease {
-		tag, err := latestReleaseTag(env)
-		if err != nil {
-			return UpdateExitFailed, err
-		}
-		base = "https://github.com/" + updateRepo + "/releases/download/" + tag
+	var line *lxVersion
+	if installed, err := parseLxVersion(env.version); err == nil {
+		line = &installed
 	}
-	sums, err := fetchText(env, base+"/SHA256SUMS")
-	if err != nil {
-		return UpdateExitFailed, E.Cause(err, "download SHA256SUMS")
-	}
-	asset, err := parseChecksums(sums, env.platform, env.packed)
-	if err != nil && env.packed {
-		// The UPX copy is optional in CI and may be missing from a release;
-		// the plain binary still updates, the room check below guards the
-		// overlay against its full size.
-		env.say("no UPX-packed copy in this release, falling back to the plain binary")
-		asset, err = parseChecksums(sums, env.platform, false)
-	}
+	asset, err := findUpdate(env, line, options.Prerelease)
 	if err != nil {
 		return UpdateExitFailed, err
 	}

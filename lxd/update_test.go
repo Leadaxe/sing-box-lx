@@ -221,7 +221,7 @@ func newFakeUpdateHost(t *testing.T, binary []byte, version string) (*fakeUpdate
 	host := &fakeUpdateHost{t: t, urls: map[string][]byte{
 		"https://github.com/Leadaxe/sing-box-lx/releases/latest/download/SHA256SUMS":             []byte(sum + "  " + name + "\n"),
 		"https://github.com/Leadaxe/sing-box-lx/releases/download/v" + version + "/" + name:      archive,
-		"https://api.github.com/repos/Leadaxe/sing-box-lx/releases?per_page=1":                   []byte(`[{"tag_name":"v1.14.3-lx.17-rc.1"}]`),
+		"https://api.github.com/repos/Leadaxe/sing-box-lx/releases?per_page=30&page=1":           []byte(`[{"tag_name":"v1.14.3-lx.17-rc.1"}]`),
 		"https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.3-lx.17-rc.1/SHA256SUMS": []byte(sum + "  sing-box-1.14.3-lx.17-rc.1-linux-arm64.tar.gz\n"),
 	}, runFails: map[string]string{}}
 	target := filepath.Join(t.TempDir(), "sing-box")
@@ -734,5 +734,61 @@ func TestUpdateWithoutStateRefuses(t *testing.T) {
 		if test.options.DryRun && !strings.Contains(host.out.String(), "the update would refuse") {
 			t.Fatal(host.out.String())
 		}
+	}
+}
+
+// TestUpdateStaysInLine: the update takes the newest release of the running
+// version's line (major.minor), never one of another line, whichever was
+// published last (SPEC 129 §2.2 step 2).
+func TestUpdateStaysInLine(t *testing.T) {
+	const list = `[
+		{"tag_name":"v1.15.0-lx.1-rc.9","prerelease":true},
+		{"tag_name":"not-a-version","prerelease":false},
+		{"tag_name":"v1.14.3-lx.16-rc.2","prerelease":true},
+		{"tag_name":"v1.14.3-lx.17-rc.1","prerelease":true},
+		{"tag_name":"v1.14.3-lx.16","prerelease":false},
+		{"tag_name":"v1.14.3-lx.15","prerelease":false}]`
+	for _, test := range []struct {
+		name, installed, latest string
+		prerelease              bool
+		code                    int
+		binary, output          string
+	}{
+		{"pre-release of the line", "1.14.3-lx.15", "1.14.3-lx.16", true, UpdateExitOK, "1.14.3-lx.17-rc.1", ""},
+		{"stable, another line is the latest", "1.14.3-lx.15", "1.15.0-lx.1", false, UpdateExitOK, "1.14.3-lx.16", "1.15.0-lx.1 is of another line"},
+		{"stable, up to date in the line", "1.14.3-lx.16", "1.15.0-lx.1", false, UpdateExitOK, "old core", "already up to date"},
+		{"a pre-release line without a stable release", "1.15.0-lx.1-rc.8", "1.14.3-lx.16", false, UpdateExitFailed, "old core", "no stable release of the 1.15 line"},
+		{"a pre-release line", "1.15.0-lx.1-rc.8", "1.14.3-lx.16", true, UpdateExitOK, "1.15.0-lx.1-rc.9", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			host, target := newFakeUpdateHost(t, []byte("x"), "1.14.3-lx.16")
+			host.running = []bool{true, true}
+			for _, version := range []string{"1.15.0-lx.1", "1.15.0-lx.1-rc.9", "1.14.3-lx.17-rc.1", "1.14.3-lx.16"} {
+				archive, sum := makeArchive(t, []byte(version), false)
+				name := "sing-box-" + version + "-linux-arm64.tar.gz"
+				base := "https://github.com/Leadaxe/sing-box-lx/releases/download/v" + version + "/"
+				host.urls[base+"SHA256SUMS"], host.urls[base+name] = []byte(sum+"  "+name+"\n"), archive
+				if version == test.latest {
+					host.urls["https://github.com/Leadaxe/sing-box-lx/releases/latest/download/SHA256SUMS"] = host.urls[base+"SHA256SUMS"]
+				}
+			}
+			env := host.env(target)
+			env.version = test.installed
+			fetch := env.fetch
+			env.fetch = func(url string) (io.ReadCloser, int64, error) {
+				if strings.HasPrefix(url, "https://api.github.com/repos/Leadaxe/sing-box-lx/releases?") {
+					return io.NopCloser(strings.NewReader(list)), -1, nil
+				}
+				return fetch(url)
+			}
+			code, err := runUpdate(env, UpdateOptions{Prerelease: test.prerelease})
+			output := host.out.String()
+			if err != nil {
+				output += err.Error()
+			}
+			if code != test.code || readTarget(t, target) != test.binary || !strings.Contains(output, test.output) {
+				t.Fatalf("code %d, binary %q\n%s", code, readTarget(t, target), output)
+			}
+		})
 	}
 }
