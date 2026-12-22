@@ -45,13 +45,13 @@ ARCHMAP.scenarios.push({
       node: "dialer.network",
       title: "Is there a way out to the device",
       text: [
-        "The endpoint asks the network manager for the host port. The TUN inbound registers it at start: it is the door from the core back into the OS. The config has a TUN inbound, so the port is found."
+        "The endpoint asks the network manager for the host port. The TUN inbound registers it at start: through this port the core hands packets back to the OS. The config has a TUN inbound, so the port is found."
       ],
       src: ["core:adapter/host.go#JudgeHostFlow", "core:route/network.go#RegisterHostPort"]
     },
     {
       node: "route.rules",
-      title: "May the peer connect here",
+      title: "The rules decide whether to let the peer in",
       text: [
         "The rules decide whether to let the peer reach the device. The inbound for them is wg-out, the destination is 127.0.0.1 with the same port: that is how a program on the device is seen. Rule 0 matches and leads to direct, so the packet may pass.",
         "If no rule had matched, the packet would pass too, unless route.final leads to block. A reject rule answers the peer with a refusal right here: in this config that is what happens to every other port."

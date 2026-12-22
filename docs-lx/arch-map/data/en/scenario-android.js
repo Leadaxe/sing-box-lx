@@ -33,7 +33,7 @@ ARCHMAP.scenarios.push({
       node: "platform.procs",
       title: "From the UI process to the service process",
       text: [
-        "The plugin runs in the UI process, and the core will live in the service process. The plugin puts the calls into a single queue to preserve their order, and passes them one by one to the service process through a system inter-process call.",
+        "The plugin runs in the UI process, and the core will run in the service process. The plugin puts the calls into a single queue to preserve their order, and passes them one by one to the service process through a system inter-process call.",
         "The config itself is not sent: the UI process wrote a file, the service process will read it."
       ],
       src: ["kt:BgClient.kt#BgClient", "kt:BgControlProvider.kt#BgControlProvider"],
@@ -43,7 +43,7 @@ ARCHMAP.scenarios.push({
       node: "platform.service",
       title: "The service starts",
       text: [
-        "The service process asks the system to start the VPN service. The service shows a notification, announces the 'starting' state and prepares the core library."
+        "The service process asks the system to start the VPN service. The service shows a notification, announces the “starting” state and prepares the core library."
       ],
       src: ["kt:BoxVpnService.kt#onStartCommand", "kt:BoxService.kt#startSingbox"],
       set: { "Process": "service process", "Tunnel state": "starting" }
@@ -52,7 +52,7 @@ ARCHMAP.scenarios.push({
       node: "platform.libbox",
       title: "The boundary: Kotlin calls Go",
       text: [
-        "The service creates the command server and, together with it, gives the core the platform object. Through it Go will call back into Kotlin. Then the service reads the saved config and calls start: the config as a string plus a few small overrides, for example its own package, when the config has a list of allowed apps."
+        "The service creates the command server and, together with it, gives the core the platform object. Through it Go will call back into Kotlin. Then the service reads the saved config and calls start: the config as a string plus a few overrides, for example its own package, when the config has a list of allowed apps."
       ],
       src: ["kt:BoxService.kt#startCommandServer", "kt:BoxService.kt#buildOverrideOptions", "core:experimental/libbox/command_server.go#StartOrReloadService"],
       set: { "Language": "Kotlin → Go", "What is passed": "config as a string, overrides, platform object" }
@@ -79,7 +79,7 @@ ARCHMAP.scenarios.push({
       node: "frame.lifecycle",
       title: "Start stages",
       text: [
-        "Components start in stages. Outbounds, endpoints and DNS come first, so that the core can already connect outward. A node that dials through another node starts after it. Inbounds come after them."
+        "Components start in stages. Outbounds, endpoints and DNS come first, so that the core can already connect outward. A node that connects through another node starts after it. Inbounds start last."
       ],
       src: ["core:box.go#start", "core:adapter/outbound/manager.go#StartEndpoint"],
       set: { "Language": "Go", "What is passed": "—" }
@@ -106,7 +106,7 @@ ARCHMAP.scenarios.push({
       node: "world.tunif",
       title: "The interface appears",
       text: [
-        "A TUN interface has appeared in the system, and the routing table now leads into it. The VPN icon appears in the status bar. Apps noticed nothing, but their next packets will go to the core."
+        "A TUN interface has appeared in the system, and the routing table now leads into it. The VPN icon appears in the status bar. The next packets of the apps will go to the core."
       ],
       set: { "Language": "—", "What is passed": "—", "Tunnel state": "interface created" }
     },
@@ -114,16 +114,16 @@ ARCHMAP.scenarios.push({
       node: "stack.device",
       title: "The stack starts reading",
       text: [
-        "The core's network stack receives the descriptor. At the last start stage, when all components are up, it starts the packet read loop. From this moment everything shown in the other scenarios works."
+        "The core's network stack receives the descriptor. At the PostStart stage, when all components have passed the Start stage, it starts the packet read loop. From this moment everything shown in the other scenarios works."
       ],
       src: ["tun:stack_go.go", "core:protocol/tun/inbound.go#NewStack"],
       set: { "Language": "Go" }
     },
     {
       node: "platform.service",
-      title: "The service announces 'started'",
+      title: "The service announces “started”",
       text: [
-        "The core start call returned without an error. The service announces the 'started' state and sends it to the UI process as a system broadcast message. This state comes from the service, not from the core."
+        "The core start call returned without an error. The service announces the “started” state and sends it to the UI process as a system broadcast message. This state comes from the service, not from the core."
       ],
       src: ["kt:BoxService.kt#setStatus"],
       set: { "Language": "Kotlin", "Process": "service process → UI process", "What is passed": "tunnel state", "Tunnel state": "started" }
@@ -141,7 +141,7 @@ ARCHMAP.scenarios.push({
       node: "platform.dart",
       title: "The screen shows a started tunnel",
       text: [
-        "Dart receives the 'started' state from the service and redraws the screen. From the tap on the button the request passed through three languages and two processes and came back."
+        "Dart receives the “started” state from the service and redraws the screen. From the tap on the button the request passed through three languages and two processes and came back."
       ],
       set: { "Language": "Dart", "Process": "UI process", "What is passed": "—" }
     }

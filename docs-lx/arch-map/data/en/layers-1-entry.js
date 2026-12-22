@@ -29,7 +29,7 @@ ARCHMAP.layers.push(
         iface: "adapter.Lifecycle: Start(stage StartStage, scope *Scope) error",
         src: ["core:adapter/lifecycle.go#Lifecycle", "core:box.go#startComponents"],
         inside: [
-          { t: "Initialize", d: "All components in turn: network, DNS, connection manager, router, outbounds, endpoints, inbounds, services.", src: "core:box.go#preStart" },
+          { t: "Initialize", d: "All components in turn: network, DNS, connection manager, router, outbounds, endpoints, certificate providers, inbounds, services.", src: "core:box.go#preStart" },
           { t: "Start, first half", d: "Outbounds and endpoints, then DNS transports, network, connection manager, router. After it the core can already open connections to the outside.", src: "core:box.go#preStart" },
           { t: "Order inside the first half", d: "Outbounds and endpoints start in one list, sorted by dependency: if a node goes through another one (detour), the other one starts first.", src: "core:adapter/outbound/manager.go#sortOutbounds" },
           { t: "Start, second half", d: "Certificate providers, inbounds, services. Inbounds that listen on a port accept connections from this moment.", src: "core:box.go#start" },
@@ -38,7 +38,7 @@ ARCHMAP.layers.push(
       },
       {
         id: "frame.registry", title: "Protocol registries", lx: "part",
-        brief: "A type from the config ('vless', 'tun') → a component constructor.",
+        brief: "A type from the config (“vless”, “tun”) → a component constructor.",
         what: [
           "Every protocol registers its constructor in a registry. A manager takes the type field from the config, finds the constructor and creates the component. The core never lists protocols in conditions. It uses only the registry.",
           "Protocols behind a build tag are wired in by a pair of files: the real one and a stub. Our additions work the same way: chains, XHTTP, TrustTunnel."
@@ -62,9 +62,9 @@ ARCHMAP.layers.push(
       },
       {
         id: "frame.command", title: "Observability API", lx: "part",
-        brief: "gRPC methods a client uses to look inside the core.",
+        brief: "gRPC methods a client uses to read the state of the core.",
         what: [
-          "The service itself is from upstream. We added methods to it: the state of groups and endpoints, the rules, the stream of DNS queries, node checks. They add nothing to the config. In a build without the with_lx_command tag these methods answer that they are not implemented.",
+          "The service itself is from upstream. We added methods to it: the state of groups and endpoints, the rules, the stream of DNS queries, node tests. They add nothing to the config. In a build without the with_lx_command tag these methods answer that they are not implemented.",
           "The connection stream can also show refused connections: a flow ended by a reject rule never becomes a connection, but the core remembers it. The client asks for such entries explicitly. Identical refusals are merged into one entry with a count."
         ],
         iface: "daemon.StartedService (gRPC)",
@@ -81,7 +81,7 @@ ARCHMAP.layers.push(
         id: "inbound.tun", title: "TUN",
         brief: "A virtual network interface: the core receives all traffic of the device as IP packets.",
         what: [
-          "The OS routes application packets into the TUN interface, and the core reads them from there. Applications do not know about it. They need no proxy settings.",
+          "The OS routes app packets into the TUN interface, and the core reads them from there. Apps do not know about it. They need no proxy settings.",
           "Packets are not connections yet. The network stack (the next layer) turns them into connections. The TUN inbound answers two questions for the stack: what to do with a new flow and where to hand a finished connection.",
           "TUN gives the OS its own DNS server address. For queries to that address the inbound does not ask the rules: a UDP query goes straight to the core's DNS, and a TCP one is accepted as a connection already marked as DNS."
         ],
@@ -92,14 +92,14 @@ ARCHMAP.layers.push(
         id: "inbound.autoredirect", title: "TUN auto_redirect",
         brief: "Linux and Android with root: the firewall hands TCP to the core without the TUN stack.",
         what: [
-          "An addition to TUN, enabled by the auto_redirect option together with auto_route. On start the core creates firewall rules, and TCP connections reach the core through them, not as packets. The OS itself terminates such TCP, which is cheaper than doing it in the core.",
+          "An addition to TUN, enabled by the auto_redirect option together with auto_route. On start the core creates firewall rules, and TCP connections reach the core through them, not as packets. The OS itself terminates such TCP, not the core's stack.",
           "On Linux the rules are written through nftables, or through iptables if nftables is not available. On Android it is always iptables, with root rights. When the core runs inside an app, the app can take the creation of the rules on itself."
         ],
         iface: "tun.AutoRedirect",
         src: ["core:protocol/tun/inbound.go#autoRedirectHandler", "tun:redirect_linux.go#initializeBackend", "core:protocol/tun/redirect_platform_linux.go#platformAutoRedirect"],
         inside: [
           { t: "The first packet waits", d: "The firewall holds the first packet of a new flow in a queue, and the core gives a verdict on it. The question is the same as from the TUN stack.", src: "tun:nfqueue_linux.go#judge" },
-          { t: "Bypass and refusal", d: "On Bypass the flow goes past the core, inside the OS. On Reject the application gets a TCP reset, on Drop the packet disappears.", src: "tun:nfqueue_linux.go#applyVerdict" },
+          { t: "Bypass and refusal", d: "On Bypass the flow goes past the core, inside the OS. On Reject the app gets a TCP reset, on Drop the packet disappears.", src: "tun:nfqueue_linux.go#applyVerdict" },
           { t: "Accept for TCP", d: "The OS redirects the connection to a port the core listens on. The core learns the original destination address from the OS and hands the connection to the TUN inbound.", src: "tun:redirect_server.go#loopIn" },
           { t: "Everything else", d: "UDP and flows with the Flow verdict go into the TUN interface as usual.", src: "tun:nfqueue_linux.go#applyVerdict" },
           { t: "Address lists", d: "If the routes are given by rule sets, the addresses in the firewall are updated on the fly together with the set.", src: "core:protocol/tun/inbound.go#updateRouteAddressSet" }
@@ -107,9 +107,9 @@ ARCHMAP.layers.push(
       },
       {
         id: "inbound.local", title: "Local proxies",
-        brief: "mixed, socks, http: the application itself connects to the core as to a proxy.",
+        brief: "mixed, socks, http: the app itself connects to the core as to a proxy.",
         what: [
-          "The core listens on a port. The application connects and names the destination address over the SOCKS or HTTP CONNECT protocol. No network stack is needed here: the connection is already there, and the destination address is known from the request.",
+          "The core listens on a port. The app connects and names the destination address over the SOCKS or HTTP CONNECT protocol. No network stack is needed here: the connection is already there, and the destination address is known from the request.",
           "The mixed inbound tells SOCKS from HTTP by the first byte. The http inbound serves HTTP/1 and HTTP/2 on one port, and with TLS it can serve HTTP/3 as well. UDP can pass through both SOCKS and HTTP."
         ],
         iface: "adapter.Inbound",
@@ -129,7 +129,7 @@ ARCHMAP.layers.push(
         brief: "vless, trojan, vmess, shadowsocks and others: the core in the server role.",
         what: [
           "The same proxy protocols, but from the server side: the core accepts the client's encrypted connection, strips the protocol and gets the destination address.",
-          "The project builds a client, so we add a server side only where a feature is incomplete without it. Today that is the trusttunnel inbound: HTTP/2 over TCP and HTTP/3 over UDP. It answers the client only after the router has reported whether the connection was opened."
+          "The project builds a client, so we add a server side only where a feature is incomplete without it. That is the trusttunnel inbound: HTTP/2 over TCP and HTTP/3 over UDP. It answers the client only after the router has reported whether the connection was opened."
         ],
         iface: "adapter.Inbound",
         src: ["core:protocol/vless/inbound.go", "core:protocol/trusttunnel/inbound.go#NewConnection"]
@@ -139,8 +139,8 @@ ARCHMAP.layers.push(
         brief: "Traffic that arrives from a tunnel, sent by another peer of the network.",
         what: [
           "An endpoint (WireGuard, Tailscale and others) works in both directions. The tunnel has its own network stack inside, and for that stack the endpoint plays the same role as the TUN inbound plays for the device stack: it gives the verdict on a new flow and accepts finished connections.",
-          "A packet from a peer to the tunnel's own address is addressed to the device itself. If the core has no TUN inbound, the endpoint assembles a connection, replaces the destination address with 127.0.0.1 (::1 for IPv6) and hands it to the router.",
-          "If there is a TUN inbound, we ask the routing rules first (the 'Tunnel peer to the device' node in the routing layer). In the usual case the packets are then forwarded straight into the TUN interface, and the local application sees the real address of the peer. Upstream forwards them without asking the rules.",
+          "A packet from a peer to the tunnel's own address is addressed to the device itself. If the core has no TUN inbound with the core's own stack, the endpoint assembles a connection, replaces the destination address with 127.0.0.1 (::1 for IPv6) and hands it to the router.",
+          "If there is such a TUN inbound, our core asks the routing rules first (the “Tunnel peer to the device” node in the routing layer). In the usual case the packets are then forwarded straight into the TUN interface, and the local app sees the real address of the peer. Upstream forwards them without asking the rules.",
           "Packets to other addresses go through the router rules, as with an ordinary inbound. Tailscale checks the access rules of its own network before that."
         ],
         iface: "adapter.Endpoint; tun.Handler for the tunnel stack",
@@ -150,8 +150,8 @@ ARCHMAP.layers.push(
         id: "inbound.context", title: "InboundContext",
         brief: "The connection metadata: everything the core has learned about the connection.",
         what: [
-          "A structure that the inbound creates for every connection and passes on. At first it holds only the inbound, the source address and the destination address. More is added along the way: sniffing writes in the protocol and the domain, the router writes in the process, the rule and the selected outbound.",
-          "Routing rules are matched against this structure. To understand why a connection went where it went, look at what the metadata held at the moment the rules were walked."
+          "The inbound creates this structure for every connection and passes it on. At first it holds only the inbound, the source address and the destination address. More is added along the way: sniffing writes in the protocol and the domain, the router writes in the process, the rule and the selected outbound.",
+          "Routing rules are matched against this structure. To understand why a connection went where it went, look at what the metadata held at the moment of rule matching."
         ],
         iface: "adapter.InboundContext",
         src: ["core:adapter/inbound.go#InboundContext"]
@@ -168,14 +168,14 @@ ARCHMAP.layers.push(
         id: "stack.device", title: "TUN device",
         brief: "Reading and writing raw IP packets.",
         what: [
-          "A wrapper over the OS interface. It hands the packets it reads to the stack and writes replies into the interface. The addresses and routes of the interface are also configured here."
+          "A wrapper over the OS interface: it hands the packets it reads to the stack and writes replies into the interface. The addresses and routes of the interface are also configured here."
         ],
         iface: "tun.Tun",
         src: ["tun:tun.go#Tun"]
       },
       {
         id: "stack.dispatcher", title: "Flow table",
-        brief: "For every packet: a known flow or a new one?",
+        brief: "By the table the stack tells a packet of a known flow from the first packet of a new one.",
         what: [
           "A flow is a pair of addresses and ports plus the protocol. The stack parses the packet header and looks the flow up in the table. If the flow is known, the packet goes straight along the path already decided.",
           "If there is no such flow, the stack holds the packet and asks the inbound for a verdict. The verdict is worked out separately, so other flows do not wait for it. Packets of the same flow that arrive in the meantime wait together with the first one: up to 128 per flow and 512 in total, the rest are dropped."
@@ -187,16 +187,16 @@ ARCHMAP.layers.push(
         id: "stack.verdict", title: "Verdict",
         brief: "Six outcomes for a new flow.",
         what: [
-          "The router gives the verdict on the first packet (the 'Verdict on the first packet' node in the routing layer), and the stack carries it out."
+          "The router gives the verdict on the first packet (the “Verdict on the first packet” node in the routing layer), and the stack carries it out."
         ],
         iface: "tun.FlowVerdict{Action, Port, Destination}",
         src: ["tun:flow.go#FlowVerdict", "core:adapter/router.go#JudgeFlow"],
         inside: [
           { t: "Accept", d: "Terminate the flow in the stack: assemble a connection from the packets and hand it to the router. The usual path for proxy outbounds.", src: "tun:flow.go#ActionAccept" },
           { t: "Flow", d: "Do not assemble a connection. Forward the packets into the tunnel as they are, with address rewriting. Possible when the outbound can accept IP packets.", src: "tun:flow.go#ActionFlow" },
-          { t: "Bypass", d: "Let the flow pass around the core.", src: "tun:flow.go#ActionBypass" },
+          { t: "Bypass", d: "Let the flow go past the core, inside the OS. Only auto_redirect can do this. The TUN stack instead forwards the packets, as with Flow, if the outbound named in the rule accepts them, and otherwise assembles a connection, as with Accept.", src: "tun:flow.go#ActionBypass" },
           { t: "Reject and Drop", d: "Reject with a reply to the sender, or drop silently. The table remembers the decision, and the following packets of the flow get the same.", src: "tun:flow.go#ActionReject" },
-          { t: "HijackDNS", d: "This is a DNS query: the core answers it itself.", src: "tun:flow.go#ActionHijackDNS" },
+          { t: "HijackDNS", d: "This is a DNS query over UDP: the core answers it itself.", src: "tun:flow.go#ActionHijackDNS" },
           { t: "If Flow is impossible", d: "The tunnel has no address of this IP version, or its MTU is too small for IPv6. The stack then falls back to Accept.", src: "tun:flow_dispatch.go#createFlowUnsupported" }
         ]
       },
@@ -204,7 +204,7 @@ ARCHMAP.layers.push(
         id: "stack.terminate", title: "TCP and UDP termination",
         brief: "The core's own TCP/IP stack: packets become a net.Conn.",
         what: [
-          "For the Accept verdict the stack itself answers the application's TCP handshake, as the remote server would. From then on the core works with an ordinary byte stream and knows nothing about packets.",
+          "For the Accept verdict the stack itself answers the app's TCP handshake, as the remote server would. From then on the core works with an ordinary byte stream and knows nothing about packets.",
           "The stack option chooses among them. By default it is the stack written in sing-tun (go), and the other one is system. The gvisor and mixed values need a build with gVisor, and our builds do not include it: the core silently replaces them with the default stack. The option itself is deprecated."
         ],
         iface: "N.TCPConnectionHandlerEx, N.UDPConnectionHandlerEx",
@@ -212,10 +212,10 @@ ARCHMAP.layers.push(
       },
       {
         id: "stack.halfclose", title: "Half-closed idle limit", lx: true,
-        brief: "A TCP connection closed on one side only does not hang forever.",
+        brief: "The core closes a TCP connection closed on one side only after 2 minutes of silence.",
         what: [
-          "When a connection goes out through a plain socket, the core's own stack moves the bytes between the application and the socket itself, without the copy loops. One side may finish while the other stays silent and does not close. Without a limit such a connection holds its socket until the stack stops.",
-          "We close it after 2 minutes without a byte in either direction. Every byte starts the count again. If the application finished first, it gets a normal end of the connection, otherwise a reset. Connections that go through the copy loops have the same limit."
+          "The limit is for connections that go out through an OS socket: in them the stack itself moves the bytes between the app and the socket, without the copy loops. One side may finish while the other stays silent and does not close. Without a limit such a connection holds its socket until the stack stops.",
+          "We close it after 2 minutes without a byte in either direction. Every byte starts the count again. If the app finished first, it gets a normal end of the connection, otherwise a reset. Connections that go through the copy loops have the same limit."
         ],
         iface: "tun.SpliceHalfCloseIdleTimeout",
         src: ["tun:stack_go_splice_idle.go#SpliceHalfCloseIdleTimeout", "tun:stack_go_splice_idle.go#spliceIdleArm", "core:route/splice.go#spliceConnection", "core:route/conn_halfclose_idle_lx.go#lxHalfCloseIdleTimeout"]
@@ -224,19 +224,19 @@ ARCHMAP.layers.push(
         id: "stack.nat", title: "Internal NAT",
         brief: "Address rewriting in the packets of a flow that is forwarded into a tunnel.",
         what: [
-          "It works for the Flow verdict. The tunnel has its own address, and the remote side expects packets from exactly that address. So in every packet of the flow the stack replaces the source address with the tunnel address and gives the flow a free port number. If the routing rule set a different destination address or port (override_address, override_port), the destination changes too. This is DNAT.",
-          "A mirror rule for return packets is prepared in advance: the destination goes back to the application's address, and the source goes back to the address the application contacted. Checksums are updated by the difference, without recomputing the whole packet. The exception is TCP handshake packets where the segment size was changed."
+          "The stack rewrites addresses when the verdict is Flow. The tunnel has its own address, and the remote side expects packets from exactly that address. So in every packet of the flow the stack replaces the source address with the tunnel address and gives the flow a free port number. If the routing rule set a different destination address or port (override_address, override_port), the destination changes too. This is DNAT.",
+          "A mirror rule for return packets is prepared in advance: the destination goes back to the app's address, and the source goes back to the address the app contacted. Checksums are updated by the difference, without recomputing the whole packet. The exception is TCP handshake packets where the segment size was changed."
         ],
         iface: "portNAT, rewriteRule",
         src: ["tun:flow_dispatch.go#createFlow", "tun:flow_nat.go#portNAT", "tun:flow_rewrite.go#applyRewrite"],
         inside: [
           { t: "Tunnel address", d: "The stack asks the port for its IPv4 and IPv6 addresses and takes the one that fits the IP version of the packet.", src: "tun:flow_dispatch.go#createFlow" },
           { t: "New destination", d: "If the verdict carries a Destination, the server address and port are taken from it. Otherwise they stay as in the packet.", src: "tun:flow_dispatch.go#createFlow" },
-          { t: "Port reservation", d: "A port number is reserved on the tunnel address: the application's port is tried first, and another one is taken only if it is busy. In TCP one number can serve connections to different servers. In UDP an application's port keeps one number for all servers by default. If no number is free, the packet is rejected and the flow is not created.", src: "tun:flow_nat.go#reserve" },
+          { t: "Port reservation", d: "A port number is reserved on the tunnel address: the app's port is tried first, and another one is taken only if it is busy. In TCP one number can serve connections to different servers. In UDP an app's port keeps one number for all servers by default. If no number is free, the packet is refused and the flow is not created.", src: "tun:flow_nat.go#reserve" },
           { t: "Forward rule", d: "Source → the tunnel address and the reserved port number. Destination → the new one, if it was changed.", src: "tun:flow_rewrite.go#rewriteRule" },
-          { t: "Reverse rule", d: "Destination → the application's address and port. Source → the original destination, if it was changed.", src: "tun:flow_rewrite.go#applyRewrite" },
+          { t: "Reverse rule", d: "Destination → the app's address and port. Source → the original destination, if it was changed.", src: "tun:flow_rewrite.go#applyRewrite" },
           { t: "Segment size", d: "In TCP handshake packets the stack lowers the MSS to what fits into the MTU of both the tunnel and the interface the packet came from.", src: "tun:flow_rewrite.go#clampTCPMSS" },
-          { t: "Exception: host port", d: "When packets go from a tunnel into the TUN interface of the device, the source address does not change: the application on the device sees the real address of the sender.", src: "tun:flow_nat.go#routed" }
+          { t: "Exception: host port", d: "When packets go from a tunnel into the TUN interface of the device, the source address does not change: the app on the device sees the real address of the sender.", src: "tun:flow_nat.go#routed" }
         ]
       },
       {
@@ -252,7 +252,7 @@ ARCHMAP.layers.push(
         id: "stack.system", title: "The system stack",
         brief: "A different mode: the OS itself terminates TCP.",
         what: [
-          "With stack: system the core does not terminate TCP in its own code. It uses address rewriting to turn the connection onto a local listening socket. The flow table and the verdicts work the same way as in the core's own stack."
+          "With stack: system the core does not terminate TCP in its own code. It rewrites addresses and directs the connection to a local listening socket. The flow table and the verdicts work the same way as in the core's own stack."
         ],
         iface: "tun.Stack",
         src: ["tun:stack_system.go", "tun:stack_system_nat.go"]
@@ -307,8 +307,8 @@ ARCHMAP.layers.push(
         id: "sniff.guard", title: "sniff_guard", lx: true,
         brief: "Protects a node's handshake from a relay that sniffs the SNI and changes the destination.",
         what: [
-          "The reverse problem: sniffing is done not only by our core but also by a relay in front of the node, for example another proxy the node goes through. Such a relay reads the server name from the first handshake packet and connects to that name instead of the requested address. A node whose SNI names someone else's site as a cover ends up at that site.",
-          "The lx.sniff_guard block changes the form of the handshake so that the name cannot be read from the first packet. Not every path needs this, and the relay does not report itself. So the core learns by outcomes: it keeps a mark for each path, clean or suspect, separately for TLS and QUIC.",
+          "The lx.sniff_guard block changes the form of a node's handshake so that the server name cannot be read from the first packet. This is needed when the node goes through a relay that sniffs traffic itself, for example another proxy. The relay reads the server name from the handshake and connects to that name instead of the requested address. A node whose SNI names someone else's site as a disguise ends up at that site.",
+          "Not every path needs the protection, and a relay does not report itself. So the core learns by outcomes: it keeps a mark for each path, clean or suspect, separately for TLS and QUIC.",
           "The wrapper exposes exactly the abilities of the wrapped node, so the rest of the core does not notice it. Groups are not wrapped."
         ],
         iface: "lx.sniff_guard",

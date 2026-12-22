@@ -53,8 +53,8 @@ Write no statement about the code without a reference next to it.
    ```
 
    It looks for sing-tun in `submodules/sing-tun` and for LxBox in a folder
-   next to this repository; `--repo tun=PATH` and `--repo kt=PATH` point it
-   elsewhere. The other repositories must be checked out at the commits
+   next to this repository; `--repo tun=PATH`, `--repo kt=PATH` and
+   `--repo dart=PATH` point it elsewhere (`kt` and `dart` take the same folder). The other repositories must be checked out at the commits
    pinned in `data/meta.js`, otherwise line numbers drift.
 3. A `DIVERGED` line means the language versions of a file no longer have
    the same structure; it names the first difference.
@@ -84,4 +84,4 @@ without `wire` keeps the previous picture).
 ## Marks
 
 `lx: true` — our addition to upstream. `lx: "part"` — upstream code with our
-inserts. The "только lx" switch on the page dims everything else.
+inserts. The "lx only" switch on the page dims everything else.

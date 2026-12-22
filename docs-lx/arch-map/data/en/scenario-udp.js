@@ -18,7 +18,7 @@ ARCHMAP.scenarios.push({
       node: "world.app",
       title: "The first QUIC packet",
       text: [
-        "The browser sends a QUIC Initial packet to 93.184.215.14, port 443. Unlike TCP, it already carries payload: a ClientHello with the server name, encrypted with a publicly known key."
+        "The browser sends a QUIC Initial packet to 93.184.215.14, port 443. Unlike TCP, it already carries data: a ClientHello with the server name, encrypted with a key that is computed from the packet itself."
       ],
       wire: [["IP", "172.19.0.1 → 93.184.215.14"], ["UDP", ":50411 → :443"], ["QUIC", "Initial · ClientHello"]]
     },
@@ -34,8 +34,8 @@ ARCHMAP.scenarios.push({
       node: "route.prematch",
       title: "Sniffing on the first packet",
       text: [
-        "Here UDP differs from TCP. The sniff rule can run right away: the first packet carries data. The router learns the protocol and the domain before the connection is assembled and continues down the rules. If one packet is not enough for the sniffer, the answer is 'continue' right away.",
-        "Rule 2 matches and leads to the proxy group. The router resolves the group down to a node and checks whether it accepts IP packets. A vless node does not, so the answer is 'continue'."
+        "Here UDP differs from TCP. The sniff rule can run right away: the first packet carries data. The router learns the protocol and the domain before the connection is assembled and continues down the rules. If one packet is not enough for the sniffer, the answer is “continue” right away.",
+        "Rule 2 matches and leads to the proxy group. The router resolves the group down to a node and checks whether it accepts IP packets. A vless node does not, so the answer is “continue”."
       ],
       src: ["core:route/route.go#PreMatch", "core:common/sniff/sniff.go#PeekPacket", "core:route/route.go#preMatchFlow"]
     },
@@ -63,7 +63,7 @@ ARCHMAP.scenarios.push({
       title: "Rule 2: the domain matched",
       text: [
         "From here it goes as in TCP: the domain rule, the outbound proxy, resolution stops at the group, trackers start tracking the connection.",
-        "If the rule refused the flow, the router would remember it for 30 seconds. A browser repeats QUIC with packets that may no longer carry the name; the repeat is refused by the same rule."
+        "If the rule refused the flow, the router would remember it for 30 seconds after the last attempt. A browser repeats QUIC with packets that may no longer carry the name; the repeat is refused by the same rule."
       ],
       src: ["core:route/route.go#routePacketConnection", "core:route/group_resolve_lx.go#resolveOutboundLx", "core:route/udp_refusal_lx.go#rememberRefusalLx"],
       set: { "Rule": "2: domain_suffix=example.com → route(proxy)", "Outbound": "proxy (urltest)" },
@@ -83,7 +83,7 @@ ARCHMAP.scenarios.push({
       text: [
         "What travels over the network is not UDP to example.com but the node's connection to its server. The server unpacks the packets and sends them to the destination address as ordinary UDP."
       ],
-      wire: [["IP", "device → node-a server"], ["TCP", ":443"], ["TLS", "to the node-a server"], ["VLESS", "UDP → example.com:443"], ["QUIC", "Initial · ClientHello"]]
+      wire: [["IP", "device → node-a server"], ["TCP", ":443"], ["TLS", "to the node-a server"], ["VLESS", "UDP → 93.184.215.14:443"], ["QUIC", "Initial · ClientHello"]]
     },
     {
       node: "conn.nat",

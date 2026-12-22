@@ -56,7 +56,7 @@ ARCHMAP.intro = {
   title: "Where to start",
   cards: [
     { t: "Follow one connection", d: "Scenario “TCP through TUN”: from a browser's packet to the site's reply.", go: "s=tcp-tun:1" },
-    { t: "See how the core lives inside Android", d: "Scenario “Start on Android”: from a button on the screen through Dart and Kotlin into Go and back.", go: "s=android:1" },
+    { t: "See how the core runs inside Android", d: "Scenario “Start on Android”: from a button on the screen through Dart and Kotlin into Go and back.", go: "s=android:1" },
     { t: "Take address rewriting apart", d: "Scenario “Packets into a tunnel”: how the stack forwards packets without building a connection.", go: "s=flow:1" },
     { t: "See what we added", d: "The “lx only” switch leaves our additions to upstream sing-box on the map.", go: "lx" }
   ],

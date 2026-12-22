@@ -9,9 +9,9 @@ ARCHMAP.layers.push({
   nodes: [
     {
       id: "net.iface", title: "Network interface",
-      brief: "Wi-Fi, mobile network, cable: the device's real way out.",
+      brief: "Wi-Fi, mobile network or cable: packets leave the device through it.",
       what: [
-        "Packets of the core's own sockets leave through here. If the interface changes, the core's network manager learns about it from the OS (on Android, from the app) and closes the connections opened through the previous interface."
+        "Packets of the core's own sockets leave through here. If the interface changes, the core's network manager learns about it from the OS (on Android, from the app) and closes the sockets opened before the change."
       ]
     },
     {
@@ -25,7 +25,7 @@ ARCHMAP.layers.push({
       id: "net.proxy", title: "Node server",
       brief: "A proxy server: it accepts the core's connection and connects to the destination address itself.",
       what: [
-        "To the network between the device and the server this is a single encrypted connection. Only the server sees where the traffic actually goes."
+        "To the network between the device and the server this is a single encrypted connection. Only the server sees the destination address."
       ]
     },
     {

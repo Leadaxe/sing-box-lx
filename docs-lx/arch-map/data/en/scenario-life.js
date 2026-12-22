@@ -37,13 +37,13 @@ ARCHMAP.scenarios.push({
     },
     {
       node: "conn.copy",
-      title: "Half-close",
+      title: "The connection is half-closed",
       text: [
         "The send loop finished without an error. The manager does not tear the connection down. It closes only the write half toward the server, if the outgoing connection supports that: the server learns that the request is complete and can send the rest of the reply. The receive loop keeps running.",
         "Our insert: a group that distributes connections learns that the client has finished sending and does not count the close that follows as a node failure."
       ],
       src: ["core:route/conn.go#finishConnectionCopy", "core:route/conn_halfclose_lx.go"],
-      set: { "Send": "closed", "State": "half-close" },
+      set: { "Send": "closed", "State": "half-closed" },
       lx: "part"
     },
     {
@@ -76,7 +76,7 @@ ARCHMAP.scenarios.push({
       node: "conn.copy",
       title: "Another ending: an error",
       text: [
-        "If a read or a write returned an error (the network went away, the server reset the connection), there is no half-close. Both sides are closed at once, and the app gets a close or a reset."
+        "If a read or a write returned an error (the network went away, the server reset the connection), the connection does not stay half-closed. Both sides are closed at once, and the app gets a close or a reset."
       ],
       src: ["core:route/conn.go#finishConnectionCopy"]
     },
@@ -84,7 +84,7 @@ ARCHMAP.scenarios.push({
       node: "conn.copy",
       title: "Another ending: half-closed and silent",
       text: [
-        "One side finished, and the other neither sends data nor closes. Without a limit such a connection would hold its sockets and buffers forever. After a half-close our insert starts a timer: if no byte passes in either direction for two minutes, both sides are closed."
+        "One side finished, and the other neither sends data nor closes. Without a limit such a connection would hold its sockets and buffers until the core stops. When a connection becomes half-closed, our insert starts a timer: if no byte passes in either direction for 2 minutes, both sides are closed."
       ],
       src: ["core:route/conn_halfclose_idle_lx.go#lxHalfCloseArm", "core:route/conn.go#finishConnectionCopy"],
       lx: true
@@ -93,7 +93,7 @@ ARCHMAP.scenarios.push({
       node: "group.interrupt",
       title: "Another ending: the group changed the node",
       text: [
-        "The checks showed that another node is better, and the group switched. The config has interrupt_exist_connections enabled, so the group closes all attached connections. The apps reconnect, and the new connections go through the new node."
+        "The tests showed that another node is better, and the group switched. The config has interrupt_exist_connections enabled, so the group closes all attached connections. The apps reconnect, and the new connections go through the new node."
       ],
       src: ["core:protocol/group/urltest.go#URLTest", "core:route/route.go#registerInterrupt"]
     },
@@ -101,7 +101,7 @@ ARCHMAP.scenarios.push({
       node: "platform.netmon",
       title: "Another ending: the network changed",
       text: [
-        "The phone moved from Wi-Fi to the mobile network. On Android Kotlin learns about this and tells the core. The network manager closes all sockets opened by the default dialer and notifies the components: endpoints and outbounds reset their transports, the TUN stack resets its flow table, groups start a check. A little later the app asks for one more reset of its own."
+        "The phone moved from Wi-Fi to the mobile network. On Android Kotlin learns about this and tells the core. The network manager closes all sockets opened by the default dialer and notifies the components: endpoints and outbounds reset their transports, the TUN stack resets its flow table, groups test their nodes. A little later the app asks for one more reset of its own."
       ],
       src: ["kt:DefaultNetworkMonitor.kt#DefaultNetworkMonitor", "kt:DefaultNetworkMonitor.kt#maybeResetOnSwitch", "core:route/network.go#ResetNetwork"]
     },
@@ -109,7 +109,7 @@ ARCHMAP.scenarios.push({
       node: "conn.packet",
       title: "Another ending: UDP went silent",
       text: [
-        "A packet connection has no end of stream. It lives while packets flow and closes on the idle timeout."
+        "A packet connection has no end of stream. It stays open while packets flow and closes on the idle timeout."
       ],
       src: ["core:route/splice.go#packetTimeout"]
     },
@@ -117,8 +117,8 @@ ARCHMAP.scenarios.push({
       node: "frame.lifecycle",
       title: "Another ending: the core stops",
       text: [
-        "On a stop or a config replacement the components close in the reverse of the start order: first the inbounds, then the endpoints and outbounds, then the router. After them the connection manager closes all sockets left in its list.",
-        "Our insert runs before that: it stops the periodic checks and tells the endpoints to release their UDP sockets at once, so that the stop does not wait for them one by one."
+        "On a stop or a config replacement the components close in the reverse of the start order: first the services and inbounds, then the endpoints and outbounds, then the router. After them the connection manager closes all sockets left in its list.",
+        "Our insert runs before that: it stops the periodic tests and tells the endpoints to release their UDP sockets at once, so that the stop does not wait for them one by one."
       ],
       src: ["core:route/conn.go#CloseAll", "core:adapter/lifecycle.go#Scope", "core:box.go#Close", "core:route/reachability_common_lx.go#QuiesceForShutdown"],
       lx: "part"

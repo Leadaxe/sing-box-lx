@@ -7,10 +7,10 @@ ARCHMAP.layers.push(
     nodes: [
       {
         id: "conn.manager", title: "Connection manager", lx: "part",
-        brief: "Open a connection through the outbound and tie it to the incoming one.",
+        brief: "Opens a connection through the outbound and ties it to the incoming one.",
         what: [
-          "Receives the incoming connection, the metadata and the outbound from the router. Asks the outbound to open a connection to the destination address. If it succeeds, the manager reports success to the inbound and starts the relay.",
-          "If it fails, the manager closes the incoming connection with an error. In our fork it also deletes the saved check result of this node and asks the groups for a new check, so that the next connections do not go to a node that has just refused.",
+          "The manager receives the incoming connection, the metadata and the outbound from the router. It asks the outbound to open a connection to the destination address. If it succeeds, the manager reports success to the inbound and starts the relay.",
+          "If it fails, the manager closes the incoming connection with an error. If the connection went through a urltest group in balancer or failover mode, the manager asks the group to test its nodes again. In fastest mode it does not, and this is our insert: the group counts the failures of its nodes itself (the “urltest modes” node).",
           "The manager keeps a list of the sockets opened by the default dialer: to node servers, to DNS servers, direct. It closes them all at once on a network change and when the core stops."
         ],
         iface: "adapter.ConnectionManager: NewConnection, NewPacketConnection",
@@ -22,18 +22,18 @@ ARCHMAP.layers.push(
         what: [
           "Each TCP connection gets two loops: one reads from the app and writes to the server, the other does the reverse. The bytes the sniffer has read go to the server first.",
           "When one side finishes sending normally, the loop closes only the write half of the other side, if the connection supports that, and the opposite loop keeps running. If it does not, the loop closes the whole connection. When both loops have finished, the close handlers are called (the group detaches the connection), then both sides are closed and the tracker removes its record. On an error both sides are closed at once.",
-          "Upstream waits without a limit for the second direction to finish. In our fork the wait is limited: if one direction has finished and not a byte passes either way for two minutes, both sides are closed. Otherwise a connection whose server never closes its half would stay in memory forever."
+          "Upstream waits without a limit for the second direction to finish. We have a limit for a half-closed connection: if one direction has finished and not a byte passes either way for 2 minutes, both sides are closed. Otherwise a connection whose server never closes its half would stay in memory until the core stops."
         ],
         iface: "connectionCopy",
         src: ["core:route/conn.go#connectionCopy", "core:route/conn.go#kickWriteHandshake", "core:route/conn_halfclose_idle_lx.go#lxHalfCloseIdleTimeout"]
       },
       {
-        id: "conn.splice", title: "Socket splicing", lx: "part",
+        id: "conn.splice", title: "Socket splice", lx: "part",
         brief: "A short path for connections from the core's own TUN stack.",
         what: [
           "If the incoming connection came from the core's own TUN stack and the outgoing one is an OS socket, the manager joins them directly, without the two copy loops. The outgoing connection may be wrapped, for example in traffic counters: the manager removes the wrappers that allow it, and the counters keep counting. First it sends the server the bytes read by the sniffer.",
           "UDP has the same short path: packets go between the stack and the socket directly, with the address rewriting and the idle timeout kept. If the conditions are not met, the regular relay runs.",
-          "The two-minute limit for a half-closed connection works here too; for that we changed the stack itself."
+          "The 2-minute limit for a half-closed connection works here too; for that we changed the stack itself."
         ],
         iface: "spliceConnection, splicePacketConnection",
         src: ["core:route/splice.go#spliceConnection", "core:route/splice.go#unwrapSpliceTarget", "core:route/splice.go#splicePacketConnection", "tun:stack_go_splice_idle.go#SpliceHalfCloseIdleTimeout"]
@@ -51,7 +51,7 @@ ARCHMAP.layers.push(
         id: "conn.nat", title: "Address rewriting in UDP",
         brief: "The reply must come from the address the app sent to.",
         what: [
-          "The address the core actually sends packets to can differ from the address in the app's packet: the domain resolved to another address, a rule set override_address, the app addressed a fakeip address.",
+          "The address the core sends packets to can differ from the address in the app's packet: the domain resolved to another address, a rule set override_address, the app addressed a fakeip address.",
           "The app still expects the reply from its original address and drops a packet from any other. So the router (for fakeip) or the manager wraps the packet connection: in reply packets the source address is replaced back with the original one. This is the same address rewriting as in the stack's internal NAT, but at the connection level, not the IP packet level."
         ],
         iface: "bufio.NATPacketConn",
@@ -61,25 +61,25 @@ ARCHMAP.layers.push(
         id: "conn.tls", title: "Changing the ClientHello",
         brief: "Wrappers that hide the server name in the first TLS packet of the app.",
         what: [
-          "If a rule asked for it, the manager wraps the outgoing connection. The wrapper changes only the first TLS message, the ClientHello: it carries the server name in clear text.",
-          "Such a connection does not go through socket splicing: the first bytes have to pass through the wrapper."
+          "If a rule asks for it, the manager wraps the outgoing connection. The wrapper changes only the first TLS message, the ClientHello: it carries the server name in clear text.",
+          "Such a connection does not go through splice: the first bytes have to pass through the wrapper."
         ],
-        iface: "route-options: tls_fragment, tls_record_fragment, tls_spoof",
+        iface: "route-options: tls_fragment, tls_spoof",
         src: ["core:route/conn.go#NewConnection", "core:common/tlsfragment/conn.go#NewConn", "core:route/conn.go#TLSSpoof"],
         inside: [
-          { t: "segment", d: "The message is split inside the server name into two TCP segments. The second goes out after the first is acknowledged or after a short delay.", src: "core:common/tlsfragment/conn.go#writeSegments" },
-          { t: "disorder", d: "The first piece is sent so that it gets lost on the way and the OS sends it again. The pieces reach the server out of order. Needs a direct TCP connection.", src: "core:common/tlsfragment/disorder.go#writeDisorder" },
-          { t: "record", d: "The message is split into two TLS records. This works over any connection, through another node too.", src: "core:common/tlsfragment/conn.go#writeRecords" },
+          { t: "tls_fragment: segment", d: "The message is split inside the server name into two TCP segments. The second goes out after the first is acknowledged or after a short delay.", src: "core:common/tlsfragment/conn.go#writeSegments" },
+          { t: "tls_fragment: disorder", d: "The first piece is sent so that it gets lost on the way and the OS sends it again. The pieces reach the server out of order. Needs a direct TCP connection.", src: "core:common/tlsfragment/disorder.go#writeDisorder" },
+          { t: "tls_fragment: record", d: "The message is split into two TLS records. This works over any connection, through another node too.", src: "core:common/tlsfragment/conn.go#writeRecords" },
           { t: "tls_spoof", d: "Before the real ClientHello a forged one goes out, with another name and with TCP fields that make the server discard it.", src: "core:common/tlsspoof/packet.go#buildSpoofFrame" }
         ]
       },
       {
         id: "conn.refs", title: "Reference manager", lx: "part",
-        brief: "Which outbounds and DNS servers does the config use right now?",
+        brief: "Works out which outbounds and DNS servers the config uses at this minute.",
         what: [
-          "The manager walks from the rules, route.final, the DNS rules, the inbounds and the services through the groups and detours, and marks everything that a new connection can reach. A group itself says which of its nodes it uses now, so after a node is switched the set changes. The walk is repeated when a check result, the Clash mode or the state of the device screen changes.",
+          "The manager walks from the rules, route.final, the DNS rules, the inbounds and the services through the groups and detours, and marks everything that a new connection can reach. A group itself says which of its nodes it uses now, so after a node is switched the set changes. The walk is repeated when a test result or the Clash mode changes, and when the device goes to sleep or wakes up.",
           "Nodes and DNS servers outside the set close their idle connections and do not keep new ones. A tunnel with on_demand outside the set is suspended.",
-          "We take the same set for the sleep of WireGuard tunnels: it tells a tunnel that is in use from one that nothing leads to."
+          "Our insert takes the same set for the sleep of WireGuard tunnels: it tells a tunnel that is in use from one that nothing leads to."
         ],
         iface: "adapter.IdleConnectionKeeper, adapter.OnDemandEndpoint",
         src: ["core:route/reference.go#ReferenceManager", "core:route/reference.go#update", "core:route/reference.go#applyKeepIdle", "core:route/reference.go#publishLx"]
@@ -90,7 +90,7 @@ ARCHMAP.layers.push(
     id: "outbound",
     hero: "Outbound",
     title: "Outbounds and endpoints",
-    lead: "Can open a connection to the destination address, directly or through a server.",
+    lead: "Open a connection to the destination address, directly or through a server.",
     nodes: [
       {
         id: "outbound.iface", title: "Outbound",
@@ -116,7 +116,7 @@ ARCHMAP.layers.push(
         brief: "vless, vmess, trojan, shadowsocks, hysteria2, tuic and others.",
         what: [
           "The outbound opens a connection to its server, completes the protocol handshake and tells the server the destination address. From this point the connection to the server looks to the core like a connection to the destination address.",
-          "The outbound declares which networks it carries, and the router relies on that. Not every protocol carries UDP: SOCKS4 does not, SOCKS4a does only with udp_over_tcp. SOCKS4 also takes no names, so the domain is resolved before it. We corrected the answers of the socks outbound: upstream declared UDP for SOCKS4 too.",
+          "The outbound declares which networks it carries, and the router relies on that. Not every protocol carries UDP: SOCKS4 does not, SOCKS4a does only with udp_over_tcp. SOCKS4 also takes no names, so the domain is resolved before it. Upstream declares UDP for SOCKS4 too; our socks outbound answers correctly.",
           "Hysteria2, TUIC and Hysteria run over QUIC. In our fork of the QUIC library the packets of one UDP connection reach the app in the order in which they arrived.",
           "Our other additions here: VLESS encryption, REALITY against current Xray, the trusttunnel outbound. When a session of trusttunnel, hysteria2 or tuic goes through a group in detour, a node change in that group closes the session, and it opens again through the new node."
         ],
@@ -144,9 +144,9 @@ ARCHMAP.layers.push(
         id: "outbound.flow", title: "Packet outbound",
         brief: "An outbound that accepts IP packets without assembling a connection.",
         what: [
-          "A tunnel has no use for a connection assembled from packets, only to split it into packets again. An outbound with this interface declares itself a port of the TUN stack and receives packets as they are, with address rewriting.",
+          "An outbound with this interface declares itself a port of the TUN stack and receives packets as they are, with address rewriting. There is no point in assembling a connection here: the tunnel would split it into packets again.",
           "Before that the outbound answers whether it is ready to accept a flow to the given address. This answer becomes the stack's verdict.",
-          "A port also tells the stack its MTU. If the MTU differs between the other sides of the tunnel, the stack asks for the one that applies to the address of this flow."
+          "A port also tells the stack its MTU. If the MTU differs between the peers of the tunnel, the stack asks for the one that applies to the address of this flow."
         ],
         iface: "adapter.FlowOutbound = Outbound + tun.Port + PreMatchFlow",
         src: ["core:adapter/outbound.go#FlowOutbound", "core:protocol/wireguard/endpoint.go#PreMatchFlow", "core:protocol/direct/outbound.go#PreMatchFlow", "tun:flow.go#PortWithPathMTU"]
@@ -165,7 +165,7 @@ ARCHMAP.layers.push(
         id: "outbound.sleep", title: "Tunnel sleep", lx: true,
         brief: "An idle tunnel frees memory and does not wake the radio.",
         what: [
-          "A live WireGuard tunnel holds buffers, and its timers wake the phone's radio. In upstream 1.15 a tunnel with on_demand goes to sleep only when nothing references it. We added sleep on idle and manual switch-off.",
+          "A WireGuard tunnel that carries nothing goes to sleep: it frees its buffers and stops the timers that wake the phone's radio. In upstream 1.15 a tunnel with on_demand goes to sleep only when nothing references it. We added sleep on idle and manual switch-off.",
           "Waking is invisible to the app except for a delay: the first connection or packet brings the tunnel up, and WireGuard makes a new handshake. A tunnel with listen_port does not sleep: peers may connect to it at any moment."
         ],
         iface: "lx.wg.idle",
@@ -188,11 +188,11 @@ ARCHMAP.layers.push(
         iface: "type: masque-client",
         src: ["core:transport/masque/client.go#loop", "core:transport/masque/client.go#connect", "core:protocol/masque/client.go#waitReady"],
         inside: [
-          { t: "WARP profile", d: "With profile: cloudflare three keys are enough: profile, private_key, public_key. The core expands them into the upstream settings: address, headers, client certificate, the server's key, MTU 1300.", src: "core:option/masque_client_lx.go#ExpandLXProfile", lx: true },
+          { t: "WARP profile", d: "With profile: cloudflare it is enough to add private_key and public_key to the tunnel addresses (address). The core expands the profile into the upstream settings: protocol, headers, server name, client certificate, fingerprint of the server's key, MTU 1300.", src: "core:option/masque_client_lx.go#ExpandLXProfile", lx: true },
           { t: "HTTP version", d: "If the config allows HTTP/3, it is tried first, then HTTP/2, then HTTP/1.1. A failed HTTP/3 is skipped for a while.", src: "core:transport/http/tunnel_client.go#openTunnel" },
           { t: "Address and routes", d: "They come from the config or from the server. A packet to an address outside the routes gets the reply that there is no route.", src: "core:transport/masque/client.go#handleAddressAssign" },
-          { t: "MTU over HTTP/3", d: "One inner packet has to fit into one QUIC packet, so over HTTP/3 the tunnel's MTU is no more than 1408. Over HTTP/2 the configured value applies.", src: "core:transport/masque/client_mtu_lx.go#TunnelMTULx", lx: true },
-          { t: "Path probe", d: "If path_probe targets are set, the tunnel over HTTP/3 sends a small and a large ping. If only the small one returns, the path is too tight, and the tunnel opens again over HTTP/2.", src: "core:transport/masque/client_path_probe_lx.go#ReopenHTTP2Lx", lx: true },
+          { t: "MTU over HTTP/3", d: "One inner packet has to fit into one QUIC packet, so over HTTP/3 the tunnel's MTU is no more than 1408. For a larger packet the sender gets the reply that the packet is too big. Over HTTP/2 the configured value applies.", src: "core:transport/masque/client_mtu_lx.go#TunnelMTULx", lx: true },
+          { t: "Path probe", d: "If path_probe targets are set, the tunnel over HTTP/3 sends a small and a large ping. If only the small one returns, the path is too tight, and the tunnel opens again over HTTP/2. It stays there until the network changes.", src: "core:transport/masque/client_path_probe_lx.go#ReopenHTTP2Lx", lx: true },
           { t: "Sleep on idle", d: "An idle tunnel closes. The first packet or connection wakes it; up to 512 packets wait in a queue and go out when the tunnel is ready.", src: "core:protocol/masque/idle_lx.go#idleLx", lx: true },
           { t: "Network change", d: "The old connection is dropped and the memory of failed HTTP versions is cleared before the tunnel reconnects. The new network starts with HTTP/3 again.", src: "core:transport/masque/client.go#RestartSession", lx: true },
           { t: "Through a group", d: "If detour holds a group, a node change in it closes the tunnel's connection, and the tunnel opens again through the new node.", src: "core:adapter/inbound.go#ContextForMultiplexSession" }
@@ -235,7 +235,7 @@ ARCHMAP.layers.push(
         id: "transport.http", title: "HTTP client", lx: "part",
         brief: "One implementation of HTTP/2 and HTTP/3 for everything that travels inside HTTP.",
         what: [
-          "The HTTP proxy, the V2Ray HTTP transport, the light gRPC client and the MASQUE tunnel share one HTTP/2 client. It keeps connections to the server and opens streams in them. A new connection is dialled only when the existing ones have no room, and all who wait at that moment share one dial.",
+          "The HTTP proxy, the V2Ray HTTP transport, the light gRPC client and the MASQUE tunnel share one HTTP/2 client. It keeps connections to the server and opens streams in them. A new connection is opened only when the existing ones have no room, and all who wait at that moment share one.",
           "Such a connection belongs to no single app connection: it outlives the one that caused it. If it goes through a group, a node change closes it."
         ],
         iface: "http2client.Client, http.Client",
@@ -264,7 +264,7 @@ ARCHMAP.layers.push(
         id: "transport.mux", title: "Multiplexing",
         brief: "Many connections inside one.",
         what: [
-          "Instead of a new handshake with the server for each app connection, the outbound keeps one connection and opens streams inside it. UDP is carried over TCP when needed."
+          "The outbound keeps one connection to the server and opens a stream inside it for each app connection. This needs no new handshake with the server. UDP is carried over TCP when needed."
         ],
         iface: "mux.Client, uot",
         src: ["core:common/mux/client.go", "core:common/uot/router.go"]
@@ -273,9 +273,9 @@ ARCHMAP.layers.push(
         id: "transport.wg", title: "WireGuard device", lx: "part",
         brief: "Encryption of tunnel packets and the link to the socket.",
         what: [
-          "The wireguard-go engine: it receives an IP packet, picks the peer whose allowed_ips contain the destination, encrypts the packet and sends it over UDP to the address of that peer. If no peer fits, the sender gets the reply that there is no route. In the reverse direction the engine decrypts: a packet of a forwarded flow returns to the TUN stack, and the rest goes to the tunnel's own stack.",
+          "The wireguard-go engine receives an IP packet, finds the peer whose allowed_ips contain the destination, encrypts the packet and sends it over UDP to the address of that peer. If no peer fits, the sender gets the reply that there is no route. In the reverse direction the engine decrypts: a packet of a forwarded flow returns to the TUN stack, and the rest goes to the tunnel's own stack.",
           "Each peer has its own queue, so a slow one does not hold up the others. After a change of the device's interface the engine opens a new socket and keeps the session.",
-          "In our fork of the engine two cases are handled faster. WARP does not accept a session moved to another port and answers every packet with a refusal: the engine recognizes it and starts a new handshake at once, without waiting fifteen seconds. If handshakes stay without an answer, the endpoint opens a new socket itself."
+          "In our fork of the engine two cases are handled faster. WARP does not accept a session moved to another port and answers every packet with a refusal: the engine recognizes it and starts a new handshake at once, without waiting 15 seconds. If handshakes stay without an answer, the endpoint opens a new socket itself."
         ],
         iface: "wireguard.Endpoint, device",
         src: ["core:transport/wireguard/port.go#WritePackets", "core:transport/wireguard/device_peer_router.go#peerRouter", "core:transport/wireguard/endpoint.go#BindUpdate", "core:transport/wireguard/endpoint.go#SetGiveUpRebind", "core:transport/wireguard/client_bind.go"]
@@ -286,7 +286,7 @@ ARCHMAP.layers.push(
     id: "dialer",
     hero: "Dialer",
     title: "Dialer and network",
-    lead: "The last step: a real socket on a real interface.",
+    lead: "The last step: an OS socket on a network interface.",
     nodes: [
       {
         id: "dialer.new", title: "Dialer assembly",
@@ -302,7 +302,7 @@ ARCHMAP.layers.push(
         id: "dialer.default", title: "Default dialer",
         brief: "Opens an OS socket that bypasses TUN.",
         what: [
-          "Creates a real socket. Its main concern is that the packets of this socket do not get back into TUN, otherwise a loop forms. With auto_detect_interface enabled the socket is bound to the device's default interface; on mobile platforms the platform itself protects it from capture. Another way is a routing mark (routing_mark).",
+          "The dialer creates an OS socket. The packets of this socket must not get back into TUN, otherwise a loop forms. With auto_detect_interface enabled the socket is bound to the device's default interface; on mobile platforms the platform itself protects it from capture. Another way is a routing mark (routing_mark).",
           "If the platform reports several networks at once, the dialer can try them in parallel or fall back to the next one: this is set by network_strategy.",
           "The socket settings from the config are applied here too: TCP Fast Open, timeouts, bind address. The bind address can be a prefix: then the dialer takes an address of the device from this prefix at each connection, and refuses if there is none."
         ],
@@ -321,7 +321,7 @@ ARCHMAP.layers.push(
       },
       {
         id: "dialer.resolve", title: "Name resolution",
-        brief: "The server address is a domain: ask the DNS router.",
+        brief: "If the server address is a domain, asks the DNS router.",
         what: [
           "A wrapper over the dialer: before connecting it resolves the domain through the core's DNS and tries the addresses it got. A direct dialer tries IPv4 and IPv6 in parallel, a detour dialer goes through them one after another.",
           "The DNS server for this is taken from the node's domain_resolver, otherwise from the common setting in route."
@@ -333,9 +333,9 @@ ARCHMAP.layers.push(
         id: "dialer.network", title: "Network manager",
         brief: "Watches the device's interfaces.",
         what: [
-          "Knows which interface is the default one now and notifies components of a network change: Wi-Fi switched to mobile, an interface appeared or disappeared. On this signal the manager closes all sockets opened by the default dialer and notifies the components: outbounds reset their transports and multiplex sessions, the TUN stack resets its flow table, WireGuard recreates its socket, groups start a check.",
+          "The manager knows which interface is the default one now and watches for a network change: Wi-Fi switched to mobile, an interface appeared or disappeared. On this signal the manager closes all sockets opened by the default dialer and notifies the components: outbounds reset their transports and multiplex sessions, the TUN stack resets its flow table, WireGuard recreates its socket, groups test their nodes.",
           "If no interface is left, the manager puts the core on pause: tunnels stop their timers. When the network returns, it wakes the core and sends the same signal.",
-          "The manager also holds the host port: the door from the core back into the OS. The TUN inbound registers it, and tunnels use it to deliver packets to programs on the device."
+          "The manager also holds the host port: through it the core hands packets back to the OS. The TUN inbound with the core's own stack registers the port, and tunnels use it to deliver packets to programs on the device."
         ],
         iface: "adapter.NetworkManager",
         src: ["core:route/network.go#NetworkManager", "core:route/network.go#ResetNetwork", "core:route/network.go#RegisterHostPort"]

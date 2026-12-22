@@ -17,13 +17,13 @@ ARCHMAP.layers.push(
         src: ["core:route/route.go#routeConnection", "core:route/route.go#routePacketConnection"],
         inside: [
           { t: "DNS from TUN: no rules", d: "A connection to the DNS hijack address goes straight to the built-in DNS and skips rule matching.", src: "core:route/dns.go#hijackDNSStream" },
-          { t: "Repeat of a refused QUIC", d: "The router remembers for 30 seconds which QUIC flow a rule refused. When the client sends the same flow again, the same rule refuses it at once, even if this packet no longer carries a server name.", src: "core:route/udp_refusal_lx.go#refuseRepeatLx", lx: true },
+          { t: "Repeat of a refused QUIC", d: "The router remembers a QUIC flow that a rule refused for 30 seconds after the last attempt. When the client sends the same flow again, the same rule refuses it at once, even if this packet no longer carries a server name.", src: "core:route/udp_refusal_lx.go#refuseRepeatLx", lx: true },
           { t: "Rule matching", d: "Returns a rule with a final action, or nothing.", src: "core:route/route.go#matchRule" },
           { t: "Outbound selection", d: "With a rule: the outbound it names. Without a rule: the default outbound (route.final).", src: "core:route/route.go#routeConnection" },
-          { t: "Group resolution", d: "If the outbound is a group, the router builds the chain down to the final node.", src: "core:route/group_resolve_lx.go#resolveOutboundLx", lx: true },
+          { t: "Group resolution", d: "If the outbound is a group, the router builds the chain down to the node. At a urltest group the chain stops: the group selects the node itself.", src: "core:route/group_resolve_lx.go#resolveOutboundLx", lx: true },
           { t: "Accounting", d: "Trackers wrap the connection to count traffic and show it in the connection list.", src: "core:common/trafficcontrol/tracker.go#RoutedConnection" },
           { t: "Handoff", d: "The connection goes to the connection manager together with the selected outbound.", src: "core:route/conn.go#NewConnection" },
-          { t: "Outbound without the manager", d: "Some outbounds serve a connection themselves. They get it directly, past the connection manager.", src: "core:route/route.go#ConnectionHandler" }
+          { t: "Outbound without the manager", d: "An outbound that serves a connection itself (chain is one) gets it directly, past the connection manager.", src: "core:route/route.go#ConnectionHandler" }
         ]
       },
       {
@@ -43,19 +43,19 @@ ARCHMAP.layers.push(
         what: [
           "A rule is a condition and an action. The router goes down the list from top to bottom and runs the action of every rule whose condition matches the metadata.",
           "There are two kinds of actions. Non-final actions (sniff, resolve, route-options) change the metadata, and matching continues: the following rules see the updated metadata. Final actions (route, reject, hijack-dns) stop the matching.",
-          "So the order of rules matters: a domain rule matches only after a rule with the sniff action."
+          "So the result depends on the order of rules: if only the sniffer can learn the domain, a domain rule is placed below the rule with the sniff action."
         ],
         iface: "matchRule → (selectedRule, buffers)",
         src: ["core:route/route.go#matchRule", "core:route/rule/rule_action.go"],
         inside: [
-          { t: "Does the condition match", d: "The rule compares its fields with the metadata.", src: "core:route/rule/rule_default.go" },
+          { t: "Condition check", d: "The rule compares its fields with the metadata.", src: "core:route/rule/rule_default.go" },
           { t: "Hit counter", d: "Our addition: the core counts how many times each rule matched.", src: "core:route/rule_hits_lx.go#countRuleHit", lx: true },
           { t: "Route options", d: "override_address and override_port change the destination address in the metadata. The previous address is kept.", src: "core:route/route.go#applyRouteOptionsOverride" },
           { t: "sniff", d: "Read the first bytes, write the protocol and domain into the metadata. Matching continues.", src: "core:route/route.go#actionSniff" },
           { t: "resolve", d: "Resolve the domain to addresses through DNS. Matching continues. With route_only the addresses are used for the rules, and the outbound gets the domain if it can take one.", src: "core:route/route.go#actionResolve" },
           { t: "route, reject, hijack-dns", d: "Final actions. Matching stops and the rule is returned to the caller.", src: "core:route/route.go#matchRule" },
           { t: "bypass", d: "With a named outbound it is final. Without an outbound, matching continues.", src: "core:route/route.go#matchRule" },
-          { t: "Refusal log", d: "Our addition: a reject match is remembered so that a client can show what was refused and by which rule.", src: "core:route/refusal_lx.go#recordRefusalLx", lx: true }
+          { t: "Refusal record", d: "Our addition: a reject match is remembered so that a client can show what was refused and by which rule.", src: "core:route/refusal_lx.go#recordRefusalLx", lx: true }
         ]
       },
       {
@@ -72,30 +72,30 @@ ARCHMAP.layers.push(
         id: "route.prematch", title: "Verdict on the first packet", lx: "part",
         brief: "The same rule matching, but for a packet, before the connection is assembled.",
         what: [
-          "The TUN stack asks the router about a new flow before the connection is assembled. The router goes through the same rules with metadata built from one packet and answers whether the fate of the flow can be decided right now.",
-          "If a rule leads to an outbound that accepts IP packets, the router answers 'forward as packets' and passes the new destination if the rule changed it. If there is not enough data for a decision (for example, a domain is needed and the first TCP packet carries no data), the answer is 'continue', and the stack assembles the connection the usual way.",
-          "A reject rule also takes effect here: the flow is rejected before a connection is assembled.",
-          "For TCP the sniff action cannot run at this stage: the first packet carries no data. So when the router meets a matching sniff rule, it answers 'continue' right away. A rule that must send TCP into a tunnel as packets is placed above sniff. Our tcp_lookahead option on the sniff rule lets the router look at the rules below it, but only to refuse early."
+          "The TUN stack asks the router about a new flow before the connection is assembled. The router goes through the same rules with metadata built from one packet and answers whether it can already be decided what to do with the flow.",
+          "If a rule leads to an outbound that accepts IP packets, the router answers “forward as packets” and passes the new destination if the rule changed it. If there is not enough data for a decision (a domain is needed, and the first TCP packet carries no data), the answer is “continue”, and the stack assembles the connection the usual way.",
+          "A reject rule also takes effect here: the flow is refused before a connection is assembled.",
+          "For TCP the sniff action cannot run at this stage: the first packet carries no data. So when the router meets a matching sniff rule, it answers “continue” right away. A rule that must send TCP into a tunnel as packets is placed above sniff. Our tcp_lookahead option on the sniff rule lets the router look at the rules below it, but only to refuse early."
         ],
         iface: "Router.PreMatch(metadata, firstPacket) → PreMatchResult",
         src: ["core:route/route.go#PreMatch", "core:route/route.go#preMatchFlow", "core:adapter/router.go#JudgeFlow"],
         inside: [
-          { t: "Repeat of a refused QUIC", d: "The answer is 'continue': the full rule matching refuses the flow by the same rule.", src: "core:route/udp_refusal_lx.go#refusedBeforeLx", lx: true },
+          { t: "Repeat of a refused QUIC", d: "The answer is “continue”: the full rule matching refuses the flow by the same rule.", src: "core:route/udp_refusal_lx.go#refusedBeforeLx", lx: true },
           { t: "Metadata", d: "The metadata is enriched the same way as before the full matching: process, neighbor, fakeip.", src: "core:route/route.go#prepareMatchMetadata" },
-          { t: "sniff", d: "UDP: the sniffer reads the first packet. If one packet is not enough, the answer is 'continue'. TCP: the answer is 'continue' at once. ICMP: the rule is skipped.", src: "core:route/route.go#PreMatch" },
-          { t: "resolve", d: "The domain is resolved right here. If DNS returned an error, the flow is rejected.", src: "core:route/route.go#actionResolve" },
+          { t: "sniff", d: "UDP: the sniffer reads the first packet. If one packet is not enough, the answer is “continue”. TCP: the answer is “continue” at once. ICMP: the rule is skipped.", src: "core:route/route.go#PreMatch" },
+          { t: "resolve", d: "The domain is resolved right here. If DNS returned an error, the flow is refused.", src: "core:route/route.go#actionResolve" },
           { t: "reject, hijack-dns", d: "reject refuses the flow or silently drops it. hijack-dns takes UDP queries as packets; TCP continues to the full matching.", src: "core:route/route.go#PreMatchHijackDNS" },
-          { t: "bypass", d: "Without a named outbound the flow bypasses the core here. If the destination is a domain or a rule changed it, the answer is 'continue'.", src: "core:route/route.go#PreMatchBypass" },
+          { t: "bypass", d: "Without a named outbound the flow goes past the core with auto_redirect, while the TUN stack assembles a connection. If the destination is a domain or a rule changed it, the answer is “continue”.", src: "core:route/route.go#PreMatchBypass" },
           { t: "Can the outbound deliver it", d: "With lx.fast_fail enabled, a flow that the outbound cannot deliver is refused before it is forwarded or assembled.", src: "core:route/fast_fail_lx.go#preMatchFlowLx", lx: true },
-          { t: "Does the outbound take packets", d: "A group is resolved down to its current node. If the node does not carry IP packets, the answer is 'continue'.", src: "core:route/route.go#preMatchFlow" },
-          { t: "fakeip needs an address", d: "Packets cannot be sent to a fake address. If no resolve rule gave a real address of the same IP version, the flow is rejected.", src: "core:route/route.go#preMatchFlow" }
+          { t: "Does the outbound take packets", d: "A group is resolved down to its current node. If the node does not carry IP packets, the answer is “continue”.", src: "core:route/route.go#preMatchFlow" },
+          { t: "fakeip needs an address", d: "Packets cannot be sent to a fake address. If no resolve rule gave a real address of the same IP version, the flow is refused.", src: "core:route/route.go#preMatchFlow" }
         ]
       },
       {
         id: "route.fastfail", title: "Fast refusal", lx: true,
         brief: "The core refuses at once a connection that the chosen outbound cannot deliver.",
         what: [
-          "Some connections are lost in advance: the app calls an IPv6 address, and the tunnel has no IPv6. In the usual path TUN accepts the connection, the core tries to open it, and the app waits for a timeout. The refusal comes before that: the app gets 'connection refused' and moves on to the next address, for example to IPv4.",
+          "With a fast refusal the app gets “connection refused” at once and moves on to the next address, for example to IPv4. An example: the app calls an IPv6 address, and the tunnel has no IPv6. Without the fast refusal TUN accepts the connection, the core tries to open it, and the app waits for a timeout.",
           "The check runs in the verdict on the first packet and is enabled by the lx.fast_fail setting. It relies on two sources: what the outbound knows about itself from its config, and a probe that shows whether IPv6 passes through the node.",
           "The router checks the address from the packet. A destination that is known only as a domain is not judged, except for fakeip: there the IP version of the packet is checked.",
           "The refusal is not counted as a match of a reject rule. A reject rule silently drops packets after 50 refusals in 30 seconds; a fast refusal always stays a refusal."
@@ -106,17 +106,17 @@ ARCHMAP.layers.push(
           { t: "TCP or UDP", d: "An outbound that carries only TCP refuses UDP. SOCKS4 is such an outbound unless udp_over_tcp is enabled.", src: "core:route/fast_fail_auto_lx.go#FastFailNetworksLx", lx: true },
           { t: "IP version", d: "A tunnel (wireguard, openvpn, openconnect, masque-client) takes only the versions it has an address for. IPv6 also needs an MTU of at least 1280. SOCKS4 has no IPv6. For direct the addresses of its network interface are checked.", src: "core:protocol/wireguard/fast_fail_lx.go#FastFailAddressesLx", lx: true },
           { t: "Allowed addresses", d: "An address outside the allowed_ips of a WireGuard tunnel or the routes of Tailscale is refused.", src: "core:protocol/wireguard/fast_fail_lx.go#FastFailAllowedLx", lx: true },
-          { t: "IPv6 probe", d: "An address in the config does not mean that IPv6 works. The core opens TLS to several known sites through the node, over IPv6 and over IPv4 for control. IPv6 answered: it passes. Only IPv4 answered: IPv6 is refused. The connection does not wait for the probe, it reads the last result. By default wireguard, openvpn, openconnect and masque-client are not probed (exclude).", src: "core:route/fast_fail_probe_lx.go#judge", lx: true },
+          { t: "IPv6 probe", d: "The probe is needed because an address in the config does not mean that IPv6 works. Through the node the core opens TLS to the addresses of public DNS servers (Cloudflare, Google, Alibaba), over IPv6 and over IPv4 for control. IPv6 answered: it passes. Only IPv4 answered: IPv6 is refused. The connection does not wait for the probe, it reads the last result. By default wireguard, openvpn, openconnect and masque-client are not probed (exclude).", src: "core:route/fast_fail_probe_lx.go#judge", lx: true },
           { t: "Nobody answered the probe", d: "Until the first probe ends, IPv6 is refused. If neither IPv6 nor IPv4 answered, a proxy node goes on refusing, while direct and tunnels let IPv6 pass: there silence proves nothing. The core then repeats the probe with one pair of addresses in turn, at most every 5 minutes; any answer starts the full probe.", src: "core:route/fast_fail_probe_lx.go#fastFailRetryLx", lx: true },
           { t: "Groups", d: "urltest refuses only if every member would refuse. selector is judged by its current node.", src: "core:route/fast_fail_lx.go#fastFailJudgeLx", lx: true },
-          { t: "TCP behind sniff", d: "The first TCP packet has no domain, and matching normally stops at sniff. With tcp_lookahead the router goes on without the domain and can do only one of two things: refuse or answer 'continue'.", src: "core:route/fast_fail_lx.go#fastFailStepLx", lx: true }
+          { t: "TCP behind sniff", d: "The first TCP packet has no domain, and matching normally stops at sniff. With tcp_lookahead the router goes on without the domain and can do only one of two things: refuse or answer “continue”.", src: "core:route/fast_fail_lx.go#fastFailStepLx", lx: true }
         ]
       },
       {
         id: "route.refusals", title: "Refusals", lx: true,
         brief: "The core remembers what the rules refused and shows it to the client.",
         what: [
-          "A refused connection never gets an outbound, so trackers do not see it and it is not in the connection list. The core keeps such connections separately: up to 1000 records, identical ones are merged into one with a counter.",
+          "The core keeps refused connections separately from the live ones: up to 1000 records, identical ones are merged into one with a counter. They do not get into the ordinary connection list: such a connection never gets an outbound, and trackers do not see it.",
           "Refusals by routing rules, on the first packet and in the full matching, and refusals by DNS rules get there. A client that asked for refusals receives them in the same stream as connections, at most once a second."
         ],
         iface: "SubscribeConnections",
@@ -134,7 +134,7 @@ ARCHMAP.layers.push(
       },
       {
         id: "route.resolve", title: "Group resolution", lx: "part",
-        brief: "The outbound in a rule can be a group. Who selects the node?",
+        brief: "The router brings the connection to a node or to a urltest group, which selects the node itself.",
         what: [
           "Upstream resolves the chain of groups right in the router: it asks each group for its current node and hands the connection to the final node.",
           "Our urltest group selects a node for each connection separately and can retry on another node. So we stop the resolution at it: the router hands the connection to the group itself, and the group selects a node at the moment the connection is opened."
@@ -147,7 +147,7 @@ ARCHMAP.layers.push(
         brief: "Traffic accounting and the list of live connections.",
         what: [
           "After the decision the router wraps the connection in trackers. A tracker counts bytes in both directions and keeps a record of the connection: from where, to where, by which rule, through which outbound. The client shows these records.",
-          "Our addition: the record shows the whole path. The chain goes through the groups down to the node that really opened the connection, and further along its detour."
+          "Our addition: the record shows the whole path. The chain goes through the groups down to the node that opened the connection, and further along its detour."
         ],
         iface: "adapter.ConnectionTracker: RoutedConnection, RoutedFlow",
         src: ["core:common/trafficcontrol/tracker.go#RoutedConnection", "core:common/trafficcontrol/tracker_lx.go", "core:common/trafficcontrol/tracker_lx.go#displayChainLx"]
@@ -177,7 +177,7 @@ ARCHMAP.layers.push(
         what: [
           "An app's query to any DNS server arrives in the core as ordinary traffic. The hijack-dns action in the routing rules takes it and hands it to the DNS router. The app gets an answer and does not notice the substitution.",
           "A query to the DNS address of the tunnel itself (the one after the TUN address) is hijacked by the TUN inbound itself when auto_route is on, without consulting the rules.",
-          "Our insert: the query is handled in a separate goroutine. In upstream a slow DNS server stopped the packet read loop, and all traffic froze for the duration of the wait."
+          "Our insert: the query is handled in a separate goroutine. In upstream a slow DNS server stops the packet read loop, and all traffic freezes for the duration of the wait."
         ],
         iface: "hijackDNSStream, HijackDNSPacket",
         src: ["core:route/dns.go#hijackDNSStream", "core:route/dns.go#HijackDNSPacket"]
@@ -196,8 +196,8 @@ ARCHMAP.layers.push(
         id: "dns.transports", title: "DNS transports",
         brief: "UDP, TCP, TLS, HTTPS, QUIC, system, hosts, DHCP, the DNS of a VPN.",
         what: [
-          "A transport is a way to deliver a query to a server. Each server in the config is a transport instance. A transport opens connections through the core's regular dialer, so a DNS query can be sent through any outbound.",
-          "Some servers do not have an address in the config, they receive it. A DHCP server takes it from the network, and the tailscale, openvpn, openconnect, sstp and ikev2 servers take it from their tunnel. The tunnel can also give search domains: a name without a dot is tried with each of them first.",
+          "A transport is a way to deliver a query to a server. Each server in the config is a transport instance. A transport opens connections through a dialer, as any outbound does, so a DNS query can be sent through any outbound.",
+          "The address of a server is not always set in the config. A dhcp server takes it from the network, and the tailscale, openvpn, openconnect, sstp and ikev2 servers take it from their tunnel. The tunnel can also give search domains: a name without a dot is tried with each of them first.",
           "Queries share one connection to the server. A query that timed out ends alone, the others on the same connection go on."
         ],
         iface: "adapter.DNSTransport: Exchange",
@@ -207,7 +207,7 @@ ARCHMAP.layers.push(
         id: "dns.fakeip", title: "fakeip",
         brief: "The app gets a fake address instead of the real one, and the core remembers the domain.",
         what: [
-          "The fakeip server answers a query instantly: it issues an address from a reserved range and remembers the 'address, domain' pair. When the app opens a connection to this address, the router restores the domain from the table and works with it.",
+          "The fakeip server answers a query itself, without contacting anyone: it issues an address from a reserved range and remembers the “address, domain” pair. When the app opens a connection to this address, the router restores the domain from the table and works with it.",
           "This way the core learns the domain without sniffing and does not wait for a real DNS answer before the connection starts.",
           "A domain keeps its address: a repeated query gets the same one. With store_fakeip enabled the pair is written to the cache file before the answer goes to the app, so after a restart the addresses that apps remember still work. When the range runs out, the oldest addresses are issued again."
         ],
@@ -218,12 +218,12 @@ ARCHMAP.layers.push(
         id: "dns.group", title: "DNS server group", lx: true,
         brief: "Several servers under one name: if one does not answer, another does.",
         what: [
-          "In upstream a query that a rule sent to a server fails without a retry on a network error or timeout. The group type combines several servers under one tag: if one does not answer, the query goes to the others.",
+          "A server of the group type combines several servers under one tag: if one does not answer, the query goes to the others. In upstream a query fails without a retry on a network error or timeout. Servers of the hosts type are listed separately, in the hosts field: the group answers the names they know from them, without going to the network.",
           "The mode decides whom to ask. stable (the default) keeps one server while it answers. fastest asks everyone from time to time and stays with the one that wins more often. parallel sends every query to all and takes the first answer.",
-          "A server that failed is set aside for a while, and the failed query goes to the others at once. If all servers are set aside, the query makes one attempt through the one with the fewest errors. A change of network clears these marks."
+          "A server that failed is set aside for error_ttl, 2 minutes by default, and the failed query goes to the others at once. If all servers are set aside, the query makes one attempt through the one with the fewest errors. A change of network clears these marks."
         ],
         iface: "dns.servers[].type = group",
-        src: ["core:dns/transport/group/group.go", "core:dns/transport/group/fan.go", "core:dns/transport/group/group.go#selectTarget"]
+        src: ["core:dns/transport/group/group.go", "core:dns/transport/group/fan.go", "core:dns/transport/group/hosts.go", "core:dns/transport/group/group.go#selectTarget"]
       }
     ]
   },
@@ -234,9 +234,9 @@ ARCHMAP.layers.push(
     nodes: [
       {
         id: "group.selector", title: "selector",
-        brief: "A person selects the node.",
+        brief: "The user selects the node.",
         what: [
-          "A group with manual selection: the client shows the list and switches the current node through the API. The choice is stored in the cache file and survives a restart. Without a stored choice the default node works, and without it the first one in the list."
+          "A group with manual selection: the client shows the list and switches the current node through the API. With the cache file enabled (cache_file) the choice survives a restart. Without a stored choice the default node works, and without it the first one in the list."
         ],
         iface: "adapter.OutboundGroup: Selected, AttachConnection",
         src: ["core:protocol/group/selector.go", "core:protocol/group/selector.go#SelectOutbound"]
@@ -281,17 +281,17 @@ ARCHMAP.layers.push(
         id: "group.sticky", title: "Which slot a connection takes", lx: true,
         brief: "In balancer mode one site keeps going through one node.",
         what: [
-          "Sites do not like it when requests of one session come from different addresses. So the pool does not hand out nodes in a circle: the core computes a key of the connection, and the key always leads to the same slot.",
-          "The key is set by sticky_hash. An entry can be a chain through '|': the first part that is known is taken. By default the key is the app or the device address, plus the base domain. The base domain is the part of the name registered by the owner of the site: www.example.com and api.example.com have the same one. With the value none there is no key, and the pool hands out live nodes in a circle.",
+          "The core computes a key of the connection, and one key always leads to the same slot of the pool. So requests of one session reach the site from one address. If nodes are handed out in a circle, the address changes, and the site may end the session.",
+          "The key is set by sticky_hash. An entry can be a chain through “|”: the first part that is known is taken. By default the key is the app or the device address, plus the base domain. The base domain is the part of the name registered by the owner of the site: www.example.com and api.example.com have the same one. With the value none there is no key, and the pool hands out live nodes in a circle.",
           "If a site does not open through its node but answers through another one, the whole site moves there: all names with this base domain follow. Between two tests a site moves no more times than there are slots in the pool."
         ],
-        iface: "urltest.sticky_hash: base_domain, process, source_ip, dest_ip…",
+        iface: "balancer.sticky_hash: base_domain, process, source_ip, dest_ip…",
         src: ["core:protocol/group/urltest_balance_lx.go#pickKeyed", "core:protocol/group/urltest_balance_lx.go#defaultStickyHash", "core:protocol/group/urltest_base_domain_lx.go#stickyBaseDomain", "core:protocol/group/urltest_rr_shift_lx.go#moveBase"],
         inside: [
           { t: "Key", d: "The known parts of the connection are folded into one number.", src: "core:protocol/group/urltest_rr_shift_lx.go#stickyHashOf", lx: true },
           { t: "Slot", d: "The number gives the slot, taking into account the move of the site if there was one.", src: "core:protocol/group/urltest_rr_shift_lx.go#slotShift", lx: true },
           { t: "Dead slot", d: "If the node of the slot does not answer, its connections are spread by the same key over the live slots. The others stay where they were.", src: "core:protocol/group/urltest_balance_lx.go#liveSlot", lx: true },
-          { t: "Replacement", d: "A node that went silent is probed out of turn. If it does not answer while others do, a reserve node takes its slot.", src: "core:protocol/group/urltest_rr_heal_lx.go#rrWriteSlot", lx: true }
+          { t: "Replacement", d: "A node that went silent is tested out of turn. If it does not answer while others do, a reserve node takes its slot.", src: "core:protocol/group/urltest_rr_heal_lx.go#rrWriteSlot", lx: true }
         ]
       },
       {
