@@ -9,6 +9,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -461,15 +463,15 @@ func (c *controller) announceFatal(previous coreFacts, wasRunning bool, failedCo
 // either the apply's new activeContent is already visible here, or this check
 // completed and the apply queues behind us.
 //
-// The test is a conservative substring match on `/resources/<name>`: it can
-// false-positive (the token appearing in a comment or unrelated string) and
-// answer "referenced" for a free name, which only ever costs an over-eager 409
-// — never a silently broken rollback, the failure that actually matters.
+// The test is a conservative substring match on `/<resources folder>/<name>`:
+// it can false-positive (the token appearing in a comment or unrelated string)
+// and answer "referenced" for a free name, which only ever costs an over-eager
+// 409 — never a silently broken rollback, the failure that actually matters.
 func (c *controller) resourceReferenced(name string) (bool, error) {
 	c.stateAccess.Lock()
 	active := c.activeContent
 	c.stateAccess.Unlock()
-	if referencesResource(active, name) {
+	if referencesResource(active, c.infoResourcesDir, name, resourceNamesFoldCase) {
 		return true, nil
 	}
 	lastGood, loaded, err := c.store.LoadLastGood()
@@ -478,22 +480,35 @@ func (c *controller) resourceReferenced(name string) (bool, error) {
 		// could green-light a delete that a recoverable config depends on.
 		return false, E.Cause(err, "read last-good for reference check")
 	}
-	if loaded && referencesResource(lastGood, name) {
+	if loaded && referencesResource(lastGood, c.infoResourcesDir, name, resourceNamesFoldCase) {
 		return true, nil
 	}
 	return false, nil
 }
 
-// referencesResource is the substring test behind resourceReferenced. A
-// Windows path reaches a config with backslashes, written `\\` in the JSON
-// text, so separators are folded to `/` before the match — without that the
-// guard never fired for a config written with native Windows paths.
-func referencesResource(content string, name string) bool {
+// resourceNamesFoldCase: macOS and Windows do not tell file names apart by
+// case, so another spelling of a referenced name is the same file there.
+const resourceNamesFoldCase = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+
+// referencesResource is the substring test behind resourceReferenced: the name
+// in a folder called like dir (resources.dir of daemon.json, SPEC 180 §3) or
+// "resources". A Windows path reaches a config with backslashes, written `\\`
+// in the JSON text, so separators are folded to `/` before the match — without
+// that the guard never fired for a config written with native Windows paths.
+// A rule-set path with `{tag}` in it carries no name; it is expanded per tag.
+func referencesResource(content string, dir string, name string, foldCase bool) bool {
+	if dir != "" && len(localRuleSetTags(content, filepath.Join(dir, name))) > 0 {
+		return true
+	}
 	if strings.ContainsRune(content, '\\') {
 		content = strings.ReplaceAll(content, `\\`, "/")
 		content = strings.ReplaceAll(content, `\`, "/")
 	}
-	return strings.Contains(content, "/resources/"+name)
+	folder := filepath.Base(dir)
+	if foldCase {
+		content, folder, name = strings.ToLower(content), strings.ToLower(folder), strings.ToLower(name)
+	}
+	return strings.Contains(content, "/resources/"+name) || strings.Contains(content, "/"+folder+"/"+name)
 }
 
 // Rollback re-applies last-good directly, skipping validation: it is the

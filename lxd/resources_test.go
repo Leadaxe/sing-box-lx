@@ -371,3 +371,81 @@ func TestResourceReferencedByWindowsPath(t *testing.T) {
 		t.Fatal("free name reported as referenced")
 	}
 }
+
+// resources.dir may be any folder (SPEC 180 §3): the guard must see a path
+// into the configured one, not only into a folder called "resources".
+func TestResourceReferencedInConfiguredDir(t *testing.T) {
+	control, _ := newResourceTestController(t)
+	dir := filepath.Join(t.TempDir(), "srs")
+	resStore, err := newResourceStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	control.resources, control.infoResourcesDir = resStore, dir
+	if _, _, err = resStore.Put("geo.srs", []byte("v1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = resStore.Put("geo.db", []byte("v1")); err != nil {
+		t.Fatal(err)
+	}
+	srv := resourceServer(t, control)
+	request := func(method, name string) int {
+		t.Helper()
+		req, reqErr := http.NewRequest(method, srv.URL+"/admin/resources/"+name, strings.NewReader("v2"))
+		if reqErr != nil {
+			t.Fatal(reqErr)
+		}
+		resp, doErr := http.DefaultClient.Do(req)
+		if doErr != nil {
+			t.Fatal(doErr)
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	asJSON := func(path string) string {
+		encoded, _ := json.Marshal(path)
+		return string(encoded)
+	}
+	control.activeContent = `{"route":{"rule_set":[{"type":"local","tag":"geo","path":` + asJSON(filepath.Join(dir, "geo.srs")) + `}]}}`
+	if err = control.store.SaveLastGood(`{"path":` + asJSON(filepath.Join(dir, "geo.db")) + `}`); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"geo.srs", "geo.db"} {
+		if status := request(http.MethodDelete, name); status != http.StatusConflict {
+			t.Fatalf("DELETE of the referenced %s = %d, want 409", name, status)
+		}
+	}
+	// Bytes the core cannot load never replace a referenced rule-set, and a
+	// referenced file that is no rule-set is not replaced at all (SPEC 159).
+	if status := request(http.MethodPut, "geo.srs"); status != http.StatusUnprocessableEntity {
+		t.Fatalf("PUT of a broken referenced rule-set = %d, want 422", status)
+	}
+	if status := request(http.MethodPut, "geo.db"); status != http.StatusConflict {
+		t.Fatalf("PUT of the referenced geo.db = %d, want 409", status)
+	}
+	if content, _, _ := resStore.Read("geo.srs"); string(content) != "v1" {
+		t.Fatalf("the referenced file was overwritten: %q", content)
+	}
+
+	// The same file through `{tag}`, which the core expands per tag.
+	control.activeContent = `{"route":{"rule_set":[{"type":"local","tag":["geo","other"],"path":` + asJSON(filepath.Join(dir, "{tag}.srs")) + `}]}}`
+	if referenced, _ := control.resourceReferenced("geo.srs"); !referenced {
+		t.Fatal("a path with {tag} is not seen as a reference")
+	}
+	if referenced, _ := control.resourceReferenced("free.srs"); referenced {
+		t.Fatal("free name reported as referenced")
+	}
+}
+
+// macOS and Windows do not tell file names apart by case: another spelling of
+// the name is the same file there and must be as busy.
+func TestResourceReferencedIgnoresCaseWhereFilesDo(t *testing.T) {
+	const content = `{"path":"/x/resources/geo.srs"}`
+	if !referencesResource(content, "/x/resources", "GEO.SRS", true) {
+		t.Fatal("another case of a referenced name is free on a case-insensitive system")
+	}
+	if referencesResource(content, "/x/resources", "GEO.SRS", false) {
+		t.Fatal("another case of a referenced name is busy on a case-sensitive system")
+	}
+}
