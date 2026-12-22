@@ -20,7 +20,7 @@
   H1 = 43613244-384550127
   H2 = 826869626-2105069164
   ```
-- Vendored merged-форк `submodules/wireguard-go` уже умеет диапазоны: `device/magic-header.go` — `newMagicHeader(spec)` принимает `"N"` и `"N-M"` (uint32, start ≤ end); `device/uapi.go` case `"h1".."h4"` парсит value через `newMagicHeader`.
+- Vendored merged-форк `submodules/wireguard-go` уже умеет диапазоны: `UintRange.FromString` в `device/noise-types.go` принимает `"N"` и `"N-M"` (uint32, start ≤ end); `device/uapi.go` case `"h1".."h4"` парсит value через неё.
 - Прослойка ядра диапазон не пропускала:
   - `option/wireguard_awg.go`: `H1..H4 uint32` — диапазон было не выразить, JSON-строка `"h1": "N-M"` не анмаршалилась;
   - `transport/wireguard/device_awg.go`: `writeUint("h1", o.H1)` — в IpcSet уходило только одиночное число.
@@ -56,7 +56,7 @@
 ## 5. Вне скоупа
 
 - Vendored `submodules/wireguard-go` — диапазоны уже поддержаны. Один overflow-баг
-  в `magicHeader.Generate` (полный диапазон `0-4294967295` → `uint32`-wrap →
+  в генераторе значения, сейчас `UintRange.PickOne` (полный диапазон `0-4294967295` → `uint32`-wrap →
   `rand.Int(0)` паника) исправлен в [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md);
   остальное в форке не трогаем.
 - Перепин `app/android/libbox.version` в лаунчере — задача на стороне LxBox.

@@ -16,7 +16,7 @@
 
 Расширение [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md)
 и [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md).
-Тег `with_awg`; новые файлы в зонах lx; сабмодуль не трогается.
+Тег `with_awg`; новые файлы в зонах lx; в сабмодуле — один хук для приманки на каждое рукопожатие (§2).
 
 ## Оглавление
 
@@ -42,8 +42,8 @@
 { "type": "wireguard", /* ... */ "id": "www.google.com", "ip": "quic", "ib": "chrome" }
 ```
 
-и получает сгенерированную `i1`-строку, как если бы вписал её руками. Новый рантайм в
-device не добавляется — генерация целиком в option/transport-слое.
+и получает пакет-приманку перед каждым рукопожатием, как если бы вписал `i1` руками. Генераторы целиком
+в option/transport-слое.
 
 | Поле | Имя | Значение |
 |------|-----|----------|
@@ -59,9 +59,10 @@ device не добавляется — генерация целиком в opti
 
 ## 2. Механизм — I1 CPS
 
-Генерируется CPS-строка в option/transport-слое; device-стек не меняется, сабмодуль
-`submodules/wireguard-go` не трогается. Путь: option → `masqueI1` → `awgIpcLines` →
-vendored `obf.go` (`newObfChain`). `I1`-пакет шлётся приманкой перед handshake с
+Для `dns`/`stun`/`sip` в option/transport-слое генерируется CPS-строка. Путь: option → `masqueI1` →
+`awgIpcLines` → vendored `obf.go` (`newObfChain`). Для `ip=quic` строки нет: устройство зовёт генератор
+`awgDecoyFunc` перед каждой инициацией через хук форка `SetDecoyPacketsFunc`, поэтому у каждого
+рукопожатия свежий Initial. `I1`-пакет шлётся приманкой перед handshake с
 `Obfuscate(buf, nil)` (src=nil, реальных данных нет — `send.go:135`).
 
 Семантика CPS-движка (`submodules/wireguard-go/device/obf.go`): `<b 0xHEX>` статичные
@@ -311,8 +312,6 @@ QUIC-сервер на `quinn-proto`+`rustls`: расшифровывает Init
 | `transport/wireguard/device_awg.go` | lx, `with_awg` | вызов `masqueI1` в `awgIpcLines` |
 | `transport/wireguard/masque_awg_test.go`, `quic_initial_awg_test.go` | lx, `with_awg` | тесты |
 
-Сабмодуль `submodules/wireguard-go` не трогается.
-
 ---
 
 ## 7. Критерии приёмки
@@ -404,7 +403,7 @@ Initial. Условие проверяет тест T3.
 DNS/STUN/SIP к дата-центровому IP аномальны по назначению — помогает только протокол-уместное
 назначение (DNS на `:53` и т.д.), не co-located responder на том же WG-порту. Вывод
 «не-QUIC нужен self-hosted responder» корректен только при активной модели и остаётся
-гипотезой. Поэтому код заполняет только `i1`/`i2` (QUIC для WARP), а `i3..i5` оставлены свободными
+гипотезой. Поэтому код делает один пакет-приманку, а `i2..i5` оставлены свободными
 под self-hosted/мульти-decoy.
 
 Репутация назначения подробнее описана в `transport/wireguard/masque_awg.go` (DNS-генератор) и в
@@ -438,7 +437,7 @@ WireSock архитектурно (без байт-спек и без измер
 
 ## 9. QUIC — один Initial (multi-packet рассмотрен и отклонён дважды)
 
-`ip=quic` эмитит один Initial (`i1`; `i2..i5` пусты) с целым ClientHello внутри — при любом
+`ip=quic` эмитит один Initial (слоты `i1..i5` не занимает) с целым ClientHello внутри — при любом
 `Ib`, включая `chrome-full`, где ради этого датаграмма растёт за MTU (§3.1).
 
 **Отклонено (1): два независимых Initial с разными DCID (i1+i2).** Реализовано и device-проверено
@@ -457,12 +456,12 @@ Chrome 133 — давятся на wartune.mail.ru и большинстве д�
 записи не прогнан; формулировка причины (число пакетов или неполный первый Initial) открыта,
 на реализацию не влияет — оба варианта ведут к одному Initial.
 
-**Замечание про send.go (валидно для sip i1+i2, §3.2).** Decoy-слоты `i1..i5` шлются как
+**Замечание про send.go.** Приманка и слоты `i1..i5` шлются как
 независимые UDP-датаграмы перед подлинным `MessageInitiation`: `CreateMessageInitiation` считается
 до цикла по `ipackets`, каждый decoy — `Obfuscate(buf, nil)` отдельным элементом `sendBuffer`,
 подлинный пакет добавляется последним и байт-идентичен стоковому WG; Cloudflare реагирует только
-на валидный `MessageInitiation`, decoy отбрасывает как не-WG-шум. Поэтому любой decoy (в т.ч.
-sip-i2) не меняет handshake.
+на валидный `MessageInitiation`, decoy отбрасывает как не-WG-шум. Поэтому никакой decoy
+не меняет handshake.
 
 ---
 

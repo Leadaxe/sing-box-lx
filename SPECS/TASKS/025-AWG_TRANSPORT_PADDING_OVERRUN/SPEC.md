@@ -36,7 +36,8 @@ has to live where the obfuscation lives.
 
 ## 1. Problem / context
 
-Five defects, all under the `with_awg` tag, all in `submodules/wireguard-go/device`.
+Five defects, all under the `with_awg` tag, all in `submodules/wireguard-go/device`. The code quoted in
+this section is the graft as it was when they were found; how it works now is in §3.
 
 ### 1.1 Transport padding overrun (the main one, `SIGABRT`)
 
@@ -109,25 +110,24 @@ An AmneziaWG profile with obfuscation does not kill the process:
 ## 3. Requirements
 
 ### 3.1 Transport padding (`send.go`)
-- `InputPacket` / `InputPackets`: `allocLength += device.paddings.transport` —
-  the buffer is allocated with a margin for the shift.
-- `RoutineSequentialSender`: the manual byte-by-byte loop is replaced with an overlap-safe
-  `copy` (memmove). If the buffer is too small (`need > len(elem.buffer)`) —
-  a defensive grow through the pool; if `need > MaxMessageSize` (cannot be sent as a single
-  WG message; the sing allocator also returns `nil` for `size > 65536`) —
-  the packet is dropped with an `Errorf`, without overflowing memory.
+- The plaintext is placed behind the headroom, the `s4` padding and the transport header from the
+  start; nothing is shifted after encryption. `outboundLayout` sizes an injected packet's buffer with
+  room for all of it and refuses a packet that does not fit `MaxMessageSize`.
+- `RoutineEncryption` fills the padding and the header in place. A packet read under another `s4` is
+  moved to the current offset first; if no buffer can hold it there, it is dropped with a log line,
+  without overflowing memory.
 
 ### 3.2 rx duplicate (`receive.go`)
 - The repeated `rxBytes`/timers block is removed; one remains (as in upstream).
 
 ### 3.3 Value guards
-- `send.go` `SendHandshakeInitiation`: when `jmax < jmin` — swap the local
+- `noise-protocol.go` `JunkPackets`: when `jmax < jmin` — swap the local
   bounds (rejecting the config is the job of [008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.md),
   here only protection from the panic on the raw UAPI path).
 - `obf.go` `parseObfLen`: the length of `i1`–`i5` is clamped to `[0, MaxMessageSize]`;
   the four builders (`obf_rand`/`obf_randchars`/`obf_randdigits`/`obf_datasize`)
   call it instead of a bare `strconv.Atoi`.
-- `magic-header.go` `Generate`: `high := int64(h.end) - int64(h.start) + 1` —
+- `noise-types.go` `UintRange.PickOne`: the span is computed in `uint64` —
   widening before the arithmetic, so that the full range does not give a zero bound.
 
 ### 3.4 Isolation
@@ -149,11 +149,10 @@ An AmneziaWG profile with obfuscation does not kill the process:
 
 ## 5. Out of scope
 
-- Extending the fail-fast validation of [008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) to
-  `i1`–`i5` / `s4` in `awgIpcLines` — here only the runtime guards in the fork (the second
-  layer). Config-level rejection of broken values is a separate step, if it is needed.
-- An upper limit for `s4` in the UAPI/option layer: the overrun is eliminated, a huge `s4`
-  now gives a controlled drop + `Errorf` instead of a crash; a hard limit is out of scope.
+- Config-level rejection of broken values: `jc`/`jmin`/`jmax`, `s1`–`s4` and the keepalive are checked in
+  `awgIpcLines` by [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.md), including the upper limit of `s4`
+  the runtime guards here do not cover (near 65535 the payload offset itself is past the buffer).
+  `i1`–`i5` have only the runtime guards of the fork.
 - Synchronizing `paddings.*`/`headers.*` under a mutex on the data path: there is a
   race (lock-free reads, writes under `ipcMutex`), but it does not trigger in production —
   the single `IpcSet` is called before `Up` (`transport/wireguard/endpoint.go`),
@@ -163,11 +162,11 @@ An AmneziaWG profile with obfuscation does not kill the process:
 ## 6. References
 
 - `submodules/wireguard-go/device/send.go` — `InputPacket`/`InputPackets`
-  (alloc), `RoutineSequentialSender` (the shift), `SendHandshakeInitiation` (junk)
+  (`outboundLayout`), `RoutineEncryption` (the layout); `noise-protocol.go` `JunkPackets`
 - `submodules/wireguard-go/device/receive.go` — `RoutineSequentialReceiver`
   (the rx duplicate)
 - `submodules/wireguard-go/device/obf.go` `parseObfLen` + `obf_*.go` (builders)
-- `submodules/wireguard-go/device/magic-header.go` `Generate`
+- `submodules/wireguard-go/device/noise-types.go` `UintRange.PickOne`
 - `submodules/wireguard-go/device/transport_padding_test.go`,
   `obf_guards_test.go`
 - [003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) / [005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) /

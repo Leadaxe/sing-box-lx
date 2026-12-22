@@ -208,6 +208,10 @@ Amnezia `amnezia-awg2` с `protocol_version` 3.x экспортирует ров
   отвергается при проверке — до старта туннеля.
 - **`ip` обязателен**, если задан `id` или `ib`.
 - **`jmin > jmax` отвергается при загрузке** как ошибка конфига ([SPEC 008](../../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md)).
+- **Размеры, которые роняют процесс, съедают память или не помещаются в датаграмму, отвергаются при
+  загрузке с именем поля:** `jc`, `jmax`, `s1`–`s4`, `persistent_keepalive_interval`. Размер, при котором не
+  поднимется только этот узел, даёт предупреждение в журнале, остальные узлы работают. Числа — в той же
+  спеке, §3.1–3.2.
 - **Домен `id` проходит строгую проверку формата.** Это граница безопасности:
   для `dns` и `sip` домен уходит на провод внутри структуры протокола,
   и посторонние символы означали бы инъекцию.
@@ -253,7 +257,7 @@ Amnezia `amnezia-awg2` с `protocol_version` 3.x экспортирует ров
 |--------|------|--------|
 | [003 — AWG2_CLIENT_ENDPOINT](../../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) | Базовый endpoint: `s1`–`s4`, `h1`–`h4`, `i1`–`i5` | C |
 | [005 — AWG2_RANGED_MAGIC_HEADERS](../../TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md) | Диапазонная форма `"min-max"` для `h1`–`h4` | C |
-| [008 — AWG_JUNK_PARAM_VALIDATION](../../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md) | Fail-fast на `jmin > jmax` | C |
+| [008 — AWG_JUNK_PARAM_VALIDATION](../../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md) | Fail-fast на `jmin > jmax` и на размерах, роняющих процесс; предупреждение на размерах, с которыми рукопожатие не пройдёт | C |
 | [009 — WIRESOCK_MASQUERADE_PROFILES](../../TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) | Masquerade `id`/`ip`/`ib`: `quic` — свежий браузерный Initial на каждый хендшейк (chrome/firefox/curl device-verified на LTE, lx.13), dns/stun/sip — статичный CPS | C |
 | [025 — AWG_TRANSPORT_PADDING_OVERRUN](../../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md) | Класс крашей от значений padding | C |
 | [026 — AWG_MAGIC_VS_RESERVED_CLEAR](../../TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) | Сохранность magic при малом padding | C |

@@ -8,7 +8,7 @@
 |------|----------|
 | Type | F (feature) |
 | Status | D (done) — DEVICE-VERIFIED 2026-09-05: a live AWG 3.1 server (standalone) and a node in the owner's launcher (core lx.33 under `lxd`, speedtest 35.67 Mbit/s) |
-| Submodule | `submodules/wireguard-go` (branch `lx-awg2-v005`; port of amneziawg-go `v0.2.19 → v3.1.20260828`, HEAD `b5928ef`) |
+| Submodule | `submodules/wireguard-go` (branch `lx`; port of amneziawg-go `v0.2.19 → v3.1.20260828`, HEAD `b5928ef`) |
 | Related | [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) · [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) · [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) · [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) · [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) · [SPEC 031](../031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md) · [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) |
 
 The core supports AmneziaWG 3.0/3.1: header protection (`HeaderProtectionKey`),
@@ -51,7 +51,7 @@ DisableCookies = on
 [Peer] PersistentKeepalive = 25-35
 ```
 
-The graft was at AWG 2.0 (`lx-awg2-v005`, based on amneziawg-go v0.2.19) and
+The graft was at AWG 2.0 (based on amneziawg-go v0.2.19) and
 knew none of these keys: UAPI rejected `header_protection_key` as an "invalid
 UAPI device key". Without the key the client cannot tell a handshake response
 from garbage, because the server encrypts the header of every packet.

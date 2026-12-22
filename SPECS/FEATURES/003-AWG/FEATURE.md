@@ -209,6 +209,9 @@ padding and headers are read from the same buffer. A whole class of edge cases c
   is rejected at validation — before the tunnel starts.
 - **`ip` is required** if `id` or `ib` is set.
 - **`jmin > jmax` is rejected at load** as a config error ([SPEC 008](../../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md)).
+- **Sizes that crash the process, take its memory or fit no datagram are rejected at load, naming the
+  field:** `jc`, `jmax`, `s1`–`s4`, `persistent_keepalive_interval`. A size that only keeps this node from
+  coming up gives a warning in the log, the other nodes work. The numbers are in the same spec, §3.1–3.2.
 - **The `id` domain passes a strict format check.** This is a security boundary:
   for `dns` and `sip` the domain goes on the wire inside the protocol structure,
   and foreign characters would mean an injection.
@@ -254,7 +257,7 @@ padding and headers are read from the same buffer. A whole class of edge cases c
 |--------|------|--------|
 | [003 — AWG2_CLIENT_ENDPOINT](../../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.md) | The base endpoint: `s1`–`s4`, `h1`–`h4`, `i1`–`i5` | C |
 | [005 — AWG2_RANGED_MAGIC_HEADERS](../../TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) | The ranged form `"min-max"` for `h1`–`h4` | C |
-| [008 — AWG_JUNK_PARAM_VALIDATION](../../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) | Fail-fast on `jmin > jmax` | C |
+| [008 — AWG_JUNK_PARAM_VALIDATION](../../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) | Fail-fast on `jmin > jmax` and on sizes that crash the process; a warning for sizes the handshake cannot complete with | C |
 | [009 — WIRESOCK_MASQUERADE_PROFILES](../../TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) | Masquerade `id`/`ip`/`ib`: `quic` — a fresh browser Initial for every handshake (chrome/firefox/curl device-verified on LTE, lx.13), dns/stun/sip — static CPS | C |
 | [025 — AWG_TRANSPORT_PADDING_OVERRUN](../../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) | A class of crashes from padding values | C |
 | [026 — AWG_MAGIC_VS_RESERVED_CLEAR](../../TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) | Magic is preserved with small padding | C |

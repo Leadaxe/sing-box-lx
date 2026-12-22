@@ -20,7 +20,7 @@ Support ranged magic headers of AmneziaWG 2.0 (`H1`–`H4` of the form `N-M`) in
   H1 = 43613244-384550127
   H2 = 826869626-2105069164
   ```
-- The vendored merged fork `submodules/wireguard-go` already handles ranges: `device/magic-header.go` — `newMagicHeader(spec)` accepts `"N"` and `"N-M"` (uint32, start ≤ end); `device/uapi.go` case `"h1".."h4"` parses the value through `newMagicHeader`.
+- The vendored merged fork `submodules/wireguard-go` already handles ranges: `UintRange.FromString` in `device/noise-types.go` accepts `"N"` and `"N-M"` (uint32, start ≤ end); `device/uapi.go` case `"h1".."h4"` parses the value through it.
 - The core's glue layer did not pass a range:
   - `option/wireguard_awg.go`: `H1..H4 uint32` — a range could not be expressed, the JSON string `"h1": "N-M"` did not unmarshal;
   - `transport/wireguard/device_awg.go`: `writeUint("h1", o.H1)` — only a single number went to IpcSet.
@@ -56,7 +56,7 @@ A wireguard endpoint config with `"h1": "43613244-384550127"` (and single `"h1":
 ## 5. Out of scope
 
 - The vendored `submodules/wireguard-go` — ranges are already supported. One overflow bug
-  in `magicHeader.Generate` (the full range `0-4294967295` → `uint32` wrap →
+  in the value generator, today `UintRange.PickOne` (the full range `0-4294967295` → `uint32` wrap →
   `rand.Int(0)` panic) was fixed in [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md);
   nothing else in the fork is touched.
 - Re-pinning `app/android/libbox.version` in the launcher — a task on the LxBox side.
