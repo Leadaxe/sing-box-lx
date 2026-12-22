@@ -268,7 +268,7 @@ func (r *hookRunner) record(event hookEvent, outcome hookOutcome) {
 }
 
 // configured reports whether the hook file is the admin's: present and not
-// byte-for-byte the embedded stub. The detail names the skip reason.
+// byte-for-byte the embedded stub, this version's or an earlier one's. The detail names the skip reason.
 func (r *hookRunner) configured(event hookEvent) (bool, string) {
 	content, err := os.ReadFile(filepath.Join(r.dir, string(event)))
 	if err != nil {
@@ -277,8 +277,10 @@ func (r *hookRunner) configured(event hookEvent) (bool, string) {
 		}
 		return false, "not configured (" + err.Error() + ")"
 	}
-	if bytes.Equal(content, hookStub(event)) {
-		return false, "not configured (stub unchanged)"
+	for _, stub := range [][]byte{hookStub(event), hookStubBefore20261222(event)} {
+		if bytes.Equal(content, stub) {
+			return false, "not configured (stub unchanged)"
+		}
 	}
 	return true, ""
 }
@@ -584,23 +586,24 @@ type hookStubSpec struct {
 var hookStubSpecs = map[hookEvent]hookStubSpec{
 	hookPreStart: {
 		when:    "before the core starts (there is no core yet)",
-		reasons: "boot | start",
+		reasons: "boot | start | apply | sighup (the last two: a config applied while no core was running)",
 		failure: "a non-zero exit CANCELS the start (fail-closed); no side effects belong here — this is a precondition gate",
 		current: "explicit interface_name only, usually empty: the actual name does not exist yet",
 	},
 	hookPostStart: {
 		when:    "after the core came up — tun and routes already exist",
-		reasons: "boot | start",
+		reasons: "boot | start | apply | sighup (the last two: a config applied while no core was running) | rollback (that config did not come up, last-good did)",
 		failure: "a non-zero exit is logged and marked in /admin/status; the core keeps running",
 		current: "actual interface names (utunN / tunN)",
+		errVar:  "set on rollback: why the new config was rejected",
 	},
 	hookPostReload: {
 		when:    "after the instance was swapped in the live process — the core never went away, only its facts changed",
-		reasons: "apply | sighup | rollback (the new config did not come up, last-good is up again)",
+		reasons: "apply | sighup | rollback (the new config did not come up, last-good is up again; or POST /admin/rollback)",
 		failure: "a non-zero exit is logged and marked in /admin/status; the core keeps running",
 		current: "actual interface names of the new instance",
 		prev:    "actual interface names of the old instance, taken before it was closed",
-		errVar:  "set on rollback: why the new config was rejected",
+		errVar:  "set on rollback: why the new config was rejected; empty for POST /admin/rollback",
 	},
 	hookPostStop: {
 		when:    "after the core is gone",
@@ -616,7 +619,27 @@ var hookStubSpecs = map[hookEvent]hookStubSpec{
 // empty exec returns ENOEXEC, indistinguishable from a broken hook — and it
 // documents the variables of ITS event where the admin will write the script.
 func hookStub(event hookEvent) []byte {
+	return renderHookStub(event, hookStubSpecs[event])
+}
+
+// hookStubBefore20261222 is the stub the versions before 2026-12-22 wrote.
+// The files on disk are not rewritten, so it still counts as not configured.
+// A later change of the stub's text adds its predecessor the same way.
+func hookStubBefore20261222(event hookEvent) []byte {
 	spec := hookStubSpecs[event]
+	switch event {
+	case hookPreStart:
+		spec.reasons = "boot | start"
+	case hookPostStart:
+		spec.reasons, spec.errVar = "boot | start", ""
+	case hookPostReload:
+		spec.reasons = "apply | sighup | rollback (the new config did not come up, last-good is up again)"
+		spec.errVar = "set on rollback: why the new config was rejected"
+	}
+	return renderHookStub(event, spec)
+}
+
+func renderHookStub(event hookEvent, spec hookStubSpec) []byte {
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")
 	b.WriteString("# lxd hook \"" + string(event) + "\": runs " + spec.when + ".\n")

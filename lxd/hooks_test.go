@@ -722,3 +722,40 @@ func TestHooksConfigFactsParsing(t *testing.T) {
 		t.Fatalf("no tun: %+v", facts)
 	}
 }
+
+// TestHooksStubsNameTheirReasons: every reason the daemon sends with an event
+// is in its stub (SPEC 135 §2.2), and a stub an earlier version wrote still
+// counts as not configured.
+func TestHooksStubsNameTheirReasons(t *testing.T) {
+	for event, reasons := range map[hookEvent][]string{
+		hookPreStart:   {hookReasonBoot, hookReasonStart, hookReasonApply, hookReasonSighup},
+		hookPostStart:  {hookReasonBoot, hookReasonStart, hookReasonApply, hookReasonSighup, hookReasonRollback, "LXD_ERROR  "},
+		hookPostReload: {hookReasonApply, hookReasonSighup, hookReasonRollback, "LXD_ERROR  "},
+		hookPostStop:   {hookReasonStop, hookReasonShutdown, hookReasonFatal, hookReasonRecover, "LXD_ERROR  "},
+	} {
+		for _, reason := range reasons {
+			if !strings.Contains(string(hookStub(event)), reason) {
+				t.Errorf("%s: the stub does not name %q", event, reason)
+			}
+		}
+	}
+	// sha256 of the stubs of v1.14.3-lx.22 … v1.14.10-lx.57.
+	for event, want := range map[hookEvent]string{
+		hookPreStart:   "511493c29b04e987a5711ff56194bd152fddeba1782b543e2a1620decde5fe6b",
+		hookPostStart:  "8154c95a2e94d70eb849d0357bc057347dea0150abd02cfe1eecf9a90b6928d3",
+		hookPostReload: "8ecf613aa10983335122c2cfa4e88aee57cd99754a59c1c532c63a6284005242",
+		hookPostStop:   "7ff3b64ed6dc4fb4c1f5e6fe90c6cc028b7a5936f0b6d9f472d9c8e6ba670f38",
+	} {
+		stub := hookStubBefore20261222(event)
+		if got := contentSHA(string(stub)); got != want {
+			t.Errorf("%s: the earlier stub is %s, was %s", event, got, want)
+		}
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, string(event)), stub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if configured, detail := (&hookRunner{dir: dir}).configured(event); configured || detail != "not configured (stub unchanged)" {
+			t.Errorf("%s: %v %q", event, configured, detail)
+		}
+	}
+}
