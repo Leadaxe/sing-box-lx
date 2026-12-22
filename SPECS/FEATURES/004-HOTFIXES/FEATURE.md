@@ -171,15 +171,17 @@ a merge is in [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md).
   RoundTrips. The endpoint's reaction to pause events (`Down`/`Up`) runs
   outside the pause manager's lock — a subscriber stuck on device mutexes
   no longer stops delivery of pause/wake/network-change to the whole process;
-  a burst of events converges to the last one (latest-wins), closing invalidates
-  the queue. Witness: a red/green unit "a dial into a black hole returns
+  upstream's handler (`updateNetworkPause`) runs in its own goroutine under
+  `stateAccess` and applies an event only if it matches the current pause state, and an event
+  that comes after the close finds no device. Witness: a red/green unit "a dial into a black hole returns
   within the budget and releases `connAccess`" (red = hangs forever);
   red/green units of raise failures and conn life (`raise_failure_test.go`: a raise
   failure fails the dial with the cause; the conn survives the dial deadline; a post is limited;
   Close tears a pending RoundTrip) and of the dial contract (`dial_ctx_contract_test.go`:
   cancellation right after return does not touch the conn; the dial waits for the body to be accepted;
-  a half-alive node — an error from the dial at the deadline; a pool slot is handed back exactly once); units of the dispatch mechanics (does not block,
-  latest-wins, invalidation by the close stamp); field dumps of 2026-08-12 and
+  a half-alive node — an error from the dial at the deadline; a pool slot is handed back exactly once); units of the pause handler (`TestOnPauseUpdatedNeverBlocks` —
+  the callback returns at once while the device is stuck, `TestPauseEventAfterShutdownIsNoop` —
+  an event after `Close` or `Teardown` touches nothing); field dumps of 2026-08-12 and
   2026-08-17 as reference symptoms. Mutation: a dial under `connAccess` without
   a deadline; the raise error branch without breaking the pipe (only `setupReader`);
   returning XHTTP requests to the dial context; returning the conn from the XHTTP dial before
