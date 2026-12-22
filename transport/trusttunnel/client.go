@@ -116,10 +116,23 @@ type Client struct {
 	staleWindow    time.Duration
 	quicDialHook   QUICDialHook
 
+	// opening is held by the caller that opens a session; the others wait for
+	// it within their own contexts. access is never held during a dial.
+	opening chan struct{}
+
 	access  sync.Mutex
 	session *clientSession
+	dial    *sessionDial
 	closed  bool
 }
+
+// sessionDial is a session being opened. Reset and Close cancel it and detach
+// it from the client, which tells its caller to drop the outcome.
+type sessionDial struct {
+	cancel context.CancelFunc
+}
+
+var errSessionInterrupted = E.New("interrupted by a network change or close")
 
 func NewClient(options ClientOptions) (*Client, error) {
 	if options.Dialer == nil {
@@ -197,6 +210,7 @@ func NewClient(options ClientOptions) (*Client, error) {
 		healthCheck:    options.HealthCheck,
 		idleTimeout:    max(options.IdleTimeout, 0),
 		staleWindow:    staleWindow,
+		opening:        make(chan struct{}, 1),
 	}, nil
 }
 
@@ -235,28 +249,33 @@ func (c *Client) Check(ctx context.Context) error {
 	return c.check(ctx, trace, session)
 }
 
-// Reset tears the session down; the next request opens a new one. Meant for
-// network changes: QUIC migration is off on the official endpoint.
+// Reset tears the session down, one being opened included; the next request
+// opens a new one. Meant for network changes: QUIC migration is off on the
+// official endpoint.
 func (c *Client) Reset() {
-	c.access.Lock()
-	session := c.session
-	c.session = nil
-	c.access.Unlock()
-	if session != nil {
-		session.close()
-	}
+	c.drop(false)
 }
 
 func (c *Client) Close() error {
+	c.drop(true)
+	return nil
+}
+
+func (c *Client) drop(closed bool) {
 	c.access.Lock()
-	c.closed = true
+	if closed {
+		c.closed = true
+	}
 	session := c.session
 	c.session = nil
+	if c.dial != nil {
+		c.dial.cancel()
+		c.dial = nil
+	}
 	c.access.Unlock()
 	if session != nil {
 		session.close()
 	}
-	return nil
 }
 
 func (c *Client) openStream(ctx context.Context, trace *ClientTrace, authority string, userAgent string, withBody bool) (*clientSession, *rawStream, error) {
@@ -407,44 +426,100 @@ func retryable(err error) bool {
 // getSession returns the live session, opening one when there is none. fresh
 // reports that the session was opened by this call.
 func (c *Client) getSession(ctx context.Context, trace *ClientTrace) (*clientSession, bool, error) {
+	session, err := c.liveSession(ctx, trace)
+	if session != nil || err != nil {
+		return session, false, err
+	}
+	select {
+	case c.opening <- struct{}{}:
+		defer func() { <-c.opening }()
+	case <-ctx.Done():
+		return nil, false, E.Cause(ctx.Err(), "trusttunnel: wait for session to ", c.server)
+	}
+	// Another caller may have opened it meanwhile.
+	session, err = c.liveSession(ctx, trace)
+	if session != nil || err != nil {
+		return session, false, err
+	}
+	session, err = c.openSession(ctx, trace)
+	return session, true, err
+}
+
+// liveSession returns the current session, or nil when a new one is needed.
+func (c *Client) liveSession(ctx context.Context, trace *ClientTrace) (*clientSession, error) {
 	c.access.Lock()
-	defer c.access.Unlock()
 	if c.closed {
-		return nil, false, net.ErrClosed
+		c.access.Unlock()
+		return nil, net.ErrClosed
 	}
-	if session := c.session; session != nil {
-		if session.conn.alive() {
-			session.markActivity()
-			trace.sessionReused(ctx, c.protocol, c.server, session.opened)
-			return session, false, nil
-		}
-		c.session = nil
-		session.close()
-		c.logger.DebugContext(ctx, "trusttunnel: session to ", c.server, " is closed")
+	session := c.session
+	if session == nil {
+		c.access.Unlock()
+		return nil, nil
 	}
+	if session.conn.alive() {
+		session.markActivity()
+		c.access.Unlock()
+		trace.sessionReused(ctx, c.protocol, c.server, session.opened)
+		return session, nil
+	}
+	c.session = nil
+	c.access.Unlock()
+	session.close()
+	c.logger.DebugContext(ctx, "trusttunnel: session to ", c.server, " is closed")
+	return nil, nil
+}
+
+// openSession opens a session; the caller holds opening.
+func (c *Client) openSession(ctx context.Context, trace *ClientTrace) (*clientSession, error) {
+	openCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	dial := &sessionDial{cancel: cancel}
+	c.access.Lock()
+	if c.closed {
+		c.access.Unlock()
+		return nil, net.ErrClosed
+	}
+	c.dial = dial
+	c.access.Unlock()
 	c.logger.DebugContext(ctx, "trusttunnel: opening ", c.protocol, " session to ", c.server)
 	var (
 		conn sessionConn
 		err  error
 	)
-	dialCtx, done := trace.sessionOpen(ctx, c.protocol, c.server)
+	dialCtx, done := trace.sessionOpen(openCtx, c.protocol, c.server)
 	switch c.protocol {
 	case ProtocolHTTP3:
 		conn, err = c.connectQUIC(dialCtx)
 	default:
 		conn, err = c.connectHTTP2(dialCtx)
 	}
+	c.access.Lock()
+	interrupted := c.dial != dial
+	var session *clientSession
+	if !interrupted {
+		c.dial = nil
+		if err == nil {
+			session = newClientSession(c.ctx, conn)
+			c.session = session
+		}
+	}
+	c.access.Unlock()
+	if interrupted {
+		if err == nil {
+			conn.close()
+		}
+		err = errSessionInterrupted
+	}
 	done(err)
 	if err != nil {
-		return nil, false, E.Cause(err, "trusttunnel: open session to ", c.server)
+		return nil, E.Cause(err, "trusttunnel: open session to ", c.server)
 	}
-	session := newClientSession(c.ctx, conn)
-	c.session = session
 	if c.idleTimeout > 0 {
 		go c.idleWatcher(session)
 	}
 	c.logger.DebugContext(ctx, "trusttunnel: ", c.protocol, " session to ", c.server, " opened")
-	return session, true, nil
+	return session, nil
 }
 
 func (c *Client) teardown(session *clientSession) {
