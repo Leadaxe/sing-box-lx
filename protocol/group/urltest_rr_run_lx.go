@@ -329,6 +329,7 @@ func probeFailedLx(ctx context.Context, leaf string, err error) {
 // probeFailedMemberLx is probeFailedLx for the member tagged member, a group or a
 // node, whose leaf was leaf.
 func probeFailedMemberLx(ctx context.Context, member string, leaf string, err error) {
+	noteFailedLx(ctx, leaf)
 	if onFailed, _ := ctx.Value(probeFailedKey{}).(func(leaf string)); onFailed != nil {
 		onFailed(leaf)
 	}

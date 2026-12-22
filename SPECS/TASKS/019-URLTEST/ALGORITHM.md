@@ -59,7 +59,9 @@ What the group has:
   All groups of the core and the manual clash-API test write records.
 - **Liveness**: `alive(m) ⇔ rec(m)` exists. The group has no other sign of liveness.
 - **A probe** `P(m)`: an HTTP request over TCP to the group's `url` through `m`, timeout `T` = 15 s.
-  An answer writes `rec(m)`, a refusal or silence erases it.
+  An answer writes `rec(m)`, a refusal or silence erases it. A run erases at its end, and by then
+  another group may have measured the member: a record made after the probe failed is not erased
+  (А4).
 - **Declared networks** `net(m) ⊆ {tcp, udp}` — by node type. A group declares both.
 - **The outcome of a live connection** through the selected member: it opened or an open error.
 - **A penalty** `p(m)` — an integer from 0 to `P_max` = 12, only in `fastest` and hold. Each group
@@ -926,6 +928,12 @@ AI PM the same day:
 - **П22. Connections at a selection change after a re-probe** are broken or kept per
   `interrupt_exist_connections`, as at any change; with the setting on, a network change breaks
   them twice (L21).
+
+- **П23. A record newer than the failed probe is not erased (§1, А4).** The probe batch erases the
+  records of the members that failed in it when it ends, minutes later in a large group. A record
+  another group or a re-probe made meanwhile was erased with them, and the group that had made it
+  stayed on a selection with no record until its next run. A finding of the same work; the
+  decision of the AI PM, 2026-12-22.
 
 ## 11. What to check in the code
 

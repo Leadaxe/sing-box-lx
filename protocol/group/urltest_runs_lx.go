@@ -323,6 +323,57 @@ func probeOnceLx(ctx context.Context, timeout time.Duration, link string, detour
 	}
 }
 
+// --- the erasure at the end of a batch ----------------------------------------------
+//
+// The upstream batch erases the history of every node whose probe failed in it
+// when the batch ends, and a batch of a large group ends minutes after its first
+// probes. The history is one per core (A4): a record another group, or a recheck,
+// made after that probe failed is newer knowledge about the node and stays.
+
+type failedTimesKey struct{}
+
+// failedTimes keeps, per leaf, when its probe of the batch failed.
+type failedTimes struct {
+	access sync.Mutex
+	at     map[string]time.Time
+}
+
+// withFailedTimesLx attaches the failure times of a new batch.
+func withFailedTimesLx(ctx context.Context) context.Context {
+	return context.WithValue(ctx, failedTimesKey{}, &failedTimes{at: make(map[string]time.Time)})
+}
+
+// noteFailedLx records that the probe of leaf failed now.
+func noteFailedLx(ctx context.Context, leaf string) {
+	times, _ := ctx.Value(failedTimesKey{}).(*failedTimes)
+	if times == nil {
+		return
+	}
+	times.access.Lock()
+	times.at[leaf] = time.Now()
+	times.access.Unlock()
+}
+
+// keepNewerLx drops from deleted the leaves whose record in history was made
+// after their probe of the batch failed.
+func keepNewerLx(ctx context.Context, history *urltest.HistoryStorage, deleted []string) []string {
+	times, _ := ctx.Value(failedTimesKey{}).(*failedTimes)
+	if times == nil || len(deleted) == 0 {
+		return deleted
+	}
+	times.access.Lock()
+	defer times.access.Unlock()
+	kept := deleted[:0]
+	for _, leaf := range deleted {
+		failedAt, noted := times.at[leaf]
+		if record := history.LoadURLTestHistory(leaf); noted && record != nil && record.Time.After(failedAt) {
+			continue
+		}
+		kept = append(kept, leaf)
+	}
+	return kept
+}
+
 type singleRequestKey struct{}
 
 // withSingleRequestLx marks the probes of ctx as those of a run that is not

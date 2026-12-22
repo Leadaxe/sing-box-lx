@@ -444,4 +444,33 @@ func TestRecheck_K3_waitsForTheRunAndHoldsTheTick(t *testing.T) {
 	}
 }
 
+// A4 — the batch of a run erases, when it ends, the record of a member whose
+// probe failed in it, but not a record made after that probe failed: another
+// group measured the node meanwhile.
+func TestBatch_A4_keepsRecordNewerThanItsFailure(t *testing.T) {
+	dead := newFailoverNode("dead", 0)
+	dead.setErr(E.New("connection refused"))
+	stale := newFailoverNode("stale", 0)
+	stale.setErr(E.New("connection refused"))
+	slow := newFailoverNode("slow", 200*time.Millisecond)
+	g := newRecheckGroup(t, []adapter.Outbound{dead, stale, slow})
+	g.history.StoreURLTestHistory("stale", &adapter.URLTestHistory{Time: time.Now().Add(-time.Hour), Delay: 10})
+
+	done := make(chan struct{})
+	go func() {
+		g.probeNow(g.ctx, dead, stale, slow)
+		close(done)
+	}()
+	waitUntil(t, func() bool { return dead.dials.Load() == 1 && stale.dials.Load() == 1 })
+	time.Sleep(20 * time.Millisecond)
+	g.history.StoreURLTestHistory("dead", &adapter.URLTestHistory{Time: time.Now(), Delay: 30})
+	<-done
+	if g.history.LoadURLTestHistory("dead") == nil {
+		t.Fatal("a record made after the probe failed must stay")
+	}
+	if g.history.LoadURLTestHistory("stale") != nil {
+		t.Fatal("a record older than the failed probe must be erased")
+	}
+}
+
 // lx:end SPEC 019
