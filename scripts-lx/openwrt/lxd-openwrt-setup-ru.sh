@@ -625,7 +625,7 @@ fi
 
 # daemon.log.file на tmpfs: ротируемый лог демона не должен изнашивать overlay-флеш.
 # commands.update: кнопка Update лаунчера запускает штатный апдейтер ядра (SPEC 128/129).
-cat > "$STATE_DIR/daemon.json" <<EOF
+(umask 077; cat > "$STATE_DIR/daemon.json") <<EOF
 {
   "api": {
     "listen": {

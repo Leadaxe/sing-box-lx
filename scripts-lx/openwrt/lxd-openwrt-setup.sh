@@ -634,7 +634,7 @@ fi
 
 # daemon.log.file on tmpfs: the rotated daemon log must not wear the overlay flash.
 # commands.update: the launcher's Update button runs the core's own updater (SPEC 128/129).
-cat > "$STATE_DIR/daemon.json" <<EOF
+(umask 077; cat > "$STATE_DIR/daemon.json") <<EOF
 {
   "api": {
     "listen": {
