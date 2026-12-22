@@ -96,6 +96,39 @@ func TestLXForwardClientGoneClosesUpstream(t *testing.T) {
 	}
 }
 
+// The recorded limit of SPEC 162: a client that shuts only its write side sends
+// the same FIN as one that left, so with a silent upstream it is dropped the
+// same way, and no 502 is written to it.
+func TestLXForwardHalfClosedClientDropped(t *testing.T) {
+	handler := &watchUpstream{silent: true, conns: make(chan net.Conn, 4)}
+	addr := startWatchProxy(t, handler, nil)
+	client, err := net.Dial("tcp", addr.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	client.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err = io.WriteString(client, watchRequest); err != nil {
+		t.Fatal(err)
+	}
+	upstream := <-handler.conns
+	if err = client.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := io.ReadAll(client)
+	if err != nil {
+		t.Fatal("the half-closed client was not dropped: ", err)
+	}
+	if len(answer) != 0 {
+		t.Fatalf("the dropped client got an answer: %q", answer)
+	}
+	upstream.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, err = upstream.Read(make([]byte, 1))
+	if err == nil || isTimeout(err) {
+		t.Fatalf("the routed end stayed open after the half-close: %v", err)
+	}
+}
+
 // Keep-alive: two requests one after the other on one connection.
 func TestLXForwardKeepAlive(t *testing.T) {
 	handler := &watchUpstream{conns: make(chan net.Conn, 4)}
