@@ -838,7 +838,7 @@ Endpoint `masque-client` переносит целые IP-пакеты пове�
 | `headers` | object | — | дополнительные заголовки запроса; `Host` задаёт authority |
 | `username`, `password` | string | — | авторизация на своём сервере |
 | `tls` | object | — | стандартный TLS-блок: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` и остальные |
-| `mtu` | uint32 | `1280` | MTU userspace-стека. Узлы над endpoint'ом (через `detour`, группу или на позиции `chain`) получают размер пакета под этот `mtu` автоматически: у туннелей — `mtu`, у hysteria2/tuic/hysteria — `initial_packet_size` и выключенный PMTUD (при 1280: 1232 для IPv6-сервера, 1252 для IPv4; [lx-block.ru.md](lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)). Внешний QUIC к серверу стартует с `mtu + 51`. По HTTP/3 MTU туннеля не больше 1408, и размер для узлов сверху считается не больше чем от 1408, если `version` не `2` и не `1` ([§3.7](#37-версия-http)) |
+| `mtu` | uint32 | с `profile: cloudflare` — `1300`, без профиля — `1280` | MTU userspace-стека. Узлы над endpoint'ом (через `detour`, группу или на позиции `chain`) получают размер пакета под этот `mtu` автоматически: у туннелей — `mtu`, у hysteria2/tuic/hysteria — `initial_packet_size` и выключенный PMTUD (при 1300: 1252 для IPv6-сервера, 1272 для IPv4; [lx-block.ru.md](lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)). Внешний QUIC к серверу стартует с `mtu + 51`. По HTTP/3 MTU туннеля не больше 1408, и размер для узлов сверху считается не больше чем от 1408, если `version` не `2` и не `1` ([§3.7](#37-версия-http)) |
 | `keep_alive_period` | duration | `10s` | период keepalive; профиль `cloudflare` ставит `30s` |
 | `on_demand` | bool | `false` | ставить туннель на паузу, пока на endpoint ничего не ссылается в маршрутизации; поднимать при обращении |
 | `advertise_routes` | список prefix | — | маршруты, которые клиент объявляет серверу |
@@ -865,6 +865,7 @@ Endpoint `masque-client` переносит целые IP-пакеты пове�
 | `protocol` | `cf-connect-ip` |
 | `capsule_include_context_id` | `false` |
 | `http2_connect_mode` | `plain` |
+| `mtu` | `1300`: столько нужно первому пакету QUIC от Chrome по IPv6, а разделённые пакеты IPv6 WARP теряет ([подробнее](masque-explained.ru.md#46-по-ipv6-пакет-должен-проходить-через-warp-целиком)) |
 | `keep_alive_period` | `30s`; на h3 фактический период — не больше 15 с, половина срока простоя QUIC (30 с, если не задан `idle_timeout`) |
 | `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false` — каждый отдельно |
 | `tls.enabled` | `true`, всегда |
@@ -872,7 +873,7 @@ Endpoint `masque-client` переносит целые IP-пакеты пове�
 | `tls.client_certificate`, `tls.client_key` | самоподписанный сертификат из `private_key`, срок 10 лет от загрузки |
 | `tls.certificate_public_key_sha256` | SHA-256 от DER `public_key` |
 
-`path`, `version`, `mtu` и `on_demand` профиль не трогает. Тот же узел можно записать одними
+`path`, `version` и `on_demand` профиль не трогает. Тот же узел можно записать одними
 апстримными ключами, без профиля
 ([пример](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#13-warp-короткая-форма-и-апстримные-ключи-lx-115)).
 
@@ -1007,7 +1008,7 @@ ClientHello на h2 защищают узловой `tls.fragment` и секци
 }
 ```
 
-(h3 с откатом на h2, `tls.server_name`=`www.cloudflare.com`, mtu=1280, сна нет,
+(h3 с откатом на h2, `tls.server_name`=`www.cloudflare.com`, mtu=1300, сна нет,
 keep_alive_period=30s — всё по умолчанию.)
 
 ### WARP только поверх h2, со своим SNI

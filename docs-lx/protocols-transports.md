@@ -845,7 +845,7 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `headers` | object | — | extra request headers; `Host` sets the authority |
 | `username`, `password` | string | — | authorization on your own server |
 | `tls` | object | — | the standard TLS block: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` and the rest |
-| `mtu` | uint32 | `1280` | userspace-stack MTU. Nodes above the endpoint (via `detour`, a group, or on a `chain` position) get a packet size that fits this `mtu` automatically: `mtu` on tunnels, `initial_packet_size` and PMTUD off on hysteria2/tuic/hysteria (at 1280: 1232 for an IPv6 server, 1252 for IPv4; [lx-block.md](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)). The outer QUIC to the server starts at `mtu + 51`. Over HTTP/3 the tunnel MTU is at most 1408, and so is the size counted for the nodes above unless `version` is `2` or `1` ([§3.7](#37-http-version)) |
+| `mtu` | uint32 | `1300` with `profile: cloudflare`, `1280` without the profile | userspace-stack MTU. Nodes above the endpoint (via `detour`, a group, or on a `chain` position) get a packet size that fits this `mtu` automatically: `mtu` on tunnels, `initial_packet_size` and PMTUD off on hysteria2/tuic/hysteria (at 1300: 1252 for an IPv6 server, 1272 for IPv4; [lx-block.md](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)). The outer QUIC to the server starts at `mtu + 51`. Over HTTP/3 the tunnel MTU is at most 1408, and so is the size counted for the nodes above unless `version` is `2` or `1` ([§3.7](#37-http-version)) |
 | `keep_alive_period` | duration | `10s` | keepalive period; the `cloudflare` profile sets `30s` |
 | `on_demand` | bool | `false` | pause the tunnel while nothing in routing refers to the endpoint; bring it up on use |
 | `advertise_routes` | list of prefixes | — | routes the client announces to the server |
@@ -872,6 +872,7 @@ The profile fills in what is not set explicitly; a key written in the config win
 | `protocol` | `cf-connect-ip` |
 | `capsule_include_context_id` | `false` |
 | `http2_connect_mode` | `plain` |
+| `mtu` | `1300`: the first QUIC packet of Chrome needs it over IPv6, and WARP drops split IPv6 packets ([details](masque-explained.md#46-over-ipv6-a-packet-must-pass-through-warp-whole)) |
 | `keep_alive_period` | `30s`; on h3 the actual period is at most 15 s, half of the QUIC idle timeout (30 s if `idle_timeout` is not set) |
 | `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false`, each one separately |
 | `tls.enabled` | `true`, always |
@@ -879,7 +880,7 @@ The profile fills in what is not set explicitly; a key written in the config win
 | `tls.client_certificate`, `tls.client_key` | a self-signed certificate from `private_key`, valid for 10 years from load |
 | `tls.certificate_public_key_sha256` | SHA-256 of the DER `public_key` |
 
-The profile does not touch `path`, `version`, `mtu` and `on_demand`. The same node can be written with upstream
+The profile does not touch `path`, `version` and `on_demand`. The same node can be written with upstream
 keys alone, without the profile
 ([example](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#13-warp-the-short-form-and-the-upstream-keys-lx-115)).
 
@@ -1014,7 +1015,7 @@ The core does not convert the old entry: whoever generates the config rewrites i
 }
 ```
 
-(h3 with fallback to h2, `tls.server_name`=`www.cloudflare.com`, mtu=1280, no sleep,
+(h3 with fallback to h2, `tls.server_name`=`www.cloudflare.com`, mtu=1300, no sleep,
 keep_alive_period=30s: all defaults.)
 
 ### WARP over h2 only, with your own SNI

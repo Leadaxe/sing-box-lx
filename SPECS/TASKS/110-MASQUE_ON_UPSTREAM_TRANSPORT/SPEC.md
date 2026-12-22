@@ -39,7 +39,7 @@ The type is the **endpoint** `masque-client` (and the paired `masque-server`). O
 `protocol/masque/client.go`, `NewClientEndpoint`:
 
 1. HTTP version choice: `version` 0 means 3; in a build without QUIC the default quietly becomes 2.
-2. Default keepalive is 10 s. QUIC `InitialPacketSize` = `mtu + 51`, that is 1331 at `mtu` 1280.
+2. Default keepalive is 10 s. QUIC `InitialPacketSize` = `mtu + 51`, that is 1331 at the upstream default `mtu` 1280 and 1351 at 1300, the default of `profile: cloudflare` (§13).
 3. A dialer with `ResolverOnDetour`; `authority` is taken from the `Host` header, otherwise from the server address
    (port 443 is omitted).
 4. The shared HTTP client `transport/http` with the `tls` block as is.
@@ -723,8 +723,7 @@ configs"; secrets omitted):
   "profile": "cloudflare",
   "private_key": "<registration key>",
   "public_key": "<WARP server key>",
-  "address": ["172.16.0.2/32", "<registration IPv6>/128"],
-  "mtu": 1280
+  "address": ["172.16.0.2/32", "<registration IPv6>/128"]
 }
 ```
 
@@ -733,8 +732,8 @@ key, the same as for the `masque` outbound. Rules:
 
 1. `profile` takes `cloudflare`. No key — no profile, the behavior is upstream's; any other value
    is a load error.
-2. The profile fills in the keys of the table below. It does not touch the HTTP version and the MTU:
-   upstream's defaults apply.
+2. The profile fills in the keys of the table below. It does not touch the HTTP version:
+   upstream's default applies.
 3. A key written in the config wins; the profile fills in only what is not set, `headers` — each
    header on its own, whatever the case of its name. `tls.enabled` is always turned on.
 4. Load errors: `profile` without `private_key`, `public_key` or `address` (WARP assigns the
@@ -750,6 +749,7 @@ key, the same as for the `masque` outbound. Rules:
 | `protocol` | `cf-connect-ip` |
 | `capsule_include_context_id` | `false` |
 | `http2_connect_mode` | `plain` |
+| `mtu` | `1300`, on h3 and h2 (the owner's decision 2026-12-22, [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md#ipv6-through-warp-only-whole-packets)). Without the profile upstream's 1280 stays |
 | `keep_alive_period` | `30s`, on h3 and h2 (the owner's decision 2026-12-20: the `masque` outbound runs with it on the clients). Without the profile upstream's 10 s stay |
 | `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false` |
 | `tls.enabled` | `true` |
@@ -793,7 +793,7 @@ above and compares it with this sample, in both languages. Secrets omitted:
   "http2_connect_mode": "plain",
   "keep_alive_period": "30s",
   "address": ["172.16.0.2/32", "<registration IPv6>/128"],
-  "mtu": 1280
+  "mtu": 1300
 }
 ```
 

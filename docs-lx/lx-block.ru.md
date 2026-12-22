@@ -311,15 +311,15 @@ the IPv6 minimum 1280; outer packets will be fragmented`). Туннель тол
 фрагментами, по IPv4 «проходят» фрагментацией, и каждый пакет едет двумя. Узел с явным
 `initial_packet_size` не трогается целиком, включая PMTUD.
 
-**Пример — WARP по умолчанию** (`masque-client` с `mtu` 1280) и hysteria2 с `detour` на него:
+**Пример — WARP по умолчанию** (`masque-client` с `profile: cloudflare`, `mtu` 1300) и hysteria2 с `detour` на него:
 
 ```jsonc
-{ "type": "masque-client", "tag": "warp", "mtu": 1280, /* … */ },   // в endpoints[]
+{ "type": "masque-client", "tag": "warp", "profile": "cloudflare", /* … */ },   // в endpoints[]
 { "type": "hysteria2", "tag": "hy2", "server": "2001:db8::1", "detour": "warp", /* … */ }
 ```
 
-`hy2` получает `initial_packet_size: 1232` (1280 − 48) и `disable_path_mtu_discovery: true`; с
-IPv4-сервером — 1252 (1280 − 28). Без выравнивания quic-go шлёт пакеты с payload 1280, по IPv6 это
+`hy2` получает `initial_packet_size: 1252` (1300 − 48) и `disable_path_mtu_discovery: true`; с
+IPv4-сервером — 1272 (1300 − 28). Без выравнивания quic-go шлёт пакеты с payload 1280, по IPv6 это
 1328 байт. Туннель режет их на фрагменты, и WARP их теряет ([masque-explained.ru.md §4](masque-explained.ru.md#4-размер-пакета)).
 
 **Группы.** Под группой берётся min по всем членам на старте; при переключении селектора или
@@ -331,8 +331,8 @@ WG-устройства — при создании устройства, и ж�
 **Лог старта** — одна Info-строка на изменённое поле, предупреждения — Warn:
 
 ```
-mtu_align: hy2 initial_packet_size → 1232 (detour warp[masque-client] mtu 1280 − 48 ipv6; pmtud off)
-mtu_align: wg-exit mtu 1420 → 1200 clamped (limited by warp[masque-client] mtu 1280 via sel −80 ipv6)
+mtu_align: hy2 initial_packet_size → 1252 (detour warp[masque-client] mtu 1300 − 48 ipv6; pmtud off)
+mtu_align: wg-exit mtu 1420 → 1220 clamped (limited by warp[masque-client] mtu 1300 via sel −80 ipv6)
 ```
 
 Каждое изменённое поле — ещё и запись изменения в `GetOutboundConfig(tag)`: `by.type` —

@@ -188,7 +188,7 @@ ARCHMAP.layers.push(
         iface: "type: masque-client",
         src: ["core:transport/masque/client.go#loop", "core:transport/masque/client.go#connect", "core:protocol/masque/client.go#waitReady"],
         inside: [
-          { t: "WARP profile", d: "With profile: cloudflare three keys are enough: profile, private_key, public_key. The core expands them into the upstream settings: address, headers, client certificate, the server's key.", src: "core:option/masque_client_lx.go#ExpandLXProfile", lx: true },
+          { t: "WARP profile", d: "With profile: cloudflare three keys are enough: profile, private_key, public_key. The core expands them into the upstream settings: address, headers, client certificate, the server's key, MTU 1300.", src: "core:option/masque_client_lx.go#ExpandLXProfile", lx: true },
           { t: "HTTP version", d: "If the config allows HTTP/3, it is tried first, then HTTP/2, then HTTP/1.1. A failed HTTP/3 is skipped for a while.", src: "core:transport/http/tunnel_client.go#openTunnel" },
           { t: "Address and routes", d: "They come from the config or from the server. A packet to an address outside the routes gets the reply that there is no route.", src: "core:transport/masque/client.go#handleAddressAssign" },
           { t: "MTU over HTTP/3", d: "One inner packet has to fit into one QUIC packet, so over HTTP/3 the tunnel's MTU is no more than 1408. Over HTTP/2 the configured value applies.", src: "core:transport/masque/client_mtu_lx.go#TunnelMTULx", lx: true },

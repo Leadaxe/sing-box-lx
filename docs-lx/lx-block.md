@@ -311,15 +311,15 @@ with a warning: QUIC cannot go below its minimum. PMTUD is switched off together
 the fragments, over IPv4 they "pass" by fragmentation and every packet then travels as two. A node
 with an explicit `initial_packet_size` is left alone entirely, PMTUD included.
 
-**Example — default WARP** (`masque-client` with `mtu` 1280) and hysteria2 with a `detour` to it:
+**Example — default WARP** (`masque-client` with `profile: cloudflare`, `mtu` 1300) and hysteria2 with a `detour` to it:
 
 ```jsonc
-{ "type": "masque-client", "tag": "warp", "mtu": 1280, /* … */ },   // in endpoints[]
+{ "type": "masque-client", "tag": "warp", "profile": "cloudflare", /* … */ },   // in endpoints[]
 { "type": "hysteria2", "tag": "hy2", "server": "2001:db8::1", "detour": "warp", /* … */ }
 ```
 
-`hy2` gets `initial_packet_size: 1232` (1280 − 48) and `disable_path_mtu_discovery: true`; with an
-IPv4 server — 1252 (1280 − 28). Without alignment quic-go sends 1280-byte payloads, 1328 bytes over
+`hy2` gets `initial_packet_size: 1252` (1300 − 48) and `disable_path_mtu_discovery: true`; with an
+IPv4 server — 1272 (1300 − 28). Without alignment quic-go sends 1280-byte payloads, 1328 bytes over
 IPv6. The tunnel splits them into fragments, and WARP drops those ([masque-explained.md §4](masque-explained.md#4-packet-size)).
 
 **Groups.** Under a group the min over all members is taken at start; switching the selector or
@@ -332,8 +332,8 @@ cost matters, there are three ways out: an explicit value in `fill` mode, the ta
 **Start log** — one Info line per changed field, warnings at Warn:
 
 ```
-mtu_align: hy2 initial_packet_size → 1232 (detour warp[masque-client] mtu 1280 − 48 ipv6; pmtud off)
-mtu_align: wg-exit mtu 1420 → 1200 clamped (limited by warp[masque-client] mtu 1280 via sel −80 ipv6)
+mtu_align: hy2 initial_packet_size → 1252 (detour warp[masque-client] mtu 1300 − 48 ipv6; pmtud off)
+mtu_align: wg-exit mtu 1420 → 1220 clamped (limited by warp[masque-client] mtu 1300 via sel −80 ipv6)
 ```
 
 Every changed field is also a change record in `GetOutboundConfig(tag)`: `by.type` is

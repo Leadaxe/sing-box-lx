@@ -121,11 +121,11 @@ There is also a failure that does not show: HTTP/3 opened and small packets pass
 
 The tunnel splits an inner packet larger than `mtu` into fragments. WARP passes IPv4 fragments and drops IPv6 fragments. So a node on top of `masque-client` (through `detour`, in a group or at a `chain` position) whose packet does not fit in `mtu` is silent over IPv6 and works over IPv4. A typical case is a QUIC proxy (Hysteria2, TUIC) with a 1280-byte packet: over IPv6 that is 1328 bytes. Measurement on a clean channel, 2026-10-09: with `mtu` 1280, no more than 1232 bytes of UDP payload pass over IPv6; with `mtu` 1340, no more than 1280.
 
-A node on top of `masque-client` gets a packet size that fits `mtu` automatically: [`lx.detour.mtu_align`](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment) does this. By hand: `initial_packet_size: 1232` on the QUIC node or `mtu: 1340` on `masque-client`; the second needs an outer path of about 1440 bytes to WARP. The same happens to programs that send large packets themselves: [§4.6](#46-over-ipv6-a-packet-must-pass-through-warp-whole).
+A node on top of `masque-client` gets a packet size that fits `mtu` automatically: [`lx.detour.mtu_align`](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment) does this. By hand: `initial_packet_size: 1252` on the QUIC node (for `mtu` 1300) or `mtu: 1340` on `masque-client`; the second needs an outer path of about 1440 bytes to WARP. The same happens to programs that send large packets themselves: [§4.6](#46-over-ipv6-a-packet-must-pass-through-warp-whole).
 
 ### 4.2 The outer QUIC starts with a `mtu + 51` packet
 
-The connection to the WARP server is itself QUIC and itself searches for the allowed packet size. The core starts straight at `mtu + 51` bytes (1331 at `mtu` 1280), so that an inner packet of size `mtu` fits in one datagram from the first packet and not after the first probe.
+The connection to the WARP server is itself QUIC and itself searches for the allowed packet size. The core starts straight at `mtu + 51` bytes (1351 at `mtu` 1300), so that an inner packet of size `mtu` fits in one datagram from the first packet and not after the first probe.
 
 The datagram has a ceiling: over HTTP/3 the tunnel MTU is at most 1408, see [§4.5](#45-over-http3-a-packet-carries-at-most-1408-bytes).
 
@@ -178,7 +178,7 @@ Over HTTP/3 one packet of the tunnel travels whole inside one QUIC packet, and t
 | request number | 2 | 1409 |
 | MASQUE mark | 1 | 1408 |
 
-If `mtu` in the config is higher, over HTTP/3 the tunnel works with 1408, and the log has the WARN `mtu 1440 exceeds the HTTP/3 limit, using 1408`. Over HTTP/2 there is no such limit, packets travel in a stream, and the default `mtu` of 1280 is below it anyway. The proof of every byte is in [the calculation of the limit](../SPECS/TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md#limit-calculation).
+If `mtu` in the config is higher, over HTTP/3 the tunnel works with 1408, and the log has the WARN `mtu 1440 exceeds the HTTP/3 limit, using 1408`. Over HTTP/2 there is no such limit, packets travel in a stream, and the default `mtu` is below it anyway. The proof of every byte is in [the calculation of the limit](../SPECS/TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md#limit-calculation).
 
 ### 4.6 Over IPv6 a packet must pass through WARP whole
 
@@ -195,7 +195,9 @@ Split IPv4 packets pass through WARP.
 
 It shows on QUIC. With `mtu` 1280, no more than 1232 bytes of UDP data pass whole over IPv6, and the first QUIC packet of some programs is larger: Chrome has 1250 bytes of data, a packet of 1298 bytes; programs built on quic-go have 1280 and 1328. Such a connection does not come up over IPv6 and ends with a timeout. QUIC over IPv4 works, and so does TCP over IPv6, so a site available over TCP opens.
 
-The cure is a node `mtu` not smaller than the packet. With `mtu` 1360, QUIC over IPv6 comes up with both sizes of the first packet; a packet of 1328 bytes already passes with `mtu` 1328.
+So with the `cloudflare` profile a node without the `mtu` key works with 1300: the packet of Chrome fits. Without the profile, for your own server, the default stays 1280. An `mtu` set in the node applies as written.
+
+Programs with a packet larger than 1300 need a larger node `mtu`. With `mtu` 1360, QUIC over IPv6 comes up with both sizes of the first packet; a packet of 1328 bytes already passes with `mtu` 1328.
 
 The `mtu` of the `tun` inbound must not be smaller than the packet either. With `mtu` 1280 on `tun` the program gets the error `message too long` from the system at once, and a larger node `mtu` does not help. A `tun` without the `mtu` key or with `mtu` 1500 is fine.
 
@@ -204,9 +206,10 @@ The price is room on the path to WARP. For an outer HTTP/3 packet to pass unspli
 | Node `mtu` | Server over IPv4 | Server over IPv6 |
 |---|---|---|
 | 1280 | 1359 | 1379 |
+| 1300 | 1379 | 1399 |
 | 1360 | 1439 | 1459 |
 
-An ordinary path of 1500 bytes has the room. A narrower one (PPPoE, a mobile network, another VPN) may not, and large packets over HTTP/3 start to get lost; then set `version: 2`: HTTP/2 does not need this room.
+An ordinary path of 1500 bytes has the room. A narrower one (PPPoE, a mobile network, another VPN) may not, and large packets over HTTP/3 start to get lost. If the path carries at least 1359 bytes (1379 for an IPv6 server), set `mtu: 1280` on the node, but then QUIC from Chrome does not come up over IPv6. On an even narrower path set `version: 2`: HTTP/2 does not need this room.
 
 ## 5. Idle and wake-up
 
@@ -272,7 +275,7 @@ The node is written in `endpoints`, not in `outbounds`. In routes, groups and `d
 | `version` | — | `3` with fallback | `3` is HTTP/3, `2` is HTTP/2 (§3) |
 | `disable_version_fallback` | — | `false` | `true` forbids falling back to a lower version |
 | `tls` | — | with `cloudflare`: on, `server_name` `www.cloudflare.com` | an ordinary TLS block (§2.1) |
-| `mtu` | — | `1280` | inner packet size (§4) |
+| `mtu` | — | `1300` with `cloudflare`, `1280` without the profile | inner packet size (§4.6) |
 | `keep_alive_period` | — | `30s` with `cloudflare`, otherwise `10s` | keepalive period (§5.2) |
 | `on_demand` | — | `false` | pause for a node nothing refers to (§5.3) |
 | `detour` | — | — | which node or group to use to reach the endpoint (§2.2) |
@@ -303,7 +306,7 @@ Outside the node: `lx.masque.idle_timeout` is the sleep period for all `masque-c
 }
 ```
 
-Everything else is the default: HTTP/3 with fallback to HTTP/2, SNI `www.cloudflare.com`, `mtu` 1280, no sleep, keepalive every 30 s.
+Everything else is the default: HTTP/3 with fallback to HTTP/2, SNI `www.cloudflare.com`, `mtu` 1300, no sleep, keepalive every 30 s.
 
 ### 7.3 HTTP/2 only and sleep on a phone
 
@@ -361,7 +364,7 @@ Everything else is the default: HTTP/3 with fallback to HTTP/2, SNI `www.cloudfl
 { "type": "hysteria2", "tag": "hy2", "server": "2001:db8::1", "detour": "warp", /* … */ }
 ```
 
-The core fits the packet size of `hy2` to the `mtu` of the `warp` node by itself (§4.1). If alignment is turned off (`"lx": { "detour": { "mtu_align": "off" } }`), set it by hand: `"initial_packet_size": 1232`.
+The core fits the packet size of `hy2` to the `mtu` of the `warp` node by itself (§4.1). If alignment is turned off (`"lx": { "detour": { "mtu_align": "off" } }`), set it by hand: `"initial_packet_size": 1252`.
 
 ### 7.6 Your own RFC 9484 server
 
@@ -395,8 +398,8 @@ The `cloudflare` profile was checked on real WARP over HTTP/3 and over HTTP/2 on
 
 **The tunnel does not come up through a relay.** The relay sniffs SNI and sends the connection to a neutral name. Set `routeOnly: true` on the relay and `lx.sniff_guard` on the client (§2.2).
 
-**A QUIC node on top of `masque-client` works over IPv4 and is silent over IPv6.** Its packet does not fit in `mtu`, and WARP drops fragments. Check that `lx.detour.mtu_align` is not turned off; by hand, set `initial_packet_size: 1232` on the node (§4.1).
+**A QUIC node on top of `masque-client` works over IPv4 and is silent over IPv6.** Its packet does not fit in `mtu`, and WARP drops fragments. Check that `lx.detour.mtu_align` is not turned off; by hand, set `initial_packet_size: 1252` on the node (§4.1).
 
-**QUIC over IPv6 through WARP does not come up, while TCP works.** The first QUIC packet is larger than `mtu`, and WARP drops split IPv6 packets. Set `mtu: 1360` on the node and check that the `mtu` of the `tun` inbound is not smaller (§4.6).
+**QUIC over IPv6 through WARP does not come up, while TCP works.** The first QUIC packet is larger than `mtu`, and WARP drops split IPv6 packets. If the node has `mtu` 1280, remove it: the default is 1300, and the packet of Chrome passes. Programs built on quic-go need `mtu: 1360`. Check that the `mtu` of the `tun` inbound is not smaller (§4.6).
 
 **The exit address changed after idle.** This is how WARP anycast works: a new connection means a new node of the network. The addresses inside the tunnel (`address`) are the same.

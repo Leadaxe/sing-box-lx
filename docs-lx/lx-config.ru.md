@@ -290,8 +290,7 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
   "profile": "cloudflare",
   "private_key": "<base64 DER EC private key>",
   "public_key":  "<base64 DER PKIX public key>",
-  "address": ["172.16.0.2/32", "2606:4700:110:…/128"],
-  "mtu": 1280
+  "address": ["172.16.0.2/32", "2606:4700:110:…/128"]
 }
 ```
 
@@ -304,6 +303,7 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
 | `protocol` | `cf-connect-ip` |
 | `capsule_include_context_id` | `false` |
 | `http2_connect_mode` | `plain` |
+| `mtu` | `1300`: столько нужно первому пакету QUIC от Chrome по IPv6, а разделённые пакеты IPv6 WARP теряет ([подробнее](masque-explained.ru.md#46-по-ipv6-пакет-должен-проходить-через-warp-целиком)) |
 | `keep_alive_period` | `30s`; на h3 фактический период — не больше 15 с, половина срока простоя QUIC (30 с, если не задан `idle_timeout`) |
 | `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false` — каждый отдельно |
 | `tls.enabled` | `true`, всегда |
@@ -311,7 +311,7 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
 | `tls.client_certificate`, `tls.client_key` | из `private_key`; заданы в конфиге вместе с ним — ошибка |
 | `tls.certificate_public_key_sha256` | из `public_key`; задан в конфиге вместе с ним — ошибка |
 
-Версия HTTP и MTU — апстримные умолчания; без профиля keepalive — апстримные 10 с. Тот же узел
+Версия HTTP — апстримное умолчание; без профиля апстримные и keepalive (10 с), и `mtu` (1280). Тот же узел
 можно записать одними этими апстримными ключами, без профиля
 ([пример](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#13-warp-короткая-форма-и-апстримные-ключи-lx-115)).
 Без профиля endpoint подключается к своему серверу по RFC 9484, например к `masque-server`.

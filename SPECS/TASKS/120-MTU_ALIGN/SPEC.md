@@ -45,7 +45,7 @@ The key lives in the `lx.detour` block, shared with the `strip` filters ([165](.
 | `fill` | the limit is filled in | untouched; Warn "does not fit" | untouched |
 | `clamp` (default) | the limit is filled in | lowered to the limit; the log has was → became and the reason | untouched |
 
-No mode raises values ([120 §2.3](HISTORY.md#task-120)). A tunnel without `mtu` carries the type default (WG 1408, masque 1280) as a non-explicit value: in `fill` such a default is lowered if it does not fit, and if it fits it is not written into the config ([report 120, deviations](HISTORY.md#task-120-implementation-report)).
+No mode raises values ([120 §2.3](HISTORY.md#task-120)). A tunnel without `mtu` carries the type default (WG 1408, masque 1280, 1300 with `profile: cloudflare`) as a non-explicit value: in `fill` such a default is lowered if it does not fit, and if it fits it is not written into the config ([report 120, deviations](HISTORY.md#task-120-implementation-report)).
 
 `except_outbounds` is a list of tags (or one tag as a string) that are not aligned in any mode and not filtered by `strip`.
 
@@ -90,7 +90,7 @@ An unknown tag and a `detour` loop give "no limit": the regular dependency check
 - **PMTUD.** quic-go can only do the starting size and a search upward to 1452. Under a tunnel over IPv6 the probes are lost, over IPv4 they "pass" through fragmentation, and every packet travels as two. So PMTUD is turned off together with the written `initial_packet_size`. An explicit `initial_packet_size` that fits is not touched, nor is PMTUD; one that does not fit is lowered in `clamp` and PMTUD is turned off ([120 §2.4, §6.2](HISTORY.md#task-120)).
 - If the capacity is less than the overhead, the node is not aligned and a Warn goes to the log.
 
-For default WARP (masque 1280) hysteria2 gets 1232 with an IPv6 server and 1252 with IPv4.
+For default WARP (`profile: cloudflare` without `mtu`, 1300) hysteria2 gets 1252 with an IPv6 server and 1272 with IPv4; with `mtu` 1280, 1232 and 1252.
 
 ## 5. Groups and dynamics
 

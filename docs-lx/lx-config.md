@@ -291,8 +291,7 @@ registration and does not send them. `private_key` or `public_key` without the p
   "profile": "cloudflare",
   "private_key": "<base64 DER EC private key>",
   "public_key":  "<base64 DER PKIX public key>",
-  "address": ["172.16.0.2/32", "2606:4700:110:…/128"],
-  "mtu": 1280
+  "address": ["172.16.0.2/32", "2606:4700:110:…/128"]
 }
 ```
 
@@ -305,6 +304,7 @@ The profile fills in what is not set explicitly; a key written in the config win
 | `protocol` | `cf-connect-ip` |
 | `capsule_include_context_id` | `false` |
 | `http2_connect_mode` | `plain` |
+| `mtu` | `1300`: the first QUIC packet of Chrome needs it over IPv6, and WARP drops split IPv6 packets ([details](masque-explained.md#46-over-ipv6-a-packet-must-pass-through-warp-whole)) |
 | `keep_alive_period` | `30s`; on h3 the actual period is at most 15 s, half of the QUIC idle timeout (30 s if `idle_timeout` is not set) |
 | `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false`, each one separately |
 | `tls.enabled` | `true`, always |
@@ -312,7 +312,7 @@ The profile fills in what is not set explicitly; a key written in the config win
 | `tls.client_certificate`, `tls.client_key` | from `private_key`; set in the config together with it is an error |
 | `tls.certificate_public_key_sha256` | from `public_key`; set in the config together with it is an error |
 
-The HTTP version and MTU are upstream defaults; without the profile keepalive is the upstream 10 s. The same node
+The HTTP version is the upstream default; without the profile so are keepalive (10 s) and `mtu` (1280). The same node
 can be written with these upstream keys alone, without the profile
 ([example](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#13-warp-the-short-form-and-the-upstream-keys-lx-115)).
 Without the profile the endpoint connects to your own server per RFC 9484, for example `masque-server`.

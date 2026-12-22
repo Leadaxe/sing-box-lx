@@ -188,7 +188,7 @@ ARCHMAP.layers.push(
         iface: "type: masque-client",
         src: ["core:transport/masque/client.go#loop", "core:transport/masque/client.go#connect", "core:protocol/masque/client.go#waitReady"],
         inside: [
-          { t: "Профиль WARP", d: "При profile: cloudflare хватает трёх ключей: profile, private_key, public_key. Ядро разворачивает их в настройки апстрима: адрес, заголовки, клиентский сертификат, ключ сервера.", src: "core:option/masque_client_lx.go#ExpandLXProfile", lx: true },
+          { t: "Профиль WARP", d: "При profile: cloudflare хватает трёх ключей: profile, private_key, public_key. Ядро разворачивает их в настройки апстрима: адрес, заголовки, клиентский сертификат, ключ сервера, MTU 1300.", src: "core:option/masque_client_lx.go#ExpandLXProfile", lx: true },
           { t: "Версия HTTP", d: "Если конфиг разрешает HTTP/3, сначала пробуется он, затем HTTP/2, затем HTTP/1.1. Неудавшийся HTTP/3 какое-то время пропускается.", src: "core:transport/http/tunnel_client.go#openTunnel" },
           { t: "Адрес и маршруты", d: "Берутся из конфига или приходят от сервера. На пакет к адресу вне маршрутов туннель отвечает, что маршрута нет.", src: "core:transport/masque/client.go#handleAddressAssign" },
           { t: "MTU поверх HTTP/3", d: "Внутренний пакет должен поместиться в один пакет QUIC, поэтому поверх HTTP/3 MTU туннеля не больше 1408. Поверх HTTP/2 действует значение из конфига.", src: "core:transport/masque/client_mtu_lx.go#TunnelMTULx", lx: true },

@@ -42,7 +42,9 @@ among them.
 ## Behaviour
 
 After the tunnel comes up over HTTP/3 the endpoint pings the targets through it:
-a small packet and a packet of the full MTU of the tunnel, 3 attempts each.
+a small packet and a packet of the full MTU of the tunnel, 3 attempts each. For a
+WARP node without `mtu` the full MTU is 1300
+([196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md)).
 
 | Small ping | Full-size ping | Verdict | What the endpoint does |
 |---|---|---|---|

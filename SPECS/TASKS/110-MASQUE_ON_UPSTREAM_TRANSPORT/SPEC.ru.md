@@ -38,7 +38,7 @@
 `protocol/masque/client.go`, `NewClientEndpoint`:
 
 1. Выбор версии HTTP: `version` 0 означает 3; без сборки с QUIC дефолт тихо становится 2.
-2. Keepalive по умолчанию 10 с. `InitialPacketSize` QUIC = `mtu + 51`, то есть 1331 при `mtu` 1280.
+2. Keepalive по умолчанию 10 с. `InitialPacketSize` QUIC = `mtu + 51`, то есть 1331 при апстримном умолчании `mtu` 1280 и 1351 при 1300, умолчании `profile: cloudflare` (§13).
 3. Дайлер с `ResolverOnDetour`; `authority` берётся из заголовка `Host`, иначе из адреса сервера
    (порт 443 опускается).
 4. Общий HTTP-клиент `transport/http` с блоком `tls` как есть.
@@ -723,8 +723,7 @@ Outbound `masque` линии 1.14 с `lx-1.15` удалён (решение вл
   "profile": "cloudflare",
   "private_key": "<ключ регистрации>",
   "public_key": "<ключ сервера WARP>",
-  "address": ["172.16.0.2/32", "<IPv6 регистрации>/128"],
-  "mtu": 1280
+  "address": ["172.16.0.2/32", "<IPv6 регистрации>/128"]
 }
 ```
 
@@ -733,8 +732,8 @@ Outbound `masque` линии 1.14 с `lx-1.15` удалён (решение вл
 
 1. `profile` принимает `cloudflare`. Ключа нет — профиля нет, поведение апстримное; любое другое
    значение — ошибка загрузки.
-2. Профиль подставляет ключи из таблицы ниже. Версию HTTP и MTU он не трогает: действуют
-   апстримные умолчания.
+2. Профиль подставляет ключи из таблицы ниже. Версию HTTP он не трогает: действует
+   апстримное умолчание.
 3. Ключ, написанный в конфиге, сильнее; профиль заполняет только незаданное, `headers` — каждый
    заголовок отдельно, регистр имени не важен. `tls.enabled` включается всегда.
 4. Ошибки загрузки: `profile` без `private_key`, `public_key` или `address` (адреса WARP выдаёт при
@@ -749,6 +748,7 @@ Outbound `masque` линии 1.14 с `lx-1.15` удалён (решение вл
 | `protocol` | `cf-connect-ip` |
 | `capsule_include_context_id` | `false` |
 | `http2_connect_mode` | `plain` |
+| `mtu` | `1300`, на h3 и на h2 (решение владельца 2026-12-22, [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md#ipv6-через-warp-только-целые-пакеты)). Без профиля остаются апстримные 1280 |
 | `keep_alive_period` | `30s`, на h3 и на h2 (решение владельца 2026-12-20: «у наших же клиентов работает» — с ним живёт outbound `masque`). Без профиля остаются апстримные 10 с |
 | `headers` | `Host: cloudflareaccess.com`, `Cf-Connect-Proto: cf-connect-ip`, `Pq-Enabled: false` |
 | `tls.enabled` | `true` |
@@ -792,7 +792,7 @@ Outbound `masque` линии 1.14 с `lx-1.15` удалён (решение вл
   "http2_connect_mode": "plain",
   "keep_alive_period": "30s",
   "address": ["172.16.0.2/32", "<IPv6 регистрации>/128"],
-  "mtu": 1280
+  "mtu": 1300
 }
 ```
 

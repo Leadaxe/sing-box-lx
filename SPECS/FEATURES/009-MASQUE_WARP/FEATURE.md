@@ -30,15 +30,16 @@ Four fork keys inside a `masque-client` endpoint; the node's other keys are upst
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `profile` | `cloudflare` | none | Fills in the upstream keys WARP needs: the protocol token, plain CONNECT on h2, headers, 30 s keepalive, TLS with a neutral server name, the client certificate, the server key pin. Without it the behaviour is upstream's |
+| `profile` | `cloudflare` | none | Fills in the upstream keys WARP needs: the protocol token, plain CONNECT on h2, headers, 30 s keepalive, MTU 1300, TLS with a neutral server name, the client certificate, the server key pin. Without it the behaviour is upstream's |
 | `private_key` | base64 | — | The registration key; required with the profile. The client certificate is issued from it at load |
 | `public_key` | base64 | — | The WARP server key; required with the profile. The server is authenticated by it |
 | `path_probe` | `{ "targets": [...] }` \| `false` | the shared list | The path probe over HTTP/3: the node's own addresses instead of `lx.masque.path_probe`, or the probe turned off. With and without the profile |
 
 With the profile the upstream key `address` is required too: WARP does not send the addresses. A
 key written in the config wins over the profile; key material given twice (`private_key` and a
-client certificate in `tls`, `public_key` and a key pin in `tls`) is an error. The HTTP version and
-the MTU stay upstream's, and without the profile so does the keepalive (10 s). The same node can be
+client certificate in `tls`, `public_key` and a key pin in `tls`) is an error. The HTTP version
+stays upstream's; the MTU is 1300 with the profile. Without the profile the MTU (1280) and the
+keepalive (10 s) are upstream's. The same node can be
 written with upstream keys alone. HTTP/1.1 with the profile is a load error: WARP has no such tunnel.
 
 Global keys outside the node. `lx.masque.idle_timeout` in the root `lx` block (duration ≥ 0,
@@ -137,9 +138,9 @@ application traffic → internal IP stack → IP packets → into the tunnel
   2026-10-09: with `mtu` 1280 IPv6 passes ≤ 1232 bytes of UDP payload, with 1340 —
   ≤ 1280. A node over `masque-client` gets its packet size fitted to `mtu` automatically
   ([`lx.detour.mtu_align`](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120)); by hand —
-  `initial_packet_size: 1232` on the QUIC node or `mtu: 1340` on `masque-client` (the latter needs
+  `initial_packet_size` = `mtu` − 48 on the QUIC node or `mtu: 1340` on `masque-client` (the latter needs
   an outer path of ≈ 1440 bytes to WARP). The same hits QUIC of ordinary programs (Chrome: a packet of
-  1298 bytes): the `mtu` of the node and of TUN must not be smaller than the packet
+  1298 bytes), hence the profile's default of 1300: the `mtu` of the node and of TUN must not be smaller than the packet
   ([proof](../../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md#ipv6-through-warp-only-whole-packets)).
 - **Through Xray with sniffing (`destOverride` without `routeOnly`) the tunnel does not reach WARP:**
   the relay replaces the destination with the name from the SNI; a name that resolves leads to a
