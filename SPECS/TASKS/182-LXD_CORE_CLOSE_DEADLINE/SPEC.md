@@ -127,7 +127,11 @@ a close pass begins it logs what has not closed and a goroutine dump
     ([183](../183-LXD_FOREIGN_DIRS/SPEC.md) §4.9–§4.11; owner, 2026-12-11).
     It reaches new installs and a rerun of the installer; `lxd update` does
     not rewrite the service file, so a router installed before keeps its
-    line (`3600 5 5` for a bare `respawn`).
+    line (`3600 5 5` for a bare `respawn`). The procd templates also set
+    `procd_set_param term_timeout 50`: a stop may take the 31 s of rule 5,
+    then the `post_stop` hook with its default 15 s and the 3 s of the
+    control planes; procd's own default of 5 s would kill the daemon before
+    the line and the record of this task are written.
 11. **`interrupted_apply` is reset by a successful apply.** Before this task
     it stayed `true` until the process restarted, even after the next apply
     had succeeded.
@@ -234,7 +238,8 @@ failed `Start` reports the begin and end of its own close, and a second
 `Close` of that box reports again; a removed observer is not called.
 
 `lxd/service_linux_test.go`: the printed procd recipe carries
-`procd_set_param respawn 600 5 10` (rule 10). The installer passes `sh -n`.
+`procd_set_param respawn 600 5 10` and `term_timeout 50` (rule 10);
+`TestServiceStopCoversTheDeadline` keeps the second above the sum it is made of. The installer passes `sh -n`.
 
 Checked red against a build without its part: the deadline never firing
 (the per-operation, report and hard-limit tests fail), the boot rule
@@ -277,8 +282,8 @@ with a live tailnet.
   boot go under their labels; the boot reads the record and applies rule 8.
 - `lxd/admin.go` — `core_close_timeout` in `GET /admin/status`.
 - `lxd/service_linux.go`, `scripts-lx/openwrt/lxd-openwrt-setup.sh`,
-  `docs-lx/lxd-daemon.md` and its Russian copy — `respawn 600 5 10` with a
-  one-line comment (rule 10).
+  `docs-lx/lxd-daemon.md` and its Russian copy — `respawn 600 5 10` and
+  `term_timeout 50`, each with a comment (rule 10).
 - Tests: `lxd/close_deadline_test.go`, `common/lxclosewatch/reported_test.go`,
   `box_close_observer_lx_test.go` (new);
   `lxd/service_linux_test.go`.

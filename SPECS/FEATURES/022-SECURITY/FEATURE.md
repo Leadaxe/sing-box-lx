@@ -95,7 +95,9 @@ Source: [181](../../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md).
 
 ### 2.5 Files the daemon creates get the least rights
 
-A file the daemon creates gets the narrowest mode its readers need and never an execute bit.
+A file the daemon creates gets the narrowest mode its readers need and never an execute bit. The
+one exception is the hook stubs (`0755`): the admin turns the stub into the script in place, and
+the check of 2.1 before every run needs an executable file.
 The exception is the hook stubs in `<state_dir>/hooks/` (`0755`): root runs them after the check of 2.1.
 
 Source: [180](../../TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.md),

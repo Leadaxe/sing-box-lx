@@ -192,7 +192,10 @@ the node gets `<tailscale_dir>/<tag>-<hash>`; with no `taildrop_directory`,
 `<taildrop_dir>/<tag>-<hash>`. A path the config sets is kept as set; one
 outside the zone is logged once per apply
 (`WARN lxd: tailscale "<tag>": state_directory … is outside …; kept as set`)
-and the collection does not see it. Two endpoints with one state or Taildrop
+and the collection does not see it. A daemon running as root creates nothing
+outside its own folders: such a directory must exist (`mkdir -p -m 700`),
+otherwise that node fails with the reason in its status and the rest of the core
+works. Two endpoints with one state or Taildrop
 folder are rejected (`422`). The daemon changes only the copy the core gets:
 `active_sha256`, last-good and `GET /admin/config` stay the text the client
 sent. Directories no node uses are removed after
@@ -288,6 +291,8 @@ A folder that fails turns its function off, nothing else:
 | `resources.dir` | every `/admin/resources` route answers `503`; the core still loads the rule sets already in the folder |
 | `tailscale.dir` | unused Tailscale state is not removed, `DELETE /admin/tailscale-state` answers `503`; the nodes work |
 | `log.output` of the config | the core's log goes to the daemon's log; the text the client sent does not change |
+| `commands/` beside the daemon's log | the named commands do not run, their routes answer `503`; `commands` in `path_problems` |
+| `hooks/` beside the daemon's log | the output of the hooks is not kept, the hooks run; `hooks log` in `path_problems` |
 | `daemon.log.file` | the daemon writes no log file: `logread` on OpenWrt, the journal under systemd, `log_path` is `""`. On macOS and Windows the daemon writes the default log file instead |
 
 The daemon writes one `WARN` when a function turns off, with the path, its
@@ -475,10 +480,10 @@ about the core ([lxd hooks](../SPECS/TASKS/135-LXD_HOOKS/SPEC.md)).
 | `hooks/pre_start`, `post_start`, `post_reload`, `post_stop` | you | the scripts (executables run directly, your shell is the `#!` line) |
 | `hooks/core_snapshot.json` | the daemon | facts of the last live core; its presence at boot = the previous process never reached `post_stop` |
 | `hooks/.lock` | the daemon | `flock` around every run, across processes |
-| `<log dir>/hooks/<event>.log` | the script (redirected) | output of the last run; without a log file — `hooks/log/` |
+| `<log dir>/hooks/<event>.log` | the script (redirected) | output of the last run; without a log file — `hooks/log/`. Kept only in the daemon's own directory (`0700`, not a link); otherwise the hook runs and its output is dropped with a WARN |
 | anything else in `hooks/` | you | your snapshot of the system state, in your format |
 
-A stub left byte-for-byte as created, or a missing file, means "not
+A stub left byte-for-byte as created (by this version or an earlier one), or a missing file, means "not
 configured": the event is skipped with a Warn. The stub's comment lists the
 variables of its event, so the documentation sits where you write the script.
 
@@ -566,7 +571,7 @@ DNS.
 
 **Stop budget.** Under SIGTERM `post_stop` runs before the control planes
 close. The init system sets the window: procd kills after `term_timeout`
-(default 5 s, the OpenWrt installer sets 30), launchd after `ExitTimeOut`
+(default 5 s, the OpenWrt templates set 50), launchd after `ExitTimeOut`
 (20 s). A `SIGKILL` in the middle of `post_stop` leaves DNS pointing at a dead
 tun, so keep the script inside that window.
 
@@ -1284,6 +1289,8 @@ start_service() {
     procd_set_param limits nofile="1000000 1000000"
     procd_set_param stdout 1
     procd_set_param stderr 1
+    # a stop waits for the core to close (up to 31 s, SPEC 182) and for the post_stop hook; procd's default 5 s would kill both
+    procd_set_param term_timeout 50
     procd_close_instance
 }
 ```
@@ -1342,17 +1349,22 @@ A client sees the list with the command text and the last outcome
 (`GET /admin/commands`) and starts a command by name
 (`POST /admin/commands/update`). It cannot pass anything: a request with a body
 gets `400`. The command runs detached in its own session, so a service restart
-kills the daemon but not the command. The command holds none of the daemon's
+kills the daemon but not the command; under systemd, which stops a service with
+everything it started, the daemon gives the command a scope of its own
+(`systemd-run --scope`). The command holds none of the daemon's
 descriptors: `FD_CLOEXEC` is set on all of them before the spawn. Otherwise a
 detached command with a copy of the TUN fd would keep the interface alive
 across a restart, and the new core could not open it.
 
 Output and exit code are written to `<dir of the log file>/commands/`, or to
-the state dir when the daemon has no log file. On a router with the log in `/tmp`
+the state dir when the daemon has no log file. The directory must be the
+daemon's own (`0700`, not a link): when another program took the name, the
+command routes answer `503` and `path_problems` says why, its files stay. On a router with the log in `/tmp`
 ([8.3](#83-openwrt--procd-routers)) that is tmpfs, so a run wears no
 flash. The records survive the daemon's restart:
 `GET /admin/commands/update` afterwards shows `done`, the exit code and the log
-tail. `lost` means the process died before it could record an exit code.
+tail. `lost` means the process died, or the host rebooted, before it could
+record an exit code.
 
 The command's environment carries facts from the daemon, never from the
 client: `LXD_PLATFORM` (release asset, e.g. `linux-arm64`), `LXD_VERSION`,
@@ -1375,17 +1387,22 @@ sing-box lxd update            # latest stable, restart via the init, roll back 
 sing-box lxd update --dry-run  # installed / available / asset — changes nothing
 ```
 
+The config and the core are checked through the daemon's state directory:
+`--state-dir`, else `LXD_STATE_DIR` (set for the named commands), else the
+installed service's default. When it is not found, the update refuses with exit 1
+and changes nothing; `--no-restart` replaces the binary without these checks.
+
 The binary knows what a hand-written script has to guess: its own path
 (`os.Executable`, symlinks resolved — that is the file to replace), its
 version, its release asset (`Platform:` in `sing-box version`, e.g.
 `linux-armv7`, `linux-mipsle-softfloat`) and the host's init. Steps:
 
 1. `SHA256SUMS` of the latest stable release (`--prerelease`: the newest
-   release including rc, through the GitHub API, of any line: a host on 1.14 can
-   get an rc of 1.15, and going back is a step by hand) gives the asset name, the
+   release including rc, through the GitHub API) gives the asset name, the
    version and the sum in one request. Same version → `already up to date`,
    exit 0. An installed version newer than the available one is refused —
-   no downgrades. A UPX-packed binary (`UPX!` in its first 4 KiB) takes the
+   no downgrades. The update stays in the line of the running version, 1.14.x or
+   1.15.x, with `--prerelease` too; another line is installed by hand. A UPX-packed binary (`UPX!` in its first 4 KiB) takes the
    packed copy, `sing-box-<ver>-<platform>.upx.tar.gz`, so a router whose
    overlay fits only the packed core keeps it; a release without that copy
    falls back to the plain archive and says so.
@@ -1403,8 +1420,8 @@ version, its release asset (`Platform:` in `sing-box version`, e.g.
    deletes `.new`.
 4. `<binary>.new version` must run; with an applied config
    (`<state>/last_good.json`) `<binary>.new check -c` must accept it.
-5. Swap: `link(binary, binary.old)` keeps the old inode for free, `rename(new,
-   binary)` is atomic — no `ETXTBSY`, the running daemon keeps its old inode.
+5. Swap: the new file is synced to the disk, `link(binary, binary.old)` keeps
+   the old inode for free, `rename(new, binary)` is atomic — no `ETXTBSY`, the running daemon keeps its old inode.
 6. Restart through the init: `/etc/init.d/<service> restart` (procd),
    `systemctl restart <service>` (systemd), `rc-service <service> restart`
    (openrc); `--service` names a unit called differently. An unknown init,
@@ -1424,8 +1441,8 @@ version, its release asset (`Platform:` in `sing-box version`, e.g.
      not start: <last_error>`, exit 2; still `idle` after 20 s → the same;
    - a probe that never gets an answer is not a verdict: `core status unknown
      (…); the service is running, not rolling back`, exit 0;
-   - `core status not checked: <why>` — there is no probe at all: no
-     `daemon.json`, `listen` not on loopback, or the core stopped by the operator.
+   - `core status not checked: <why>` — there is no probe at all: `listen` not on
+     loopback, or the core stopped by the operator.
 
    The daemon itself retries a busy TUN at boot for 10 s (every 500 ms), so an
    ordinary `restart` under procd does not lose this race either.
@@ -1436,8 +1453,8 @@ cannot hold a second copy beside the binary (the plain linux-arm64 one is
 update keeps its copies in the temp directory (`/tmp`, RAM on a router) and the
 flash holds one binary at a time:
 
-1. Stage, flash untouched: the archive is extracted into
-   `/tmp/sing-box-lxd-update/`, the sum, `version` and `check` are verified as
+1. Stage, flash untouched: the archive is extracted into a new directory
+   `/tmp/sing-box-lxd-update-<random>/`, the sum, `version` and `check` are verified as
    above, and the running binary is gzipped there as the rollback copy. The
    temp directory must have room for both (statfs capped by `MemAvailable`);
    any failure here leaves nothing changed.

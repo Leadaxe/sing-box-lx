@@ -65,11 +65,11 @@ sing-box lxd update [--dry-run] [--prerelease] [--no-restart] [--low-space] [--s
 | Flag | Meaning |
 |---|---|
 | `--dry-run` | steps 1–3 (who am I, what is available, space) — print and exit; nothing changes. For diagnostics over SSH and for `"check-update": "… lxd update --dry-run"` in the launcher |
-| `--prerelease` | the target release is the newest one by the API (`releases?per_page=1`), including rc; by default — `releases/latest` (stable) |
+| `--prerelease` | the target release is the newest one of the running version's line, including rc; by default — the newest stable one of the line |
 | `--no-restart` | stop after the swap (step 5); the admin restarts the service |
 | `--low-space` | low-space mode (§2.7) even when a second copy fits next to the binary; without the flag the mode switches on by itself when there is no room. Not on macOS (§2.8) |
 | `--service` | the service name for restart/health (`/etc/init.d/<name>`, `systemctl … <name>`); default `sing-box-lxd` |
-| `--state-dir` | as for `lxd` — where `last_good.json` for `check` lives; default as for the daemon |
+| `--state-dir` | as for `lxd` — where `last_good.json` for `check` and `daemon.json` for step 8b live. Not given — `LXD_STATE_DIR` from the environment (the daemon sets it for every named command, [128](../128-LXD_COMMANDS/SPEC.md) §2.3), else the directory of the installed service |
 
 Linux and macOS (`runtime.GOOS`); on Windows — a refusal with a hint (the launcher's
 installer). On Linux not root — an immediate refusal; on macOS the service scope is chosen by
@@ -83,7 +83,14 @@ the caller (§2.8). The output is `update: …` lines in stdout, errors are `upd
    replace); the version is `constant.Version`; the asset is `releasePlatform(...)` ([127](../127-LXD_INFO_PLATFORM/SPEC.md)); the
    init is `detectInit` ([127](../127-LXD_INFO_PLATFORM/SPEC.md)). Leftover `.new`/`.old` from a failed previous run are removed.
 2. **What is available.** `GET https://github.com/Leadaxe/sing-box-lx/releases/latest/download/SHA256SUMS`
-   (with `--prerelease`: the tag from the API, then `releases/download/<tag>/SHA256SUMS`). The
+   (with `--prerelease`: the tag from the API, then `releases/download/<tag>/SHA256SUMS`).
+   The update never leaves the line of the running version (its major.minor): when the latest
+   stable release is of another line, and always with `--prerelease`, the newest version of the
+   own line is taken from the API list (`releases?per_page=30&page=N`, up to 10 pages; order by
+   version, not by date). A line without a stable release → exit 1 with the hint about
+   `--prerelease`. Another line is installed by hand: there is no way back, and the config may
+   need a migration. A build whose version is not a release's has no line and takes the latest.
+   The
    line `<sha256>  sing-box-<ver>-<platform>.tar.gz` gives the version, name and sum; no line
    for the platform → `ERROR: no asset for <platform>`. A binary packed with UPX (`packedWithUPX`:
    `UPX!` in the first 4 KiB of the file) looks for `sing-box-<ver>-<platform>.upx.tar.gz` — the
@@ -101,8 +108,8 @@ the caller (§2.8). The output is `update: …` lines in stdout, errors are `upd
    the line `no room for a second copy on the flash (need N KiB free beside <path>, have M)` and
    a switch to low-space mode (§2.7); steps 4–8 below are the regular path, when there is room.
 4. **Streaming download.** `GET releases/download/v<ver>/<asset>` → `TeeReader` into sha256 →
-   `gzip` → `tar`: the only entry `sing-box` is written to `<binary>.new` (`0755`, the same
-   directory ⇒ the same FS). Progress goes to the log, no more than once a second
+   `gzip` → `tar`: the only entry `sing-box` is written to `<binary>.new` (a new file, `0600`; `0755` only after
+   the sum matched and the file read back is what the stream held; the same directory ⇒ the same FS). Progress goes to the log, no more than once a second
    (`progressInterval`): `update: downloading <asset>: 3.2 / 14.1 MiB (23%)`, the total from
    `Content-Length` (none — bytes only); more often makes no sense — the log is given as a
    tail, the launcher polls once a second, and `\r` does not work in a file. The sum of the
@@ -118,7 +125,9 @@ the caller (§2.8). The output is `update: …` lines in stdout, errors are `upd
    accepts the current config); no file (the daemon has not applied anything yet) — the line
    `no applied config, skipping check`, not a refusal. A failure → `.new` is deleted, exit 1. The
    running daemon is untouched all this time.
-6. **Swap.** `link(binary, binary.old)`; `rename(binary.new, binary)`. Atomic, without
+6. **Swap.** `fsync(binary.new)`; `link(binary, binary.old)`; `fsync` of the directory;
+   `rename(binary.new, binary)`; `fsync` of the directory. Without the `fsync` a power cut in the
+   first seconds after the update leaves an empty binary on ubifs and jffs2. Atomic, without
    `ETXTBSY`; the daemon process lives on the old inode.
 7. **Restart.** `procd` → `/etc/init.d/<service> restart`; `systemd` → `systemctl restart
    <service>`; init not recognized or `--no-restart` → `unlink(.old)`, print "binary replaced,
@@ -142,8 +151,11 @@ the caller (§2.8). The output is `update: …` lines in stdout, errors are `upd
    without an answer (the daemon is unreachable, `401` on the secret) do not count as a verdict: the
    init says the process is alive, and the admin plane may be unreachable because of the
    configuration itself; it prints `core status unknown (<error>); the service is running, not rolling
-   back`, exit 0. No probe at all — the line `core status not checked: <why>` and exit 0 by step
-   8: no state-dir / `daemon.json`; `listen` not on loopback (the daemon listens on LAN addresses
+   back`, exit 0. **No state directory or no readable `daemon.json` in it — a refusal, exit 1, before anything is
+   downloaded**: neither the config nor the core could be checked. The text names `--state-dir` and
+   the way past, `--no-restart` (it checks nothing after the swap); `--dry-run` only prints that
+   the update would refuse. No probe with the state directory in place — the line `core status not
+   checked: <why>` and exit 0 by step 8: `listen` not on loopback (the daemon listens on LAN addresses
    only — the operator route requires a loopback peer; `0.0.0.0`/`::` → `127.0.0.1`/`::1`);
    run-state is recorded as `stopped` (the core was stopped by the operator, `idle` is normal).
    The address, secret and `tls` come from the state-dir's `daemon.json`, as for `lxd client`.
@@ -241,8 +253,10 @@ temporary directory.
    binary + a gzip copy of the old one), then an exact check by the tar header. Too little —
    `ERROR: low-space mode needs N KiB free in <directory|RAM>, have M`.
 3. `--dry-run` at this point prints what would be done and exits with 0.
-4. The directory `<tmp>/sing-box-lxd-update` (`0700`, leftovers of a previous run are removed):
-   the archive streamed into `sing-box` with a sum check, then `version` and `check -c
+4. A new directory `<tmp>/sing-box-lxd-update-<random>` (`0700`): root runs a binary from it, so
+   a directory that was already there is never used, and the way to it must be trusted
+   ([183](../183-LXD_FOREIGN_DIRS/SPEC.md) §2.1), otherwise exit 1. Leftovers of previous runs are
+   removed when they are the updater's own (its user, closed to others). The archive streamed into `sing-box` with a sum check, then `version` and `check -c
    last_good.json` — the same as in step 5 of the regular path.
 5. A copy of the old binary is `sing-box.old.gz` (gzip, BestSpeed level: the copy lives a
    minute, and the router's CPU compresses 76 MB several times faster at the cost of a few MB).
@@ -255,8 +269,8 @@ temporary directory.
 
 7. Check that both files are in the directory and `<binary>` is in place; otherwise exit 1.
 8. The line `stopping <service> via <init>: the VPN is down for 10-20 s while the flash is
-   written; do not power the device off`, then `stop` of the service and a wait of up to 15 s
-   until the init stops considering it running (`stop` under procd returns at once; the old
+   written; do not power the device off`, then `stop` of the service and a wait of up to 55 s (the stop time of the
+   procd templates, [182](../182-LXD_CORE_CLOSE_DEADLINE/SPEC.md) rule 10, and 5 s) until the init stops considering it running (`stop` under procd returns at once; the old
    binary's blocks are freed only when the process exits). `stop` failed or the service did not
    exit — `start`, directory removed, exit 1: nothing changed.
 9. `unlink(<binary>)`; write the new one to `<binary>.new` with `fsync`, `rename`, `fsync` of the
@@ -286,10 +300,11 @@ by every following release. A version that does not understand them exits before
   without a second copy on the flash.
 - A transition from a version without the mode: its updater fails on the space check. Once, the
   new binary has to be run by hand (`/tmp/sing-box lxd update --low-space` or a swap over SSH).
-- `systemd`: the recipe's unit has no `KillMode=process`, so `systemctl stop` may kill the
-  updater spawned by the daemon too (the same question for `restart` of the regular path). On
-  routers with procd this does not happen; systemd hosts usually have enough space. Not
-  checked on a live host.
+- `systemd`: a stop of the service kills its whole cgroup. The daemon therefore starts a named
+  command in a scope of its own ([128](../128-LXD_COMMANDS/SPEC.md) §2.3), and the updater lives
+  through `stop` and `restart`. Where `systemd-run` does not work, and on the update made by a
+  daemon older than 2026-12-22, the updater dies with the service: no health check, no rollback,
+  and after the `stop` of this mode the service stays down. Not checked on a live host.
 
 ### 2.8 macOS (launchd)
 

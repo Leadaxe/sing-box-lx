@@ -108,10 +108,15 @@ and the launcher shows exactly what will run and how it ended last time.
 ### 2.3 Execution
 
 - **Detached.** The daemon spawns `/bin/sh -c 'exec >"$LXD_CMD_LOG" 2>&1; /bin/sh -c "$LXD_CMD";
-  echo $? >"$LXD_CMD_EXIT"'` with `Setsid`, stdin `/dev/null`, cwd `/`. The process is in its
+  code=$?; umask 077; echo $code >"$LXD_CMD_EXIT"'` with `Setsid`, stdin `/dev/null`, cwd `/`. The process is in its
   own session: a service restart (and `update` does exactly that) kills the daemon but not the
   command. The exit code is written by the wrapper, not by the daemon — so the result exists
   even when the daemon is gone.
+- **Under systemd — a scope of its own.** A stop of the service kills its whole cgroup, a session
+  does not protect from it. With `LXD_INIT_SYSTEM=systemd` the wrapper runs through `systemd-run
+  --scope --quiet --collect` (`--user` for a daemon of a user): `systemd-run` registers the scope
+  for itself and becomes the wrapper, the pid, environment and session stay. It is tried on an
+  empty command first; when it does not work, one `WARN`, and the command runs inside the service.
 - **Descriptors are not inherited.** Before spawning, the daemon walks its open fds
   (`/proc/self/fd`; without `/proc` — iterating up to the soft limit, no higher than 65536) and
   sets `FD_CLOEXEC` on every one above stderr that lacks it (`markInheritableCloseOnExec`,
@@ -128,11 +133,17 @@ and the launcher shows exactly what will run and how it ended last time.
 - **Files** in `<dirname(log_file)>/commands/` — next to the daemon log (`/tmp` on the router,
   tmpfs: no flash wear); when started without `log_file` (a terminal) — `<state_dir>/commands/`.
   There are no new routes for them: the log is given only inside `<command>` in `GET` by name.
-  `<name>.json` (the daemon writes it **before** the start: `started_at`, `pid`, `client`),
+  The directory is the daemon's own: no link, `0700`, on a trusted path
+  ([183](../183-LXD_FOREIGN_DIRS/SPEC.md) §2.1). Another one under that name is not used and not
+  cleaned: the routes answer `503`, `commands` appears in `/admin/info.path_problems`. It is
+  checked at the start and on every request. All files are `0600`, whatever the umask.
+  `<name>.json` (the daemon writes it **before** the start with `started_at`, `client` and `pid` 0,
+  and completes it right after with `pid` and `process`, the mark of that very process: on Linux
+  the boot id and the start time, on macOS the start time),
   `<name>.log` (the output), `<name>.exit` (the exit code; `finished_at` = its mtime).
-  The state is derived from the files, not from memory: `.json` without `.exit` and a live
-  `pid` → `running`; `.json` without `.exit` and a dead `pid` → `lost` (the daemon or the
-  command was killed before finishing); `.exit` exists → `done`. A new `POST` overwrites all three.
+  The state is derived from the files, not from memory: `.json` without `.exit` and that
+  process alive → `running`; `.json` without `.exit` and the process gone, or its `pid` taken by
+  another one after a reboot → `lost` (the daemon or the command was killed before finishing); `.exit` exists → `done`. A new `POST` overwrites all three.
 - **Environment** — the daemon's environment plus: `LXD_PLATFORM`, `LXD_VERSION`,
   `LXD_INIT_SYSTEM` (from [127](../127-LXD_INFO_PLATFORM/SPEC.md)), `LXD_STATE_DIR`, `LXD_BIN` (the path of the running binary with
   symlinks resolved), `LXD_CLIENT` (who started it — the same name as in the audit; `operator`
@@ -143,8 +154,9 @@ and the launcher shows exactly what will run and how it ended last time.
   responsibility (`timeout 600 …`); the daemon does not kill commands, including on its own
   Close (they are detached).
 - **The log** is written by the command directly to the file, without daemon buffers; `GET`
-  gives a 64 KiB tail. The `commands/` directory is cleaned of files whose names are no longer
-  in the config, at start.
+  gives a 64 KiB tail. The `commands/` directory is cleaned at start of the outcomes (a readable
+  `<name>.json` of a run with its `.log` and `.exit`) of commands no longer in the config; other
+  files are not touched.
 - **Release** — together with [127](../127-LXD_INFO_PLATFORM/SPEC.md) and [129](../129-LXD_UPDATE/SPEC.md) under one tag (the owner's decision): the launcher
   needs all three for the Service window without SSH.
 
