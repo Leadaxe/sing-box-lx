@@ -7,13 +7,14 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — TCP over IPv6 through WARP over HTTP/3 does not hang on a narrow path ([issue #101](https://github.com/Leadaxe/sing-box-lx/issues/101)) |
-| Status | I (implemented) — in `lx-1.15`, not released; the acceptance on the board against a live WARP is ahead (acceptance 7). Checked under `-race`: the replacement of the MSS on ready packets; an endpoint from a config against a loopback HTTP/3 server through a relay that lets no datagram above the given path through to the client, and against an HTTP/2 server |
+| Status | I (implemented) — both lines, not released; the acceptance on the board against a live WARP is ahead (acceptance 7). The replacement of the MSS is checked on ready packets. 1.15: an endpoint from a config against a loopback HTTP/3 server through a relay that lets no datagram above the given path through to the client, and against an HTTP/2 server. 1.14: the outbound against a loopback HTTP/3 server, the test itself sends the large datagrams |
 | Source | the owner's decision of 2026-12-22 ([HISTORY](HISTORY.md)); measurements on the board and on a Mac against a live WARP |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
-| Lines | 1.15 (`lx-1.15`). The same rules for the `masque` outbound of the 1.14 line are in [ALGORITHM §9](ALGORITHM.md#9-insertions-and-tests) |
+| Lines | 1.14 (the `masque` outbound, `profile: cloudflare`, `vhttp` `h3` or an `auto` that chose h3) and 1.15 (the `masque-client` endpoint) |
 | Related to | [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md): the MTU limit over HTTP/3 |
 
-The task keeps the name of the path probe these rules replaced.
+The task keeps the name of the path probe these rules replaced. The probe and its key `path_probe`
+were on the 1.15 line only and got into no release.
 
 ## Problem
 
@@ -47,26 +48,28 @@ does not know that the path is wide, it asks for smaller segments.
 - 1087 passes on any path WARP opens a tunnel on. The large datagrams are the probes WARP measures
   the path with; on a path of 1500 they come after 0.4–1.2 s.
 - The node sends nothing of its own, and there is no setting: no key and no list of addresses.
-- The rule applies to servers with `protocol: cf-connect-ip` (`profile: cloudflare` sets it too)
-  while the tunnel is open over HTTP/3.
+- The rule applies to WARP while the tunnel is open over HTTP/3. On 1.15 this is an endpoint with
+  `protocol: cf-connect-ip` (`profile: cloudflare` sets it too), on 1.14 the `masque` outbound with
+  `profile: cloudflare` and `vhttp: h3`, or `auto` when it chose h3. With `profile: standard` nothing
+  changes.
 - An application behind a TUN and one through socks get the same.
 - A new QUIC connection — after a network change, sleep or a break — starts with the small MSS again.
 - Open TCP connections do not change: the agreement on the size lasts until their end.
-- The tunnel stays on HTTP/3. The node goes to HTTP/2 only when HTTP/3 could not be set up; after a
-  network change HTTP/3 is tried again ([199](../199-MASQUE_RESTART_VERSION_MARKS/SPEC.md)).
-- The first QUIC packet is `mtu` + 51 bytes, unless `initial_packet_size` is set.
+- The tunnel stays on HTTP/3. The node (on 1.14 with `vhttp: auto`) goes to HTTP/2 only when HTTP/3 could not be set up; after a
+  network change HTTP/3 is tried again (on 1.15, [199](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md)).
+- The first QUIC packet is `mtu` + 51 bytes, as without these rules; on 1.15 `initial_packet_size` changes it.
 
 What it costs: a connection with the small MSS gets 12% more packets with `mtu` 1280 and 14% more with
 1300. A download of 10 MB on a path of 1500 took about 13% longer. On a wide path only the connections
 opened in the first second of the tunnel go this way.
 
-quic-go does not get the UDP socket of such a node with any `udp_fragment`, otherwise the size of the
-datagrams is not seen. With `udp_fragment: false` the dialer forbids fragmentation on the socket.
+quic-go does not get the UDP socket of such a node with any `udp_fragment`, on both lines: otherwise the
+size of the datagrams is not seen. With `udp_fragment: false` the dialer forbids fragmentation on the socket.
 
 ## Limits
 
 - UDP and QUIC inside the tunnel: smaller datagrams cannot be asked for. For them to pass on a narrow
-  path `version: 2` is needed.
+  path HTTP/2 is needed: `version: 2` on 1.15, `vhttp: h2` on 1.14.
 - TCP connections opened on a wide path hang on a narrow one: Wi-Fi gave way to a narrow network. New
   ones pass.
 - A path that narrowed in the middle of a QUIC connection.
@@ -75,26 +78,29 @@ datagrams is not seen. With `udp_fragment: false` the dialer forbids fragmentati
 
 ## Log
 
-| Event | Level |
-|---|---|
-| the QUIC connection became wide: `path carries full-size packets, new TCP connections over IPv6 use them` | DEBUG |
+| Event | Line | Level |
+|---|---|---|
+| the QUIC connection became wide: `path carries full-size packets, new TCP connections over IPv6 use them` | 1.15 | DEBUG |
+| the same: `masque: the path carries datagrams from 1333 bytes, new TCP connections over IPv6 use full-size segments` | 1.14 | DEBUG |
 
 One line per QUIC connection.
 
 ## Acceptance
 
-1. A SYN and a SYN-ACK over IPv6 with an MSS above 1087 get 1087 and a right TCP checksum; an equal, a smaller or an absent MSS, extension headers and broken option lengths leave the packet byte for byte. `common/lxmss`
-2. An endpoint from a config, `mtu` 1280 and 1300, `udp_fragment` not set, `true` and `false`: the small MSS for a packet from a TUN and for a connection of the stack; after two datagrams from 1333 bytes the full one; after a network change the small one again. IPv4 does not change. `TestPathWidthEndpoint`
-3. The server measures the path itself: on 1280, 1340 and 1360 the size stays small, on 1500 it becomes full. `TestPathWidthMeasuredByServer`
-4. The sign of the last opened of the sockets not closed is in force. `TestPathWidthSockets`
-5. Over HTTP/2, over HTTP/1.1 and for a server of another protocol SYNs are not changed. `TestPathWidthNotApplied`, `TestClientWARPSessionOverHTTP1`
-6. A connection that woke a sleeping tunnel gets the small size. `TestPathWidthAfterSleep`
-7. Against a live WARP on the board, `mtu` 1280 and 1300, paths 1280, 1340, 1360, 1361, 1370 and 1500: downloads over IPv6 and IPv4 pass over HTTP/3; on 1500 a connection opened 3 s after the tunnel uses the full size.
-8. `path_probe` in an endpoint and in `lx.masque` is a load error, `unknown field`.
+The tests of 1.15 are in `protocol/masque/path_width_lx_test.go`, of 1.14 in `protocol/masque/narrow_path_lx_test.go`.
+
+1. A SYN and a SYN-ACK over IPv6 with an MSS above 1087 get 1087 and a right TCP checksum; an equal, a smaller or an absent MSS, extension headers and broken option lengths leave the packet byte for byte. Both lines: `common/lxmss`
+2. A new tunnel has the small MSS, after two datagrams from 1333 bytes the full one, the next tunnel the small one again; IPv4 does not change. 1.15, `mtu` 1280 and 1300, `udp_fragment` not set, `true` and `false`, a packet from a TUN and a connection of the stack, SYN and SYN-ACK, a network change: `TestPathWidthEndpoint`. 1.14, `mtu` 1280, 1300 and 1408, `vhttp: auto`, a stream `detour`: `TestNarrowPathTunnel`
+3. The server measures the path itself: on 1280, 1340 and 1360 the size stays small, on 1500 it becomes full. 1.15: `TestPathWidthMeasuredByServer`
+4. The sign appears on the second datagram from 1333 bytes, holds until the end of the QUIC connection and gives one log line. 1.15, where the sign of the last opened of the sockets not closed is in force: `TestPathWidthSockets`. 1.14, where the sign belongs to the session: `TestPathWidth`
+5. Over HTTP/2, over HTTP/1.1 (1.15 only) and for a server other than WARP SYNs are not changed. 1.15: `TestPathWidthNotApplied`, `TestClientWARPSessionOverHTTP1`. 1.14, an `auto` that went to h2 included: `TestNarrowPathHTTP2`, `TestNarrowPathStandardProfile`
+6. A connection that woke a sleeping tunnel gets the small size. 1.15: `TestPathWidthAfterSleep`
+7. Against a live WARP on the board, both lines, `mtu` 1280 and 1300, paths 1280, 1340, 1360, 1361, 1370 and 1500: downloads over IPv6 and IPv4 pass over HTTP/3; on 1500 a connection opened 3 s after the tunnel uses the full size.
+8. `path_probe` in a node and in `lx.masque` is a load error, `unknown field`. 1.15: `TestMASQUEPathProbeKeysRemoved`; 1.14 never had such a key.
 
 ## Related
 
 - [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md) — the MTU limit over HTTP/3 and the default of 1300.
-- [199](../199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) — the return to HTTP/3 after a network change.
+- [199](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) — the return to HTTP/3 after a network change, the 1.15 line.
 - [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — the endpoint `masque-client` with the WARP layer and its sleep.
 - [028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) — fragmentation of the outer datagrams.

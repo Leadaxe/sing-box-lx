@@ -31,7 +31,8 @@ Status: the owner's decision of 2026-12-22, smaller TCP packets over IPv6 instea
 
 ## 3. Rules
 
-- **S1.** The rules apply when `protocol` is `cf-connect-ip` and the tunnel is open over HTTP/3.
+- **S1.** The rules apply when `protocol` is `cf-connect-ip` (on 1.14 `profile: cloudflare`) and the
+  tunnel is open over HTTP/3 (on 1.14 `vhttp` `h3`, or an `auto` that chose h3).
   There is no setting: neither an address nor a key is needed.
 - **S2.** A QUIC connection has opened → it is narrow until proven otherwise.
 - **S3.** The second datagram from 1333 bytes has come over it → it is wide until its end. The sign
@@ -133,7 +134,7 @@ size.
 
 ## 9. Insertions and tests
 
-- The MSS is replaced in `transport/masque`, where packets go into the session: one place for the
+- The 1.15 line: the MSS is replaced in `transport/masque`, where packets go into the session: one place for the
   node's own stack and for packets from a TUN. The size of datagrams is seen in a wrapper of the outer
   UDP connection of this endpoint. The wrapper hides the socket from quic-go with any `udp_fragment`,
   otherwise quic-go reads the socket itself and the size is not seen; with `udp_fragment: false`
@@ -143,9 +144,13 @@ size.
 - Stand: paths 1280, 1340, 1360, 1361, 1370 and 1500, `mtu` 1280 and 1300, against a live WARP.
 - The 1.14 line: the same S1–S8 for the `masque` outbound with `profile: cloudflare`. The MSS is
   replaced where the packets of the stack go into the tunnel (`pumpToTunnel`), the sign belongs to the
-  session. There was no probe there, section 10 does not apply to it.
+  session. The wrapper of the socket is the outermost one, right under quic-go. A session and its socket
+  live together, so there is no choice between sockets. There was no probe there, section 10 does not
+  apply to it.
 
 ## 10. What is removed
+
+The 1.15 line only: 1.14 had neither the probe nor its keys.
 
 - **D1.** The probe as a whole: the pings, the repeats, the verdicts, the move to HTTP/2 by a verdict,
   its log lines and the enlarged first QUIC packet (1352). The first packet is `mtu` + 51 again, unless
@@ -154,4 +159,4 @@ size.
   schema. They were in no release, so there is no conversion of old configs: such a key is a load
   error, like any unknown one.
 - **D3.** What stays: the move to HTTP/2 when HTTP/3 could not be set up, and the return to HTTP/3 after
-  a network change ([199](../199-MASQUE_RESTART_VERSION_MARKS/SPEC.md)).
+  a network change ([199](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md)).
