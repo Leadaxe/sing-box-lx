@@ -6,29 +6,30 @@
 
 | Поле | Значение |
 |------|----------|
-| Тип | B (bug) — долг [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) §3 п.3: отказаться от авто-фрагментации под `detour` было нельзя |
+| Тип | B (bug) — конфиг не отличал явный `false` от отсутствия ключа, и узел не мог отказаться от разреза, который делает за него ядро ([SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md)) |
 | Статус | D (done) — выпущено в `v1.14.4-lx.34`; код и юниты 2026-11-12; полевая проверка ждёт ответа в LxBox#215; закрыта владельцем 2026-11-14 |
 | Источник | [LxBox#215](https://github.com/Leadaxe/LxBox/issues/215): MASQUE `h2` через `detour` → группа с одним `direct` висит `context deadline exceeded`; без detour и на `h3` работает. Решение владельца 2026-11-12: `*bool` на самом `record_fragment` («более нативно пользователям»), а не отдельное lx-поле |
 | Build-tag | — (общий TLS-слой) |
 
 ## 1. Проблема
 
-[SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) включает `record_fragment` по умолчанию, когда TLS-outbound диалит через `detour`,
-и выключить её было нельзя. Поле было `bool`, поэтому явный `"record_fragment": false` не
-отличался от отсутствия ключа, и дефолт всё равно включался.
+Ядро умеет резать ClientHello узла, который об этом не просил: так делает `lx.sniff_guard`
+([SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md)) на пути со сниффером. Узел, чей
+ClientHello должен идти целиком, говорит это ключом `"record_fragment": false`, а при обычном `bool`
+это то же самое, что отсутствие ключа.
 
-Это нужно, когда разрезанный на несколько TLS-записей ClientHello дропает DPI, а PMTU black hole,
-ради которой существует дефолт, на пути нет. В LxBox#215 detour ведёт в `direct`: без
-detour ClientHello уходит одной записью и проходит, с detour режется и, по гипотезе,
-дропается (подтверждение запрошено у репортёра).
+Это нужно, когда разрезанный на несколько TLS-записей ClientHello дропает DPI. Как это нашли —
+в [HISTORY.md](HISTORY.md).
 
 ## 2. Решение
 
 - `OutboundTLSOptions.RecordFragment` — `*bool` (`option/tls.go`, `// lx: SPEC 156`).
-  Ключ отсутствует → `nil` → дефолт [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md). Явный `false` → выбор пользователя, дефолт не
-  трогает. Явный `true` — как раньше.
-- `applyDetourFragmentDefault` (`common/tls/client.go`) считает выбором `fragment: true` или
-  `RecordFragment != nil`.
+  Ключ отсутствует → `nil` → узел выбора не делал. Явный `false` или `true` → выбор узла.
+- Go-движки (`common/tls/std_client.go`, `utls_client.go`; REALITY идёт через второй) хранят выбор
+  в `fragmentChosen`: `fragment: true` или `RecordFragment != nil`. Без `override`
+  `lx.sniff_guard` такой узел не трогает, и его рукопожатие в метку пути не считается; при
+  `override: true` блок решает и за него. Своего разреза под `detour` у ядра нет: без блока
+  `lx.sniff_guard` узел режется только по собственным ключам.
 - Читателям нужно только итоговое вкл/выкл — они идут через
   `OutboundTLSOptions.RecordFragmentEnabled()` (`option/tls_lx.go`).
 - JSON туда-обратно сохраняет явный `false` (`omitempty` на указателе не выкидывает
@@ -42,10 +43,9 @@ detour ClientHello уходит одной записью и проходит, �
 | Файл | Что |
 |---|---|
 | `option/tls.go` | тип поля `bool` → `*bool`, хвостовой `// lx: SPEC 156` (без сдвига выравнивания) |
-| `common/tls/std_client.go`, `utls_client.go`, `system_client.go` | чтение через `RecordFragmentEnabled()` |
+| `common/tls/std_client.go`, `utls_client.go`, `system_client.go` | чтение через `RecordFragmentEnabled()`; в первых двух ещё `fragmentChosen` (зона [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md)) |
 | `protocol/naive/outbound.go` | то же |
 | `common/tls/windows_client_test.go` | `RecordFragment: lxBoolPtr(true)` |
-| `common/tls/client.go` | условие дефолта (зона [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md)) |
 | lx-файлы | `option/tls_lx.go`, `protocol/masque/legacy_options_lx.go`, тесты |
 
 На мерже: апстрим, добавивший нового читателя `options.RecordFragment` как `bool`, сломает
@@ -53,21 +53,20 @@ detour ClientHello уходит одной записью и проходит, �
 
 ## 4. Проверка
 
-- `common/tls/detour_fragment_lx_test.go`: кейс «явный `false` под detour остаётся `false`»,
-  `TestRecordFragmentJSON` — `{}` / `false` / `true` декодируются различимо и переживают
-  round-trip.
+- `common/tls/record_fragment_lx_test.go`, `TestRecordFragmentJSON`: `{}` / `false` / `true`
+  декодируются различимо и переживают round-trip.
+- `common/tls/sniff_guard_lx_test.go`: `TestLxSniffGuardExplicitFalseWins` — блок не трогает узел с
+  явным `false`, `TestLxSniffGuardOverride` — `override: true` решает и за него,
+  `TestLxSniffGuardNoDetourDefault` — отсутствие ключа не выбор и не разрез.
 - `go test` `./common/tls ./protocol/masque ./option` под `LX_TAGS` ✅; `go build ./...` под
   `LX_TAGS` ✅; `GOOS=windows go vet ./common/tls` ✅.
-- Поле: LxBox#215 — `"record_fragment": false` при detour на `direct` после подтверждения
-  гипотезы репортёром.
+- Поле: проверки нет; в LxBox#215 ждём ответа репортёра.
 
 ## 5. Условие снятия
 
-Вместе с [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md), либо если апстрим сам сделает поле трёхзначным.
+Вместе с `lx.sniff_guard` ([SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md)), либо если апстрим сам сделает поле трёхзначным.
 
 ## 6. Не в scope
 
-- Линия `lx-1.15` — переносится отдельно при следующем синке этой линии.
-- UI LxBox (переключатель «без фрагментации под detour») — на стороне приложения.
-- Ретрай «целый ↔ разрезанный» — не делаем: отказ неотличим от мёртвого узла, ретрай возможен
-  только после таймаута 12–17 с (обсуждение с владельцем 2026-11-12).
+- UI LxBox (переключатель «без фрагментации») — на стороне приложения.
+- Ретрай «целый ↔ разрезанный» — это `lx.sniff_guard`, [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md).
