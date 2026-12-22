@@ -222,16 +222,18 @@ func TestClientPathProbeTight(t *testing.T) {
 
 // Acceptance 10: a WARP node on a path of the given size, the bytes as measured
 // on the live WARP. An echo reply comes back when it and 23 bytes of QUIC and 28 of
-// UDP and IPv4 fit the path. TCP over IPv6 hangs when a segment of 1280 bytes and
-// 53 bytes more do not fit the UDP payload of the path. The probe agrees with TCP
-// on every path, for both the mtu of 1280 and the default 1300.
+// UDP and IPv4 fit the path. A TCP segment needs 53 bytes instead of 23; WARP lowers
+// the segments to fit, but over IPv6 not below 1280, and drops what is still too
+// large. The probe agrees with TCP on every path, for both the mtu of 1280 and the
+// default 1300: a ping of mtu + 30 would call 1361 to 1380 tight with 1300.
 func TestClientPathProbeWARPSegments(t *testing.T) {
 	t.Parallel()
 	for _, mtu := range []int{1280, 1300} {
-		for _, path := range []int{1331, 1340, 1351, 1360, 1361, 1370, 1379, 1381, 1500} {
+		for _, path := range []int{1331, 1340, 1351, 1360, 1361, 1362, 1370, 1379, 1381, 1500} {
 			t.Run(F.ToString("mtu ", mtu, " path ", path), func(t *testing.T) {
 				t.Parallel()
-				isHanging := path-28-53 < 1280
+				segment := max(1280, min(mtu, path-28-53))
+				isHanging := segment+53+28 > path
 				stand := newProbeStandMTU(t, int64(path-28-23), probeSharedLx, mtu, `, "protocol": "cf-connect-ip"`)
 				stand.requireSession(t, "h3")
 				if isHanging {
