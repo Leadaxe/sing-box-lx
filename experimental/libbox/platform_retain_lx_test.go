@@ -276,3 +276,65 @@ func TestStopStartPlatformDoesNotPinInstance(t *testing.T) {
 	}
 	runtime.KeepAlive(platform)
 }
+
+// blockingInterfacesPlatform holds the platform call for the interface list
+// once blocked is set, like a slow ConnectivityManager on a network change.
+type blockingInterfacesPlatform struct {
+	startStopPlatform
+	blocked atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (p *blockingInterfacesPlatform) GetInterfaces() (NetworkInterfaceIterator, error) {
+	if p.blocked.CompareAndSwap(true, false) {
+		close(p.entered)
+		<-p.release
+	}
+	return p.startStopPlatform.GetInterfaces()
+}
+
+// A network change that is still inside the platform call when CloseService
+// returns must end quietly: the released network manager is not to be used.
+func TestCloseServiceDuringInterfaceUpdate(t *testing.T) {
+	dir := t.TempDir()
+	oldBase, oldWorking, oldTemp, oldUser, oldGroup := sBasePath, sWorkingPath, sTempPath, sUserID, sGroupID
+	sBasePath, sWorkingPath, sTempPath, sUserID, sGroupID = dir, dir, dir, os.Getuid(), os.Getgid()
+	defer func() {
+		sBasePath, sWorkingPath, sTempPath, sUserID, sGroupID = oldBase, oldWorking, oldTemp, oldUser, oldGroup
+	}()
+	const config = `{"log":{"disabled":true},"inbounds":[{"type":"mixed","listen":"127.0.0.1","listen_port":0}],"outbounds":[{"type":"direct"}]}`
+	platform := &blockingInterfacesPlatform{entered: make(chan struct{}), release: make(chan struct{})}
+	server, err := NewCommandServer(startStopHandler{}, platform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	if err = server.StartOrReloadService(config, &OverrideOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var listener InterfaceUpdateListener
+	for _, object := range platform.held {
+		if held, isListener := object.(InterfaceUpdateListener); isListener {
+			listener = held
+		}
+	}
+	platform.blocked.Store(true)
+	result := make(chan any, 1)
+	go func() {
+		defer func() { result <- recover() }()
+		listener.UpdateDefaultInterface("en0", 1, false, false)
+	}()
+	<-platform.entered
+	if err = server.CloseService(); err != nil {
+		t.Fatal(err)
+	}
+	close(platform.release)
+	if reason := <-result; reason != nil {
+		t.Fatal("a network change overlapping the stop panicked: ", reason)
+	}
+	// The late callback must not pin the stopped instance's manager again.
+	if server.platformWrapper.networkManagerLx() != nil {
+		t.Fatal("the network manager of the stopped instance is still referenced")
+	}
+}

@@ -38,7 +38,7 @@ type platformInterfaceWrapper struct {
 }
 
 func (w *platformInterfaceWrapper) Initialize(networkManager adapter.NetworkManager) error {
-	w.networkManager = networkManager
+	w.setNetworkManagerLx(networkManager) // lx: SPEC 184
 	return nil
 }
 

@@ -83,10 +83,21 @@ func detachExchangeContextLx(ctx context.Context) (context.Context, context.Canc
 // network manager (router, managers, context) for that long. It is released
 // only after the instance is closed: until then the default interface monitor
 // may still call into it. A manager set meanwhile by a newer instance is kept.
+//
+// A network change may outlive the close: the platform call for the interface
+// list takes a while and the close does not wait for it. The field is therefore
+// only accessed under defaultInterfaceAccess, and updateDefaultInterface takes
+// the manager once and ends if it is already released.
 func (w *platformInterfaceWrapper) networkManagerLx() adapter.NetworkManager {
 	w.defaultInterfaceAccess.Lock()
 	defer w.defaultInterfaceAccess.Unlock()
 	return w.networkManager
+}
+
+func (w *platformInterfaceWrapper) setNetworkManagerLx(networkManager adapter.NetworkManager) {
+	w.defaultInterfaceAccess.Lock()
+	defer w.defaultInterfaceAccess.Unlock()
+	w.networkManager = networkManager
 }
 
 func (w *platformInterfaceWrapper) releaseNetworkManagerLx(networkManager adapter.NetworkManager) {
