@@ -5,6 +5,7 @@ package group
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -231,9 +232,23 @@ func TestRuns_R3_cutRunIsNotReused(t *testing.T) {
 	assertDials(t, b, 2)
 }
 
-// R5 — a request that joined a run ended by Close starts none of its own.
-func TestRuns_R5_closeStartsNoRunForTheWaiting(t *testing.T) {
+// countingPolicy counts the forced runs that started.
+type countingPolicy struct {
+	fastestPolicy
+	runs atomic.Int32
+}
+
+func (p *countingPolicy) forcedRun(ctx context.Context) (map[string]uint16, bool) {
+	p.runs.Add(1)
+	return p.fastestPolicy.forcedRun(ctx)
+}
+
+// R5 — Close releases a request that waits for a run, and a request to a closed
+// group starts no run.
+func TestRuns_R5_closeStartsNoRun(t *testing.T) {
 	group, node := newHangingGroup(t)
+	policy := &countingPolicy{fastestPolicy: fastestPolicy{g: group}}
+	group.policy = policy
 	go group.runLx(context.Background(), true)
 	<-node.entered
 	done := make(chan struct{})
@@ -248,10 +263,10 @@ func TestRuns_R5_closeStartsNoRunForTheWaiting(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the waiting request survived Close")
 	}
-	select {
-	case <-node.entered:
-		t.Fatal("the waiting request started a run of a closed group")
-	default:
+	waitRunsIdle(t, group)
+	group.runLx(context.Background(), true)
+	if runs := policy.runs.Load(); runs != 1 {
+		t.Fatalf("a closed group started a run: %d runs", runs)
 	}
 }
 
@@ -284,6 +299,17 @@ func TestRuns_N1_signalDuringRunRepeatsOnce(t *testing.T) {
 	waitRunsIdle(t, g)
 	assertDials(t, a, 2)
 	assertDials(t, b, 2)
+}
+
+// N1 — two signals at once may reach the group out of order: the greater count
+// stays, or a run started before the later signal would answer it.
+func TestRuns_N1_signalsOutOfOrder(t *testing.T) {
+	var gate runGate
+	gate.noteSignals(2)
+	gate.noteSignals(1)
+	if gate.signals != 2 {
+		t.Fatalf("the group forgot a signal: %d", gate.signals)
+	}
 }
 
 // N1, R3 — a signal that comes right after the run of the previous one does not

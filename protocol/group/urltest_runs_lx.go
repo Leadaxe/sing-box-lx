@@ -131,9 +131,6 @@ func (g *URLTestGroup) runLx(ctx context.Context, force bool) (map[string]uint16
 		if run.answers(signals) { // R1
 			return maps.Clone(run.result), nil
 		}
-		if ctx.Err() != nil || g.ctx.Err() != nil {
-			return make(map[string]uint16), nil // R5
-		}
 		// R2: the scheduled run ended — or a forced one that does not answer this
 		// request; go round for a forced run.
 	}
@@ -141,6 +138,10 @@ func (g *URLTestGroup) runLx(ctx context.Context, force bool) (map[string]uint16
 		result := gate.lastForced.result
 		gate.access.Unlock()
 		return maps.Clone(result), nil
+	}
+	if ctx.Err() != nil || g.ctx.Err() != nil {
+		gate.access.Unlock()
+		return make(map[string]uint16), nil // R5: a request that left or a closed group starts nothing
 	}
 	run := gate.begin(force, signals)
 	gate.access.Unlock()
@@ -176,6 +177,14 @@ func (gate *runGate) begin(force bool, signals uint64) *groupRun {
 func (gate *runGate) end() {
 	close(gate.run.done)
 	gate.running, gate.run = false, nil
+}
+
+// noteSignals takes the count of the network change signals after one of them. Two
+// signals at once may come here out of order: the greater count stays.
+func (gate *runGate) noteSignals(signals uint64) {
+	gate.access.Lock()
+	defer gate.access.Unlock()
+	gate.signals = max(gate.signals, signals)
 }
 
 // inFlight reports whether a run of the group is in flight.

@@ -663,7 +663,8 @@ connection means: it did not open through `A`, the second attempt through `B` op
 - a selector is never expanded (G3); a scheduled check of a member-group is one request through it
   (G1); the cascade of a forced check goes only into the members the policy reached (G2);
 - storm protection: join, or take a result no older than 5 s, with no exception for a recheck from
-  the app (R1, R3);
+  the app (R1, R3). Since 2026-12-22 the rule is narrower: only a whole run started after the last
+  network change signal counts (П16, [§10](#10-proposed-during-writing), a decision of the AI PM);
 - in `failover` a connection that did not open is retried once through another member; the group's
   selection is changed only by a check (F8);
 - the current member is waited out to the end of its probe; after 5 s of its silence the ladder
