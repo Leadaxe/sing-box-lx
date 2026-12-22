@@ -401,6 +401,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [198 `tools` commands through a tunnel endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.md) — `tools fetch -o <tunnel endpoint>` failed with "not ready yet"; the command now brings that endpoint and its `detour` chain up and waits for the tunnel. Checked by tests and on the board against a live WARP.
 - [199 HTTP/3 after a network change in `masque-client`](../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) — an endpoint that had fallen back to HTTP/2 often stayed on it after a network change although HTTP/3 worked there; now the remembered HTTP/3 failure is cleared before the reconnect. Checked by a test.
 - [200 SOCKS4 outbound and UDP](../TASKS/200-SOCKS4_UDP_NETWORK/SPEC.md) — a `socks` node of version 4 or 4a said it carried UDP, so UDP sent to it failed at every dial; now a version 4 node is TCP only, and a 4a one is TCP only unless `udp_over_tcp` is on. Checked on a stand with a live SOCKS4 server.
+- [201 cache-file without a database](../TASKS/201-CACHEFILE_LOST_DATABASE_FLUSH_LOOP/SPEC.md) — on the 1.15 line, if a corrupted `cache.db` could not be created anew, the queue of DNS cache writes grew without limit and flooded the log; now it is dropped. Checked by a test.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)
 
