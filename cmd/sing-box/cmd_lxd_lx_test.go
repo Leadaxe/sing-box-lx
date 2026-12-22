@@ -257,6 +257,32 @@ func TestClientConnectionRequiresFile(t *testing.T) {
 	}
 }
 
+// TestClientConnectionPrefersLoopback: the operator routes answer a loopback
+// peer only, while the first address is the one the invite carries — usually
+// the LAN one.
+func TestClientConnectionPrefersLoopback(t *testing.T) {
+	for _, testCase := range []struct {
+		listen lxd.ListenConfig
+		want   string
+	}{
+		{lxd.ListenConfig{Address: []string{"192.168.10.1", "127.0.0.1"}, Port: 19091}, "127.0.0.1:19091"},
+		{lxd.ListenAddress("0.0.0.0:19091"), "127.0.0.1:19091"},
+		{lxd.ListenAddress("192.168.10.1:19091"), "192.168.10.1:19091"},
+	} {
+		dir := t.TempDir()
+		if err := lxd.SaveDaemonConfig(dir, lxd.DaemonConfig{Listen: testCase.listen, TLS: true, Secret: "s"}); err != nil {
+			t.Fatal(err)
+		}
+		listen, _, _, err := clientConnection(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if listen != testCase.want {
+			t.Fatalf("listen %v: the client dials %q, want %q", testCase.listen.Addresses(), listen, testCase.want)
+		}
+	}
+}
+
 // lx: SPEC 100 — the root self-check hooks `sing-box run` by wrapping
 // commandRun.Run. Upstream defines the command through Run today; if it moves
 // to RunE the wrapper is skipped and this test says so, so the hook can follow.
