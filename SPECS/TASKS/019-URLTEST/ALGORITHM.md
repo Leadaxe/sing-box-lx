@@ -304,8 +304,10 @@ on a start) left the member without a record until the next scheduled run, `inte
   - `balancer`: `rec(m)` is written, and `m` takes an empty slot or the slot of a dead node by the
     fill rule of the balancer, as a node that answers a probe; live slots stay as they are. A
     re-probe that did not answer erases nothing and changes no mark of the balancer.
-- **K6. A network change signal** ends every series of the group: the forced run of N1 starts new
-  ones for the members it finds not ready. Closing the group ends them too.
+- **K6. A network change signal** ends every series of the group started before it: the forced run
+  of N1 starts new ones for the members it finds not ready. A series started by the run that
+  answers the signal — the cascade of a parent may reach the group before the signal does (N1) —
+  stays. Closing the group ends them all.
 
 ## 5. Mode policies
 

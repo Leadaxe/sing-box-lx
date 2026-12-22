@@ -379,8 +379,20 @@ func TestRecheck_K6_networkChangeEndsTheSeries(t *testing.T) {
 	b := newFailoverNode("b", 0)
 	g := newRecheckGroup(t, []adapter.Outbound{w, b})
 
+	// The run of a parent reached the group before the signal did: the series it
+	// started answers that signal and stays.
+	g.recheckFailed(withRunSignalsLx(g.ctx, 1), "w", "w", E.New("endpoint is not ready yet"))
+	g.rechecks.clear(1)
+	if g.rechecks.count() != 1 {
+		t.Fatal("a series of the run that answers the signal must stay")
+	}
+	g.rechecks.clear(2)
+	if g.rechecks.count() != 0 {
+		t.Fatal("a signal ends the series started before it")
+	}
+
 	scheduled(t, g)
-	g.rechecks.clear()
+	g.rechecks.clear(1)
 	time.Sleep(recheckSteps[2] + recheckSteps[0])
 	if got := w.dials.Load(); got != 1 {
 		t.Fatalf("no recheck after the series ended, got %d dials", got)

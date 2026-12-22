@@ -190,6 +190,13 @@ func (gate *runGate) noteSignals(signals uint64) {
 	gate.signals = max(gate.signals, signals)
 }
 
+// knownSignals is the count of the network change signals the group got.
+func (gate *runGate) knownSignals() uint64 {
+	gate.access.Lock()
+	defer gate.access.Unlock()
+	return gate.signals
+}
+
 // inFlight reports whether a run of the group is in flight.
 func (gate *runGate) inFlight() bool {
 	gate.access.Lock()
@@ -354,24 +361,18 @@ func noteFailedLx(ctx context.Context, leaf string) {
 	times.access.Unlock()
 }
 
-// keepNewerLx drops from deleted the leaves whose record in history was made
-// after their probe of the batch failed.
-func keepNewerLx(ctx context.Context, history *urltest.HistoryStorage, deleted []string) []string {
+// updateHistoryLx writes the history of a batch that ended: stored is written,
+// deleted is erased, except the leaves whose record was made after their probe of
+// the batch failed.
+func updateHistoryLx(ctx context.Context, history *urltest.HistoryStorage, stored map[string]*adapter.URLTestHistory, deleted []string) {
 	times, _ := ctx.Value(failedTimesKey{}).(*failedTimes)
-	if times == nil || len(deleted) == 0 {
-		return deleted
+	if times == nil {
+		history.UpdateURLTestHistory(stored, deleted)
+		return
 	}
 	times.access.Lock()
 	defer times.access.Unlock()
-	kept := deleted[:0]
-	for _, leaf := range deleted {
-		failedAt, noted := times.at[leaf]
-		if record := history.LoadURLTestHistory(leaf); noted && record != nil && record.Time.After(failedAt) {
-			continue
-		}
-		kept = append(kept, leaf)
-	}
-	return kept
+	history.UpdateURLTestHistoryKeepNewerLx(stored, deleted, times.at)
 }
 
 type singleRequestKey struct{}

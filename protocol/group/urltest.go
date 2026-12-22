@@ -494,7 +494,7 @@ func urlTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManag
 	}
 	testBatch.test(outbounds, link, interval, force)
 	b.Wait()
-	history.UpdateURLTestHistory(testBatch.stored, keepNewerLx(ctx, history, testBatch.deleted)) // lx: SPEC 019 — a record made after the probe failed stays
+	updateHistoryLx(ctx, history, testBatch.stored, testBatch.deleted) // lx: SPEC 019 — upstream's UpdateURLTestHistory; a record made after the probe failed stays
 	for _, outboundGroup := range testBatch.groups {
 		groupHistory := history.LoadURLTestHistory(RealTag(outboundGroup, N.NetworkTCP))
 		if groupHistory != nil {

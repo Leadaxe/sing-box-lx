@@ -45,6 +45,9 @@ type recheckSeries struct {
 	// next recheck in recheckSteps.
 	start time.Time
 	step  int
+	// signals is the count of the network change signals the probe knew of: a
+	// signal ends the series started before it (K6).
+	signals uint64
 }
 
 // due is when the next recheck of the series falls due.
@@ -138,6 +141,7 @@ func (g *URLTestGroup) recheckFailed(ctx context.Context, member string, leaf st
 		return
 	}
 	notReady := g.notReadyLx(leaf, err)
+	signals := max(runSignalsLx(ctx), g.runs.knownSignals())
 	book := &g.rechecks
 	book.access.Lock()
 	_, has := book.series[member]
@@ -149,7 +153,7 @@ func (g *URLTestGroup) recheckFailed(ctx context.Context, member string, leaf st
 		if book.series == nil {
 			book.series = make(map[string]*recheckSeries)
 		}
-		book.series[member] = &recheckSeries{member: target, start: time.Now()}
+		book.series[member] = &recheckSeries{member: target, start: time.Now(), signals: signals}
 		g.logger.Info("urltest: ", g.groupTag, " ", member, " is not ready, rechecks follow")
 		if !book.working {
 			book.working = true
@@ -173,11 +177,17 @@ func (book *recheckBook) signalLocked() {
 	}
 }
 
-// clear ends every series (K6).
-func (book *recheckBook) clear() {
+// clear ends the series started before the network change signal numbered
+// signals (K6). A series of the run that answers the signal stays: the run of a
+// parent may reach the group before the signal does.
+func (book *recheckBook) clear(signals uint64) {
 	book.access.Lock()
 	defer book.access.Unlock()
-	book.series = nil
+	for tag, series := range book.series {
+		if series.signals < signals {
+			delete(book.series, tag)
+		}
+	}
 	book.signalLocked()
 }
 
@@ -239,6 +249,10 @@ func (g *URLTestGroup) runRecheck(fn func()) bool {
 	for {
 		gate.access.Lock()
 		if !gate.running {
+			if g.ctx.Err() != nil {
+				gate.access.Unlock()
+				return false
+			}
 			gate.begin(false, gate.signals).recheck = true
 			gate.access.Unlock()
 			break
@@ -451,10 +465,13 @@ func (p *balancerPolicy) recheckSkip(member adapter.Outbound) bool { return fals
 func (p *balancerPolicy) recheckRun(ctx context.Context, members []adapter.Outbound) {
 	g := p.g
 	var wait sync.WaitGroup
+	slots := make(chan struct{}, 10) // as many probes at once as a batch makes
 	for _, member := range members {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
 			before := RealTag(member, N.NetworkTCP)
 			result := probeOnceLx(ctx, C.TCPTimeout, g.link, member)
 			if result.err != nil {
