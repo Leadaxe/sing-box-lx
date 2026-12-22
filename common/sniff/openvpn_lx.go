@@ -12,8 +12,9 @@ package sniff
 //	tls-crypt   op sid replay=1 time HMAC[32] encrypted…      → len ≥ 49
 //
 // "replay=1": the tls-auth/tls-crypt packet-id counter starts at 1 on the
-// first packet. "time" is net-time (unix seconds) and is required to be
-// plausible. TCP framing puts a 2-byte big-endian length in front.
+// first packet. "time" is net-time (unix seconds) of the client's clock and is
+// required to be past 2010; it is not compared with the local clock, which on a
+// router before NTP may be years behind (nDPI and Wireshark do not check it). TCP framing puts a 2-byte big-endian length in front.
 
 import (
 	"bufio"
@@ -21,7 +22,6 @@ import (
 	"encoding/binary"
 	"io"
 	"os"
-	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
@@ -43,7 +43,7 @@ var ovpnHMACLens = []int{16, 20, 28, 32, 48, 64}
 
 func ovpnTimePlausible(t uint32) bool {
 	const y2010 = 1262304000
-	return t >= y2010 && int64(t) <= time.Now().Unix()+86400
+	return t >= y2010
 }
 
 func ovpnAllZero(b []byte) bool {
