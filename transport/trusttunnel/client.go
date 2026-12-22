@@ -288,7 +288,7 @@ func (c *Client) drop(closed bool) {
 }
 
 func (c *Client) openStream(ctx context.Context, trace *ClientTrace, authority string, userAgent string, withBody bool) (*clientSession, *rawStream, error) {
-	session, fresh, err := c.getSession(ctx, trace)
+	session, fresh, err := c.getSessionAgain(ctx, trace)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -299,7 +299,7 @@ func (c *Client) openStream(ctx context.Context, trace *ClientTrace, authority s
 				return nil, nil, err
 			}
 			c.logger.DebugContext(ctx, "trusttunnel: health check of session to ", c.server, " failed, reconnecting: ", err)
-			session, fresh, err = c.getSession(ctx, trace)
+			session, fresh, err = c.getSessionAgain(ctx, trace)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -309,8 +309,12 @@ func (c *Client) openStream(ctx context.Context, trace *ClientTrace, authority s
 	if err == nil || fresh || ctx.Err() != nil || !retryable(err) {
 		return session, stream, err
 	}
-	c.logger.DebugContext(ctx, "trusttunnel: CONNECT on session to ", c.server, " failed, reconnecting: ", err)
-	session, _, err = c.getSession(ctx, trace)
+	if session.survives(err) {
+		c.logger.DebugContext(ctx, "trusttunnel: server ", c.server, " reset the CONNECT stream, repeating it on the same session: ", err)
+	} else {
+		c.logger.DebugContext(ctx, "trusttunnel: CONNECT on session to ", c.server, " failed, reconnecting: ", err)
+	}
+	session, _, err = c.getSessionAgain(ctx, trace)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -377,7 +381,7 @@ func (c *Client) probeStale(session *clientSession) {
 			session.markReceived()
 			return
 		}
-		if session.receivedSince(sentAt) || session.survives(err) {
+		if session.survives(err) || session.receivedSince(sentAt) && !IsAuthenticationRequired(err) {
 			return
 		}
 		c.logger.DebugContext(c.ctx, "trusttunnel: session to ", c.server, " is dead, closing: ", err)
@@ -452,6 +456,17 @@ func (c *Client) getSession(ctx context.Context, trace *ClientTrace) (*clientSes
 	}
 	session, err = c.openSession(ctx, trace)
 	return session, true, err
+}
+
+// getSessionAgain is getSession that opens the session once more when a reset
+// interrupted the opening: the dial belongs to the network that is gone, the
+// caller does not.
+func (c *Client) getSessionAgain(ctx context.Context, trace *ClientTrace) (*clientSession, bool, error) {
+	session, fresh, err := c.getSession(ctx, trace)
+	if errors.Is(err, errSessionInterrupted) && ctx.Err() == nil {
+		return c.getSession(ctx, trace)
+	}
+	return session, fresh, err
 }
 
 // liveSession returns the current session, or nil when a new one is needed.
@@ -640,9 +655,10 @@ func (s *clientSession) receivedSince(t time.Time) bool {
 	return s.received.Load() > t.UnixNano()
 }
 
-// survives reports whether err ended one stream and left the session usable.
+// survives reports whether err ended one stream and left the session usable. An
+// authentication refusal never does, in whatever form it came.
 func (s *clientSession) survives(err error) bool {
-	return isStreamReset(err) && s.conn.alive()
+	return !IsAuthenticationRequired(err) && isStreamReset(err) && s.conn.alive()
 }
 
 // checkDue reports whether a health check may be sent: the session has been

@@ -45,7 +45,7 @@ func (s *Service) ServeQUIC(conn net.PacketConn, tlsConfig aTLS.ServerConfig) er
 		IdleTimeout: serverIdleTimeout,
 		ConnContext: func(ctx context.Context, conn *quic.Conn) context.Context {
 			conn.SetCongestionControl(congestionControl(conn))
-			return ctx
+			return contextWithUDPFlows(ctx)
 		},
 	}
 	closer := &http3Closer{server: server, listener: listener}

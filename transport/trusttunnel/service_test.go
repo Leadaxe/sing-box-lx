@@ -636,84 +636,127 @@ func testStreamReset(t *testing.T, protocol string) {
 	}
 }
 
-// hangingDialer never connects; it returns when its context ends.
+// hangingDialer does not connect while hang is set; it returns when its context
+// ends.
 type hangingDialer struct {
 	testDialer
+	hang    atomic.Bool
 	started chan struct{}
 }
 
 func (d *hangingDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	d.started <- struct{}{}
+	if !d.hang.Load() {
+		return d.testDialer.DialContext(ctx, network, destination)
+	}
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
 
-// Reset and Close cancel a session being opened instead of waiting for it, and
-// a caller waiting for that session keeps its own deadline.
+// Reset and Close cancel a session being opened instead of waiting for it. The
+// dial that was opening it tries once more after a reset, and a caller waiting
+// for that session keeps its own deadline.
 func testResetWhileOpening(t *testing.T, protocol string) {
 	server := startTestServer(t, protocol)
-	for _, testCase := range []struct {
-		name  string
-		reset func(client *Client)
-	}{
-		{"Reset", (*Client).Reset},
-		{"Close", func(client *Client) { client.Close() }},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			dialer := &hangingDialer{started: make(chan struct{}, 1)}
-			client := server.newClient(t, protocol, testPassword, dialer, nil)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	echo := startEchoServer(t)
+	type result struct {
+		conn net.Conn
+		err  error
+	}
+	start := func(t *testing.T) (*Client, *hangingDialer, chan result) {
+		dialer := &hangingDialer{started: make(chan struct{}, 4)}
+		dialer.hang.Store(true)
+		client := server.newClient(t, protocol, testPassword, dialer, nil)
+		ctx := testContext(t)
+		results := make(chan result, 1)
+		go func() {
+			conn, err := client.DialContext(ctx, echo)
+			results <- result{conn, err}
+		}()
+		<-dialer.started
+		return client, dialer, results
+	}
+	quickly := func(t *testing.T, action func()) {
+		t.Helper()
+		started := time.Now()
+		action()
+		if elapsed := time.Since(started); elapsed > 2*time.Second {
+			t.Fatalf("waited %s for the session being opened", elapsed)
+		}
+	}
+	wait := func(t *testing.T, results chan result) result {
+		t.Helper()
+		select {
+		case outcome := <-results:
+			return outcome
+		case <-time.After(5 * time.Second):
+			t.Fatal("the dial got no result")
+			return result{}
+		}
+	}
+	t.Run("Reset", func(t *testing.T) {
+		client, dialer, results := start(t)
+		quickly(t, func() {
+			waitCtx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 			defer cancel()
-			echo := startEchoServer(t)
-			result := make(chan error, 1)
-			go func() {
-				_, err := client.DialContext(ctx, echo)
-				result <- err
-			}()
-			<-dialer.started
-
-			start := time.Now()
-			waitCtx, cancelWait := context.WithTimeout(ctx, 200*time.Millisecond)
 			_, err := client.DialContext(waitCtx, echo)
-			cancelWait()
-			if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 2*time.Second {
-				t.Fatalf("waiting dial returned %v after %s", err, time.Since(start))
-			}
-
-			start = time.Now()
-			testCase.reset(client)
-			if elapsed := time.Since(start); elapsed > time.Second {
-				t.Fatalf("waited %s for the session being opened", elapsed)
-			}
-			select {
-			case err = <-result:
-			case <-time.After(time.Second):
-				t.Fatal("the session is still being opened")
-			}
-			if err == nil || ctx.Err() != nil || errors.Is(err, context.Canceled) {
-				t.Fatalf("interrupted dial returned %v", err)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("waiting dial returned %v", err)
 			}
 		})
-	}
+		dialer.hang.Store(false)
+		quickly(t, client.Reset)
+		outcome := wait(t, results)
+		if outcome.err != nil {
+			t.Fatalf("no second try after a reset: %v", outcome.err)
+		}
+		echoRoundTrip(t, outcome.conn, 1024)
+		outcome.conn.Close()
+	})
+	t.Run("ResetTwice", func(t *testing.T) {
+		client, dialer, results := start(t)
+		quickly(t, client.Reset)
+		<-dialer.started
+		quickly(t, client.Reset)
+		if err := wait(t, results).err; !errors.Is(err, errSessionInterrupted) {
+			t.Fatalf("interrupted dial returned %v", err)
+		}
+	})
+	t.Run("Close", func(t *testing.T) {
+		client, _, results := start(t)
+		quickly(t, func() { client.Close() })
+		if err := wait(t, results).err; !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("interrupted dial returned %v", err)
+		}
+	})
 }
 
+// The limit is on the client's session: its _udp2 streams share it.
 func testUDPFlowLimit(t *testing.T, protocol string) {
-	const limit = udpFlowLimit
+	const (
+		streams = 3
+		extra   = 100
+	)
 	server := startTestServer(t, protocol)
 	client := server.newClient(t, protocol, testPassword, &testDialer{}, nil)
-	packetConn, err := client.ListenPacket(testContext(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer packetConn.Close()
-	exchange := func(port uint16) {
-		t.Helper()
-		destination := M.ParseSocksaddrHostPort("192.0.2.1", port)
-		_, err := packetConn.WriteTo([]byte("ping"), destination.UDPAddr())
+	ctx := testContext(t)
+	var packetConns [streams]net.PacketConn
+	for i := range packetConns {
+		packetConn, err := client.ListenPacket(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, source, err := packetConn.ReadFrom(make([]byte, 16))
+		defer packetConn.Close()
+		packetConns[i] = packetConn
+	}
+	exchange := func(stream int, port uint16) {
+		t.Helper()
+		destination := M.ParseSocksaddrHostPort("192.0.2.1", port)
+		_, err := packetConns[stream].WriteTo([]byte("ping"), destination.UDPAddr())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, source, err := packetConns[stream].ReadFrom(make([]byte, 16))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -721,25 +764,24 @@ func testUDPFlowLimit(t *testing.T, protocol string) {
 			t.Fatalf("reply from %s, want %s", source, destination)
 		}
 	}
-	const extra = 100
-	for port := uint16(1); port <= limit+extra; port++ {
-		exchange(port)
+	for port := uint16(1); port <= udpFlowLimit+extra; port++ {
+		exchange(int(port-1)%streams, port)
 		// Port 1 is the oldest flow but never the idlest one.
-		exchange(1)
+		exchange(0, 1)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for server.handler.udpFlows.Load() > limit {
+	for server.handler.udpFlows.Load() > udpFlowLimit {
 		if time.Now().After(deadline) {
-			t.Fatalf("%d flows open, want at most %d", server.handler.udpFlows.Load(), limit)
+			t.Fatalf("%d flows open, want at most %d", server.handler.udpFlows.Load(), udpFlowLimit)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	opened := len(server.handler.udpMetadata())
-	if opened != limit+extra {
-		t.Fatalf("%d flows opened, want %d: a flow in use was evicted", opened, limit+extra)
+	if opened != udpFlowLimit+extra {
+		t.Fatalf("%d flows opened, want %d: a flow in use was evicted", opened, udpFlowLimit+extra)
 	}
-	// The idlest flow was evicted; the stream goes on and opens it again.
-	exchange(2)
+	// The idlest flow was evicted; its stream goes on and opens it again.
+	exchange(1, 2)
 	if reopened := len(server.handler.udpMetadata()); reopened != opened+1 {
 		t.Fatalf("%d flows opened, want %d", reopened, opened+1)
 	}
@@ -901,5 +943,64 @@ func testHealthCheckFailure(t *testing.T) {
 	}
 	if elapsed < healthCheckTimeout || elapsed > healthCheckTimeout+5*time.Second {
 		t.Fatalf("dial took %s", elapsed)
+	}
+}
+
+// scriptedSession is a live connection whose CONNECT answers are scripted.
+type scriptedSession struct {
+	answer func(ctx context.Context) error
+	closed atomic.Bool
+}
+
+func (s *scriptedSession) roundTrip(ctx context.Context, authority string, header http.Header, withBody bool) (*rawStream, error) {
+	return nil, s.answer(ctx)
+}
+
+func (s *scriptedSession) alive() bool { return !s.closed.Load() }
+
+func (s *scriptedSession) close() error {
+	s.closed.Store(true)
+	return nil
+}
+
+func newScriptedClient(t *testing.T, answer func(ctx context.Context) error) (*Client, *scriptedSession) {
+	t.Helper()
+	_, clientTLS := newTestTLS(t)
+	client, err := NewClient(ClientOptions{
+		Dialer:    &testDialer{},
+		Server:    M.ParseSocksaddr("192.0.2.1:443"),
+		TLSConfig: clientTLS,
+		Username:  testUsername,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := &scriptedSession{answer: answer}
+	client.session = newClientSession(client.ctx, conn)
+	return client, conn
+}
+
+// A check that ran out of time closes the session only when the server was
+// silent on every stream meanwhile.
+func TestHealthCheckLateAnswer(t *testing.T) {
+	for _, testCase := range []struct {
+		name string
+		data bool
+	}{{"Data", true}, {"Silence", false}} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			var client *Client
+			client, conn := newScriptedClient(t, func(ctx context.Context) error {
+				if testCase.data {
+					client.session.markReceived()
+				}
+				<-ctx.Done()
+				return ctx.Err()
+			})
+			err := client.Check(context.Background())
+			if (err == nil) != testCase.data || conn.alive() != testCase.data {
+				t.Fatalf("check returned %v, session alive: %v", err, conn.alive())
+			}
+		})
 	}
 }

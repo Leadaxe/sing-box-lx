@@ -3,6 +3,7 @@
 package trusttunnel
 
 import (
+	"context"
 	"io"
 	"net"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/http3"
 	E "github.com/sagernet/sing/common/exceptions"
+	M "github.com/sagernet/sing/common/metadata"
 )
 
 func TestHTTP3(t *testing.T) {
@@ -29,6 +31,26 @@ func TestStreamClosedErrorHTTP3(t *testing.T) {
 	} {
 		if got := streamClosedError(testCase.err); got != testCase.expected {
 			t.Errorf("%v: got %v, want %v", testCase.err, got, testCase.expected)
+		}
+	}
+}
+
+// A refusal of the credentials closes the session even when it comes as a
+// stream error on a live connection; a plain stream reset does not.
+func TestAuthenticationRefusalClosesSession(t *testing.T) {
+	for _, testCase := range []struct {
+		code    http3.ErrCode
+		refused bool
+	}{
+		{errorCodeAuthenticationRequired, true},
+		{http3.ErrCodeInternalError, false},
+	} {
+		client, conn := newScriptedClient(t, func(context.Context) error {
+			return &http3.Error{Remote: true, ErrorCode: testCase.code}
+		})
+		_, err := client.DialContext(context.Background(), M.ParseSocksaddr("192.0.2.2:80"))
+		if err == nil || IsAuthenticationRequired(err) != testCase.refused || conn.alive() == testCase.refused {
+			t.Errorf("code %#x: %v, session alive: %v", uint64(testCase.code), err, conn.alive())
 		}
 	}
 }

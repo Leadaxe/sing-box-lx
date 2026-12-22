@@ -21,11 +21,52 @@ import (
 // datagrams are dropped, as a full socket buffer would.
 const udpFlowQueueSize = 64
 
-// udpFlowLimit bounds the flows of one _udp2 stream: the client chooses the
-// frame addresses, and every new pair costs a goroutine and an outbound socket.
-// At the limit a new flow takes the place of the one idle for longest. The
-// official endpoint has no such limit.
+// udpFlowLimit bounds the flows of one client session, all its _udp2 streams
+// together: the client chooses the frame addresses, and every new pair costs a
+// goroutine and an outbound socket. At the limit a new flow takes the place of
+// the one idle for longest. The official endpoint has no such limit.
 const udpFlowLimit = 1024
+
+// udpFlowTable is the open flows of one HTTP/2 or HTTP/3 connection.
+type udpFlowTable struct {
+	access sync.Mutex
+	flows  map[*udpFlow]struct{}
+}
+
+type udpFlowTableKey struct{}
+
+// contextWithUDPFlows gives a connection's context its flow table.
+func contextWithUDPFlows(ctx context.Context) context.Context {
+	return context.WithValue(ctx, udpFlowTableKey{}, newUDPFlowTable())
+}
+
+func newUDPFlowTable() *udpFlowTable {
+	return &udpFlowTable{flows: make(map[*udpFlow]struct{})}
+}
+
+// add registers flow and returns the flow it takes the place of, if any, for
+// the caller to close.
+func (t *udpFlowTable) add(flow *udpFlow) *udpFlow {
+	t.access.Lock()
+	defer t.access.Unlock()
+	var idlest *udpFlow
+	if len(t.flows) >= udpFlowLimit {
+		for candidate := range t.flows {
+			if idlest == nil || candidate.activity.Load() < idlest.activity.Load() {
+				idlest = candidate
+			}
+		}
+		delete(t.flows, idlest)
+	}
+	t.flows[flow] = struct{}{}
+	return idlest
+}
+
+func (t *udpFlowTable) remove(flow *udpFlow) {
+	t.access.Lock()
+	defer t.access.Unlock()
+	delete(t.flows, flow)
+}
 
 type udpFlowKey struct {
 	source      netip.AddrPort
@@ -40,6 +81,7 @@ type udpSession struct {
 	writer  http.ResponseWriter
 	user    string
 	source  M.Socksaddr
+	table   *udpFlowTable
 
 	access sync.Mutex
 	flows  map[udpFlowKey]*udpFlow
@@ -56,12 +98,17 @@ func (s *Service) serveUDP(ctx context.Context, writer http.ResponseWriter, requ
 		return
 	}
 	s.logger.DebugContext(ctx, "trusttunnel: UDP stream from ", source)
+	table, loaded := ctx.Value(udpFlowTableKey{}).(*udpFlowTable)
+	if !loaded {
+		table = newUDPFlowTable()
+	}
 	session := &udpSession{
 		service: s,
 		ctx:     ctx,
 		writer:  writer,
 		user:    username,
 		source:  source,
+		table:   table,
 		flows:   make(map[udpFlowKey]*udpFlow),
 	}
 	err = session.loop(request.Body)
@@ -94,13 +141,8 @@ func (s *udpSession) dispatch(source M.Socksaddr, destination M.Socksaddr, paylo
 		payload.Release()
 		return
 	}
-	var evicted *udpFlow
 	flow, loaded := s.flows[key]
 	if !loaded {
-		if len(s.flows) >= udpFlowLimit {
-			evicted = s.idlestLocked()
-			delete(s.flows, evicted.key)
-		}
 		flow = &udpFlow{
 			session:     s,
 			key:         key,
@@ -113,10 +155,10 @@ func (s *udpSession) dispatch(source M.Socksaddr, destination M.Socksaddr, paylo
 	}
 	flow.markActivity()
 	s.access.Unlock()
-	if evicted != nil {
-		evicted.Close()
-	}
 	if !loaded {
+		if evicted := s.table.add(flow); evicted != nil {
+			evicted.Close()
+		}
 		metadataSource := source
 		if !source.Addr.IsValid() || source.Addr.IsUnspecified() {
 			// A zero source (mihomo, sing-trusttunnel, our client) still means the
@@ -133,17 +175,8 @@ func (s *udpSession) dispatch(source M.Socksaddr, destination M.Socksaddr, paylo
 	flow.push(payload)
 }
 
-func (s *udpSession) idlestLocked() *udpFlow {
-	var idlest *udpFlow
-	for _, flow := range s.flows {
-		if idlest == nil || flow.activity.Load() < idlest.activity.Load() {
-			idlest = flow
-		}
-	}
-	return idlest
-}
-
 func (s *udpSession) remove(flow *udpFlow) {
+	s.table.remove(flow)
 	s.access.Lock()
 	defer s.access.Unlock()
 	if s.flows[flow.key] == flow {
