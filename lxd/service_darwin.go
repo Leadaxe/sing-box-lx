@@ -139,7 +139,7 @@ func newServiceEnv(execDir string) (serviceEnv, error) {
 // the daemon between SIGTERM and SIGKILL. Its own default is 20 s, while a
 // close of the core may take 31 s (SPEC 182) and the post_stop hook comes
 // after it.
-const launchdExitTimeout = 50 * time.Second
+const launchdExitTimeout = serviceStopSeconds * time.Second
 
 const (
 	// launchctlUnloadWait bounds how long a (re)load waits for the old job to
