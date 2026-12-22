@@ -353,40 +353,12 @@ func (g *URLTestGroup) penalize(member, via adapter.Outbound, destination M.Sock
 // and without Interrupt: the member is alive (S8). In the hold the new held member
 // is probed at once when no run of the group is in flight (H7).
 func (g *URLTestGroup) leaveBad(leaf string, count int32) {
-	_, hold := g.pol().(*holdPolicy)
-	var moved []adapter.Outbound
-	g.updateAccess.Lock()
-	for _, network := range []string{N.NetworkTCP, N.NetworkUDP} {
-		selected := g.selectedFor(network)
-		if selected == nil || RealTag(selected, N.NetworkTCP) != leaf {
-			continue
-		}
-		var next adapter.Outbound
-		if hold {
-			next, _ = g.holdSelect(network, true)
-		} else {
-			next, _ = g.selectS2(network, nil, false)
-		}
-		if next == nil || next == selected {
-			continue
-		}
-		if network == N.NetworkUDP {
-			g.selectedOutboundUDP.Store(next)
-		} else {
-			g.selectedOutboundTCP.Store(next)
-		}
-		g.logger.Info("lx penalty: ", selected.Tag(), " is bad (", count, " penalties), selection moved to ", next.Tag(), " (", network, ")")
-		if !containsOutbound(moved, next) {
-			moved = append(moved, next)
-		}
-	}
-	g.updateAccess.Unlock()
-	if len(moved) == 0 {
-		return
-	}
-	invalidateReachability(g.ctx)
-	g.history.NotifyUpdated()
-	if hold {
+	moved := g.leaveSelected(func(selected adapter.Outbound) (leave, interrupt bool) {
+		return RealTag(selected, N.NetworkTCP) == leaf, false
+	}, func(network string, from, to adapter.Outbound) {
+		g.logger.Info("lx penalty: ", from.Tag(), " is bad (", count, " penalties), selection moved to ", to.Tag(), " (", network, ")")
+	})
+	if _, hold := g.pol().(*holdPolicy); hold && len(moved) > 0 {
 		go g.runGated(nil, func() {
 			g.holdCheck(withSingleRequestLx(g.ctx), false, moved)
 		})
