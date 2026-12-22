@@ -222,25 +222,41 @@ func (r *commandRunner) view(name string, withLog bool) commandView {
 	}
 	view.StartedAt = run.StartedAt
 	view.Client = run.Client
-	exitInfo, err := os.Stat(r.exitPath(name))
-	switch {
-	case err == nil:
-		view.State = commandDone
-		view.FinishedAt = exitInfo.ModTime().UTC().Format(time.RFC3339)
-		if raw, readErr := os.ReadFile(r.exitPath(name)); readErr == nil {
-			if code, parseErr := strconv.Atoi(strings.TrimSpace(string(raw))); parseErr == nil {
-				view.ExitCode = &code
-			}
+	code, finishedAt, finished := r.exitCode(name)
+	if !finished {
+		if starting || r.alive(run) {
+			view.State = commandRunning
+		} else if code, finishedAt, finished = r.exitCode(name); !finished {
+			// Looked at twice: the process may have written its code and gone
+			// between the first look and the check of the process.
+			view.State = commandLost
 		}
-	case starting || r.alive(run):
-		view.State = commandRunning
-	default:
-		view.State = commandLost
+	}
+	if finished {
+		view.State, view.ExitCode, view.FinishedAt = commandDone, &code, finishedAt
 	}
 	if withLog {
 		view.Log = tailFile(r.logPath(name), commandLogTail)
 	}
 	return view
+}
+
+// exitCode reads what the wrapper recorded at the end of a run. The shell
+// creates the file before it writes the code, so an empty one is a run that
+// has not ended yet.
+func (r *commandRunner) exitCode(name string) (code int, finishedAt string, finished bool) {
+	info, err := os.Stat(r.exitPath(name))
+	if err != nil {
+		return 0, "", false
+	}
+	raw, err := os.ReadFile(r.exitPath(name))
+	if err != nil {
+		return 0, "", false
+	}
+	if code, err = strconv.Atoi(strings.TrimSpace(string(raw))); err != nil {
+		return 0, "", false
+	}
+	return code, info.ModTime().UTC().Format(time.RFC3339), true
 }
 
 // recordedRun reads the record of the last run of name, false when there is
