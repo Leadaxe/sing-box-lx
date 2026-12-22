@@ -356,11 +356,17 @@ func TestReadAfterLocalCloseIsErrClosed(t *testing.T) {
 			}
 			conn.Close()
 
-			// A clean server finish racing our Close is still a clean finish.
+			// A clean server finish racing our Close is still a clean finish in
+			// the streamed modes; packet-up answers every Read after Close with
+			// net.ErrClosed (SPEC 141).
+			want := io.EOF
+			if kind.name == "packet" {
+				want = net.ErrClosed
+			}
 			conn = kind.new(&bodyClosedReader{err: io.EOF})
 			conn.Close()
-			if _, err := conn.Read(buffer); err != io.EOF {
-				t.Fatalf("after Close: Read err = %v, want io.EOF untouched", err)
+			if _, err := conn.Read(buffer); err != want {
+				t.Fatalf("after Close: Read err = %v, want %v", err, want)
 			}
 
 			// The read deadline closes the body too (SPEC 050); the caller must
