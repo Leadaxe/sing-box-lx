@@ -65,10 +65,15 @@
 стоит в четырёх, каждое — однострочная вставка `// lx: SPEC 161`:
 
 - `connectAndClose` (`client_h2.go`) — CONNECT по HTTP/1.1;
-- `roundTripHTTP2` (`client_h2.go`) — CONNECT по HTTP/2, и для обычного дозвона, и для туннеля;
+- `openHTTP2` (`client_h2.go`) — CONNECT по HTTP/2, и для обычного дозвона, и для туннеля; предел начинается, когда
+  поток открыт, дозвон и TLS до него не входят;
 - `openTunnelHTTP1AndClose` (`tunnel_client.go`) — upgrade-туннель по HTTP/1.1;
 - `openStream` (`client_h3.go`) — CONNECT по HTTP/3 у outbound `http` с `version: 3`, через
   `handshakeContextH3Lx`; предел начинается, когда QUIC-соединение и поток запроса уже есть.
+
+SETTINGS прокси по HTTP/2 ждёт `http2client.Client.Open`, там же, где идёт дозвон. У этого ожидания свой предел —
+`Config.SettingsTimeoutLx` (те же 15 с, `transport/http2client/settings_lx.go`), его задаёт только HTTP-клиент;
+транспорты V2Ray HTTP и gRPC ждут, как апстрим.
 
 Открытие туннеля по HTTP/3 (`OpenTunnel`, `masque-client`, extended CONNECT) здесь не ограничено: профиль WARP ограничивает
 его `HTTP3ConnectBudget` (3 с), прочие профили ждут ответа, как сейчас апстрим.
@@ -88,7 +93,8 @@
 и более ранний дедлайн вызывающего побеждают; байты, пришедшие вместе с 200, переживают предел; ответы
 ровно на истечении дают рабочий туннель или дедлайн, но не закрытый туннель; при неудаче сокет к прокси
 закрыт; дозвон до прокси не получает нашего дедлайна. По HTTP/2 (`net/http` с TLS на loopback): молчащий прокси кончается на пределе, поток отменён,
-туннель переживает предел. lx-ci гоняет `./transport/http/` под `-race` с `with_quic`.
+туннель переживает предел, дозвон дольше предела не обрывается, прокси без SETTINGS не держит ни первый CONNECT, ни
+следующий. lx-ci гоняет `./transport/http/` под `-race` с `with_quic`.
 
 ## Рукопожатия других прокси-узлов
 
@@ -158,8 +164,8 @@ sing-box (`kill -STOP` сервера узла), по тому же правил
 ограничит этот обмен сам, закрывая сокет при отказе и сохраняя время жизни успешного соединения.
 Перед удалением прогнать регрессионные тесты этого места.
 
-- **HTTP CONNECT** — четыре помеченных места в `transport/http/client_h2.go`, `tunnel_client.go`, `client_h3.go` и
-  `transport/http/handshake_lx.go`; плюс стенд со Squid.
+- **HTTP CONNECT** — четыре помеченных места в `transport/http/client_h2.go`, `tunnel_client.go`, `client_h3.go`,
+  `transport/http/handshake_lx.go` и `SettingsTimeoutLx` в `transport/http2client`; плюс стенд со Squid.
 - **SOCKS** — когда SOCKS-клиент `sing` сам ограничит рукопожатие по времени: блоки
   `// lx: SPEC 161` в `protocol/socks/outbound.go` и `common/lxhandshake`.
 

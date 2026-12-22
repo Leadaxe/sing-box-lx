@@ -79,3 +79,14 @@ ShadowTLS дают таймаут и с двумя механизмами; вл�
 `httpConnectHandshakeTimeoutLx`. Тесты — `TestLxHTTPConnectOutage` (зависший CONNECT, неполный ответ,
 ранняя отмена и дедлайн, 503, освобождение сокета, `detour` после бюджета) и
 `TestLxHTTPConnectWatchdogRace` (ответы вокруг истечения сторожа) в `protocol/http/handshake_lx_test.go`.
+
+## 6. HTTP/2 на 1.15: предел снова начинается после дозвона (2026-12-22)
+
+Апстрим `484a6220b` ставил предел на готовой сессии. Когда он переписал HTTP/2-клиент (`a7aa70b7c`), дозвон,
+ожидание SETTINGS и открытие потока оказались внутри одного `http2client.Open`, и при мерже 2026-12-19
+(`a9ed5b201`) наш вызов встал перед ним: в 15 с вошли TCP и TLS, хотя SPEC и P13 обещают предел только на обмен.
+Медленный путь к прокси, особенно через `detour`, обрывался на первом CONNECT.
+
+Стало: `handshakeContextLx` берётся после `Open`. Ожидание SETTINGS получило свой предел
+(`SettingsTimeoutLx`), иначе прокси, замолчавший после TLS, держал бы второй и следующие CONNECT без срока.
+Тесты: `TestLXConnectHandshakeBoundSparesDialHTTP2` (без правки красный), `TestLXConnectOutageHTTP2NoSettings`.

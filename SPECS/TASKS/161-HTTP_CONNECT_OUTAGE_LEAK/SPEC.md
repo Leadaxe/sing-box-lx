@@ -65,10 +65,15 @@ one (`67e6c92cd`); upstream's bound (`484a6220b`) stood in five places, two of t
 stands in four, each a one-line `// lx: SPEC 161` insertion:
 
 - `connectAndClose` (`client_h2.go`) — HTTP/1.1 CONNECT;
-- `roundTripHTTP2` (`client_h2.go`) — HTTP/2 CONNECT, both for a plain dial and for a tunnel;
+- `openHTTP2` (`client_h2.go`) — HTTP/2 CONNECT, both for a plain dial and for a tunnel; the bound starts once the
+  stream is open, the dial and TLS before it are not covered;
 - `openTunnelHTTP1AndClose` (`tunnel_client.go`) — the HTTP/1.1 upgrade tunnel;
 - `openStream` (`client_h3.go`) — HTTP/3 CONNECT of the `http` outbound with `version: 3`, through
   `handshakeContextH3Lx`; the bound starts once the QUIC connection and the request stream are there.
+
+The proxy's HTTP/2 SETTINGS are awaited inside `http2client.Client.Open`, together with the dial. That wait has a bound
+of its own, `Config.SettingsTimeoutLx` (the same 15 s, `transport/http2client/settings_lx.go`), which only the HTTP client
+sets; the V2Ray HTTP and gRPC transports wait as upstream does.
 
 The HTTP/3 tunnel open (`OpenTunnel`, `masque-client`, extended CONNECT) is not bounded here: the WARP profile bounds it
 with `HTTP3ConnectBudget` (3 s), other profiles wait for the response as upstream does now.
@@ -88,7 +93,8 @@ in the header ends at the bound with `context.DeadlineExceeded`; a 503 comes bac
 the caller's cancellation and an earlier caller deadline win; bytes that came with the 200 survive the bound;
 answers right at the expiry give a working tunnel or the deadline, never a closed tunnel; on a failure
 the socket to the proxy is closed; the dial to the proxy gets no deadline of ours. Over HTTP/2 (`net/http` with TLS on loopback): a silent proxy ends at
-the bound and the stream is cancelled, a tunnel outlives the bound. lx-ci runs `./transport/http/` under `-race`
+the bound and the stream is cancelled, a tunnel outlives the bound, a dial slower than the bound is not cut, a proxy that never sends SETTINGS does not hold
+the first CONNECT or the next one. lx-ci runs `./transport/http/` under `-race`
 with `with_quic`.
 
 ## Handshakes of other proxy nodes
@@ -159,8 +165,8 @@ Each place is removed separately, when the `sagernet/sing` in use or upstream si
 bounds this exchange itself, closing the socket on refusal and keeping the lifetime of a successful connection.
 Before removing, run the regression tests of that place.
 
-- **HTTP CONNECT** — the four marked places in `transport/http/client_h2.go`, `tunnel_client.go`, `client_h3.go` and
-  `transport/http/handshake_lx.go`; plus the Squid stand.
+- **HTTP CONNECT** — the four marked places in `transport/http/client_h2.go`, `tunnel_client.go`, `client_h3.go`,
+  `transport/http/handshake_lx.go`, and `SettingsTimeoutLx` in `transport/http2client`; plus the Squid stand.
 - **SOCKS** — when the `sing` SOCKS client bounds the handshake in time itself: the blocks
   `// lx: SPEC 161` in `protocol/socks/outbound.go` and `common/lxhandshake`.
 

@@ -41,6 +41,7 @@ type Config struct {
 	MaxConcurrentStreams       int
 	SendPingTimeout            time.Duration
 	PingTimeout                time.Duration
+	SettingsTimeoutLx          time.Duration // lx: SPEC 161
 }
 
 func NewDialFunc(dialer N.Dialer, serverAddr M.Socksaddr) DialFunc {
@@ -85,7 +86,7 @@ func (c *Client) Open(ctx context.Context, request Request) (*StreamConn, net.Co
 		}
 		if pending != nil {
 			c.access.Unlock()
-			if err := pending.waitSettings(ctx); err != nil {
+			if err := pending.waitSettingsLx(ctx); err != nil { // lx: SPEC 161
 				return nil, nil, err
 			}
 			continue

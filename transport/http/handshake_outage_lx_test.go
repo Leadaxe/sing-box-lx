@@ -3,6 +3,7 @@ package http
 import (
 	std_bufio "bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
@@ -330,12 +331,21 @@ func TestLXConnectOutageBoundRace(t *testing.T) {
 // serves plain CONNECT on HTTP/2) and a client that negotiates h2 with it.
 func startHTTP2ConnectProxy(t *testing.T, handler http.HandlerFunc) *Client {
 	t.Helper()
+	return startHTTP2ConnectProxyVia(t, N.SystemDialer, handler)
+}
+
+func startHTTP2ConnectProxyVia(t *testing.T, dialer N.Dialer, handler http.HandlerFunc) *Client {
+	t.Helper()
 	server := httptest.NewUnstartedServer(handler)
 	server.EnableHTTP2 = true
 	server.StartTLS()
 	t.Cleanup(server.Close)
-	address := M.ParseSocksaddr(server.Listener.Addr().String())
-	client, err := NewClientWithTLS(context.Background(), log.NewNOPFactory().Logger(), N.SystemDialer,
+	return newHTTP2Client(t, dialer, M.ParseSocksaddr(server.Listener.Addr().String()))
+}
+
+func newHTTP2Client(t *testing.T, dialer N.Dialer, address M.Socksaddr) *Client {
+	t.Helper()
+	client, err := NewClientWithTLS(context.Background(), log.NewNOPFactory().Logger(), dialer,
 		option.ServerOptions{Server: address.AddrString(), ServerPort: address.Port},
 		option.OutboundTLSOptions{Enabled: true, ServerName: "example.com", Insecure: true, ALPN: []string{http2.NextProtoTLS}},
 		nil, ClientOptions{Version: 2, DisableVersionFallback: true})
@@ -461,5 +471,74 @@ func TestLXConnectHandshakeBoundSparesDial(t *testing.T) {
 	response.conn.Close()
 	if dialer.dials.Load() == 0 || dialer.sawDeadline.Load() {
 		t.Fatalf("dials %d, a deadline on the dial context: %v", dialer.dials.Load(), dialer.sawDeadline.Load())
+	}
+}
+
+// Over HTTP/2 too the bound starts once the connection to the proxy is there: a
+// dial slower than the bound is not cut by it.
+func TestLXConnectHandshakeBoundSparesDialHTTP2(t *testing.T) {
+	shortenHandshakeBound(t, 300*time.Millisecond)
+	client := startHTTP2ConnectProxyVia(t, slowDialer{N.SystemDialer, 3 * handshakeTimeoutLx}, func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusOK)
+		writer.(http.Flusher).Flush()
+		<-request.Context().Done()
+	})
+	conn, err := client.DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddr(outageTarget))
+	if err != nil {
+		t.Fatal("the bound of the exchange cut the dial: ", err)
+	}
+	conn.Close()
+}
+
+type slowDialer struct {
+	N.Dialer
+	delay time.Duration
+}
+
+func (d slowDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	select {
+	case <-time.After(d.delay):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return d.Dialer.DialContext(ctx, network, destination)
+}
+
+// A proxy that finishes TLS and then never sends its HTTP/2 SETTINGS: the first
+// CONNECT ends at the bound, and so does the next one, which waits for SETTINGS.
+func TestLXConnectOutageHTTP2NoSettings(t *testing.T) {
+	shortenHandshakeBound(t, 300*time.Millisecond)
+	template := httptest.NewUnstartedServer(nil)
+	template.EnableHTTP2 = true
+	template.StartTLS()
+	certificates := template.TLS.Certificates
+	template.Close()
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: certificates, NextProtos: []string{http2.NextProtoTLS}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		for {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				_, _ = io.Copy(io.Discard, conn)
+			}()
+		}
+	}()
+	client := newHTTP2Client(t, N.SystemDialer, M.SocksaddrFromNet(listener.Addr()))
+	for i := range 2 {
+		select {
+		case response := <-dialOutage(context.Background(), client):
+			if !errors.Is(response.err, context.DeadlineExceeded) {
+				t.Fatalf("CONNECT %d: expected the bound's deadline, got: %v", i, response.err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("CONNECT %d through a proxy without SETTINGS is not bounded", i)
+		}
 	}
 }

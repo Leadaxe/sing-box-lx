@@ -24,6 +24,7 @@ func (c *Client) initHTTP2(dialer tlsDialer, options ClientOptions) error {
 		MaxConcurrentStreams:       http2Options.MaxConcurrentStreams,
 		SendPingTimeout:            time.Duration(http2Options.KeepAlivePeriod),
 		PingTimeout:                time.Duration(http2Options.IdleTimeout),
+		SettingsTimeoutLx:          handshakeTimeoutLx, // lx: SPEC 161
 	}, func(ctx context.Context) (net.Conn, bool, error) {
 		return c.dialHTTP2(ctx, dialer)
 	})
@@ -62,12 +63,12 @@ func (c *Client) connectHTTP2(ctx context.Context, destination M.Socksaddr) (net
 }
 
 func (c *Client) openHTTP2(ctx context.Context, request http2client.Request) (*http2client.StreamConn, net.Conn, error) {
-	ctx, cancelHandshake := handshakeContextLx(ctx) // lx: SPEC 161 — upstream dropped its bound of the CONNECT exchange
-	defer cancelHandshake()
 	stream, fallback, err := c.http2.Open(ctx, request)
 	if err != nil || fallback != nil {
 		return nil, fallback, err
 	}
+	ctx, cancelHandshake := handshakeContextLx(ctx) // lx: SPEC 161 — upstream dropped its bound of the CONNECT exchange
+	defer cancelHandshake()
 	err = stream.WaitResponse(ctx)
 	if err != nil {
 		stream.Close()

@@ -19,7 +19,9 @@ import (
 // in four: HTTP/1.1 and HTTP/2 CONNECT, the HTTP/1.1 tunnel and HTTP/3
 // CONNECT. The bound covers the exchange only: it starts once the connection
 // to the proxy is there, and an HTTP/2 or HTTP/3 stream lives on its own
-// context.
+// context. In HTTP/2 the dial, the wait for the proxy's SETTINGS and the
+// request sit inside http2client.Open, so the wait for SETTINGS has the same
+// bound of its own there (Config.SettingsTimeoutLx).
 var handshakeTimeoutLx = C.TCPTimeout
 
 func handshakeContextLx(ctx context.Context) (context.Context, context.CancelFunc) {
