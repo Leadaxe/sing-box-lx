@@ -133,7 +133,7 @@ X25519) и `nfsKey` (из конфигурационного пароля):
 | Handshake, AEAD, паддинг, тикет, XOR | `protocol/vless/encryption/{client,common,xor}.go` | порт из `starifly/sing-box`: 5 сообщений, точный wire-формат | 624 |
 | Сопряжение с ядром | `protocol/vless/encryption/{lx_support,lx_vision}.go` | случайные числа, регистрация в Vision | 74 |
 | Врезка | `protocol/vless/outbound.go` | обёртка conn | ~20–30 |
-| Тесты | `protocol/vless/lx_encryption*_test.go`, `encryption/lx_vision_test.go` | парсер, отмена и дедлайн handshake, Vision | 456 |
+| Тесты | `protocol/vless/lx_encryption*_test.go`, `encryption/{lx_vision,handshake_lx}_test.go` | парсер, отмена и дедлайн handshake, Vision; полный handshake и реконнект по тикету во всех appearance против серверной половины, написанной для теста | 762 |
 
 Риск сосредоточен в §2.2: при ошибке в порядке вывода ключей или в
 паддинге соединение не устанавливается, а диагностики нет.

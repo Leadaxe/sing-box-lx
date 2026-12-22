@@ -152,9 +152,8 @@ the outbound options ([SPEC 133](../133-TRUSTTUNNEL_OUTBOUND/SPEC.md) §5).
 - **R2. Authentication.** Every request must carry `proxy-authorization: Basic`; the
   credentials are parsed and checked against `users[]` (a parsed comparison, so a
   non-canonical base64 of correct credentials is accepted where the endpoint would refuse it;
-  this gives no access without the password). Refusal: 407 with
-  `proxy-authenticate: Basic realm=Authorization Required` and the stream closed; logged with
-  the source address, without the credentials. The username goes into `metadata.User`.
+  this gives no access without the password); passwords are compared in constant time. Refusal: 407 with
+  `proxy-authenticate: Basic realm=Authorization Required` and the stream closed; logged at WARN with the source address, without the credentials. The username goes into `metadata.User`.
 - **R3. TCP.** `CONNECT` with `:authority` `host:port` (IPv6 `[addr]:port`, a domain is
   passed to the router as a domain, unresolved) becomes a connection for
   `RouteConnectionEx` with `Source` = the session's remote address, `Destination` = the
@@ -176,8 +175,9 @@ the outbound options ([SPEC 133](../133-TRUSTTUNNEL_OUTBOUND/SPEC.md) §5).
   a virtual `N.PacketConn` handed to `RoutePacketConnectionEx` with `Source` = the frame's
   source if non-zero, else the session's remote address, `Destination` = the frame's
   destination. Writes to that conn are framed back with the sender as source and the flow's
-  original source as destination, then written to the stream and flushed. A flow ends when
-  the router closes it (sing-box's UDP timeout applies) or when the stream closes; closing
+  original source as destination, then written to the stream and flushed. One client session holds at most 1024 flows, all its `_udp2` streams together: a new one
+  above that takes the place of the flow idle for longest, and the stream goes on (the official endpoint has no
+  limit). A flow ends when the router closes it (sing-box's UDP timeout applies) or when the stream closes; closing
   the stream closes every flow of that stream. `app_name` is read, length-checked and
   ignored (not logged).
 - **R6. `_check`.** With valid auth: 200 at once and the stream closed. No routing, no log
@@ -187,8 +187,8 @@ the outbound options ([SPEC 133](../133-TRUSTTUNNEL_OUTBOUND/SPEC.md) §5).
   request: 404 with an empty body, without a `proxy-authenticate` header, so that a GET from
   a browser or a scanner sees a web server with nothing on it rather than a proxy (Q4 on
   going further).
-- **R8. Lifecycle.** The constructor only validates; listeners open in `Start`; `Close`
-  shuts both servers down with a bounded grace period and closes every stream and flow. No
+- **R8. Lifecycle.** The constructor only validates; listeners open in `Start`; `Close` closes the listeners and every session at once, streams and flows with them; there is
+  no grace period. No
   timers while no session is open.
 - **R9. Core package API.** The server half lives in `transport/trusttunnel/` next to the
   client ([SPEC 133](../133-TRUSTTUNNEL_OUTBOUND/SPEC.md) §5): a `Service` with handlers for TCP connections and UDP flows (each
