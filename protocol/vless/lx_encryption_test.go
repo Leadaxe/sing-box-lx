@@ -41,11 +41,19 @@ func TestParseClientEncryptionAccepts(t *testing.T) {
 			xorMode: xorModeNative, seconds: 1, keys: 2,
 		},
 		{
-			// Padding blocks precede the keys and are only meaningful in 1-RTT.
+			// Padding blocks precede the keys.
 			name:    "padding blocks then key",
 			spec:    "mlkem768x25519plus.native.1rtt.100-111-1111.75-0-111." + key32(),
 			xorMode: xorModeNative, seconds: 0, keys: 1,
 			padding: "100-111-1111.75-0-111",
+		},
+		{
+			// 0-RTT does a full handshake too, on the first connection and after
+			// the ticket expires; Xray accepts the string as well.
+			name:    "padding with 0rtt",
+			spec:    "mlkem768x25519plus.native.0rtt.100-111-1111." + key32(),
+			xorMode: xorModeNative, seconds: 1, keys: 1,
+			padding: "100-111-1111",
 		},
 	}
 	for _, tc := range cases {
