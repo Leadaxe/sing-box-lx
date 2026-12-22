@@ -24,6 +24,7 @@ var commandAPITailscalePeers = &cobra.Command{
 }
 
 func init() {
+	commandAPITailscalePeers.Flags().StringVar(&commandAPITailscaleFlagEndpoint, "endpoint", "", commandAPITailscaleEndpointUsage)
 	commandAPITailscale.AddCommand(commandAPITailscalePeers)
 }
 
