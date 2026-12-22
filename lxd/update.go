@@ -9,8 +9,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
@@ -108,6 +110,10 @@ type updateEnv struct {
 	replaceProcess func(path string, argv []string) error
 	// writeBinary writes a binary to the flash, durably; nil = writeFileSynced.
 	writeBinary func(dst string, content io.Reader) error
+	// syncFile and syncDir put a file and a directory on the disk; nil = the
+	// real ones.
+	syncFile func(path string) error
+	syncDir  func(dir string)
 	// launchdProgram is the program the plist of the launchd job label makes
 	// launchd execute, symlinks resolved; user picks the LaunchAgent of the
 	// caller instead of the LaunchDaemon. macOS only (§2.8).
@@ -280,7 +286,8 @@ func packedWithUPX(path string) bool {
 // extractBinary streams a .tar.gz into dst: sha256 over the compressed bytes,
 // gunzip, tar, and only the entry named sing-box is written — nothing lands
 // in a temp dir, nothing is held in memory. The stream is drained to the end
-// so the sum covers the whole archive; a mismatch removes dst. room, when
+// so the sum covers the whole archive; a mismatch removes dst. dst gets its
+// execute bits only after the sum matched. room, when
 // set, sees the binary's size from its tar header before a byte is written.
 func extractBinary(archive io.Reader, dst, wantSum string, room func(size int64) error) error {
 	hasher := sha256.New()
@@ -291,6 +298,7 @@ func extractBinary(archive io.Reader, dst, wantSum string, room func(size int64)
 	}
 	reader := tar.NewReader(gunzip)
 	found := false
+	var written []byte
 	for {
 		header, err := reader.Next()
 		if err == io.EOF {
@@ -311,7 +319,7 @@ func extractBinary(archive io.Reader, dst, wantSum string, room func(size int64)
 				return err
 			}
 		}
-		if err := writeFileFrom(dst, reader); err != nil {
+		if written, err = createBinary(dst, reader); err != nil {
 			return err
 		}
 	}
@@ -328,24 +336,91 @@ func extractBinary(archive io.Reader, dst, wantSum string, room func(size int64)
 		_ = os.Remove(dst)
 		return E.New("sha256 MISMATCH (expected ", wantSum, ", got ", got, ")")
 	}
+	// The published sum covers the stream; the file that will run is read
+	// back and compared with what the stream held.
+	if err := makeExecutable(dst, written); err != nil {
+		_ = os.Remove(dst)
+		return err
+	}
 	return nil
 }
 
-func writeFileFrom(dst string, content io.Reader) error {
-	file, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+// createBinary writes content to a new file dst, 0600: a file that is not
+// verified yet cannot be run. What lies at dst is removed first and the file
+// is created exclusively, so nothing is written through a link. The result is
+// the sha256 of the bytes written.
+func createBinary(dst string, content io.Reader) ([]byte, error) {
+	if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, E.Cause(err, "replace ", dst)
+	}
+	file, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY|fileNoFollow, 0o600)
 	if err != nil {
-		return E.Cause(err, "create ", dst)
+		return nil, E.Cause(err, "create ", dst)
 	}
-	if _, err := io.Copy(file, content); err != nil {
-		_ = file.Close()
-		_ = os.Remove(dst)
-		return E.Cause(err, "write ", dst)
+	hasher := sha256.New()
+	_, err = io.Copy(io.MultiWriter(file, hasher), content)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
 	}
-	if err := file.Close(); err != nil {
+	if err != nil {
 		_ = os.Remove(dst)
-		return E.Cause(err, "write ", dst)
+		return nil, E.Cause(err, "write ", dst)
+	}
+	return hasher.Sum(nil), nil
+}
+
+// makeExecutable reads the file at path back, compares its sha256 with want
+// and gives it 0755, whatever the umask, through the same descriptor.
+func makeExecutable(path string, want []byte) error {
+	file, err := os.OpenFile(path, os.O_RDONLY|fileNoFollow, 0)
+	if err != nil {
+		return E.Cause(err, "open ", path)
+	}
+	defer file.Close()
+	hasher := sha256.New()
+	if _, err = io.Copy(hasher, file); err != nil {
+		return E.Cause(err, "read ", path)
+	}
+	if !bytes.Equal(hasher.Sum(nil), want) {
+		return E.New(path, " does not hold what was written to it")
+	}
+	if runtimeGOOS == "windows" {
+		return nil
+	}
+	if err = file.Chmod(0o755); err != nil {
+		return E.Cause(err, "chmod ", path)
 	}
 	return nil
+}
+
+// syncFile puts the data and the mode of the file at path on the disk.
+func syncFile(path string) error {
+	file, err := os.OpenFile(path, os.O_RDWR|fileNoFollow, 0)
+	if err != nil {
+		return err
+	}
+	err = file.Sync()
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+// durableFile and durableDir are syncFile and syncDir, or what a test put in
+// their place. The directory is best effort, as everywhere: not every file system syncs one.
+func (env updateEnv) durableFile(path string) error {
+	if env.syncFile != nil {
+		return env.syncFile(path)
+	}
+	return syncFile(path)
+}
+
+func (env updateEnv) durableDir(dir string) {
+	if env.syncDir != nil {
+		env.syncDir(dir)
+		return
+	}
+	syncDir(dir)
 }
 
 // serviceCommands are the init's restart and "is it running" commands for a
@@ -644,16 +719,24 @@ func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
 	}
 
 	// 6. Swap: the hard link keeps the old inode at zero cost; the rename is
-	// atomic on the same filesystem — no ETXTBSY, no half-written file.
+	// atomic on the same filesystem — no ETXTBSY, no half-written file. The
+	// bytes reach the disk before the rename makes them the binary: on ubifs
+	// and jffs2 a power cut after a rename without fsync leaves an empty file.
+	if err := env.durableFile(newPath); err != nil {
+		_ = os.Remove(newPath)
+		return UpdateExitFailed, E.Cause(err, "write ", newPath, " to the disk")
+	}
 	if err := os.Link(target, oldPath); err != nil {
 		_ = os.Remove(newPath)
 		return UpdateExitFailed, E.Cause(err, "keep the old binary")
 	}
+	env.durableDir(filepath.Dir(target))
 	if err := os.Rename(newPath, target); err != nil {
 		_ = os.Remove(newPath)
 		_ = os.Remove(oldPath)
 		return UpdateExitFailed, E.Cause(err, "replace ", target)
 	}
+	env.durableDir(filepath.Dir(target))
 	env.say("binary replaced: %s is %s", target, asset.version)
 	restoreMarker := env.refreshInstallMarker(target, asset.version, assetURL) // §2.8, before the restart
 
@@ -691,6 +774,7 @@ func runUpdate(env updateEnv, options UpdateOptions) (int, error) {
 	if err := os.Rename(oldPath, target); err != nil {
 		return UpdateExitRolledBack, E.Cause(err, "roll back ", target, " (the old binary is at ", oldPath, ")")
 	}
+	env.durableDir(filepath.Dir(target))
 	restoreMarker()
 	if err := restoreConfig(); err != nil {
 		env.say("%s", err)

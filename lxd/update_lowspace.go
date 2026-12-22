@@ -39,14 +39,17 @@ import (
 // flash write, 10-20 s; the flow says so before it stops the service.
 
 const (
+	// lowSpaceStageName begins the name of the stage directory; the rest is
+	// random (createStageDir).
 	lowSpaceStageName = "sing-box-lxd-update"
 	lowSpaceNewName   = "sing-box"
 	lowSpaceOldName   = "sing-box.old.gz"
 )
 
 // lowSpaceStopWait bounds the wait for the stopped service to exit: procd's
-// stop returns at once and gives the process 5 s before SIGKILL.
-const lowSpaceStopWait = 15 * time.Second
+// stop returns at once and gives the process term_timeout before SIGKILL
+// (serviceStopSeconds in our templates).
+const lowSpaceStopWait = (serviceStopSeconds + 5) * time.Second
 
 // LowSpaceFinishOptions are the hand-over arguments of the finishing side.
 type LowSpaceFinishOptions struct {
@@ -123,21 +126,22 @@ func runLowSpaceUpdate(env updateEnv, options UpdateOptions, asset releaseAsset,
 	if err != nil {
 		return UpdateExitFailed, E.Cause(err, "stat ", target)
 	}
-	stageDir := filepath.Join(env.stageRoot(), lowSpaceStageName)
+	stagePattern := filepath.Join(env.stageRoot(), lowSpaceStageName+"-*")
 	// The new binary (the running one stands in for its size) plus the gzip
 	// copy of the old one, which is under half of a plain Go binary.
 	if err := env.stageRoom(targetInfo.Size() + targetInfo.Size()/2); err != nil {
 		return UpdateExitFailed, err
 	}
-	env.say("low-space mode: staging in %s, then stop %s, replace %s, start", stageDir, options.Service, target)
+	env.say("low-space mode: staging in %s, then stop %s, replace %s, start", stagePattern, options.Service, target)
 	if options.DryRun {
-		env.say("dry run: would download %s into %s and replace %s with %s stopped (via %s)", asset.name, stageDir, target, options.Service, env.initSystem)
+		env.say("dry run: would download %s into %s and replace %s with %s stopped (via %s)", asset.name, stagePattern, target, options.Service, env.initSystem)
 		return UpdateExitOK, nil
 	}
 
-	_ = os.RemoveAll(stageDir)
-	if err := os.MkdirAll(stageDir, 0o700); err != nil {
-		return UpdateExitFailed, E.Cause(err, "create ", stageDir)
+	removeStageLeftovers(env.stageRoot())
+	stageDir, err := createStageDir(env.stageRoot())
+	if err != nil {
+		return UpdateExitFailed, err
 	}
 	fail := func(err error) (int, error) {
 		_ = os.RemoveAll(stageDir)
@@ -183,6 +187,44 @@ func runLowSpaceUpdate(env updateEnv, options UpdateOptions, asset releaseAsset,
 	return fail(E.Cause(err, "start the staged binary"))
 }
 
+// createStageDir makes the stage directory: root runs a binary from it, so it
+// is always a new one (a random name, 0700, never a directory somebody made
+// before) and nobody else can replace it: the way to it passes the rule of
+// SPEC 183 §2.1. The finishing side reads the path from its argument, so the
+// name is not part of the contract between releases.
+func createStageDir(root string) (string, error) {
+	stageDir, err := os.MkdirTemp(root, lowSpaceStageName+"-")
+	if err != nil {
+		return "", E.Cause(err, "create the stage directory in ", root)
+	}
+	if _, problem := trustedDir(stageDir, daemonTrustRule()); problem != nil {
+		_ = os.Remove(stageDir)
+		return "", E.New("low-space mode cannot stage in ", root, ": ", problem.text)
+	}
+	return stageDir, nil
+}
+
+// removeStageLeftovers removes the stage directories of runs that died: a
+// directory of this user that nobody else can enter. Anything else under
+// that name is somebody else's and stays.
+func removeStageLeftovers(root string) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.Name() != lowSpaceStageName && !strings.HasPrefix(entry.Name(), lowSpaceStageName+"-") {
+			continue
+		}
+		path := filepath.Join(root, entry.Name())
+		info, err := trustLstat(path)
+		if err != nil || !info.mode.IsDir() || info.known && (info.uid != daemonUID() || info.mode.Perm()&0o077 != 0) {
+			continue
+		}
+		_ = os.RemoveAll(path)
+	}
+}
+
 // finishLowSpaceUpdate is the finishing side, run by the staged new binary:
 // env.version is the version being installed.
 func finishLowSpaceUpdate(env updateEnv, options LowSpaceFinishOptions) (int, error) {
@@ -224,7 +266,7 @@ func finishLowSpaceUpdate(env updateEnv, options LowSpaceFinishOptions) (int, er
 			_ = os.Remove(newPath)
 			return E.Cause(err, "replace ", target)
 		}
-		syncDir(filepath.Dir(target))
+		env.durableDir(filepath.Dir(target))
 		return nil
 	}
 	// Until the old binary is unlinked nothing has changed: put the service
@@ -325,7 +367,7 @@ func gzipFile(src, dst string) error {
 		return err
 	}
 	defer source.Close()
-	file, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	file, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY|fileNoFollow, 0o600)
 	if err != nil {
 		return err
 	}
@@ -358,20 +400,16 @@ func gunzipInto(src string, sink func(io.Reader) error) error {
 	return sink(reader)
 }
 
-// writeFileSynced is writeFileFrom plus fsync: in the low-space flow the old
-// binary is already gone when the new one is written, so the bytes must be on
-// the flash before the rename makes them the binary.
+// writeFileSynced writes an executable and fsyncs it: in the low-space flow
+// the old binary is already gone when the new one is written, so the bytes
+// must be on the flash before the rename makes them the binary.
 func writeFileSynced(dst string, content io.Reader) error {
-	file, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	sum, err := createBinary(dst, content)
 	if err != nil {
-		return E.Cause(err, "create ", dst)
+		return err
 	}
-	_, err = io.Copy(file, content)
-	if err == nil {
-		err = file.Sync()
-	}
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
+	if err = makeExecutable(dst, sum); err == nil {
+		err = syncFile(dst)
 	}
 	if err != nil {
 		_ = os.Remove(dst)

@@ -602,3 +602,81 @@ func TestDownloadProgress(t *testing.T) {
 		t.Fatalf("unknown total = %q", got)
 	}
 }
+
+// TestUpdateDurableOrder: the new binary is on the disk before the rename
+// makes it the binary, and the rename is on the disk before the service
+// restarts and the old copy goes (SPEC 129 §2.2 step 6).
+func TestUpdateDurableOrder(t *testing.T) {
+	host, target := newFakeUpdateHost(t, []byte("new core"), "1.14.3-lx.16")
+	host.running = []bool{true, true}
+	env := host.env(target)
+	var steps []string
+	state := func() string {
+		old := "no old"
+		if _, err := os.Stat(target + ".old"); err == nil {
+			old = "old kept"
+		}
+		return readTarget(t, target) + ", " + old
+	}
+	env.syncFile = func(path string) error {
+		if path != target+".new" || readTarget(t, path) != "new core" {
+			t.Errorf("synced %s", path)
+		}
+		steps = append(steps, "file: "+state())
+		return nil
+	}
+	env.syncDir = func(dir string) {
+		if dir != filepath.Dir(target) {
+			t.Errorf("synced directory %s", dir)
+		}
+		steps = append(steps, "dir: "+state())
+	}
+	run := env.run
+	env.run = func(name string, args ...string) (string, error) {
+		if len(args) == 1 && args[0] == "restart" {
+			steps = append(steps, "restart: "+state())
+		}
+		return run(name, args...)
+	}
+	if code, err := runUpdate(env, UpdateOptions{}); code != UpdateExitOK || err != nil {
+		t.Fatalf("code %d err %v", code, err)
+	}
+	want := []string{"file: old core, no old", "dir: old core, old kept", "dir: new core, old kept", "restart: new core, old kept"}
+	if strings.Join(steps, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("steps:\n%s\nwant:\n%s", strings.Join(steps, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestUpdateDiskFailureChangesNothing: a new binary that did not reach the
+// disk does not replace the old one.
+func TestUpdateDiskFailureChangesNothing(t *testing.T) {
+	host, target := newFakeUpdateHost(t, []byte("new core"), "1.14.3-lx.16")
+	env := host.env(target)
+	env.syncFile = func(string) error { return E.New("I/O error") }
+	code, err := runUpdate(env, UpdateOptions{})
+	if code != UpdateExitFailed || err == nil || readTarget(t, target) != "old core" {
+		t.Fatalf("code %d err %v", code, err)
+	}
+	if _, err := os.Stat(target + ".new"); !os.IsNotExist(err) {
+		t.Fatal("leftover .new")
+	}
+}
+
+// TestCreateBinaryNotExecutable: the file cannot be run before the sum
+// matched, and a file changed after it was written is refused.
+func TestCreateBinaryNotExecutable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sing-box.new")
+	sum, err := createBinary(path, strings.NewReader("new core"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v before the check", info.Mode())
+	}
+	if err = os.WriteFile(path, []byte("evil core"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = makeExecutable(path, sum); err == nil {
+		t.Fatal("a changed file must be refused")
+	}
+}
