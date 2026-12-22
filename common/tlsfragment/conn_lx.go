@@ -56,8 +56,9 @@ func (c *Conn) writeAndWaitAckLx(payload []byte) error {
 		return net.ErrClosed
 	case c.ctx.Err() != nil:
 		return c.ctx.Err()
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		// The fragment is written; only the wait is given up.
+	case errors.Is(err, context.DeadlineExceeded):
+		// The fragment is written; only the wait is given up. A failed write
+		// past the budget keeps its own error.
 		return nil
 	default:
 		return err

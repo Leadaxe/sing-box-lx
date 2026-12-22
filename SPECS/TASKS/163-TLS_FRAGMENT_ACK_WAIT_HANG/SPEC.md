@@ -52,7 +52,8 @@ fragments) does not hang and is not affected.
   second ClientHello after a HelloRetryRequest is fragmented too; it shares
   the same budget. Once the budget is spent, the remaining fragments go out
   without waiting, the write completes without an error, and the handshake
-  proceeds by its own deadline.
+  proceeds by its own deadline. A fragment that could not be written returns
+  its error.
 - A closed connection returns `net.ErrClosed`; a cancelled config context
   (box closed) returns its error.
 - `wait_*.go` are unchanged: all three platforms already stop on the context
