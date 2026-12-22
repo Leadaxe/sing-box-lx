@@ -387,7 +387,7 @@ func (g *URLTestGroup) leaveBad(leaf string, count int32) {
 	invalidateReachability(g.ctx)
 	g.history.NotifyUpdated()
 	if hold {
-		go g.runGated(func() {
+		go g.runGated(nil, func() {
 			g.holdCheck(withSingleRequestLx(g.ctx), false, moved)
 		})
 	}

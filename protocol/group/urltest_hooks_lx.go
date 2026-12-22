@@ -33,6 +33,9 @@ type lxURLTest struct {
 	balancer *balancer // SPEC 019 — nil outside the balancer mode
 	hold     bool      // SPEC 116 — the fastest node is held until it fails (tolerance: false)
 	ordered  bool      // SPEC 168 — failover: the first live member in the order of the list
+	// networkSignals counts the network change signals, those before the start of
+	// the group too: the counts of all groups of the core agree (N1).
+	networkSignals atomic.Uint64
 }
 
 // lxURLTestGroup is the lx state of URLTestGroup, embedded by value for the same reason.
@@ -102,6 +105,7 @@ func (s *URLTest) startLx(group *URLTestGroup) {
 	group.balancer = s.balancer                                                       // SPEC 019 — the health-check drives the pool through it
 	group.groupTag = s.Tag()                                                          // SPEC 020 — probe gating needs the group's own tag
 	group.policy = s.newModePolicy(group)                                             // SPEC 168 — the mode of the group
+	group.runs.signals = s.networkSignals.Load()                                      // SPEC 168, N1 — the signals before the start
 	s.rrStart(group)                                                                  // SPEC 019, SPEC 138 — the pool and its self-heal
 	s.warnOrderedUDP(group)                                                           // SPEC 168 — a failover member that cannot open UDP
 }
@@ -234,7 +238,7 @@ func (g *URLTestGroup) afterTestLx(force bool) {
 // manual test (SPEC 019, urltest_rr_run_lx.go). The members the run over every
 // member probes first (S1) are started before the others (testGroupMemberLx).
 func (g *URLTestGroup) testNodes(ctx context.Context, outbounds []adapter.Outbound, force bool) map[string]uint16 {
-	batch := g.rrBatchBegin(outbounds)
+	batch := g.rrBatchBegin(ctx, outbounds)
 	defer g.rrBatchEnd(batch)
 	ctx = withProbeAlive(ctx, g.probeHook(batch))
 	ctx = withProbeFailed(ctx, g.probeFailedHook(batch))

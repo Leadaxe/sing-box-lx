@@ -97,10 +97,10 @@ func (g *URLTestGroup) holdCheck(ctx context.Context, fresh bool, probe []adapte
 	return result
 }
 
-// probeNow probes the given members whatever the age of their history. The answer
-// hook and the first probes of an outer group's run do not reach this batch.
+// probeNow probes the given members whatever the age of their history. The hooks
+// and the first probes of an outer group's run do not reach this batch.
 func (g *URLTestGroup) probeNow(ctx context.Context, members ...adapter.Outbound) map[string]uint16 {
-	ctx = withFirstProbesLx(withProbeAlive(ctx, nil), nil)
+	ctx = withFirstProbesLx(withProbeFailed(withProbeAlive(ctx, nil), nil), nil)
 	return URLTestOutbounds(ctx, g.outbound, g.history, g.logger, members, g.link, 0, true)
 }
 

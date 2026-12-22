@@ -464,11 +464,16 @@ func (f *firstProbes) wait(ctx context.Context) {
 
 // networkChangedLx is the part of a network change that does not depend on the
 // run: the self-heal of the balancer freezes (SPEC 138), the penalties of the group
-// are reset, also when the run is skipped (SPEC 168, N3).
+// are reset, also when the run is skipped (SPEC 168, N3), and the forced runs
+// started before the signal answer no request any more (N1).
 func (s *URLTest) networkChangedLx() {
 	s.rrNetworkChanged()
-	if s.group != nil {
-		s.group.penaltyResetAll()
+	signals := s.networkSignals.Add(1)
+	if group := s.group; group != nil {
+		group.penaltyResetAll()
+		group.runs.access.Lock()
+		group.runs.signals = signals
+		group.runs.access.Unlock()
 	}
 }
 
