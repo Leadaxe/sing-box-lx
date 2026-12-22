@@ -407,6 +407,7 @@ Use the `chrome`, `firefox` or `safari` fingerprint and leave `key_share` empty 
 
 | Topic | Document |
 |---|---|
+| Index of the documentation | [docs-lx/README.md](docs-lx/README.md) ([RU](docs-lx/README.ru.md)) — every document of the section and the question it answers |
 | Architecture map | [leadaxe.github.io/sing-box-lx](https://leadaxe.github.io/sing-box-lx/) ([RU](https://leadaxe.github.io/sing-box-lx/?lang=ru)) — interactive: the layers of the core, the path of a packet, step-by-step scenarios with links to the code; the 1.15 line |
 | Config overview | [docs-lx/lx-config.md](docs-lx/lx-config.md) ([RU](docs-lx/lx-config.ru.md)) — every feature, its keys and defaults, with examples |
 | All fields in one config | [docs-lx/lx-config-example.md](docs-lx/lx-config-example.md) ([RU](docs-lx/lx-config-example.ru.md)) — a commented reference for config generators |

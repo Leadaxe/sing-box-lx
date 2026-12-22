@@ -407,6 +407,7 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 
 | Тема | Документ |
 |---|---|
+| Указатель документации | [docs-lx/README.ru.md](docs-lx/README.ru.md) — все документы раздела и вопрос, на который отвечает каждый |
 | Карта архитектуры | [leadaxe.github.io/sing-box-lx](https://leadaxe.github.io/sing-box-lx/?lang=ru) ([EN](https://leadaxe.github.io/sing-box-lx/)) — интерактивная: слои ядра, путь пакета, сценарии по шагам со ссылками на код; линия 1.15 |
 | Обзор конфигурации | [docs-lx/lx-config.ru.md](docs-lx/lx-config.ru.md) — все фичи, их ключи и значения по умолчанию, с примерами |
 | Все поля в одном конфиге | [docs-lx/lx-config-example.ru.md](docs-lx/lx-config-example.ru.md) — справочник с комментариями для генераторов конфига |
