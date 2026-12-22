@@ -7,7 +7,7 @@ package group
 // logic behind those calls lives here and in the files of the specs:
 // SPEC 019/138 round_robin (urltest_pool_lx.go, urltest_balance_lx.go, urltest_rr_*_lx.go),
 // SPEC 020 probe gating, 050 cancellation, SPEC 168 penalties and the second
-// attempt (urltest_penalty_lx.go), the urgent switch (urltest_urgent_lx.go), SPEC 073 chain, SPEC 116 failover (urltest_failover_lx.go),
+// attempt (urltest_penalty_lx.go), the urgent switch (urltest_urgent_lx.go), SPEC 073 chain, SPEC 116 hold (urltest_hold_lx.go),
 // SPEC 125 tick (urltest_tick_lx.go), SPEC 139 guarded selection (urltest_selected_lx.go).
 
 import (
@@ -210,7 +210,8 @@ func (g *URLTestGroup) probeGatedLx() bool {
 //   - SPEC 125 — a quiet pause after a long tick run;
 //   - SPEC 019 v2 — round_robin uses a lazy, pool-bounded health-check that tests no
 //     more nodes than needed;
-//   - SPEC 116 — failover probes only the held nodes; a failure escalates to a full run.
+//   - SPEC 116 — the hold probes only the held nodes; a failure escalates to a full run;
+//   - SPEC 168 — failover probes the selected member and those above it.
 func (g *URLTestGroup) urlTestLx(ctx context.Context, force bool) (map[string]uint16, bool) {
 	if force {
 		return g.pol().forcedRun(ctx)

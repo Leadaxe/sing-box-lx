@@ -2,8 +2,8 @@ package group
 
 // lx:begin SPEC 138 round_robin: what a slot knows about its node
 //
-// The rules named here are those of SPECS/TASKS/138-URLTEST_RR_SKIP_DEAD_SLOT/
-// ALGORITHM.md. Every slot of a round_robin pool carries a tracker of its node
+// The rules named here are those of SPECS/TASKS/019-URLTEST/
+// ALGORITHM_BALANCER.md. Every slot of a round_robin pool carries a tracker of its node
 // (rrTrack). It lives as long as the node holds the slot: setSlots and replaceSlot
 // hand it over to the same node and give a newcomer a fresh one.
 //
