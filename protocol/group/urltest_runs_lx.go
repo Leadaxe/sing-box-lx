@@ -264,19 +264,7 @@ func (b *urlTestBatch) goRequestLx(tag string, detour adapter.Outbound, link str
 	}
 	b.batch.Go(tag, func() (any, error) {
 		first.started(tag)
-		testCtx, cancel := context.WithTimeout(b.ctx, C.TCPTimeout)
-		defer cancel()
-		testChan := make(chan urlTestResult, 1)
-		go func() {
-			delay, testErr := urltest.URLTest(testCtx, link, detour)
-			testChan <- urlTestResult{delay, testErr}
-		}()
-		var testResult urlTestResult
-		select {
-		case testResult = <-testChan:
-		case <-testCtx.Done():
-			testResult.err = testCtx.Err()
-		}
+		testResult := probeOnceLx(b.ctx, C.TCPTimeout, link, detour)
 		if testResult.err != nil {
 			if b.ctx.Err() != nil || before == "" {
 				return nil, nil
@@ -303,6 +291,24 @@ func (b *urlTestBatch) goRequestLx(tag string, detour adapter.Outbound, link str
 		probeAliveLx(b.ctx, leaf, testResult.delay)
 		return nil, nil
 	})
+}
+
+// probeOnceLx is one probe through detour that ends within timeout even when the
+// node does not observe its context, as the probe of the upstream batch.
+func probeOnceLx(ctx context.Context, timeout time.Duration, link string, detour adapter.Outbound) urlTestResult {
+	testCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	done := make(chan urlTestResult, 1)
+	go func() {
+		delay, err := urltest.URLTest(testCtx, link, detour)
+		done <- urlTestResult{delay, err}
+	}()
+	select {
+	case result := <-done:
+		return result
+	case <-testCtx.Done():
+		return urlTestResult{err: testCtx.Err()}
+	}
 }
 
 type singleRequestKey struct{}

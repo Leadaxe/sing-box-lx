@@ -754,19 +754,8 @@ func (g *URLTestGroup) rrProbeNode(ctx context.Context, member adapter.Outbound)
 		result.err = E.New("outbound not found: ", result.leaf)
 		return result
 	}
-	testCtx, cancel := context.WithTimeout(ctx, rrProbeTimeout())
-	defer cancel()
-	done := make(chan urlTestResult, 1)
-	go func() {
-		delay, err := urltest.URLTest(testCtx, g.link, leaf)
-		done <- urlTestResult{delay, err}
-	}()
-	select {
-	case outcome := <-done:
-		result.delay, result.err = outcome.delay, outcome.err
-	case <-testCtx.Done():
-		result.err = testCtx.Err()
-	}
+	outcome := probeOnceLx(ctx, rrProbeTimeout(), g.link, leaf)
+	result.delay, result.err = outcome.delay, outcome.err
 	result.answered = result.err == nil
 	return result
 }
