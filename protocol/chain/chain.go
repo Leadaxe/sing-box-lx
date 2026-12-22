@@ -1,11 +1,11 @@
-// Package chain — outbound `chain` (lx: SPEC 073 / 165, FEATURE 015).
+// Package chain is the outbound `chain` (lx: SPEC 073 / 165, FEATURE 015).
 //
-// Позиции outbounds идут в порядке пакета: [0] — вход (касается реальной сети,
-// используется как есть), последний — выход. Цепочка — перезапись `detour` при
-// загрузке конфига (rewrite.go): каждый узел позиции i ≥ 1 получает detour на
-// хоп "<chain>#<i-1>", хопы добавляются в общий список исходящих. В рантайме
-// цепочка дозванивается через свой верхний хоп и держит выключение позиций
-// (SPEC 075); копий узлов нет.
+// The positions in outbounds go in packet order: [0] is the entry (it touches
+// the real network and is used as is), the last one is the exit. A chain is a
+// rewrite of `detour` at config load (rewrite.go): every node of a position
+// i >= 1 gets a detour onto the hop "<chain>#<i-1>", the hops join the common
+// list of outbounds. At runtime the chain dials through its top hop and keeps
+// the switched-off positions (SPEC 075); there are no copies of nodes.
 package chain
 
 import (
@@ -189,8 +189,8 @@ func (c *Chain) NewPacketConnection(ctx context.Context, conn N.PacketConn, meta
 	c.connection.NewPacketConnection(ctx, c, conn, metadata, onClose)
 }
 
-// resolvedLeaf — узел, который позиция выберет сейчас (через Now() групп), или
-// nil, если группа без выбора.
+// resolvedLeaf is the node the position would pick now (through the groups' own
+// selection), nil when a group has none.
 func (c *Chain) resolvedLeaf(state *chainState, position int) adapter.Outbound {
 	seen := make(map[string]bool)
 	target := state.targets[position]
@@ -222,7 +222,7 @@ func (c *Chain) resolvedLeafTag(position int) string {
 	return c.tags[position]
 }
 
-// ChainPath — путь по непрозрачным позициям в порядке пакета.
+// ChainPath is the path over the positions that carry traffic, in packet order.
 func (c *Chain) ChainPath() []string {
 	state := c.state.Load()
 	if state == nil {
