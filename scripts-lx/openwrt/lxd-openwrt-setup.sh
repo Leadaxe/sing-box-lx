@@ -634,17 +634,21 @@ else
     fi
 fi
 
-# log_file on tmpfs: the rotated daemon log must not wear the overlay flash.
+# daemon.log.file on tmpfs: the rotated daemon log must not wear the overlay flash.
 # commands.update: the launcher's Update button runs the core's own updater (SPEC 128/129).
 cat > "$STATE_DIR/daemon.json" <<EOF
 {
-  "listen": {
-    "address": [$LISTEN_ADDR],
-    "port": $PORT
+  "api": {
+    "listen": {
+      "address": [$LISTEN_ADDR],
+      "port": $PORT
+    },
+    "tls": true,
+    "secret": "$SECRET"
   },
-  "log_file": "/tmp/lxd.log",
-  "tls": true,
-  "secret": "$SECRET",
+  "daemon": {
+    "log": { "file": "/tmp/lxd.log" }
+  },
   "commands": {
     "update": "$BIN lxd update"
   }

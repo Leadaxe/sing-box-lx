@@ -625,17 +625,21 @@ else
     fi
 fi
 
-# log_file на tmpfs: ротируемый лог демона не должен изнашивать overlay-флеш.
+# daemon.log.file на tmpfs: ротируемый лог демона не должен изнашивать overlay-флеш.
 # commands.update: кнопка Update лаунчера запускает штатный апдейтер ядра (SPEC 128/129).
 cat > "$STATE_DIR/daemon.json" <<EOF
 {
-  "listen": {
-    "address": [$LISTEN_ADDR],
-    "port": $PORT
+  "api": {
+    "listen": {
+      "address": [$LISTEN_ADDR],
+      "port": $PORT
+    },
+    "tls": true,
+    "secret": "$SECRET"
   },
-  "log_file": "/tmp/lxd.log",
-  "tls": true,
-  "secret": "$SECRET",
+  "daemon": {
+    "log": { "file": "/tmp/lxd.log" }
+  },
   "commands": {
     "update": "$BIN lxd update"
   }
