@@ -24,3 +24,15 @@
 - [ ] L×Box on the Android emulator, `system` stack: TCP and the ICMP of UDP.
 - [ ] `docs-lx/lx-config.md` / `.ru.md`, the changelog line, the FEATURE status, the Roadmap,
       the feature index.
+
+The 1.15 line (`auto` and `ipv6_probe`, ALGORITHM §10, PLAN §7):
+
+- [x] The owner's decisions on the form, `auto` and the probe (2026-12-21 — 2026-12-22).
+- [x] ALGORITHM §10, SPEC, PLAN §7, FEATURE 023 — drafts.
+- [x] The owner approves ALGORITHM §10 whole, the AI PM decisions on Q1–Q7 included (2026-12-22).
+- [ ] `option/lx_fast_fail.go` on `lx-1.15`: the form K1–K9; tests.
+- [ ] The facts of `auto`: `network`, `direct` by its interface, `socks` 4/4a, `tailscale` routes.
+- [ ] The probe: mark, TLS handshake, `ttl`, reset, log lines; the first-bytes trigger.
+- [ ] Tests S23–S40 with the rule numbers in the names; lx-ci lists.
+- [ ] Stand: a node without IPv6 and a path that cuts large IPv6 packets, after telling the owner.
+- [ ] `docs-lx/lx-config.md` / `.ru.md`, the changelog line, FEATURE 023, the generators of L×Box.

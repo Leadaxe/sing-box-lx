@@ -106,7 +106,7 @@ UDP needs no key: its early pass reaches the outbound anyway, with the name.
 | `masque-client` endpoint, the 1.15 line (WARP over MASQUE included) | by `address` in the config, in any state of the endpoint; without `address`, by the addresses the server assigned to the current session; no session — no refusal | — |
 
 A `selector` is judged by its current choice. A `urltest` is refused only if every member
-refuses. A `bypass` rule is not judged. Every other type never refuses by fast-fail: `direct`, `bridge`, `tailscale`,
+refuses. A `bypass` rule is not judged. On the 1.14 line every other type never refuses by fast-fail: `direct`, `bridge`, `tailscale`,
 the `masque` outbound, `masque-server`, proxy protocols, `chain`.
 
 ### What the application sees
@@ -150,9 +150,80 @@ Verbatim; ALGORITHM C5–C6:
 - `route.rules[<i>]: tcp_lookahead.ip_version requires lx.fast_fail.ip_version`
 - `route.rules[<i>]: tcp_lookahead.allowed_ips requires lx.fast_fail.allowed_ips`
 
+### The 1.15 line
+
+The subsections above describe the 1.14 line as released in v1.14.10-lx.57; on the 1.15 line
+they stay the base, and this subsection says what changes there. The rules are ALGORITHM §10,
+approved by the owner on 2026-12-22.
+
+```json
+"lx": { "fast_fail": true }
+"lx": { "fast_fail": {
+  "auto": { "ip_version": true, "allowed_ips": true, "network": true },
+  "ipv6_probe": {
+    "exclude": ["wireguard", "openvpn-client", "openconnect", "masque-client"],
+    "addresses": ["2606:4700:4700::1111", "2001:4860:4860::8888", "2400:3200::1",
+                  "1.1.1.1", "8.8.8.8", "223.5.5.5"],
+    "ttl": "30m", "timeout": "5s"
+  }
+} }
+```
+
+- **The form.** `true` is exactly the object above. `false` or no key — off, as upstream. In an
+  object a key not named takes its default, so `{"auto": true}` turns the probe on too; the probe
+  is turned off by `"ipv6_probe": false`. The flat object `{ip_version, allowed_ips}` of the 1.14
+  line is a load error. The recommended form for the project's clients stays
+  `"lx": {"fast_fail": true}` with `"tcp_lookahead": {"ip_version": [6]}`.
+- **Two filters in a row:** `auto` first, then the probe; what `auto` passes, the probe still
+  judges (a WireGuard server gave the client `fd00::…` and has no NAT66).
+- **`auto`**, from the settings and the host state, without network:
+  - `ip_version` — tunnels as on 1.14; `socks` 4 and 4a refuse IPv6 always; `direct` by the
+    addresses of its interface (`bind_interface` or the default one): `fe80::` is enough for a
+    link-local destination, a ULA or a global address for a ULA one, only a global one for the
+    internet; loopback always passes; taken again at every network change;
+  - `allowed_ips` — WireGuard as on 1.14; `tailscale` by the routes of the tailnet (device
+    addresses, subnets behind subnet routers, the exit node);
+  - `network` — UDP through an outbound without UDP gets ICMP at once instead of silence:
+    `shadowtls`, `ssh`, `tor`, `naive` and `socks` 4a without `udp_over_tcp`, `socks` 4 always, any
+    protocol with `network: tcp`.
+- **`ipv6_probe`** — whether IPv6 really goes through a node:
+  - every outbound except the types in `exclude`, `direct` and `tailscale` included; a group is
+    judged by the node it resolves to; `wireguard` in `exclude` covers AWG and WARP;
+  - a TLS 1.3 handshake to port 443 of every address in `addresses` at once, through the outbound:
+    the ClientHello is ≈1.6 KB, the answer 4.8–5.7 KB, so full packets go both ways and the
+    1280-byte IPv6 floor is checked too (RFC 8200 §5, RFC 8201 §4); the certificate is not checked,
+    no data is sent; the IPv4 addresses of the same servers are the control: an IPv6 answer is
+    "works", an IPv4 answer without an IPv6 one within `timeout` is "fails"; no answer at all
+    sets no mark: a proxy node is broken and stays unknown, while through `direct` (and a tunnel
+    out of `exclude`) IPv6 passes as if there were no probe, since there is no ground to claim it
+    does not work; after such silence the traffic repeats the probe at most once in 5 minutes with
+    one pair (an IPv6 and an IPv4 address, the next pair in turn), and a pair that answers starts
+    the full probe at once;
+  - only global IPv6 destinations are judged by the probe; `::1`, link-local, ULA, multicast,
+    `::` and IPv4-mapped are not;
+  - only after real traffic: the first bytes through the node to a destination that is not an IPv6
+    address, or the first IPv6 flow to it. A node not probed yet refuses IPv6 and probes in the background; the application goes to
+    IPv4 at once. A node without traffic is not probed;
+  - `ttl` only ages the mark; an aged mark acts until a new probe confirms or changes it;
+  - the mark of a proxy node is reset only by a reload of the config: IPv6 leaves on its server.
+    The mark of `direct` and of a tunnel taken out of `exclude` is reset at a change of the network
+    or of the path to the node;
+  - the default `addresses` are three pairs: Cloudflare, Google and Alibaba DNS. The third pair is
+    for `direct`, whose probe leaves from the user's own network: in China Cloudflare and Google
+    are blocked, and without any answer `direct` would stay unknown and refuse IPv6 for good;
+    Alibaba DNS works in China and is not blocked in Russia and Iran (ALGORITHM K1);
+  - the cost: ≈42 KB per probe, less than 90 KB per hour per node with live traffic; a node or a
+    network that answers nothing — ≈14 KB in 5 minutes, ≈170 KB per hour at worst.
+- **The lookahead.** `tcp_lookahead` gains the key `network`; its list `ip_version` also brings
+  the probe for IPv6, so the recommended form gets it with no change.
+- **Load errors** of the new form — ALGORITHM K6 and K8, verbatim; among them
+  `lx.fast_fail.ipv6_probe.addresses needs at least one IPv6 address (the probe) and one IPv4 address (the control)`.
+
 ## Compatibility
 
 - A config without `lx.fast_fail` and `tcp_lookahead` behaves as upstream, byte for byte.
+- `"lx": {"fast_fail": true}` loads on both lines. The object form of the 1.14 line does not load
+  on the 1.15 line: the owner changed the form without compatibility.
 - An upstream sing-box rejects a config with these keys as unknown fields.
 - The keys act in every build, no build tag (CONSTITUTION §3.2: off by default).
 - Fast-fail acts only where the early pass runs: the TUN inbound, the `auto_redirect` queue,
@@ -188,17 +259,27 @@ The sing-tun fork submodule is not touched. The merge zone is `PreMatch` of
 - Rescue by name: resolve the name found by sniffing and judge its addresses — rejected.
 - A separate rule condition for fast-fail, keys under `lx.route.*` — rejected.
 - A condition "no rule by name was met" — rejected.
-- A check "the outbound does not work" (`outbound_available`) — rejected: it needs probes.
+- A check "the outbound does not work" (`outbound_available`) — rejected. The only probe is the
+  IPv6 probe of the 1.15 line.
 - Hold the answer to the application until the outbound has dialled — rejected.
 - Packet mode together with sniffing — rejected.
 - ICMP flows — not judged.
-- `direct`: whether the host network has IPv6 is not a setting of the outbound.
+- The 1.14 line: `direct` is not judged (whether the host network has IPv6 is not a setting of the
+  outbound). On the 1.15 line `auto` judges it by its interface.
+- Move an established connection to IPv4 by Packet Too Big — rejected: a PTB below 1280 is
+  dropped, one of 1280 or more only lowers the packet size, an ICMP error on an established TCP
+  connection is a soft error (RFC 5461); an application picks the IP version only when it connects.
+- An IPv6 probe over HTTP on port 80 — rejected: 2001:4860:4860::8888 does not answer on :80, and a
+  small HTTP exchange passes a path that cuts large IPv6 packets (ALGORITHM A10).
+- Listing the protocols in the config (which ones carry UDP or IPv6) — rejected: the facts come
+  from the outbounds.
+- A QUIC probe and separate TCP and UDP marks — rejected: the TLS probe over TCP checks the
+  1280 floor for both (RFC 8200 §5, RFC 8201 §4).
 
 ## Next
 
 Out of this task:
 
-- An IPv6 probe of proxy nodes during the node check, as a field inside `lx.fast_fail`.
 - A refusal for UDP whose sniffing needs more than the first datagram (a QUIC ClientHello in two
   packets): in this version it is accepted without a judgement.
 - A QUIC refusal rule in the L×Box template.
@@ -216,6 +297,10 @@ Out of this task:
 5. L×Box built with the core on the Android emulator, `system` stack: TCP refused and moved to
    IPv4; whether an application receives the ICMP of a UDP refusal is recorded.
 
+6. The 1.15 line: the scenarios S23–S40 of ALGORITHM §10 as tests; the load errors of K6 and K8
+   by their exact text; a stand with a node without IPv6 and with a path that cuts large IPv6
+   packets: IPv6 refused, the application answers over IPv4.
+
 ## Removal condition
 
 Upstream refuses in its early pass a flow that the outbound cannot carry by its settings,
@@ -229,3 +314,6 @@ the fallback of the sing-tun flow dispatcher for a port without an address of th
 - [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), [SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) —
   sleeping and lazy WireGuard endpoints, whose addresses fast-fail reads without waking them.
 - [SPEC 019](../019-URLTEST/SPEC.md) — `urltest` picking a node per connection.
+- [SPEC 196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md), [SPEC 197](../197-MASQUE_PATH_PROBE/SPEC.md) — the MTU limit of
+  `masque-client` over HTTP/3 and its path probe: the case where IPv6 through a tunnel loses large
+  packets (ALGORITHM A10).
