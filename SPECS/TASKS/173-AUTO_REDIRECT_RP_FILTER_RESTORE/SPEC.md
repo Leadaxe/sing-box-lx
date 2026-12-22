@@ -86,8 +86,8 @@ flagged by the upstream code right away with the warning `write /proc/sys/…`.
 
 Upstream starts restoring `rp_filter` when auto-redirect closes or
 stops zeroing it. On the sing-tun merge check `enableForwarding` and
-`Close` in `redirect_linux.go`. The `lx-1.15` line: its sing-tun does not have the line yet,
-carry the change over together with the sync that brings it.
+`Close` in `redirect_linux.go`. The `lx-1.15` line has the same zeroing and
+the same change of ours, with the same removal condition.
 
 ## Acceptance
 
