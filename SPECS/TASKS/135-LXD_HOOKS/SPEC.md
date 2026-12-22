@@ -254,7 +254,7 @@ a core that is long gone over the one that is live.
 - **Stop budget.** `post_stop` under SIGTERM runs inside `shutdown()` before the `CloseService` of
   the other planes and before the process exits; `shutdownGrace` (3 s) does not apply to it. The
   window is given by the init system: procd kills via `term_timeout` (default 5 s), launchd via
-  `ExitTimeOut` (20 s). `SIGKILL` in the middle of `post_stop` leaves DNS on a dead tun.
+  `ExitTimeOut` (default 20 s, our plist sets 50). `SIGKILL` in the middle of `post_stop` leaves DNS on a dead tun.
   Therefore the procd templates set `procd_set_param term_timeout 50`: the core
   close (up to 31 s), the default hook budget and `shutdownGrace`
   ([182](../182-LXD_CORE_CLOSE_DEADLINE/SPEC.md) rule 10), and the documentation requires fitting `post_stop` into the host init system's window.
