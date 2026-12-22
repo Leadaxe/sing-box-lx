@@ -117,6 +117,7 @@ UDP needs no key: its early pass reaches the outbound anyway, with the name.
 | `openvpn` client | by the addresses of the current session; `block-ipv6` (config or pushed) means no IPv6; no session — no refusal | — |
 | `openconnect` | by the addresses of the current session; no session — no refusal | — |
 | `masque-client` endpoint, the 1.15 line (WARP over MASQUE included) | by `address` in the config, in any state of the endpoint; without `address`, by the addresses the server assigned to the current session; no session — no refusal | — |
+| `ikev2-client`, `sstp-client`, the 1.15 line | by the addresses of the current session; no session — no refusal | — |
 
 A `selector` is judged by its current choice. A `urltest` is refused only if every member
 refuses. A `bypass` rule is not judged. On the 1.14 line every other type never refuses by fast-fail: `direct`, `bridge`, `tailscale`,

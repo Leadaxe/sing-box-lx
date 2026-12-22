@@ -77,7 +77,8 @@ The early pass does not see:
   lazily, asleep, torn down (`lx.wg.idle`) or switched off by hand.
 - **A5.** OpenVPN and OpenConnect get their addresses from the server when the session is
   set up; before that they are unknown. OpenVPN `block-ipv6`, set in the config or pushed by the
-  server, forbids IPv6 in the tunnel.
+  server, forbids IPv6 in the tunnel. `ikev2-client` and `sstp-client` (the 1.15 line) get their
+  addresses and MTU from the session the same way.
 - **A6.** The stack remembers a verdict per flow (the 5-tuple) for the idle time of the
   flow: a repeated SYN or datagram of the same flow gets the same answer without a new
   judgement.
@@ -165,11 +166,13 @@ The early pass does not see:
   | `openvpn` client endpoint | yes | no | the current session: the addresses of the session; `block-ipv6` counts as no IPv6 (A5) |
   | `openconnect` endpoint | yes | no | the current session: the addresses from the server (A5) |
   | `masque-client` endpoint, the 1.15 line (WARP over MASQUE included) | yes | no | `address` from the config, in any state; without it, the addresses the server assigned to the session that is up (A7) |
+  | `ikev2-client` and `sstp-client` endpoints, the 1.15 line | yes | no | the current session: the addresses from the server (A5) |
 
   Every other type passes: `direct`, `bridge`, `tailscale`, the `masque` outbound, the
   `masque-server` endpoint, the `openvpn` server endpoint, proxy protocols, `chain`, `block`.
 - **J3. Unknown is not "no".** An OpenVPN or OpenConnect endpoint without a configured
-  session has no judgement: pass. A WireGuard endpoint has facts from the config in any state:
+  session has no judgement: pass; neither has an `ikev2-client` or `sstp-client` whose session is
+  not up, or an `sstp-client` still negotiating an address of either version. A WireGuard endpoint has facts from the config in any state:
   J never builds, wakes or dials a tunnel and does not look at whether it is up. A `masque-client`
   endpoint with `address` is judged like WireGuard, in any state; without `address` like OpenVPN:
   only while a session is up, otherwise pass. J never starts, resumes or dials its tunnel.
@@ -583,7 +586,8 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
     subnet routers, `0.0.0.0/0` and `::/0` while an exit node is in use. Refusal only if D is in no
     route (`outside the routes of outbound/tailscale[<tag>]`). Before the endpoint has its network
     map — pass (J3).
-  - The routes of OpenVPN, OpenConnect and `masque-client` sessions are not judged, as on the
+  - The routes of OpenVPN, OpenConnect, `masque-client`, `ikev2-client` and `sstp-client` sessions
+    are not judged, as on the
     1.14 line (Q2).
 - **AU3. `network`.** The outbound does not carry the network of the flow → refuse
   (`outbound/<type>[<tag>] does not carry UDP`, the same for TCP). The fact is the list of networks
