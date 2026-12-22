@@ -166,22 +166,49 @@ func TestMASQUEClientProfileEqualsSPECSamples(t *testing.T) {
 			expanded, _ := expandMASQUEClient(t, encode(short))
 			expanded.TLS.ClientCertificate = badoption.Listable[string]{"CERTIFICATE"}
 			expanded.TLS.ClientKey = badoption.Listable[string]{"KEY"}
+			expanded.MTUByProfile = false // not a key of the node
 			require.Equal(t, decodeMASQUEClient(t, encode(full)), expanded, path)
 		})
 	}
 }
 
-// The profile leaves the HTTP version and the MTU to upstream; of the options
-// of the HTTP version it sets the keepalive alone.
+// The profile leaves the HTTP version to upstream; of the options of the HTTP
+// version it sets the keepalive alone.
 func TestMASQUEClientProfileLeavesUpstreamDefaults(t *testing.T) {
-	expanded, changes := expandMASQUEClient(t, strings.Replace(newWARPKeys(t).node(""), `, "mtu": 1280`, "", 1))
+	expanded, changes := expandMASQUEClient(t, newWARPKeys(t).node(""))
 	require.Zero(t, expanded.Version)
 	require.False(t, expanded.DisableVersionFallback)
-	require.Zero(t, expanded.MTU)
 	require.Zero(t, expanded.HTTP2Options)
 	require.Equal(t, option.QUICOptions{HTTP2Options: option.HTTP2Options{KeepAlivePeriod: badoption.Duration(30 * time.Second)}}, expanded.HTTP3Options)
 	for _, change := range changes {
-		require.NotContains(t, []string{"version", "mtu"}, change.Field)
+		require.NotEqual(t, "version", change.Field)
+	}
+}
+
+// SPEC 196: the profile fills in mtu 1300 over HTTP/3 and HTTP/2; any written
+// value stays, 1280 included.
+func TestMASQUEClientProfileMTU(t *testing.T) {
+	keys := newWARPKeys(t)
+	for _, version := range []string{"", `, "version": 3`, `, "version": 2`} {
+		for written, want := range map[string]uint32{"": 1300, `, "mtu": 1280`: 1280, `, "mtu": 1300`: 1300, `, "mtu": 1440`: 1440} {
+			t.Run(written+version, func(t *testing.T) {
+				expanded, changes := expandMASQUEClient(t, strings.Replace(keys.node(version), `, "mtu": 1280`, written, 1))
+				require.Equal(t, want, expanded.MTU)
+				require.Equal(t, written == "", expanded.MTUByProfile)
+				var recorded []any
+				for _, change := range changes {
+					if change.Field == "mtu" {
+						require.Nil(t, change.From)
+						recorded = append(recorded, change.To)
+					}
+				}
+				if written == "" {
+					require.Equal(t, []any{uint32(1300)}, recorded)
+				} else {
+					require.Empty(t, recorded)
+				}
+			})
+		}
 	}
 }
 

@@ -375,7 +375,7 @@ func TestMTULimitFollowsVersion(t *testing.T) {
 }
 
 // Acceptance 4, R4: an mtu at or below the limit is kept over both versions,
-// without a line. An unset mtu is the default 1280.
+// without a line. An unset mtu without the profile is the default 1280.
 func TestMTULimitKeepsSmallMTU(t *testing.T) {
 	t.Parallel()
 	ctx := service.ContextWith[adapter.NetworkManager](context.Background(), keepAliveTestNetwork{})

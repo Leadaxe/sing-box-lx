@@ -38,6 +38,9 @@ type MASQUEClientLXOptions struct {
 	// PathProbe replaces the shared lx.masque.path_probe (SPEC 197). It is not
 	// a part of the profile.
 	PathProbe *MASQUEPathProbeOptions `json:"path_probe,omitempty"`
+	// MTUByProfile marks an mtu filled in by the profile (SPEC 196): the
+	// alignment (SPEC 120) treats it as a default, not as a written value.
+	MTUByProfile bool `json:"-"`
 }
 
 // What the profile fills in.
@@ -53,6 +56,9 @@ const (
 	// The period of the masque outbound of the 1.14 line, proven on the
 	// clients in the field; the default of the endpoint is 10 s.
 	warpKeepAlivePeriod = 30 * time.Second
+	// WARP loses fragmented IPv6, so the first QUIC packet of a browser (1298
+	// bytes over IPv6 in Chrome) has to fit whole (SPEC 196).
+	warpMTU = 1300
 )
 
 var warpHeaders = []struct{ name, value string }{
@@ -152,6 +158,12 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 	if expanded.HTTP2ConnectMode == "" {
 		expanded.HTTP2ConnectMode = warpHTTP2ConnectMode
 		record("http2_connect_mode", nil, expanded.HTTP2ConnectMode, masqueProfileReason)
+	}
+
+	if expanded.MTU == 0 {
+		expanded.MTU = warpMTU
+		expanded.MTUByProfile = true
+		record("mtu", nil, expanded.MTU, masqueProfileReason)
 	}
 
 	// The options of the resolved version carry the period to the client: the

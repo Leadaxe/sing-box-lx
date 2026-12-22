@@ -8,6 +8,28 @@ import (
 	"github.com/sagernet/sing-box/option"
 )
 
+// SPEC 196 R9: the mtu filled in by profile cloudflare is a default for the
+// alignment: fill lowers it, while a written 1300 is kept with a warning.
+func TestResolverMASQUEProfileMTU(t *testing.T) {
+	t.Parallel()
+	for _, byProfile := range []bool{true, false} {
+		warp := masque("162.159.192.1", "wg-out", 1300)
+		warp.MTUByProfile = byProfile
+		node := hy2("1.2.3.4", "warp", 0)
+		g := (&graph{}).ep("wg-out", C.TypeWireGuard, wg("5.6.7.8", "", 1370)).
+			ep("warp", C.TypeMASQUEClient, warp).
+			out("hy2", C.TypeHysteria2, node)
+		decision := findDecision(g.align(t, Policy{Mode: ModeFill}), "warp", "mtu")
+		want := uint32(1300)
+		if byProfile {
+			want = 1291 // 1370 − 79
+		}
+		if warp.MTU != want || node.InitialPacketSize != int(want)-28 || decision == nil || (decision.Warning == "") != byProfile {
+			t.Fatalf("by profile %v: mtu %d hy2 %d %+v", byProfile, warp.MTU, node.InitialPacketSize, decision)
+		}
+	}
+}
+
 // SPEC 196 R7: nodes above a masque-client that may run over HTTP/3 are
 // aligned to what the tunnel carries, not to the configured mtu.
 func TestResolverOverMASQUEHTTP3Limit(t *testing.T) {

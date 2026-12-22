@@ -31,7 +31,8 @@ const (
 	QUICMinPacketSize = 1200
 	QUICMaxPacketSize = 1452
 
-	// Tunnel defaults when `mtu` is absent.
+	// Tunnel defaults when `mtu` is absent. A masque-client with `profile:
+	// cloudflare` arrives here with its own default already filled in (SPEC 196).
 	DefaultWGMTU        = 1408
 	DefaultMASQUEMTU    = 1280
 	DefaultTailscaleMTU = 1280
