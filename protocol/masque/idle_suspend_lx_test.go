@@ -9,11 +9,14 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/transport/masque"
+	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -153,5 +156,117 @@ func TestEnsureSessionExpiredCallerDoesNotDial(t *testing.T) {
 	}
 	if dials.Load() != 0 {
 		t.Fatal("an expired caller must not dial")
+	}
+}
+
+// slowDNSRouter answers every lookup after a delay.
+type slowDNSRouter struct {
+	adapter.DNSRouter
+	delay time.Duration
+}
+
+func (r *slowDNSRouter) Lookup(context.Context, string, adapter.DNSQueryOptions) ([]netip.Addr, error) {
+	time.Sleep(r.delay)
+	return []netip.Addr{netip.MustParseAddr("1.1.1.1")}, nil
+}
+
+// A dial by name whose DNS answer takes longer than the idle window must still
+// come out on a live tunnel, not on the one the watcher closed meanwhile.
+func TestDialSurvivesIdleWindowDuringLookup(t *testing.T) {
+	t.Parallel()
+	requireUserspaceStack(t)
+	for name, dial := range map[string]func(*Outbound) (net.Conn, error){
+		"DialContext": func(o *Outbound) (net.Conn, error) {
+			return o.DialContext(context.Background(), N.NetworkUDP, M.ParseSocksaddr("example.com:53"))
+		},
+		"ListenPacket": func(o *Outbound) (net.Conn, error) {
+			destination := M.ParseSocksaddr("example.com:53")
+			packetConn, err := o.ListenPacket(context.Background(), destination)
+			if err != nil {
+				return nil, err
+			}
+			return bufio.NewBindPacketConn(packetConn, destination), nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var written atomic.Int32
+			o := newCloseTestOutbound(&connectLegs{
+				h3: func(context.Context, time.Duration) (io.Closer, masque.IpConn, error) {
+					return stubCloser{}, &sharedCountIpConn{newBlockingIpConn(), &written}, nil
+				},
+				h2: failH2,
+			})
+			defer o.Close()
+			o.idleTimeout = time.Second
+			o.dnsRouter = &slowDNSRouter{delay: 2500 * time.Millisecond}
+			if _, err := o.ensureSession(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			conn, err := dial(o)
+			if err != nil {
+				t.Fatal("the dial got a dead session: ", err)
+			}
+			defer conn.Close()
+			if _, err = conn.Write([]byte("ping")); err != nil {
+				t.Fatal("the dial got a dead session: ", err)
+			}
+			waitTrue(t, "the packet of the dial must reach a tunnel", func() bool { return written.Load() > 0 })
+		})
+	}
+}
+
+// sharedCountIpConn counts the packets of every tunnel of an outbound.
+type sharedCountIpConn struct {
+	*blockingIpConn
+	written *atomic.Int32
+}
+
+func (c *sharedCountIpConn) WritePacket([]byte) ([]byte, error) {
+	c.written.Add(1)
+	return nil, nil
+}
+
+// Handing out a live session is activity: the watcher counts the window anew.
+func TestEnsureSessionMarksReusedSession(t *testing.T) {
+	t.Parallel()
+	o := newCloseTestOutbound(nil)
+	s := newBareSession()
+	s.markActivity(time.Now().Add(-time.Hour).UnixNano())
+	o.sess = s
+	got, err := o.ensureSession(context.Background())
+	if err != nil || got != s {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	if idle := time.Since(time.Unix(0, s.activity.Load())); idle > time.Minute {
+		t.Fatalf("a session just handed out reads as idle for %v", idle)
+	}
+}
+
+// closeProbe reports whether its session was still current when it was closed.
+type closeProbe struct {
+	o       *Outbound
+	current chan bool
+}
+
+func (c *closeProbe) Close() error {
+	c.current <- readSession(c.o) != nil
+	return nil
+}
+
+// The watcher withdraws the session before it starts closing it, so no dial is
+// given a session that is being torn down.
+func TestIdleWatcherWithdrawsSessionBeforeTeardown(t *testing.T) {
+	t.Parallel()
+	o := newCloseTestOutbound(nil)
+	o.idleTimeout = time.Second
+	probe := &closeProbe{o: o, current: make(chan bool, 1)}
+	s := newBareSession()
+	s.closer = probe
+	s.markActivity(time.Now().Add(-time.Hour).UnixNano())
+	o.sess = s
+	o.idleWatcher(s)
+	if <-probe.current {
+		t.Fatal("the session was handed out while it was being closed")
 	}
 }

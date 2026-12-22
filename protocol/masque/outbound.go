@@ -496,6 +496,9 @@ func (o *Outbound) ensureSession(ctx context.Context) (*session, error) {
 		return nil, errOutboundClosed
 	}
 	if s := o.sess; s != nil {
+		// The caller is about to use the session: the idle watcher, which
+		// decides under stateMu, must not take it away before the first packet.
+		s.markActivity(time.Now().UnixNano())
 		o.stateMu.Unlock()
 		o.traceTunnelReusedLx(ctx, s) // lx: SPEC 139 — REUSED `auth` with the tunnel's age
 		return s, nil
@@ -651,8 +654,16 @@ func (o *Outbound) idleWatcher(s *session) {
 		case <-s.ctx.Done():
 			return
 		case <-ticker.C:
+			// Decide and withdraw the session in one step under stateMu: a dial
+			// either marks it before the decision or finds no session at all.
+			o.stateMu.Lock()
 			idleFor := time.Duration(time.Now().UnixNano() - s.activity.Load())
-			if idleFor >= o.idleTimeout {
+			idle := idleFor >= o.idleTimeout
+			if idle && o.sess == s {
+				o.sess = nil
+			}
+			o.stateMu.Unlock()
+			if idle {
 				o.logger.DebugContext(o.ctx, "masque: idle-suspend tunnel after ", idleFor)
 				o.teardownSession(s)
 				return
@@ -1135,17 +1146,22 @@ func (o *Outbound) pumpFatal(s *session, op string, err error) {
 }
 
 func (o *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	// The userspace stack operates at L3 and cannot resolve domains; resolve
+	// here (as the WireGuard endpoint does) and dial the resulting IPs. Before
+	// the session is taken: a slow answer must not outlast its idle window.
+	var addresses []netip.Addr
+	if destination.IsDomain() {
+		var err error
+		addresses, err = o.lookup(ctx, destination.Fqdn)
+		if err != nil {
+			return nil, err
+		}
+	}
 	s, err := o.ensureSession(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// The userspace stack operates at L3 and cannot resolve domains; resolve
-	// here (as the WireGuard endpoint does) and dial the resulting IPs.
 	if destination.IsDomain() {
-		addresses, err := o.lookup(ctx, destination.Fqdn)
-		if err != nil {
-			return nil, err
-		}
 		return N.DialSerial(ctx, s.device, network, destination, addresses)
 	}
 	if !destination.Addr.IsValid() {
@@ -1155,15 +1171,19 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination 
 }
 
 func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	var addresses []netip.Addr
+	if destination.IsDomain() { // before the session is taken, as in DialContext
+		var err error
+		addresses, err = o.lookup(ctx, destination.Fqdn)
+		if err != nil {
+			return nil, err
+		}
+	}
 	s, err := o.ensureSession(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if destination.IsDomain() {
-		addresses, err := o.lookup(ctx, destination.Fqdn)
-		if err != nil {
-			return nil, err
-		}
 		packetConn, destinationAddress, err := N.ListenSerial(ctx, s.device, destination, addresses)
 		if err != nil {
 			return nil, err

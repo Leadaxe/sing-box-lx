@@ -402,8 +402,8 @@ ensureSession(ctx) (under runMu, lazy): if sess==nil →
 TX pump: for { device.Read → markActivity → ipConn.WritePacket [→ icmp? → device.Write] }
 RX pump: for { ipConn.ReadPacket → drain the queue (ReadQueuedPacket, up to 64) → markActivity
                → CoalescingWriter.Write(batch) }   (see §Packet path optimization)
-DialContext/ListenPacket: s = ensureSession(); resolve the domain → s.device.DialContext/ListenPacket
-idleWatcher: tick; if idle ≥ idleTimeout → teardownSession(s)
+DialContext/ListenPacket: resolve the domain → s = ensureSession() (marks the activity of a live session) → s.device.DialContext/ListenPacket
+idleWatcher: tick; under stateMu: if idle ≥ idleTimeout → o.sess = nil; then teardownSession(s)
 teardownSession(s) (sync.Once + generation guard): cancel; ipConn.Close (unblocks the paired pump);
   closer.Close; device.Close; if o.sess==s → o.sess=nil (the next dial brings it up again)
 Close: o.closed=true; teardown of the current session

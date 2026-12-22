@@ -402,8 +402,8 @@ ensureSession(ctx) (под runMu, lazy): если sess==nil →
 насос TX: for { device.Read → markActivity → ipConn.WritePacket [→ icmp? → device.Write] }
 насос RX: for { ipConn.ReadPacket → добрать очередь (ReadQueuedPacket, до 64) → markActivity
                → CoalescingWriter.Write(пачка) }   (см. §Оптимизация пути пакета)
-DialContext/ListenPacket: s = ensureSession(); резолв домена → s.device.DialContext/ListenPacket
-idleWatcher: тик; если простой ≥ idleTimeout → teardownSession(s)
+DialContext/ListenPacket: резолв домена → s = ensureSession() (отмечает активность живой сессии) → s.device.DialContext/ListenPacket
+idleWatcher: тик; под stateMu: если простой ≥ idleTimeout → o.sess = nil; затем teardownSession(s)
 teardownSession(s) (sync.Once + generation-guard): cancel; ipConn.Close (разблокирует парный насос);
   closer.Close; device.Close; если o.sess==s → o.sess=nil (следующий dial пере-поднимет)
 Close: o.closed=true; teardown текущей сессии
