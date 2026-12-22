@@ -117,6 +117,9 @@ The config and the core are checked through the daemon's state directory:
 installed service's default. When it is not found, the update refuses before it
 changes anything; --no-restart replaces the binary without these checks.
 
+The update stays in the line of the running version (1.14.x, 1.15.x), with
+--prerelease too; another line is installed by hand.
+
 Exit codes: 0 updated or already up to date, 1 nothing changed, 2 rolled back,
 3 low-space rollback failed (the copies stay in the temp directory, the log
 says how to restore).
@@ -240,7 +243,7 @@ func init() {
 	commandLxdClient.AddCommand(commandLxdClientRemove)
 
 	commandLxdUpdate.Flags().BoolVar(&lxdUpdateDryRun, "dry-run", false, "report installed and available versions and the asset, change nothing")
-	commandLxdUpdate.Flags().BoolVar(&lxdUpdatePrerelease, "prerelease", false, "take the newest release including rc builds (default: the latest stable)")
+	commandLxdUpdate.Flags().BoolVar(&lxdUpdatePrerelease, "prerelease", false, "take the newest release of this line including rc builds (default: the newest stable one)")
 	commandLxdUpdate.Flags().BoolVar(&lxdUpdateNoRestart, "no-restart", false, "replace the binary and stop; restart the service yourself")
 	commandLxdUpdate.Flags().StringVar(&lxdUpdateService, "service", "sing-box-lxd", "service name for the init's restart and health check")
 	commandLxdUpdate.Flags().BoolVar(&lxdUpdateLowSpace, "low-space", false, "stage in the temp directory and replace the binary with the service stopped, even when a second copy fits beside it (the automatic fallback when it does not)")
