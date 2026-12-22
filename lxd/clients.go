@@ -3,6 +3,7 @@
 package lxd
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"crypto/x509"
@@ -36,6 +37,14 @@ type clientRegistry struct {
 	// operator's label minted with it (wins over the enrollee's own name).
 	activeCode     string
 	activeCodeName string
+
+	// streams are the gRPC streams open now, by certificate fingerprint:
+	// trust is checked when a stream opens, so a revocation has to end them.
+	streams map[string]map[*clientStream]struct{}
+}
+
+type clientStream struct {
+	cancel context.CancelFunc
 }
 
 const enrollCodeGroups = 3
@@ -117,6 +126,7 @@ func (r *clientRegistry) enroll(code, name string, clientCertDER []byte) (truste
 		return trustedClient{}, err
 	}
 	r.clients = next
+	r.cutRevokedLocked()
 	r.activeCode = "" // burn
 	r.activeCodeName = ""
 	return client, nil
@@ -141,7 +151,51 @@ func (r *clientRegistry) remove(nameOrFingerprint string) (bool, error) {
 		return false, err
 	}
 	r.clients = kept
+	r.cutRevokedLocked()
 	return true, nil
+}
+
+// openStream admits a gRPC stream of a trusted certificate: its context ends
+// when the certificate is revoked. closed must be called when the stream is
+// over. Trust and registration are one step under the lock, so a revocation
+// either refuses the stream or cuts it.
+func (r *clientRegistry) openStream(ctx context.Context, fingerprint string) (streamCtx context.Context, closed func(), trusted bool) {
+	r.access.Lock()
+	defer r.access.Unlock()
+	if !r.isTrustedLocked(fingerprint) {
+		return nil, nil, false
+	}
+	streamCtx, cancel := context.WithCancel(ctx)
+	stream := &clientStream{cancel: cancel}
+	if r.streams == nil {
+		r.streams = make(map[string]map[*clientStream]struct{})
+	}
+	if r.streams[fingerprint] == nil {
+		r.streams[fingerprint] = make(map[*clientStream]struct{})
+	}
+	r.streams[fingerprint][stream] = struct{}{}
+	return streamCtx, func() {
+		cancel()
+		r.access.Lock()
+		defer r.access.Unlock()
+		delete(r.streams[fingerprint], stream)
+		if len(r.streams[fingerprint]) == 0 {
+			delete(r.streams, fingerprint)
+		}
+	}, true
+}
+
+// cutRevokedLocked ends the open streams of certificates that are no longer
+// trusted. Caller holds access and has updated clients.
+func (r *clientRegistry) cutRevokedLocked() {
+	for fingerprint, streams := range r.streams {
+		if r.isTrustedLocked(fingerprint) {
+			continue
+		}
+		for stream := range streams {
+			stream.cancel()
+		}
+	}
 }
 
 // isTrusted reports whether a leaf certificate fingerprint is pinned. It is
@@ -151,6 +205,10 @@ func (r *clientRegistry) remove(nameOrFingerprint string) (bool, error) {
 func (r *clientRegistry) isTrusted(fingerprint string) bool {
 	r.access.Lock()
 	defer r.access.Unlock()
+	return r.isTrustedLocked(fingerprint)
+}
+
+func (r *clientRegistry) isTrustedLocked(fingerprint string) bool {
 	for _, client := range r.clients {
 		if client.Fingerprint == fingerprint {
 			return true

@@ -3,6 +3,7 @@
 package lxd
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -319,5 +320,46 @@ func TestEnrollNamedInviteReplaces(t *testing.T) {
 	reloaded, err := newClientRegistry(registry.store)
 	if err != nil || len(reloaded.list()) != 3 {
 		t.Fatalf("persisted registry: %+v %v", reloaded, err)
+	}
+}
+
+// A revocation ends the streams of the revoked certificate only, by removal
+// and by a named invite that replaces the client alike.
+func TestRevocationCutsOnlyItsStreams(t *testing.T) {
+	registry := newTestRegistry(t)
+	registry.clients = []trustedClient{{Name: "laptop", Fingerprint: "a"}, {Name: "phone", Fingerprint: "b"}, {Name: "tablet", Fingerprint: "c"}}
+	streams := make(map[string]context.Context)
+	for _, fingerprint := range []string{"a", "b", "c"} {
+		ctx, closed, trusted := registry.openStream(context.Background(), fingerprint)
+		if !trusted {
+			t.Fatal("a pinned certificate must open a stream:", fingerprint)
+		}
+		defer closed()
+		streams[fingerprint] = ctx
+	}
+	if _, _, trusted := registry.openStream(context.Background(), "stranger"); trusted {
+		t.Fatal("an unknown certificate opened a stream")
+	}
+
+	if removed, err := registry.remove("laptop"); err != nil || !removed {
+		t.Fatal(removed, err)
+	}
+	if streams["a"].Err() == nil || streams["b"].Err() != nil || streams["c"].Err() != nil {
+		t.Fatal("removing laptop must cut its stream and no other")
+	}
+
+	code, err := registry.mintCode("phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	certDER, err := decodeCertPEM(testClientCertPEM(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = registry.enroll(code, "x", certDER); err != nil {
+		t.Fatal(err)
+	}
+	if streams["b"].Err() == nil || streams["c"].Err() != nil {
+		t.Fatal("replacing phone must cut the old phone's stream and no other")
 	}
 }
