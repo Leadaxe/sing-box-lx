@@ -759,3 +759,39 @@ func TestHooksStubsNameTheirReasons(t *testing.T) {
 		}
 	}
 }
+
+// TestTrustHookLogDir: the hook runs, its output is not written into a
+// directory that is not the daemon's own (SPEC 135 §2.1).
+func TestTrustHookLogDir(t *testing.T) {
+	control := newHookTestController(t, &hookReloader{}, &HooksConfig{Enabled: true, UnsafeSkipOwnerCheck: true})
+	control.paths = &pathGate{}
+	runner := control.hooks
+	runner.logDir = filepath.Join(resolvedTempDir(t), "hooks")
+	if err := os.Mkdir(runner.logDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(runner.logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	control.checkOutcomeFolders()
+	if problems := control.paths.list(); len(problems) != 1 || problems[0]["key"] != gateHookLog {
+		t.Fatalf("path_problems %v", problems)
+	}
+	ran := filepath.Join(t.TempDir(), "ran")
+	writeHook(t, runner, hookPreStart, "#!/bin/sh\necho out\ntouch "+ran+"\n")
+	if err := runner.preStart(hookOrigin{reason: hookReasonBoot}, coreFacts{}); err != nil || !fileExists(ran) {
+		t.Fatalf("the hook must run: %v", err)
+	}
+	if entries, _ := os.ReadDir(runner.logDir); len(entries) != 0 {
+		t.Fatalf("written into a foreign directory: %v", entries)
+	}
+	if err := os.Chmod(runner.logDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.preStart(hookOrigin{reason: hookReasonBoot}, coreFacts{}); err != nil {
+		t.Fatal(err)
+	}
+	if content, _ := os.ReadFile(filepath.Join(runner.logDir, "pre_start.log")); string(content) != "out\n" || len(control.paths.list()) != 0 {
+		t.Fatalf("after the fix: %q %v", content, control.paths.list())
+	}
+}

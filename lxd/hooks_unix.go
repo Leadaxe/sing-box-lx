@@ -18,12 +18,16 @@ const hooksSupported = true
 
 // runHookProcess runs one hook: the file directly (no shell — the admin's
 // shell is inside the file via #!), cwd /, stdin /dev/null, stdout and stderr
-// to the log file, in its own process group so a timeout can kill the whole
+// to the log file ("" = discarded), in its own process group so a timeout can kill the whole
 // tree. The output goes to a FILE, not a pipe: with a pipe exec.Cmd.Wait
 // would wait for the pipe to close, and a backgrounded child of the script
 // would hold the daemon until the timeout.
 func runHookProcess(path string, env []string, logPath string, timeout time.Duration) (int, bool, error) {
-	output, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if logPath == "" {
+		// No trusted folder for the output (hookRunner.logTrusted).
+		logPath = os.DevNull
+	}
+	output, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|fileNoFollow, 0o600)
 	if err != nil {
 		return 0, false, E.Cause(err, "open hook log")
 	}

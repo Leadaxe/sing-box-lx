@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -59,18 +60,23 @@ func validateCommands(commands map[string]string) error {
 // commandState is the lifecycle of the last run of one named command.
 const (
 	commandIdle    = "idle"    // never run (since the outcome directory was last cleared)
-	commandRunning = "running" // started, no exit code yet, pid alive
+	commandRunning = "running" // started, no exit code yet, its process alive
 	commandDone    = "done"    // exit code recorded
-	commandLost    = "lost"    // started, no exit code, pid gone — killed before the wrapper could record
+	commandLost    = "lost"    // started, no exit code, its process gone — killed before the wrapper could record
 )
 
-// commandRun is what the daemon records BEFORE spawning (<name>.json). It is
-// the only part of the outcome the daemon writes; the log and the exit code are
-// written by the command and its wrapper.
+// commandRun is what the daemon records BEFORE spawning (<name>.json), with
+// pid 0, and completes with the process right after. It is the only part of
+// the outcome the daemon writes; the log and the exit code are written by the
+// command and its wrapper.
 type commandRun struct {
 	StartedAt string `json:"started_at"`
 	PID       int    `json:"pid"`
 	Client    string `json:"client"`
+	// Process tells the wrapper from a later process with the same pid (after
+	// a reboot of the host): processStamp at the start. Empty in a record of
+	// an older daemon and where the system gives none — then the pid decides.
+	Process string `json:"process,omitempty"`
 }
 
 // commandView is the REST shape of one command.
@@ -93,40 +99,101 @@ type commandRunner struct {
 	dir string
 	// env is the daemon-provided environment for every command (LXD_*).
 	env []string
-	// spawn starts the wrapper detached and returns its pid; tests swap it.
-	spawn func(dir, name, command string, env []string) (int, error)
-	// alive reports whether a pid still runs; tests swap it.
-	alive func(pid int) bool
+	// spawn starts the wrapper detached and returns its pid and processStamp;
+	// tests swap it.
+	spawn func(dir, name, command string, env []string) (int, string, error)
+	// alive reports whether the process of a run still runs; tests swap it.
+	alive func(run commandRun) bool
 
 	access sync.Mutex
+	// runs are the runs this daemon started, by name: what view needs while
+	// the record on disk has no pid yet, or never got one.
+	runsAccess sync.Mutex
+	runs       map[string]commandRun
 }
 
 // newCommandRunner prepares the outcome directory and clears outcomes of names
 // no longer configured, so a renamed command does not show a stranger's result.
+// A directory that fails checkOutcomeDir is left alone: the routes answer 503
+// until it is fixed.
 func newCommandRunner(commands map[string]string, dir string, env []string) (*commandRunner, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, E.Cause(err, "create command outcome directory ", dir)
+	runner := &commandRunner{
+		commands: commands,
+		dir:      dir,
+		env:      env,
+		spawn:    spawnDetached,
+		alive:    runAlive,
+		runs:     make(map[string]commandRun),
+	}
+	if checkOutcomeDir(dir) != nil {
+		return runner, nil
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, E.Cause(err, "read command outcome directory ", dir)
 	}
 	for _, entry := range entries {
-		name := entry.Name()
-		if ext := filepath.Ext(name); ext != "" {
-			name = name[:len(name)-len(ext)]
+		name, isRecord := strings.CutSuffix(entry.Name(), ".json")
+		if _, configured := commands[name]; !isRecord || configured || !commandNamePattern.MatchString(name) {
+			continue
 		}
-		if _, configured := commands[name]; !configured {
-			_ = os.Remove(filepath.Join(dir, entry.Name()))
+		// Only a record of a run is ours to remove, with its log and exit code.
+		if _, recorded := runner.recordedRun(name); !recorded {
+			continue
+		}
+		for _, path := range []string{runner.logPath(name), runner.exitPath(name), runner.runPath(name)} {
+			_ = os.Remove(path)
 		}
 	}
-	return &commandRunner{
-		commands: commands,
-		dir:      dir,
-		env:      env,
-		spawn:    spawnDetached,
-		alive:    pidAlive,
-	}, nil
+	return runner, nil
+}
+
+// checkOutcomeDir checks the directory where root writes what commands and
+// hooks leave behind, before every use, and creates a missing one (0700). It
+// lies beside the daemon's log, on a router in /tmp, where anybody may have
+// taken the name first: besides the rule of SPEC 183 §2.1 it must be no link
+// and be closed to group and others.
+func checkOutcomeDir(path string) *pathProblem {
+	info, err := trustLstat(path)
+	if err == nil && info.mode&fs.ModeSymlink != 0 {
+		return &pathProblem{kind: problemNotRegular, path: path, text: path + " is a symbolic link"}
+	}
+	if problem := checkDaemonFolder(path); problem != nil {
+		return problem
+	}
+	info, err = trustLstat(path)
+	if err != nil {
+		return &pathProblem{kind: problemUnreadable, path: path, text: path + " cannot be read: " + err.Error()}
+	}
+	if info.known && info.mode.Perm()&0o077 != 0 {
+		return &pathProblem{kind: problemNotRegular, path: path, text: path + " has mode " + formatMode(info.mode) + ", the daemon's own has 0700"}
+	}
+	return nil
+}
+
+// commandsUnavailable checks the outcome directory before a command route
+// touches it: the 503 text, "" when it passes (SPEC 183 §3.3).
+func (c *controller) commandsUnavailable() string {
+	problem := checkOutcomeDir(c.commands.dir)
+	c.paths.record(gateCommands, c.commands.dir, problem, "")
+	if problem != nil {
+		return gateUnavailableText(gateCommands, c.commands.dir, problem)
+	}
+	return ""
+}
+
+// checkOutcomeFolders checks both outcome directories at the start of the
+// daemon, so the WARN does not wait for the first command or hook.
+func (c *controller) checkOutcomeFolders() {
+	if c.commands != nil {
+		c.commandsUnavailable()
+	}
+	if c.hooks != nil {
+		c.hooks.paths = c.paths
+		if c.hooks.enabled {
+			c.hooks.logTrusted()
+		}
+	}
 }
 
 func (r *commandRunner) runPath(name string) string  { return filepath.Join(r.dir, name+".json") }
@@ -137,13 +204,21 @@ func (r *commandRunner) exitPath(name string) string { return filepath.Join(r.di
 // tail (only the single-command GET carries it).
 func (r *commandRunner) view(name string, withLog bool) commandView {
 	view := commandView{Name: name, Command: r.commands[name], State: commandIdle}
-	content, err := os.ReadFile(r.runPath(name))
-	if err != nil {
+	run, recorded := r.recordedRun(name)
+	if !recorded {
 		return view
 	}
-	var run commandRun
-	if json.Unmarshal(content, &run) != nil {
-		return view
+	starting := false
+	if run.PID == 0 {
+		// The record as written before the spawn: this daemon knows the rest.
+		// A run no daemon knows ended before its process was recorded.
+		r.runsAccess.Lock()
+		current := r.runs[name]
+		r.runsAccess.Unlock()
+		if current.StartedAt == run.StartedAt {
+			run = current
+			starting = run.PID == 0
+		}
 	}
 	view.StartedAt = run.StartedAt
 	view.Client = run.Client
@@ -157,7 +232,7 @@ func (r *commandRunner) view(name string, withLog bool) commandView {
 				view.ExitCode = &code
 			}
 		}
-	case r.alive(run.PID):
+	case starting || r.alive(run):
 		view.State = commandRunning
 	default:
 		view.State = commandLost
@@ -166,6 +241,30 @@ func (r *commandRunner) view(name string, withLog bool) commandView {
 		view.Log = tailFile(r.logPath(name), commandLogTail)
 	}
 	return view
+}
+
+// recordedRun reads the record of the last run of name, false when there is
+// none.
+func (r *commandRunner) recordedRun(name string) (commandRun, bool) {
+	var run commandRun
+	content, err := os.ReadFile(r.runPath(name))
+	if err != nil || json.Unmarshal(content, &run) != nil || run.StartedAt == "" {
+		return commandRun{}, false
+	}
+	return run, true
+}
+
+// record writes the record of a run through a new file and a rename: a
+// reader never sees half of it, and nothing is written through a link.
+func (r *commandRunner) record(name string, run commandRun) error {
+	r.runsAccess.Lock()
+	r.runs[name] = run
+	r.runsAccess.Unlock()
+	encoded, err := json.Marshal(run)
+	if err != nil {
+		return err
+	}
+	return (&store{dir: r.dir}).writeAtomic(r.runPath(name), encoded)
 }
 
 // start spawns the named command for client. Serialised per runner: the check
@@ -180,17 +279,29 @@ func (r *commandRunner) start(name, client string) (commandView, error) {
 	if current := r.view(name, false); current.State == commandRunning {
 		return current, errCommandRunning
 	}
-	_ = os.Remove(r.exitPath(name))
-	_ = os.Remove(r.logPath(name))
+	// The old outcome goes record first: without it the rest is not read.
+	for _, path := range []string{r.runPath(name), r.exitPath(name), r.logPath(name)} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return commandView{}, E.Cause(err, "clear the last outcome of command ", name)
+		}
+	}
+	// The record is on disk before the process exists: a daemon that dies in
+	// between leaves a run that is lost, not one nobody knows about.
+	run := commandRun{StartedAt: nowStamp(), Client: client}
+	if err := r.record(name, run); err != nil {
+		return commandView{}, E.Cause(err, "record command ", name)
+	}
 	env := append([]string{"LXD_CLIENT=" + client}, r.env...)
-	pid, err := r.spawn(r.dir, name, command, env)
+	pid, process, err := r.spawn(r.dir, name, command, env)
 	if err != nil {
+		_ = os.Remove(r.runPath(name))
+		_ = os.Remove(r.logPath(name))
 		return commandView{}, E.Cause(err, "start command ", name)
 	}
-	run := commandRun{StartedAt: nowStamp(), PID: pid, Client: client}
-	encoded, _ := json.Marshal(run)
-	if err := os.WriteFile(r.runPath(name), encoded, 0o600); err != nil {
-		return commandView{}, E.Cause(err, "record command ", name)
+	run.PID, run.Process = pid, process
+	if err := r.record(name, run); err != nil {
+		// The command runs; until the daemon restarts its state is known here.
+		log.Error(E.Cause(err, "lxd: record the process of command ", name))
 	}
 	log.Info("lxd: command ", name, " started by ", client, " (pid ", pid, ")")
 	return r.view(name, false), nil
@@ -212,6 +323,19 @@ func pidAlive(pid int) bool {
 	}
 	err = process.Signal(syscall.Signal(0))
 	return err == nil || errors.Is(err, os.ErrPermission)
+}
+
+// runAlive: the process of a run is alive and is that very process, not a
+// later one that got its pid.
+func runAlive(run commandRun) bool {
+	if !pidAlive(run.PID) {
+		return false
+	}
+	if run.Process == "" {
+		return true
+	}
+	current := processStamp(run.PID)
+	return current == "" || current == run.Process
 }
 
 // tailFile returns the last limit bytes of a file, "" when absent.
@@ -266,6 +390,10 @@ func commandOutcomeDir(logFile, stateDir string) string {
 // ---- REST ----
 
 func (c *controller) handleCommandList(writer http.ResponseWriter, request *http.Request) {
+	if text := c.commandsUnavailable(); text != "" {
+		writeJSON(writer, http.StatusServiceUnavailable, map[string]any{"error": text})
+		return
+	}
 	names := make([]string, 0, len(c.commands.commands))
 	for name := range c.commands.commands {
 		names = append(names, name)
@@ -284,6 +412,10 @@ func (c *controller) handleCommandGet(writer http.ResponseWriter, request *http.
 		writeJSON(writer, http.StatusNotFound, map[string]any{"error": "no such command"})
 		return
 	}
+	if text := c.commandsUnavailable(); text != "" {
+		writeJSON(writer, http.StatusServiceUnavailable, map[string]any{"error": text})
+		return
+	}
 	writeJSON(writer, http.StatusOK, c.commands.view(name, true))
 }
 
@@ -297,6 +429,10 @@ func (c *controller) handleCommandStart(writer http.ResponseWriter, request *htt
 			writeJSON(writer, http.StatusBadRequest, map[string]any{"error": "commands take no input"})
 			return
 		}
+	}
+	if text := c.commandsUnavailable(); text != "" {
+		writeJSON(writer, http.StatusServiceUnavailable, map[string]any{"error": text})
+		return
 	}
 	view, err := c.commands.start(name, clientNameOf(request, c.clients))
 	switch {

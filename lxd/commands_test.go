@@ -142,7 +142,7 @@ func TestCommandConflictAndDetached(t *testing.T) {
 	waitDone(t, handler, "slow")
 	// Lost: a run record without an exit code whose pid is gone.
 	_ = os.Remove(control.commands.exitPath("slow"))
-	again.alive = func(int) bool { return false }
+	again.alive = func(commandRun) bool { return false }
 	if view := again.view("slow", false); view.State != commandLost {
 		t.Fatalf("dead pid without exit must be lost, got %s", view.State)
 	}
@@ -183,9 +183,13 @@ func TestCommandOutcomeDirAndCleanup(t *testing.T) {
 	if got := commandOutcomeDir("", "/etc/sing-box-lxd/state"); got != "/etc/sing-box-lxd/state/commands" {
 		t.Fatalf("without a log: %s", got)
 	}
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "commands")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record := []byte(`{"started_at":"2026-10-11T18:02:11Z","pid":1,"client":"operator"}`)
 	for _, name := range []string{"old.json", "old.log", "old.exit", "keep.json"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), record, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -257,5 +261,224 @@ func TestCommandDoesNotInheritDescriptors(t *testing.T) {
 	}
 	if logText, _ := waitDone(t, handler, "fds")["log"].(string); logText != "clean\n" {
 		t.Fatalf("the command inherited the daemon's descriptor: %q", logText)
+	}
+}
+
+// TestTrustCommandOutcomeDir: root writes and deletes only in a directory of
+// its own. Another one under that name keeps its files, the routes answer 503
+// and the reason is in path_problems until it is fixed (SPEC 128 §2.3).
+func TestTrustCommandOutcomeDir(t *testing.T) {
+	parent := resolvedTempDir(t)
+	foreign := filepath.Join(parent, "foreign")
+	link := filepath.Join(parent, "link")
+	target := filepath.Join(parent, "target")
+	for path, mode := range map[string]os.FileMode{foreign: 0o755, target: 0o700} {
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "notes.json"), []byte(`{"started_at":"x"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{foreign, link} {
+		control := newTestController(t, &fakeReloader{}, nil)
+		control.paths = &pathGate{}
+		runner, err := newCommandRunner(map[string]string{"hi": "true"}, dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		control.commands = runner
+		control.checkOutcomeFolders()
+		if problems := control.paths.list(); len(problems) != 1 || problems[0]["key"] != gateCommands {
+			t.Fatalf("path_problems %v", problems)
+		}
+		handler := control.adminHandler("")
+		for _, request := range []*http.Request{
+			httptest.NewRequest(http.MethodGet, "/admin/commands", nil),
+			httptest.NewRequest(http.MethodGet, "/admin/commands/hi", nil),
+			httptest.NewRequest(http.MethodPost, "/admin/commands/hi", nil),
+		} {
+			if status, body := serveAdmin(t, handler, request); status != http.StatusServiceUnavailable || !strings.Contains(body["error"].(string), dir) {
+				t.Fatalf("%s %s: %d %v", request.Method, request.URL.Path, status, body)
+			}
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+			t.Fatalf("%s: %v", dir, entries)
+		}
+		if dir != foreign {
+			continue
+		}
+		if err = os.Chmod(foreign, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if status, _ := serveAdmin(t, handler, httptest.NewRequest(http.MethodGet, "/admin/commands", nil)); status != http.StatusOK || len(control.paths.list()) != 0 {
+			t.Fatalf("after the fix: %d %v", status, control.paths.list())
+		}
+	}
+}
+
+// TestCommandCleanupKeepsStrangers: only outcomes of named commands go.
+func TestCommandCleanupKeepsStrangers(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "commands")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"notes.txt", "settings.json", "README"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(`{"a": 1}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "backup"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newCommandRunner(map[string]string{"keep": "true"}, dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 4 {
+		t.Fatalf("left %v", entries)
+	}
+}
+
+// TestCommandFiles: the outcome is 0600 whatever the umask, the command keeps
+// the daemon's umask, and planted links are replaced, not followed.
+func TestCommandFiles(t *testing.T) {
+	control, handler := commandsController(t, map[string]string{"hi": "umask"})
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("precious"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{control.commands.runPath("hi"), control.commands.logPath("hi"), control.commands.exitPath("hi")}
+	for _, path := range paths {
+		if err := os.Symlink(victim, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := unix.Umask(0o002)
+	t.Cleanup(func() { unix.Umask(old) })
+	if status, body := serveAdmin(t, handler, httptest.NewRequest(http.MethodPost, "/admin/commands/hi", nil)); status != http.StatusAccepted {
+		t.Fatal(status, body)
+	}
+	if log := waitDone(t, handler, "hi")["log"]; log != "0002\n" && log != "002\n" {
+		t.Fatalf("the command's umask %q", log)
+	}
+	for _, path := range paths {
+		if info, err := os.Lstat(path); err != nil || info.Mode() != 0o600 {
+			t.Fatalf("%s: %v %v", path, info, err)
+		}
+	}
+	if content, _ := os.ReadFile(victim); string(content) != "precious" {
+		t.Fatalf("written through a link: %q", content)
+	}
+}
+
+// TestCommandRecordedBeforeStart: the record is on disk before the process
+// exists (SPEC 128 §2.3); a record nobody completed is a lost run.
+func TestCommandRecordedBeforeStart(t *testing.T) {
+	control, handler := commandsController(t, map[string]string{"hi": "true"})
+	runner := control.commands
+	spawn := runner.spawn
+	runner.spawn = func(dir, name, command string, env []string) (int, string, error) {
+		var run commandRun
+		readJSONFile(t, runner.runPath(name), &run)
+		if run.StartedAt == "" || run.PID != 0 || run.Client != "operator" {
+			t.Errorf("record before the start %+v", run)
+		}
+		if state := runner.view(name, false).State; state != commandRunning {
+			t.Errorf("state during the start %s", state)
+		}
+		again, _ := newCommandRunner(runner.commands, runner.dir, nil)
+		if state := again.view(name, false).State; state != commandLost {
+			t.Errorf("a daemon that never started it says %s", state)
+		}
+		return spawn(dir, name, command, env)
+	}
+	if status, _ := serveAdmin(t, handler, httptest.NewRequest(http.MethodPost, "/admin/commands/hi", nil)); status != http.StatusAccepted {
+		t.Fatal(status)
+	}
+	waitDone(t, handler, "hi")
+	// A start that fails leaves the command idle.
+	runner.spawn = func(string, string, string, []string) (int, string, error) { return 0, "", unix.EAGAIN }
+	if status, _ := serveAdmin(t, handler, httptest.NewRequest(http.MethodPost, "/admin/commands/hi", nil)); status != http.StatusInternalServerError {
+		t.Fatal(status)
+	}
+	if state := runner.view("hi", false).State; state != commandIdle {
+		t.Fatal(state)
+	}
+}
+
+// TestCommandPidReused: the pid of a run belongs to another process after a
+// reboot: the run is lost and the command starts again.
+func TestCommandPidReused(t *testing.T) {
+	stamp := processStamp(os.Getpid())
+	if stamp == "" || stamp != processStamp(os.Getpid()) {
+		t.Fatalf("the start of this process: %q", stamp)
+	}
+	control, handler := commandsController(t, map[string]string{"hi": "true"})
+	for process, want := range map[string]string{stamp: commandRunning, "": commandRunning, "another boot/1": commandLost} {
+		record, _ := json.Marshal(commandRun{StartedAt: nowStamp(), PID: os.Getpid(), Process: process})
+		if err := os.WriteFile(control.commands.runPath("hi"), record, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if state := control.commands.view("hi", false).State; state != want {
+			t.Fatalf("process %q: %s, want %s", process, state, want)
+		}
+	}
+	record, _ := json.Marshal(commandRun{StartedAt: nowStamp(), PID: os.Getpid(), Process: "another boot/1"})
+	if err := os.WriteFile(control.commands.runPath("hi"), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := serveAdmin(t, handler, httptest.NewRequest(http.MethodPost, "/admin/commands/hi", nil)); status != http.StatusAccepted {
+		t.Fatal(status, body)
+	}
+}
+
+// TestCommandSystemdScope: under systemd the wrapper runs through systemd-run
+// and keeps its pid; a systemd-run that fails leaves the command in the
+// service. systemd-run is a script here.
+func TestCommandSystemdScope(t *testing.T) {
+	for name, script := range map[string]string{
+		"scope":  "#!/bin/sh\necho \"$@\" >>\"$SCOPE_TRACE\"\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n",
+		"no bus": "#!/bin/sh\necho 'Failed to connect to bus' >&2\nexit 1\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			bin := t.TempDir()
+			trace := filepath.Join(bin, "trace")
+			if err := os.WriteFile(filepath.Join(bin, "systemd-run"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+			t.Setenv("SCOPE_TRACE", trace)
+			dir := filepath.Join(t.TempDir(), "commands")
+			runner, err := newCommandRunner(map[string]string{"hi": "echo $PPID; exit 4"}, dir, []string{"LXD_INIT_SYSTEM=" + initNameSystemd})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = runner.start("hi", "operator"); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			view := runner.view("hi", true)
+			for ; view.State != commandDone; view = runner.view("hi", true) {
+				if time.Now().After(deadline) {
+					t.Fatalf("%+v", view)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			var run commandRun
+			readJSONFile(t, runner.runPath("hi"), &run)
+			if *view.ExitCode != 4 || view.Log != strconv.Itoa(run.PID)+"\n" {
+				t.Fatalf("exit %d log %q pid %d", *view.ExitCode, view.Log, run.PID)
+			}
+			traced, _ := os.ReadFile(trace)
+			if name == "scope" && strings.Count(string(traced), "--scope") != 2 {
+				t.Fatalf("systemd-run calls:\n%s", traced)
+			}
+		})
 	}
 }
