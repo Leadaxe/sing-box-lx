@@ -24,6 +24,8 @@ type lowSpaceRun struct {
 	tempDir    string
 	handedOver bool
 	argv       []string
+	// stage is the directory of the hand-over.
+	stage      string
 	finishCode int
 	finishErr  error
 }
@@ -34,7 +36,18 @@ func newLowSpaceRun(t *testing.T) *lowSpaceRun {
 	return &lowSpaceRun{host: host, target: target, tempDir: t.TempDir()}
 }
 
-func (r *lowSpaceRun) stageDir() string { return filepath.Join(r.tempDir, lowSpaceStageName) }
+// stageDir is the one stage directory there is, "" without one: its name is
+// random.
+func (r *lowSpaceRun) stageDir() string {
+	if r.stage != "" {
+		return r.stage
+	}
+	found, _ := filepath.Glob(filepath.Join(r.tempDir, lowSpaceStageName+"*"))
+	if len(found) != 1 {
+		return ""
+	}
+	return found[0]
+}
 
 // env is the staging side's world: the flash has no room for a second copy.
 func (r *lowSpaceRun) env(tune func(finish *updateEnv)) updateEnv {
@@ -53,6 +66,7 @@ func (r *lowSpaceRun) env(tune func(finish *updateEnv)) updateEnv {
 			switch argv[i] {
 			case "--finish-low-space":
 				options.StageDir = argv[i+1]
+				r.stage = argv[i+1]
 			case "--target":
 				options.Target = argv[i+1]
 			case "--from-version":
@@ -102,8 +116,8 @@ func (r *lowSpaceRun) called(suffix string) int {
 
 func assertNoStage(t *testing.T, r *lowSpaceRun) {
 	t.Helper()
-	if _, err := os.Stat(r.stageDir()); !os.IsNotExist(err) {
-		t.Fatal("the stage directory must be removed")
+	if found, _ := filepath.Glob(filepath.Join(r.tempDir, lowSpaceStageName+"*")); len(found) != 0 {
+		t.Fatal("the stage directory must be removed:", found)
 	}
 	if _, err := os.Stat(r.target + ".new"); !os.IsNotExist(err) {
 		t.Fatal("leftover .new")
@@ -192,7 +206,13 @@ func TestLowSpaceStageFailuresChangeNothing(t *testing.T) {
 		},
 		"the new binary does not run": {
 			tune: func(r *lowSpaceRun, env *updateEnv, _ *UpdateOptions) {
-				r.host.runFails[filepath.Join(r.stageDir(), lowSpaceNewName)+" version"] = "Permission denied"
+				run := env.run
+				env.run = func(name string, args ...string) (string, error) {
+					if filepath.Base(name) == lowSpaceNewName && len(args) == 1 && args[0] == "version" {
+						return "Permission denied", E.New("exit 1")
+					}
+					return run(name, args...)
+				}
 			},
 			wantErr: "does not run",
 		},
@@ -245,7 +265,7 @@ func TestLowSpaceDryRun(t *testing.T) {
 	if code != UpdateExitOK || err != nil || r.handedOver || len(r.host.calls) != 0 {
 		t.Fatalf("code %d err %v calls %v", code, err, r.host.calls)
 	}
-	if !strings.Contains(r.host.out.String(), "dry run: would download sing-box-1.14.3-lx.16-linux-arm64.tar.gz into "+r.stageDir()) {
+	if !strings.Contains(r.host.out.String(), "dry run: would download sing-box-1.14.3-lx.16-linux-arm64.tar.gz into "+filepath.Join(r.tempDir, lowSpaceStageName+"-*")) {
 		t.Fatal(r.host.out.String())
 	}
 	assertNoStage(t, r)
@@ -403,7 +423,7 @@ func TestLowSpaceFinishBeforeUnlinkChangesNothing(t *testing.T) {
 	})
 	t.Run("still running after stop", func(t *testing.T) {
 		r := newLowSpaceRun(t)
-		for i := 0; i < 32; i++ {
+		for i := 0; i < 128; i++ {
 			r.host.running = append(r.host.running, true)
 		}
 		_, _ = r.run(r.env(nil), UpdateOptions{})
@@ -418,4 +438,84 @@ func TestLowSpaceFinishBeforeUnlinkChangesNothing(t *testing.T) {
 			t.Fatalf("code %d err %v calls %v", code, err, host.calls)
 		}
 	})
+}
+
+// TestLowSpaceStageIsNew: root runs a binary from the stage directory, so a
+// directory or a link somebody left under its name is neither used nor
+// touched, and a link planted inside is not written through (SPEC 129 §2.7).
+func TestLowSpaceStageIsNew(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the low-space flow is linux only")
+	}
+	r := newLowSpaceRun(t)
+	r.host.running = []bool{false, true, true}
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("precious"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The old fixed name, open to others; a link; a leftover of our own.
+	planted := filepath.Join(r.tempDir, lowSpaceStageName)
+	if err := os.Mkdir(planted, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(planted, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(planted, lowSpaceNewName)); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(r.tempDir, lowSpaceStageName+"-link")
+	if err := os.Symlink(planted, linked); err != nil {
+		t.Fatal(err)
+	}
+	leftover := filepath.Join(r.tempDir, lowSpaceStageName+"-123")
+	if err := os.Mkdir(leftover, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := r.env(nil)
+	fetch := env.fetch
+	env.fetch = func(url string) (io.ReadCloser, int64, error) {
+		if strings.HasSuffix(url, ".tar.gz") {
+			found, _ := filepath.Glob(filepath.Join(r.tempDir, lowSpaceStageName+"-[0-9]*"))
+			if len(found) != 1 || found[0] == leftover {
+				t.Fatalf("stage directories %v", found)
+			}
+			if info, err := os.Stat(found[0]); err != nil || info.Mode().Perm() != 0o700 {
+				t.Fatalf("stage directory %v %v", info, err)
+			}
+			if err := os.Symlink(victim, filepath.Join(found[0], lowSpaceNewName)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return fetch(url)
+	}
+	_, _ = r.run(env, UpdateOptions{})
+	if !r.handedOver || r.finishCode != UpdateExitOK || readTarget(t, r.target) != "new core" {
+		t.Fatalf("finish: code %d err %v\n%s", r.finishCode, r.finishErr, r.host.out.String())
+	}
+	if r.stage == planted || r.stage == linked || readTarget(t, victim) != "precious" {
+		t.Fatalf("stage %s, victim %q", r.stage, readTarget(t, victim))
+	}
+	for _, path := range []string{planted, linked} {
+		if _, err := os.Lstat(path); err != nil {
+			t.Fatal("removed what is not ours:", err)
+		}
+	}
+}
+
+// TestLowSpaceStageUntrustedRoot: a temp directory another user can rearrange
+// is refused before the download.
+func TestLowSpaceStageUntrustedRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the low-space flow is linux only")
+	}
+	r := newLowSpaceRun(t)
+	if err := os.Chmod(r.tempDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	code, err := runUpdate(r.env(nil), UpdateOptions{})
+	if code != UpdateExitFailed || err == nil || !strings.Contains(err.Error(), "cannot stage") || r.handedOver {
+		t.Fatalf("code %d err %v", code, err)
+	}
+	assertNoStage(t, r)
 }
