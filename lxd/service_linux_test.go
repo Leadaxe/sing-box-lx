@@ -87,6 +87,7 @@ func TestProcdRecipeContents(t *testing.T) {
 		"USE_PROCD=1",                                     // рецепт именно procd
 		"procd_set_param respawn 600 5 10",                // 10 быстрых выходов за 10 минут останавливают службу (SPEC 183 §4.11)
 		`procd_set_param limits nofile="1000000 1000000"`, // потолок дескрипторов (lex 2026-12-01)
+		"procd_set_param term_timeout 50",                 // остановка ждёт закрытия ядра и post_stop (SPEC 182 правило 10)
 		"/etc/init.d/sing-box-lxd enable",                 // команды включения
 		"$(openssl rand -hex 32)",                         // секрет генерится на месте — openssl, busybox без xxd
 		"client add --name my-launcher",                   // шаг сопряжения
