@@ -32,6 +32,8 @@ const (
 	gateTailscaleDir = "tailscale.dir"
 	gateDaemonLog    = "daemon.log.file"
 	gateCoreLog      = "core log"
+	gateCommands     = "commands"
+	gateHookLog      = "hooks log"
 )
 
 // What each function loses (SPEC 183 §4).
@@ -41,6 +43,8 @@ var gateOffText = map[string]string{
 	gateTailscaleDir: "unused Tailscale state is not cleaned up",
 	gateDaemonLog:    "the daemon writes no log file, its lines go to the system log",
 	gateCoreLog:      "the core's log goes to the daemon's log",
+	gateCommands:     "the named commands do not run",
+	gateHookLog:      "the output of the hooks is not kept",
 }
 
 // gateSetAnother is the end of the advice per function.
@@ -50,6 +54,8 @@ var gateSetAnother = map[string]string{
 	gateTailscaleDir: "set another tailscale.dir",
 	gateDaemonLog:    "set another daemon.log.file",
 	gateCoreLog:      "set log.output elsewhere",
+	gateCommands:     "set another daemon.log.file",
+	gateHookLog:      "set another daemon.log.file",
 }
 
 // pathGateEntry is one function that is off.

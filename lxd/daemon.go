@@ -261,6 +261,7 @@ func Run(ctx context.Context, options Options) error {
 	} else if options.Hooks != nil {
 		log.Warn("lxd: daemon.json hooks are ignored on this platform (unix only)")
 	}
+	control.checkOutcomeFolders()
 
 	var serverIdentity *identity
 	if options.TLS {

@@ -3,11 +3,17 @@
 package lxd
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"syscall"
+	"time"
+
+	"github.com/sagernet/sing-box/log"
 
 	"golang.org/x/sys/unix"
 )
@@ -19,30 +25,81 @@ const commandsSupported = true
 // command's output to the log and records the exit code itself, so the outcome
 // lands on disk whether or not the daemon survives the run. The command line
 // travels in the environment, not in the argument list — no quoting layer.
-func spawnDetached(dir, name, command string, env []string) (int, error) {
+//
+// Under systemd the session is not enough: a stop of the service kills its
+// whole cgroup, the command in it included. The wrapper then runs in a scope
+// of its own (systemdScope).
+func spawnDetached(dir, name, command string, env []string) (int, string, error) {
+	logPath := filepath.Join(dir, name+".log")
+	// 0600 whatever the umask, which stays the command's own (SPEC 180 §7.4);
+	// the wrapper below truncates this file.
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY|fileNoFollow, 0o600)
+	if err != nil {
+		return 0, "", err
+	}
+	err = logFile.Chmod(0o600)
+	_ = logFile.Close()
+	if err != nil {
+		return 0, "", err
+	}
+	markInheritableCloseOnExec()
 	// The wrapper moves its own variables into shell locals and unsets them,
 	// so the command sees only the daemon's LXD_* facts.
-	wrapper := exec.Command("/bin/sh", "-c",
-		`exec >"$LXD_CMD_LOG" 2>&1; cmd=$LXD_CMD; exit_file=$LXD_CMD_EXIT; unset LXD_CMD LXD_CMD_LOG LXD_CMD_EXIT; /bin/sh -c "$cmd"; echo $? >"$exit_file"`)
+	arguments := append(systemdScope(name, env), "/bin/sh", "-c",
+		`exec >"$LXD_CMD_LOG" 2>&1; cmd=$LXD_CMD; exit_file=$LXD_CMD_EXIT; unset LXD_CMD LXD_CMD_LOG LXD_CMD_EXIT; /bin/sh -c "$cmd"; code=$?; umask 077; echo $code >"$exit_file"`)
+	wrapper := exec.Command(arguments[0], arguments[1:]...)
 	wrapper.Dir = "/"
 	wrapper.Env = append(append(os.Environ(), env...),
 		"LXD_CMD="+command,
-		"LXD_CMD_LOG="+filepath.Join(dir, name+".log"),
+		"LXD_CMD_LOG="+logPath,
 		"LXD_CMD_EXIT="+filepath.Join(dir, name+".exit"),
 	)
 	wrapper.Stdin = nil
 	wrapper.Stdout = nil
 	wrapper.Stderr = nil
 	wrapper.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	markInheritableCloseOnExec()
 	if err := wrapper.Start(); err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	pid := wrapper.Process.Pid
+	// Before the wait below reaps it: a command may be done by now.
+	process := processStamp(pid)
 	// Reap the wrapper when it exits so it does not linger as a zombie; the
 	// outcome is read from the files, not from this wait.
 	go func() { _ = wrapper.Wait() }()
-	return pid, nil
+	return pid, process, nil
+}
+
+// systemdScopeProbeTimeout bounds the probe of systemd-run, which talks to
+// the manager over D-Bus.
+const systemdScopeProbeTimeout = 5 * time.Second
+
+// systemdScope is the head of a command line that runs the rest in a systemd
+// scope of its own, outside the daemon's service: `systemctl restart` from
+// inside the service would otherwise kill `lxd update` before its health
+// check and rollback. systemd-run --scope registers the scope for itself and
+// then becomes the command, so the pid, the environment and the session stay.
+// nil when the host's init is not systemd, or when systemd-run does not work
+// here: the command then runs inside the service, as before.
+func systemdScope(name string, env []string) []string {
+	if !slices.Contains(env, "LXD_INIT_SYSTEM="+initNameSystemd) {
+		return nil
+	}
+	scope := []string{"systemd-run", "--scope", "--quiet", "--collect", "--description=sing-box-lxd command " + name}
+	if os.Geteuid() != 0 {
+		scope = append(scope, "--user")
+	}
+	scope = append(scope, "--")
+	ctx, cancel := context.WithTimeout(context.Background(), systemdScopeProbeTimeout)
+	defer cancel()
+	// A failed systemd-run exits before it runs anything, with a code the
+	// command could have returned too, so it is tried on an empty one first.
+	if output, err := exec.CommandContext(ctx, scope[0], append(scope[1:len(scope):len(scope)], "/bin/sh", "-c", ":")...).CombinedOutput(); err != nil {
+		log.Warn("lxd: command ", name, ": systemd-run cannot make a scope (", strings.TrimSpace(string(output)+" "+err.Error()),
+			"); the command runs inside the service and dies when the service stops")
+		return nil
+	}
+	return scope
 }
 
 // markInheritableCloseOnExec sets FD_CLOEXEC on every descriptor above stderr

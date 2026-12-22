@@ -162,7 +162,9 @@ type hookRunner struct {
 	skipOwnerCheck bool
 	baseEnv        []string
 	store          *store
-	lstat          func(string) (ownerInfo, error)
+	// paths is where an untrusted logDir is reported; nil in unit tests.
+	paths *pathGate
+	lstat func(string) (ownerInfo, error)
 	// run executes one hook: exit code, whether it timed out, or an error
 	// when the process could not be started at all. The platform provides it
 	// (hooks_unix.go); tests may swap it.
@@ -173,7 +175,7 @@ type hookRunner struct {
 }
 
 // newHookRunner prepares <state_dir>/hooks: the directory 0755, a stub for
-// every missing event 0755, the log directory. Done whether or not the hooks
+// every missing event 0755. Done whether or not the hooks
 // are enabled, so the admin sees where to write; with enabled=false the
 // runner then does nothing but log one Info line here.
 func newHookRunner(config *HooksConfig, stateDir, logFile string, baseEnv []string, stateStore *store) (*hookRunner, error) {
@@ -199,13 +201,9 @@ func newHookRunner(config *HooksConfig, stateDir, logFile string, baseEnv []stri
 			return nil, E.Cause(err, "chmod hook stub ", path)
 		}
 	}
-	logDir := hookLogDir(logFile, dir)
-	if err := os.MkdirAll(logDir, 0o700); err != nil {
-		return nil, E.Cause(err, "create hook log directory ", logDir)
-	}
 	runner := &hookRunner{
 		dir:            dir,
-		logDir:         logDir,
+		logDir:         hookLogDir(logFile, dir),
 		enabled:        config != nil && config.Enabled,
 		timeout:        config.timeout(),
 		skipOwnerCheck: config != nil && config.UnsafeSkipOwnerCheck,
@@ -240,6 +238,15 @@ func hookLogDir(logFile, hookDir string) string {
 		return filepath.Join(filepath.Dir(logFile), "hooks")
 	}
 	return filepath.Join(hookDir, "log")
+}
+
+// logTrusted checks the log directory before a hook writes into it, creates a
+// missing one and reports a failure. The hook runs either way: only its
+// output is not kept.
+func (r *hookRunner) logTrusted() bool {
+	problem := checkOutcomeDir(r.logDir)
+	r.paths.record(gateHookLog, r.logDir, problem, "")
+	return problem == nil
 }
 
 func (r *hookRunner) snapshotPath() string { return filepath.Join(r.dir, "core_snapshot.json") }
@@ -344,7 +351,10 @@ func (r *hookRunner) fire(event hookEvent, origin hookOrigin, current, previous 
 		"LXD_TUN_AUTO_ROUTE_PREV="+previous.TunAutoRoute,
 		"LXD_ERROR="+errorText,
 	)
-	logPath := filepath.Join(r.logDir, string(event)+".log")
+	logPath := ""
+	if r.logTrusted() {
+		logPath = filepath.Join(r.logDir, string(event)+".log")
+	}
 	log.Info(label, " (reason ", origin.reason, ") started")
 	startedAt := time.Now()
 	exitCode, timedOut, err := withHookLock(r.lockPath(), func() (int, bool, error) {
