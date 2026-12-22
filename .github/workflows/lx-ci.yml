@@ -185,7 +185,7 @@ jobs:
             ./common/trafficcontrol/ ./common/urltest/ ./protocol/tun/ ./log/ ./experimental/clashapi/ \
             ./common/lxhandshake/ ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
             ./protocol/masque/... ./protocol/hysteria2/ ./protocol/tuic/ ./transport/v2rayxhttp/ ./lx-test/conntest/ \
-            ./common/lxmtu/ ./common/sniff/ ./common/interrupt/ ./common/tlsfragment/ ./common/badh2/ ./common/grpcname/ \
+            ./common/lxmtu/ ./common/lxmss/ ./common/sniff/ ./common/interrupt/ ./common/tlsfragment/ ./common/badh2/ ./common/grpcname/ \
             ./protocol/vless/ ./protocol/trojan/ ./protocol/wireguard/ ./route/rule/ ./transport/masque/... \
             ./transport/v2raygrpc/ ./transport/v2raygrpclite/ ./transport/v2rayhttp/ \
             ./lx-test/initerr/ ./lx-test/zombie/
