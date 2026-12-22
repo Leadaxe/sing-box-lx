@@ -6,11 +6,12 @@ import (
 )
 
 // lx: SPEC 156 — an explicit `"record_fragment": false` is the node's choice of
-// a whole ClientHello, which lx.sniff_guard (SPEC 060) respects. Upstream folded
-// `record_fragment` into the `fragment` method (`"record"`) and reads the old
-// key as a plain bool, so the explicit false is kept in RecordFragmentSetLx and
-// written back by MarshalJSON: the options go through a marshal and an unmarshal
-// before the client is built.
+// a whole ClientHello, which lx.sniff_guard (SPEC 060) respects; an absent key
+// leaves the split to the guard. Upstream folded `record_fragment` into the
+// `fragment` method (`"record"`) and reads the old key as a plain bool, so the
+// explicit false is kept in RecordFragmentSetLx and written back by
+// MarshalJSON: the options go through a marshal and an unmarshal before the
+// client is built.
 
 // FragmentChosenLx reports whether the node chose its ClientHello split itself:
 // any `fragment` method, or `record_fragment` present, false included.
