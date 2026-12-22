@@ -148,41 +148,10 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 		return nil, err
 	}
 	allowedAddresses := allowedIPSet.Prefixes()
-	// lx:begin awg
-	// AmneziaWG's s4 prepends junk bytes to every transport (data) message, so an
-	// AWG endpoint needs a lower MTU than plain WireGuard (see docs-lx/lx-config.md
-	// §2). s3 pads only cookie-reply messages (device.paddings.cookie), never data
-	// packets, so it is NOT part of the per-transport overhead (SPEC 022 #8).
-	// awgJunk = the per-transport-packet overhead = s4.
-	awgJunk := options.AmneziaWG.S4
-	// lx:end awg
+	options.MTU = awgMTU(options) // lx: awg — s4 lowers the default MTU, see endpoint_awg_mtu_lx.go
 	if options.MTU == 0 {
 		options.MTU = 1408
-		// lx: when AWG junk is active the plain 1408 default already overflows the
-		// path, so fall back to the recommended AWG client MTU instead of shipping
-		// (and then warning about) a value we picked ourselves.
-		if awgJunk > 0 {
-			options.MTU = 1280
-		}
 	}
-	// lx:begin awg
-	// Warn when an explicitly-set MTU is still too high for the junk overhead: the
-	// handshake succeeds but transport packets fail with EMSGSIZE ("sendmsg:
-	// message too long"). The path budget assumes a conservative 1492-byte (PPPoE)
-	// path; raw Ethernet is 1500.
-	if awgJunk > 0 {
-		const pathMTU = 1492
-		const wgOverhead = 28 + 32 // UDP/IP + WireGuard transport header
-		if budget := pathMTU - wgOverhead - int(awgJunk); int(options.MTU) > budget {
-			options.Logger.Warn(fmt.Sprintf(
-				"amneziawg: mtu %d may be too high for s4 junk (%d bytes); "+
-					"transport packets can exceed a %d-byte path and fail with "+
-					"\"message too long\". Consider mtu <= %d (or 1280). See docs-lx/lx-config.md",
-				options.MTU, awgJunk, pathMTU, budget,
-			))
-		}
-	}
-	// lx:end awg
 	deviceOptions := DeviceOptions{
 		Context:         options.Context,
 		Logger:          options.Logger,
