@@ -330,5 +330,5 @@ UDP ключ не нужен: его ранний проход и так дох�
   спящие и ленивые endpoint'ы WireGuard, адреса которых fast-fail читает, не будя их.
 - [SPEC 019](../019-URLTEST/SPEC.ru.md) — `urltest`, выбирающий узел на каждое соединение.
 - [SPEC 196](../196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md), [SPEC 197](../197-MASQUE_PATH_PROBE/SPEC.ru.md) — предел MTU
-  `masque-client` по HTTP/3 и его проба пути: случай, когда IPv6 через туннель теряет большие
+  `masque-client` по HTTP/3 и его меньшие сегменты TCP: случай, когда IPv6 через туннель теряет большие
   пакеты (ALGORITHM A10).

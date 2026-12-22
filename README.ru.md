@@ -139,7 +139,7 @@ VLESS-узел с транспортом XHTTP («splithttp») из Xray раб�
 
 ### Cloudflare WARP подключается через MASQUE по HTTP/3 или HTTP/2
 
-WARP работает там, где не отвечает его WireGuard-endpoint, а по HTTP/2 — и там, где фильтруется UDP 443. Туннель несёт апстримный endpoint `masque-client`: целые IP-пакеты по CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), сначала по HTTP/3, при отказе — по HTTP/2. Форк добавляет к нему короткую форму для WARP: `profile: cloudflare` с двумя ключами регистрации подставляет всё, что требует WARP. Второе добавление — сон по простою (`lx.masque.idle_timeout`): туннель закрывается и поднимается на следующем пакете. Третье — проба пути: если в `lx.masque.path_probe` заданы адреса, endpoint проверяет, проходят ли по HTTP/3 крупные пакеты, и если нет, переходит на HTTP/2. После смены сети HTTP/3 пробуется снова.
+WARP работает там, где не отвечает его WireGuard-endpoint, а по HTTP/2 — и там, где фильтруется UDP 443. Туннель несёт апстримный endpoint `masque-client`: целые IP-пакеты по CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), сначала по HTTP/3, при отказе — по HTTP/2. Форк добавляет к нему короткую форму для WARP: `profile: cloudflare` с двумя ключами регистрации подставляет всё, что требует WARP. Второе добавление — сон по простою (`lx.masque.idle_timeout`): туннель закрывается и поднимается на следующем пакете. Третье — для сетей с меньшим размером пакета: по HTTP/3 endpoint просит у серверов меньшие пакеты TCP по IPv6, пока не узнает, что путь несёт полные, иначе WARP их выбрасывает и страницы виснут. После смены сети HTTP/3 пробуется снова.
 
 ```jsonc
 {
@@ -441,7 +441,7 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 | `lx-test/`, `scripts-lx/openwrt/` | примеры конфигов и живые стенды; роутерный установщик `lxd` |
 | `transport/v2rayxhttp/`, `option/v2ray_xhttp.go` | XHTTP |
 | `transport/wireguard/device_awg.go`, `option/wireguard_awg.go`, `submodules/wireguard-go` | AmneziaWG |
-| `protocol/masque/` (`*_lx.go`), `transport/masque/` (`*_lx.go`), `option/masque_client_lx.go`, `option/masque_path_probe_lx.go` | MASQUE / CONNECT-IP: профиль WARP, сон и проба пути у `masque-client` |
+| `protocol/masque/` (`*_lx.go`), `transport/masque/` (`*_lx.go`), `option/masque_client_lx.go`, `common/lxmss/` | MASQUE / CONNECT-IP: профиль WARP, сон и меньшие сегменты TCP по IPv6 у `masque-client` |
 | `route/fast_fail*_lx.go` | `lx.fast_fail` |
 | `transport/trusttunnel/`, `protocol/trusttunnel/`, `option/trusttunnel.go` | TrustTunnel |
 | `protocol/chain/`, `option/chain_lx.go` | `chain` |

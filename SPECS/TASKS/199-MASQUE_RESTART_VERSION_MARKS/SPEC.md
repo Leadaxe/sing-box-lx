@@ -64,4 +64,4 @@ resets them itself). On every merge of `upstream/stable` look at
 ## Related
 
 - [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md) — its test of the version change no longer clears the failure by hand.
-- [197](../197-MASQUE_PATH_PROBE/SPEC.md) — a network change resets the verdict of the probe (R1) and relies on this fix.
+- [197](../197-MASQUE_PATH_PROBE/SPEC.md) — the QUIC connection opened after a network change starts with the small MSS again (S2, S3).

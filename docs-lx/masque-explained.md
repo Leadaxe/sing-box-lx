@@ -108,7 +108,7 @@ Upstream has a longer fallback chain: HTTP/3 → HTTP/2 → HTTP/1.1. WARP has n
 
 After an HTTP/3 failure the client does not try it for a while and opens the tunnel over HTTP/2 at once. The pause starts at 5 s and doubles with each further failure, up to 5 minutes. A successful HTTP/3 resets it. One random failure costs one session on HTTP/2, and a path where QUIC is always closed settles at one HTTP/3 probe every 5 minutes. This is the behavior of the upstream client. A network change forgets the failure: in the new network the tunnel starts with HTTP/3 again.
 
-There is also a failure that does not show: HTTP/3 opened and small packets pass, but large ones are lost, because under the tunnel there is another VPN, PPPoE or a mobile network with a smaller packet size. HTTP/2 works in such a place, since TCP splits the stream to fit the path by itself. The path probe tells these cases apart: after the tunnel comes up over HTTP/3, the core sends a small ping and a ping of the full MTU through it and, if only the small one returned, reopens the tunnel over HTTP/2 until the network changes. For WARP the large ping is at least 1310 bytes. WARP needs a path of 1361 bytes for downloads over IPv6 (1381 for an IPv6 server) and drops their packets itself on a narrower one, while IPv4 and ordinary pings still pass; an answer of 1310 bytes needs the same path, so the probe finds this case too. The probe runs when addresses are set in [`lx.masque.path_probe`](lx-block.md#lxmasque--sleep-of-masque-client-endpoints).
+There is also a path on which HTTP/3 opens and small packets pass, but large ones are lost: under the tunnel there is another VPN, PPPoE or a mobile network with a smaller packet size. TCP works there: WARP asks the servers for smaller packets over IPv4, and the core does it over IPv6, where WARP does not go below 1280 bytes ([§4.6](#46-over-ipv6-a-packet-must-pass-through-warp-whole)). UDP and QUIC inside the tunnel cannot be made smaller this way. HTTP/2 passes them too, since TCP splits the stream to fit the path by itself: if they matter in such a network, set `version: 2`.
 
 ### 3.3 When to set the version explicitly
 
@@ -125,7 +125,7 @@ A node on top of `masque-client` gets a packet size that fits `mtu` automaticall
 
 ### 4.2 The outer QUIC starts with a `mtu + 51` packet
 
-The connection to the WARP server is itself QUIC and itself searches for the allowed packet size. The core starts straight at `mtu + 51` bytes (1351 at `mtu` 1300), so that an inner packet of size `mtu` fits in one datagram from the first packet and not after the first probe. With the path probe a WARP node with `mtu` below 1310 starts at 1352: the large ping must fit too.
+The connection to the WARP server is itself QUIC and itself searches for the allowed packet size. The core starts straight at `mtu + 51` bytes (1351 at `mtu` 1300), so that an inner packet of size `mtu` fits in one datagram from the first packet and not after the first probe.
 
 The datagram has a ceiling: over HTTP/3 the tunnel MTU is at most 1408, see [§4.5](#45-over-http3-a-packet-carries-at-most-1408-bytes).
 
@@ -209,7 +209,9 @@ The price is room on the path to WARP. For an outer HTTP/3 packet to pass unspli
 | 1300 | 1379 | 1399 |
 | 1360 | 1439 | 1459 |
 
-An ordinary path of 1500 bytes has the room. A narrower one (PPPoE, a mobile network, another VPN) may not. Downloads work from a path of 1361 bytes (1381 for an IPv6 server) with any `mtu`: WARP makes their packets smaller. Below that, downloads over IPv6 hang over HTTP/3. If the network also drops the fragments of outer packets, a node with 1300 goes over to HTTP/2 on a path narrower than in the table, and `mtu: 1280` keeps HTTP/3 there, but then QUIC from Chrome does not come up over IPv6. On a path narrower than 1361 set addresses for the path probe ([§3.2](#32-the-client-remembers-an-http3-failure)) or `version: 2`: HTTP/2 does not need this room.
+An ordinary path of 1500 bytes has the room. A narrower one (PPPoE, a mobile network, another VPN) may not. If the network there also drops the fragments of outer packets, a node with 1300 goes over to HTTP/2 on a path narrower than in the table, and `mtu: 1280` keeps HTTP/3 there, but then QUIC from Chrome does not come up over IPv6.
+
+Downloads over TCP need less room. Over IPv4 WARP makes their packets smaller to fit the path. Over IPv6 it does not go below 1280 bytes and itself drops what does not fit: this happens on a path narrower than 1361 bytes (1381 for an IPv6 server), with any `mtu`. So over HTTP/3 the core asks the servers for smaller packets itself: when a TCP connection over IPv6 opens, it announces that it takes at most 1087 bytes of data per packet. On a path of 1500 bytes the large packets with which WARP measures the path arrive about a second after the tunnel opens. After two of them new connections use the full size, and those already open stay as they are. The price of the smaller size is about 12% more packets; a download of 10 MB on a path of 1500 took about 13% longer with it.
 
 ## 5. Idle and wake-up
 
@@ -252,7 +254,7 @@ The fork adds:
 - a short form for WARP: `profile: cloudflare` with `private_key` and `public_key` (§1.4);
 - a ban on HTTP/1.1 with this profile: WARP has no such tunnel, and the descent to it hid the real cause of the failure (§3.1);
 - idle sleep (§5.1);
-- the path probe, forgetting the failure on a network change (§3.2) and the MTU limit over HTTP/3 (§4.5);
+- smaller TCP packets over IPv6 on narrow paths (§4.6), forgetting the failure on a network change (§3.2) and the MTU limit over HTTP/3 (§4.5);
 - protection from sniffing on the relay (§2.2), truncation of long packets and a read deadline for a stream-based `detour` (§4.3), allowed UDP fragmentation (§4.4);
 - the HTTP version in the log and a stage in the connection test.
 
@@ -279,12 +281,11 @@ The node is written in `endpoints`, not in `outbounds`. In routes, groups and `d
 | `keep_alive_period` | — | `30s` with `cloudflare`, otherwise `10s` | keepalive period (§5.2) |
 | `on_demand` | — | `false` | pause for a node nothing refers to (§5.3) |
 | `detour` | — | — | which node or group to use to reach the endpoint (§2.2) |
-| `path_probe` | — | the shared list `lx.masque.path_probe` | the node's own addresses for the path probe; `false` turns it off for the node (§3.2) |
 | `udp_fragment` | — | fragmentation allowed | `false` forbids fragmentation of outer datagrams (§4.4) |
 
 The other connection fields (`bind_interface`, `routing_mark`, `connect_timeout`, `domain_resolver` and others) work as on any node. The full list of keys is in [protocols-transports §3](protocols-transports.md#3-masque-connect-ip--warp).
 
-Outside the node: `lx.masque.idle_timeout` is the sleep period for all `masque-client` endpoints (§5.1), `lx.masque.path_probe` is the shared list of addresses for the path probe (§3.2).
+Outside the node: `lx.masque.idle_timeout` is the sleep period for all `masque-client` endpoints (§5.1).
 
 ### 7.2 WARP with default settings
 

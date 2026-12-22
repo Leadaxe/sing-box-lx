@@ -169,10 +169,10 @@ ARCHMAP.layers.push(
           "Приложение замечает пробуждение только по задержке: первое соединение или пакет поднимает туннель, и WireGuard проходит рукопожатие заново. Туннель с listen_port не засыпает: к нему в любой момент могут обратиться пиры."
         ],
         iface: "lx.wg.idle",
-        src: ["core:protocol/wireguard/endpoint.go#SuspendIfIdle", "core:protocol/wireguard/endpoint_ondemand_lx.go", "core:transport/wireguard/endpoint_suspended_lx.go"],
+        src: ["core:protocol/wireguard/endpoint_idle_lx.go#SuspendIfIdle", "core:protocol/wireguard/endpoint_ondemand_lx.go", "core:transport/wireguard/endpoint_suspended_lx.go"],
         inside: [
-          { t: "Когда засыпает", d: "На туннель не ведёт ни одно правило и ни одна группа, в нём нет открытых TCP-соединений, и за заданное время он почти ничего не передал. Нужный туннель засыпает, только если для него задано отдельное, более долгое время.", src: "core:protocol/wireguard/endpoint.go#SuspendIfIdle", lx: true },
-          { t: "Полное освобождение", d: "Туннель, который спит долго, разбирается целиком: в памяти остаётся только его конфиг.", src: "core:protocol/wireguard/endpoint.go#TeardownIfSlept", lx: true },
+          { t: "Когда засыпает", d: "На туннель не ведёт ни одно правило и ни одна группа, в нём нет открытых TCP-соединений, и за заданное время он почти ничего не передал. Нужный туннель засыпает, только если для него задано отдельное, более долгое время.", src: "core:protocol/wireguard/endpoint_idle_lx.go#SuspendIfIdle", lx: true },
+          { t: "Полное освобождение", d: "Туннель, который спит долго, разбирается целиком: в памяти остаётся только его конфиг.", src: "core:protocol/wireguard/endpoint_idle_lx.go#TeardownIfSlept", lx: true },
           { t: "Сборка при первом обращении", d: "При lazy_build туннель на старте не собирается вовсе — только когда придёт первое соединение.", src: "core:protocol/wireguard/endpoint_lazy_lx.go", lx: true },
           { t: "Предел живых туннелей", d: "Если сразу нужно много туннелей, ради нового разбирается простаивающий. Если заняты все, новый ждёт или собирается сверх предела — как задано в конфиге.", src: "core:protocol/wireguard/build_budget_lx.go", lx: true },
           { t: "Ручное выключение", d: "Клиентское приложение может выключить туннель, тогда трафик его не будит.", src: "core:protocol/wireguard/endpoint_toggle_lx.go#SetEnabled", lx: true }
@@ -183,7 +183,7 @@ ARCHMAP.layers.push(
         brief: "Туннель поверх HTTP/3 или HTTP/2, совместимый с Cloudflare WARP.",
         what: [
           "Endpoint masque-client HTTP-запросом просит сервер открыть туннель и дальше отправляет в нём IP-пакеты целиком. Для сети это выглядит как HTTPS-трафик. Endpoint открывает туннель при старте, а если тот оборвался, открывает снова с растущей паузой: от секунды до минуты.",
-          "Сам endpoint — из апстрима. Наши здесь профиль WARP, сон по простою, предел MTU и проверка пути, чистое переподключение после смены сети. Соединение, которое пришло, пока туннель не готов, сразу получает отказ. Если же endpoint спит или работает по on_demand, соединение ждёт туннель."
+          "Сам endpoint — из апстрима. Наши здесь профиль WARP, сон по простою, предел MTU, меньшие пакеты TCP по IPv6 и чистое переподключение после смены сети. Соединение, которое пришло, пока туннель не готов, сразу получает отказ. Если же endpoint спит или работает по on_demand, соединение ждёт туннель."
         ],
         iface: "type: masque-client",
         src: ["core:transport/masque/client.go#loop", "core:transport/masque/client.go#connect", "core:protocol/masque/client.go#waitReady"],
@@ -192,7 +192,7 @@ ARCHMAP.layers.push(
           { t: "Версия HTTP", d: "Если конфиг разрешает HTTP/3, сначала пробуется он, затем HTTP/2, затем HTTP/1.1. Неудавшийся HTTP/3 какое-то время пропускается.", src: "core:transport/http/tunnel_client.go#openTunnel" },
           { t: "Адрес и маршруты", d: "Берутся из конфига или приходят от сервера. На пакет к адресу вне маршрутов туннель отвечает, что маршрута нет.", src: "core:transport/masque/client.go#handleAddressAssign" },
           { t: "MTU поверх HTTP/3", d: "Внутренний пакет должен поместиться в один пакет QUIC, поэтому поверх HTTP/3 MTU туннеля не больше 1408. На пакет больше этого отправитель получает ответ, что пакет слишком велик. Поверх HTTP/2 действует значение из конфига.", src: "core:transport/masque/client_mtu_lx.go#TunnelMTULx", lx: true },
-          { t: "Проверка пути", d: "Если заданы адреса для path_probe, туннель поверх HTTP/3 отправляет маленький и большой ping. Если возвращается только маленький, путь слишком узкий, и туннель открывается заново поверх HTTP/2. На нём он остаётся до смены сети.", src: "core:transport/masque/client_path_probe_lx.go#ReopenHTTP2Lx", lx: true },
+          { t: "Меньший TCP по IPv6", d: "На узком пути WARP выбрасывает крупные пакеты TCP по IPv6. Поверх HTTP/3 endpoint просит у серверов пакеты поменьше, пока два больших пакета от WARP не покажут, что путь широкий. Уже открытые соединения остаются со своим размером.", src: "core:transport/masque/client_mss_lx.go#limitMSSLx", lx: true },
           { t: "Сон по простою", d: "Простаивающий туннель закрывается. Первый пакет или соединение будит его; до 512 пакетов ждут в очереди и уходят, когда туннель готов.", src: "core:protocol/masque/idle_lx.go#idleLx", lx: true },
           { t: "Смена сети", d: "Старое соединение сбрасывается, а память о неудачах версий HTTP очищается до переподключения. В новой сети всё снова начинается с HTTP/3.", src: "core:transport/masque/client.go#RestartSession", lx: true },
           { t: "Через группу", d: "Если в detour стоит группа, смена узла в ней закрывает соединение туннеля, и он открывается заново через новый узел.", src: "core:adapter/inbound.go#ContextForMultiplexSession" }
@@ -242,8 +242,7 @@ ARCHMAP.layers.push(
         src: ["core:transport/http2client/client.go#Client", "core:transport/http2client/client.go#Open", "core:transport/http/client.go#DialContext"],
         inside: [
           { t: "Выбор версии", d: "HTTP-прокси и MASQUE начинают со старшей версии, разрешённой в конфиге, и спускаются ниже. После неудачи HTTP/3 откладывается на пять секунд, с каждой новой неудачей дольше, до пяти минут.", src: "core:transport/http/client.go#markHTTP3Broken" },
-          { t: "Смена соединения", d: "При connection_rotation_interval новые потоки через заданное время переходят в новое соединение. Старое закрывается, когда кончится последний поток.", src: "core:transport/http2client/client_conn.go#rotateAt" },
-          { t: "Уход с HTTP/3", d: "Клиенту можно запретить HTTP/3 до отмены. Это нужно проверке пути в MASQUE.", src: "core:transport/http/avoid_http3_lx.go#AvoidHTTP3Lx", lx: true }
+          { t: "Смена соединения", d: "При connection_rotation_interval новые потоки через заданное время переходят в новое соединение. Старое закрывается, когда кончится последний поток.", src: "core:transport/http2client/client_conn.go#rotateAt" }
         ]
       },
       {

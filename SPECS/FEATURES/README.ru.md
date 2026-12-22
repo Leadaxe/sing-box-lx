@@ -166,7 +166,7 @@ outbound `masque` удалён, задачи о нём ниже остаются
 - [152 внутренняя подложка сессий туннеля](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) — сессии `masque`, `trusttunnel`, `hysteria2` и `tuic` больше не принадлежат первому пользовательскому соединению, и смена узла в их `detour` больше не требует ручного перезапуска.
 - [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) — тот же QUIC-сниффинг Xray, что ломал AWG `ip=quic` через VLESS-`detour`; см. AWG.
 - [196 предел MTU по HTTP/3](../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md) — только линия 1.15: `masque-client` по HTTP/3 с большим `mtu` молча терял крупные пакеты; теперь по HTTP/3 его MTU не выше 1408.
-- [197 проба пути](../TASKS/197-MASQUE_PATH_PROBE/SPEC.ru.md) — только линия 1.15: проба после подъёма туннеля находит путь, который теряет пакеты полного размера, и туннель переоткрывается по HTTP/2.
+- [197 закачки по IPv6 через WARP на узком пути](../TASKS/197-MASQUE_PATH_PROBE/SPEC.ru.md) — линия 1.15: по HTTP/3 узел просит у серверов меньшие сегменты TCP, пока не узнает, что путь широкий.
 - [199 HTTP/3 после смены сети](../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.ru.md) — смена сети забывает прошлый отказ HTTP/3 до переподключения; см. HOTFIXES.
 
 ### [012 VLESS_ENCRYPTION](012-VLESS_ENCRYPTION/FEATURE.ru.md)

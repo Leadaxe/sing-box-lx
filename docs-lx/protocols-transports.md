@@ -86,7 +86,7 @@ examples is in [lx-config.md](lx-config.md).
 |---------|-----------|-------------------|---------|
 | **XHTTP** transport (Xray "splithttp"/"xhttp") | `with_xhttp` | `transport` block of a VLESS / VMess / Trojan outbound | [§1](#1-xhttp-transport) |
 | **AmneziaWG 2.0/3.x** (AWG2, AWG3) obfuscation | `with_awg` | promoted fields on a `wireguard` endpoint | [§2](#2-amneziawg-203x-awg2-awg3) |
-| **MASQUE** (CONNECT-IP / WARP): the WARP profile, path probe and sleep for the upstream endpoint | — (HTTP/3 needs `with_quic`, it is in `LX_TAGS`) | `endpoints[].type: "masque-client"` | [§3](#3-masque-connect-ip--warp) |
+| **MASQUE** (CONNECT-IP / WARP): the WARP profile, smaller TCP segments over IPv6 and sleep for the upstream endpoint | — (HTTP/3 needs `with_quic`, it is in `LX_TAGS`) | `endpoints[].type: "masque-client"` | [§3](#3-masque-connect-ip--warp) |
 | **REALITY** client (hybrid key share, `key_share`, fragmentation) and **VLESS `encryption`** | — (REALITY inside `with_utls`) | `tls` block of a TLS-over-TCP outbound; flat `encryption` field on `vless` | [§5](#5-reality-and-vless-encryption) |
 | **TrustTunnel** outbound and inbound (AdGuard VPN protocol) | `with_trusttunnel` (+ `with_quic` for HTTP/3); in `LX_TAGS` and in the AAR | `outbounds[].type` / `inbounds[].type: "trusttunnel"` | [§6](#6-trusttunnel-outbound-and-inbound) |
 
@@ -830,7 +830,7 @@ Notes:
 ## 3.1 What it is
 
 The `masque-client` endpoint carries whole IP packets over HTTP/3 or HTTP/2 using CONNECT-IP
-([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), first of all for Cloudflare WARP. The endpoint itself is upstream (sing-box 1.15), as is the paired `masque-server`; the fork adds three keys to the client for WARP, a path probe and idle sleep. HTTP/3
+([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), first of all for Cloudflare WARP. The endpoint itself is upstream (sing-box 1.15), as is the paired `masque-server`; the fork adds three keys to the client for WARP, smaller TCP segments over IPv6 on narrow paths and idle sleep. HTTP/3
 needs `with_quic`, which is in the default `LX_TAGS`; a build without it works over HTTP/2 ([§3.7](#37-http-version)). The core takes keys and addresses ready-made from the config:
 the client registers the device.
 
@@ -846,7 +846,6 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `profile` | string | — | none | `cloudflare` fills in the upstream keys that WARP needs ([§3.4](#34-what-the-cloudflare-profile-fills-in)). Without the key the behavior is upstream's. Any other value is a load error |
 | `private_key` | string (base64) | with a profile | — | the client EC private key, DER. The client certificate is issued from it at load time |
 | `public_key` | string (base64) | with a profile | — | the server PKIX public key, DER, ECDSA. The server is authenticated by it |
-| `path_probe` | object \| `false` | — | the shared list `lx.masque.path_probe` | the path probe after the tunnel comes up over HTTP/3 ([§3.7](#37-http-version)). `{ "targets": ["10.0.0.1"] }` is the node's own addresses instead of the shared list, up to 8; the shared `enabled: false` does not affect them; `false` means no probe for the node. An object without addresses equals `false`. Works with and without the profile |
 
 `private_key` or `public_key` without `profile: cloudflare` is a load error. Idle sleep is set outside the node:
 `lx.masque.idle_timeout` ([§3.8](#38-sleep-and-keepalive)).
@@ -958,15 +957,18 @@ The log names the version of each session: `tunnel established over h3` or
 no more. With `mtu` above 1408 the tunnel uses 1408 over h3 and the configured `mtu` over h2; each time
 it opens over h3 the log has the WARN `mtu 1440 exceeds the HTTP/3 limit, using 1408`.
 
-**The path probe** catches the case where h3 opened but large packets do not pass over it. After the
-tunnel comes up over h3, the core sends a small ping and a ping of the full MTU (for WARP at least 1310 bytes) through it to the addresses from
-[`lx.masque.path_probe`](lx-block.md#lxmasque--sleep-of-masque-client-endpoints) or from the node's
-`path_probe`. If the small one returned and the full one did not, the log has the WARN `path is too tight for HTTP/3, reopening over HTTP/2`,
-the tunnel reopens over h2 and does not try h3 until the network changes or the core restarts. If nobody
-answered the small one, the tunnel stays on h3. Without a list of addresses there is no probe; there is none with `version: 2`
-or `1` and with `disable_version_fallback: true` either.
+**TCP over IPv6 through WARP on a narrow path.** WARP drops a TCP segment that does not fit the path to
+the client together with 53 bytes. Over IPv4 it asks the server for smaller segments itself, over IPv6 not
+below 1280 bytes, so on a path narrower than 1361 bytes (1381 for a WARP server over IPv6) downloads over
+IPv6 would hang. So over h3 the node lowers the MSS to 1087 in every SYN and SYN-ACK over IPv6 that goes into
+the tunnel. On an ordinary path the large packets with which WARP measures it arrive about a second after
+the tunnel opens; after the second one from 1333 bytes new connections use the full size, and the log has the DEBUG
+`path carries full-size packets, new TCP connections over IPv6 use them`. A new QUIC connection, after a network change
+or sleep for example, starts with the small size again; open TCP connections keep theirs. There is no key. The
+rule applies when `protocol` is `cf-connect-ip`, which `profile: cloudflare` sets. UDP and QUIC inside the tunnel
+do not become smaller: on a narrow path they need `version: 2`.
 
-After a network change the past h3 failure and the probe result are forgotten: the tunnel starts with h3 again.
+After a network change the past h3 failure is forgotten: the tunnel starts with h3 again.
 
 ## 3.8 Sleep and keepalive
 
@@ -997,10 +999,7 @@ The config is rejected at load time if:
   with tls.client_certificate and tls.client_key: the client certificate is issued from
   private_key`;
 - `public_key` together with `tls.certificate_public_key_sha256` → `public_key conflicts with
-  tls.certificate_public_key_sha256: the fingerprint is computed from public_key`;
-- `path_probe` is neither `false` nor an object → `path_probe must be false or an object with targets`;
-- a probe list has more than 8 addresses → `path_probe.targets must have at most 8 addresses, got N`, for
-  the shared list `lx.masque.path_probe.targets must have at most 8 addresses, got N`.
+  tls.certificate_public_key_sha256: the fingerprint is computed from public_key`.
 
 ## 3.10 Migrating from the `masque` outbound
 
@@ -1081,8 +1080,8 @@ keep_alive_period=30s: all defaults.)
    handshake stages.
 7. **An `mtu` above 1408 is cut to 1408 over HTTP/3.** The WARN line
    `mtu 1440 exceeds the HTTP/3 limit, using 1408` shows it.
-8. **The node is connected and small requests pass, but pages and downloads hang.** The path does not pass
-   large HTTP/3 packets. Set addresses in `lx.masque.path_probe` or use `version: 2`.
+8. **The node is connected and pages open, but programs with large UDP packets do not work.** The path does not pass
+   large HTTP/3 packets. TCP adapts to it, UDP and QUIC inside the tunnel do not: use `version: 2`.
 
 **📖 Status.** Checked on live WARP over `h3` and `h2` on a router (OpenWrt, arm64): `warp=on`,
 sleep and wake-up work, and nested WireGuard and AmneziaWG with `detour` to the endpoint work.

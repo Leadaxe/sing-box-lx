@@ -4,161 +4,154 @@
 
 **Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
 
-Status: section 2.1 is approved by the AI PM 2026-12-22, by the owner's delegation
-([HISTORY](HISTORY.md)); the rest is approved by the owner 2026-12-22 together with the values of section 2.
+Status: the owner's decision of 2026-12-22, smaller TCP packets over IPv6 instead of the path probe
+([HISTORY](HISTORY.md)). The task keeps the name of the probe.
 
 ## 1. Model
 
-- **M1.** An endpoint `masque-client` has a tunnel over HTTP/3 or over HTTP/2.
-  The upstream endpoint chooses the version: `version` 3 with fallback allowed
-  starts with HTTP/3 and goes to HTTP/2 when HTTP/3 cannot be set up.
-- **M2.** The probe adds one more reason to go to HTTP/2: the tunnel is set up,
-  but the path loses full-size packets.
-- **M3.** The state of the probe per endpoint: `unknown` → `fine` | `tight` |
-  `silent`. It lives from one network change (or the start of the core) to the
-  next one.
-- **M4.** A ping is an ICMP echo request sent from the tunnel's own address
-  through the tunnel. An answer is the echo reply with the same identifier and
-  sequence number.
+- **M1.** WARP does not put a TCP segment into the tunnel when the segment and 53 more bytes are
+  larger than the UDP payload WARP has measured on the path to the client. Over IPv4 it lowers the
+  segments to the path itself, over IPv6 only down to 1280 bytes. On a path up to 1360 the full-size
+  segments over IPv6 vanish, and the connection hangs.
+- **M2.** The size of the segments a server sends is set by the client: by the MSS in its SYN, and for
+  an incoming connection in its SYN-ACK. It is agreed once, when the connection opens.
+- **M3.** WARP starts its measurement from a payload of 1200 and raises it with probes: 1350, 1425 and
+  further, on a narrow path between 1200 and 1350. A probe is a UDP datagram with a QUIC packet; its
+  size is seen only on the outer UDP socket, it does not reach the datagrams of HTTP/3.
+- **M4.** A wide QUIC connection is one that has brought two datagrams with a UDP payload from
+  1333 bytes (1280 + 53). One is not enough: the acknowledgement of the probe may have been lost, and
+  WARP stayed on a smaller size.
 
 ## 2. Values
 
-| Value | | Source |
+| Value | | Basis |
 |---|---|---|
-| Attempts of each ping | 3 | owner |
-| Second repeat without a verdict | 15 s after the first repeat | owner |
-| Full-size ping | an IP packet exactly as large as the MTU of the tunnel over HTTP/3 (after [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md): `min(mtu, 1408)`); for WARP with IPv6 not smaller than 1310, [2.1](#21-the-ping-and-the-quic-packet-for-warp) | owner ("the whole mtu"); the lower bound for WARP: AI PM, 2026-12-22 |
-| Small ping | an IP packet of 64 bytes for IPv4, 84 for IPv6 | approved by the owner 2026-12-22 |
-| Wait for one attempt | 1 s | approved by the owner 2026-12-22 |
-| Targets in one list | at most 8 | approved by the owner 2026-12-22 |
-| `enabled` when the key is absent | `true` | approved by the owner 2026-12-22 |
+| Small MSS | 1087 | 1200 − 53 − 40 (IPv6) − 20 (TCP): passes with the smallest payload WARP starts from. For IPv4 WARP itself sets 1107 = 1200 − 53 − 40 |
+| Sign of a wide path | 2 datagrams from 1333 bytes of UDP payload | 1280 + 53; the same for an IPv4 and an IPv6 server |
 
-### 2.1 The ping and the QUIC packet for WARP
+## 3. Rules
 
-WARP measures the path towards the client itself and does not put a TCP segment
-into the tunnel when the segment and 53 bytes do not fit the UDP payload it found.
-To keep the segments that small it lowers their size on the server's side. IPv6 has
-a floor there: a path of IPv6 carries at least 1280 bytes, so the servers go on
-sending 1280, and WARP drops them.
+- **S1.** The rules apply when `protocol` is `cf-connect-ip` and the tunnel is open over HTTP/3.
+  There is no setting: neither an address nor a key is needed.
+- **S2.** A QUIC connection has opened → it is narrow until proven otherwise.
+- **S3.** The second datagram from 1333 bytes has come over it → it is wide until its end. The sign
+  belongs to the socket of this connection; the sign of the last opened of the sockets not yet closed
+  is in force. No open socket: narrow.
+- **S4.** While the connection is narrow, every TCP packet over IPv6 with the SYN flag (SYN and
+  SYN-ACK) that goes into the tunnel gets an MSS above 1087 replaced with 1087, and the TCP checksum is
+  computed anew as a whole. A packet with IPv6 extension headers or with a broken option length is not
+  changed. An MSS of 1087 and below stays. A SYN without an MSS stays as it is: without it the server
+  sends at most 1220 bytes of payload, and such a connection hangs on a narrow path as it does now.
+- **S5.** When the connection is wide, SYNs are not changed.
+- **S6.** Connections already open are not changed: neither when the path turns out to be wide nor when
+  the tunnel opens again.
+- **S7.** Over HTTP/2 and HTTP/1.1 SYNs are not changed.
+- **S8.** When a connection becomes wide, the log gets one DEBUG line.
 
-| Inner packet towards the client | Outer packet, IPv4 server | The path it needs |
+## 4. Invariants
+
+- **I1.** The node sends nothing beyond what it would send without these rules.
+- **I2.** A mistake towards "narrow" neither breaks nor hangs a connection: the segments are smaller,
+  there are 12% more of them with `mtu` 1280, 14% with 1300, up to 24% with 1408.
+- **I3.** On a wide connection the rules cost one read of the sign per batch of packets, on a narrow one
+  also a check of the SYN flag of every outgoing TCP packet over IPv6.
+
+## 5. Scenarios
+
+| № | Situation | Result |
 |---|---|---|
-| TCP segment over IPv6, 1280 | 1280 + 23 (or 24) + 28, but WARP asks for 53 instead of 23 | 1280 + 53 + 28 = **1361** |
-| echo reply of 1280 | 1280 + 23 (or 24) + 28 | 1331 (1332) |
-| echo reply of 1310 | 1310 + 23 (or 24) + 28 | **1361** (1362) |
+| 1 | Path 1340, a download over IPv6 | segments of 1147 bytes, the download passes over HTTP/3 |
+| 2 | Path 1500, a connection 3 s after the tunnel opened | datagrams from 1333 have already come, full size |
+| 3 | Path 1500, a connection in the first 0.3 s of the tunnel | small size until the end of this connection |
+| 4 | Path 1500, the probes of WARP are lost | small size until two datagrams from 1333 bytes come |
+| 5 | Wi-Fi gave way to a narrow network | a new QUIC connection, narrow again; the old full-size TCP connections hang, new ones pass |
+| 6 | Path 1361–1377 | a datagram of 1350 does not pass, smaller probes from 1333 come; where only one passed, on 1361 for example, the size stays small |
+| 7 | An application behind a TUN and one through socks | the SYN is changed the same way |
+| 8 | A connection woke a sleeping tunnel | small size until the end of this connection |
+| 9 | HTTP/2, IPv4, UDP, a server of another protocol | nothing changes |
 
-The second number of an echo reply is for a packet number of two bytes instead of
-one. For an IPv6 server every path is 20 bytes larger.
+## 6. What the rules do not cure
 
-- **Z1.** The path TCP over IPv6 needs is 1361 with any `mtu` from 1280: with a
-  larger one WARP lowers the segments down to 1280. So the ping is counted from
-  1280, not from `mtu`: `mtu` + 30 would call a path of 1361–1380 tight with `mtu`
-  1300, where downloads pass.
-- **Z2.** Full-size ping = max(`mtu`, min(`mtu`, 1280) + 30), with `mtu` taken after the
-  limit of 1408. It applies when `protocol` is `cf-connect-ip` and the endpoint has an
-  IPv6 address. Any other endpoint keeps a ping of exactly `mtu`: another server
-  need not have this rule and may not take a packet larger than its own MTU.
-- **Z3.** When the ping is larger than `mtu`, the QUIC connection starts with a
-  packet of max(`mtu` + 51, ping + 42). 42 bytes are the headers on a fresh connection:
-  1 + 20 + 2 + 16 + 1 + 1 + 1 ([196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md)). Without that
-  QUIC refuses the ping until it has measured the path.
-- **Z4.** An `initial_packet_size` from the config is not changed. When it is smaller
-  than ping + 42, the ping stays at `mtu`.
+- UDP and QUIC inside the tunnel: the size of their datagrams cannot be asked for.
+- Connections opened in another network or on a wide path (S6).
+- A path that narrows in the middle of a QUIC connection.
+- A SYN with IPv6 extension headers.
+- The acknowledgements of two probes in a row were lost while the probes themselves arrived: the sign
+  "wide" is false until the end of the QUIC connection. Acknowledgements in QUIC are cumulative, so
+  this is rare.
 
-| `mtu` | Ping, was | Ping, is | First QUIC packet, was | First QUIC packet, is |
-|---|---|---|---|---|
-| 1280 | 1280 | 1310 | 1331 | 1352 |
-| 1300, the default of WARP | 1300 | 1310 | 1351 | 1352 |
-| 1360 | 1360 | 1360 | 1411 | 1411 |
-| 1408 | 1408 | 1408 | 1452 | 1452 |
-| 1440 | 1408 | 1408 | 1452 | 1452 |
+## 7. Measurements
 
-The ping larger than the MTU of the tunnel does not pass through the endpoint's
-device: the probe writes it into the session and takes the answer before the
-device.
+The largest datagram the node received, recordings from the board of 2026-12-22:
 
-## 3. When the probe runs
+| Path | Recordings | Largest | First from 1333 bytes |
+|---|---|---|---|
+| 1340 | 2 | 1312 | did not come |
+| 1500 | 4 | 1472 | after 0.4–1.2 s |
 
-- **W1.** The list of the endpoint: its own `path_probe.targets` if the endpoint
-  has a `path_probe` block, else `lx.masque.path_probe.targets`.
-- **W2.** No probe when any of these holds: the list is empty; the endpoint has
-  `"path_probe": false`; the endpoint uses the shared list and
-  `lx.masque.path_probe.enabled` is `false`; `version` is 2;
-  `disable_version_fallback` is set.
-- **W3.** The probe starts when a tunnel comes up over HTTP/3 and the state is
-  `unknown`.
-- **W4.** A target of a family the tunnel has no address of is left out. If
-  nothing is left, the state becomes `silent` with no repeats.
-- **W5.** The tunnel carries traffic while the probe runs; the probe holds
-  nothing back.
+At the boundary WARP finds the exact size with its probes. By the recordings on the relay: path 1360,
+at most 1332 passes; path 1361, 1333 after 1.6–1.7 s; path 1362, 1334.
 
-## 4. One probe
+A download of 0.3 MB over IPv6 from three servers, path 1340, live WARP over HTTP/3, `mtu` 1280:
 
-- **P1.** For every target at once: send the small ping, wait, up to 3 attempts,
-  stop at the first answer.
-- **P2.** For every target at once, without waiting for P1: send the full-size
-  ping the same way. An ICMP "packet too big" produced for it, by the core or
-  by the path, ends the attempts for that target as "did not come back".
-- **P3.** The judge is the first target in list order whose small ping came
-  back. The probe does not wait for targets later in the list once the judge has
-  both results.
-- **P4.** The judge's full-size ping came back → `fine`. It did not → `tight`.
-- **P5.** No small ping came back from any target → no verdict.
-- **P6.** If the tunnel goes down during the probe, the probe is dropped and the
-  state stays as it was.
-
-## 5. After the probe
-
-- **A1.** `fine`: nothing changes. No more probes until the state is reset.
-- **A2.** `tight`: the endpoint closes the tunnel and opens it over HTTP/2, the
-  same way as after a failed HTTP/3 setup. While the state is `tight`, every
-  reconnect goes over HTTP/2 at once. One WARN line per move.
-- **A3.** No verdict, first time: the endpoint waits for any inbound packet from
-  the tunnel and then runs the probe again (repeat 1).
-- **A4.** No verdict after repeat 1: repeat 2 starts 15 seconds after repeat 1
-  started.
-- **A5.** No verdict after repeat 2: the state becomes `silent`, no more probes.
-- **A6.** A reconnect over HTTP/3 while the state is `unknown` with repeats
-  left starts the probe anew and keeps the count of repeats.
-
-## 6. Reset
-
-- **R1.** A network change reported by the core's network monitor, and a restart
-  of the core, set the state to `unknown` and the count of repeats to zero.
-- **R2.** After a reset from `tight` the endpoint goes back to its configured
-  order: HTTP/3 first.
-- **R3.** A config reload that creates the endpoint anew is a restart for it.
-
-## 7. Invariants
-
-- **I1.** The probe never moves an endpoint that was told to stay on HTTP/3.
-- **I2.** Without an answer to a small ping the probe never changes the version.
-- **I3.** At most three probes between two resets.
-- **I4.** No ping is sent to an address that is not in the list.
-- **I5.** A verdict of one endpoint does not touch another.
-
-## 8. Scenarios
-
-| # | Situation | Result |
+| MSS in the SYN | Passed | Packets inside the tunnel |
 |---|---|---|
-| 1 | An ordinary path, the first target answers both pings | `fine`, HTTP/3 |
-| 2 | A tight path, the first target answers the small ping only | `tight`, HTTP/2, WARN |
-| 3 | The first target is silent, the second answers both | `fine` by the second |
-| 4 | The first target answers the small ping late, on attempt 3; the second answered at once | the first is the judge: list order, not speed |
-| 5 | A tunnel without internet, the list has only public addresses | no verdict three times, `silent`, HTTP/3 |
-| 6 | Everything is silent at start, traffic appears a minute later | repeat 1 on the first inbound packet |
-| 7 | `tight`, then Wi-Fi changes to a mobile network | reset, HTTP/3, a new probe |
-| 8 | `tight`, the HTTP/2 connection drops and comes back on the same network | HTTP/2 at once, no probe |
-| 9 | A tunnel with an IPv4 address only, the list has one IPv6 target | `silent`, no ping |
-| 10 | `disable_version_fallback: true` on a tight path | no probe, HTTP/3 |
+| 1220 | 0 of 9 | no full ones, only a remainder of 352–607 bytes |
+| 1140 | 9 of 9, 0.5–0.7 s | 1200 |
+
+The servers follow the MSS of the SYN, WARP does not raise it. IPv4 with the same MSS: 6 of 6.
+
+Path 1280, another line, the same three servers and the page 4pda.to:
+
+| MSS in the SYN | Passed | Packets inside the tunnel |
+|---|---|---|
+| 1220 | 0 of 16 | only a remainder |
+| 1140, 1150 | 0 of 8 | only a remainder |
+| 1139 | 12 of 12 | 1199 |
+| 1120 | 8 of 8 | 1180 |
+| 1087 | 8 of 8 | 1147 |
+
+The boundary matched the calculation: 1280 − 28 − 53 − 60 = 1139. The largest datagram received there is
+1252, the connection stays narrow.
+
+MSS 1087 on the board, 0.3 MB: paths 1280, 1340 and 1360, 6 of 6 each. The cost on a path of 1500,
+10 MB over IPv6: median 1.91 s against 1.84 s with 1220, in pairs with the same server about 13%
+longer, spread 1.5–3.3 s. There are 12% more packets. On a path of 1500 the measurement of WARP starts
+during the handshake: in five tunnels of five a download right after the opening passed with the full
+size.
+
+## 8. Rejected
+
+- The path probe: a large and a small ping to addresses from the config, and on a narrow path a move to
+  HTTP/2. It needs a list of addresses, open connections break, and where HTTP/2 is closed the node is
+  left without a connection. The downloads it cured were the same ones.
+- Recognising a narrow path by a hole in the answer (a short remainder came, the full segments did not)
+  and moving to HTTP/2: the first page hangs, open connections break, HTTP/2 has to be open. The sign
+  is right: 26 hung connections of 26 and 0 false ones of 51.
+- A small MSS always: on a wide path a download over IPv6 is about 13% longer (measured above), for
+  nothing.
 
 ## 9. Insertions and tests
 
-- New lx files next to `protocol/masque/client_lx.go` and
-  `option/masque_client_lx.go`; the key `path_probe` in `option/lx.go`
-  (`LXMASQUEOptions`). Insertions in upstream files are `// lx:` blocks: the
-  place where the endpoint learns that the tunnel is up and over which version,
-  and the place where it chooses the version for a reconnect.
-- Tests: the rules of sections 3–6 on a tunnel replaced by a stub that answers
-  or drops pings by size; scenarios 1–10 by number; the config checks.
-- A stand: a path with MTU 1280 under the tunnel (acceptance 1–2 of the SPEC).
+- The MSS is replaced in `transport/masque`, where packets go into the session: one place for the
+  node's own stack and for packets from a TUN. The size of datagrams is seen in a wrapper of the outer
+  UDP connection of this endpoint. The wrapper hides the socket from quic-go with any `udp_fragment`,
+  otherwise quic-go reads the socket itself and the size is not seen; with `udp_fragment: false`
+  fragmentation is forbidden by the dialer.
+- Tests: S2–S6 on ready packets; a SYN with an MSS above, equal, below and without one, with other
+  options before the MSS; the checksum; scenarios 1–9.
+- Stand: paths 1280, 1340, 1360, 1361, 1370 and 1500, `mtu` 1280 and 1300, against a live WARP.
+- The 1.14 line: the same S1–S8 for the `masque` outbound with `profile: cloudflare`. The MSS is
+  replaced where the packets of the stack go into the tunnel (`pumpToTunnel`), the sign belongs to the
+  session. There was no probe there, section 10 does not apply to it.
+
+## 10. What is removed
+
+- **D1.** The probe as a whole: the pings, the repeats, the verdicts, the move to HTTP/2 by a verdict,
+  its log lines and the enlarged first QUIC packet (1352). The first packet is `mtu` + 51 again, unless
+  `initial_packet_size` is set.
+- **D2.** The keys `lx.masque.path_probe` and `path_probe` of an endpoint, their parsing, checks and
+  schema. They were in no release, so there is no conversion of old configs: such a key is a load
+  error, like any unknown one.
+- **D3.** What stays: the move to HTTP/2 when HTTP/3 could not be set up, and the return to HTTP/3 after
+  a network change ([199](../199-MASQUE_RESTART_VERSION_MARKS/SPEC.md)).

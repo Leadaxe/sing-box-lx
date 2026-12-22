@@ -278,7 +278,7 @@ Pool state: `sing-box api group pool <tag>` and `GetPool` (a build with `with_lx
 The `masque-client` endpoint connects to Cloudflare WARP and other CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) servers:
 whole IP packets go over HTTP/3 or HTTP/2, and the core runs its own userspace stack on the tunnel,
 like a WireGuard endpoint. The endpoint itself is upstream; the fork adds three keys to it for WARP,
-a path probe and idle sleep. Keys and addresses are taken ready-made from the config: the client registers the device with WARP.
+smaller TCP segments over IPv6 on narrow paths and idle sleep. Keys and addresses are taken ready-made from the config: the client registers the device with WARP.
 HTTP/3 needs the `with_quic` tag (it is in `LX_TAGS`). A build without it takes the node over HTTP/2, and with
 `version: 3` the config does not start ([protocols-transports §3.7](protocols-transports.md#37-http-version)).
 
@@ -291,7 +291,6 @@ The core has no `masque` outbound: a config with `"type": "masque"` does not loa
 | `profile` | no profile, upstream behavior | `cloudflare` fills in the upstream keys that WARP needs (table below). Any other value is a load error |
 | `private_key` | — | The WARP registration key, base64 of a DER EC key. At load time the core issues a self-signed client certificate from it |
 | `public_key` | — | The WARP server key, base64 of a DER PKIX key: the server is authenticated by it, not by the name in the certificate |
-| `path_probe` | the shared list `lx.masque.path_probe` | The path probe over HTTP/3: `{ "targets": [...] }` is the node's own addresses instead of the shared list, `false` turns the probe off for this node |
 
 With the profile, `private_key`, `public_key` and the upstream `address` are required: WARP assigns the addresses at
 registration and does not send them. `private_key` or `public_key` without the profile is an error.
@@ -349,10 +348,9 @@ Without the profile the endpoint connects to your own server per RFC 9484, for e
 - **The MTU over HTTP/3** is at most 1408: a larger `mtu` works only over HTTP/2, and the log has the WARN
   `mtu 1440 exceeds the HTTP/3 limit, using 1408`. The packet size of nodes above is counted from no more than
   1408 as well, unless `version` is `2` or `1`.
-- **The path probe**: if the list `lx.masque.path_probe.targets` is set, the core checks after the tunnel comes up over HTTP/3
-  whether full-size packets pass, and on a tight path reopens the tunnel over HTTP/2
-  until the network changes. Without the list there is no probe; there is none with `disable_version_fallback: true` either. To turn it off for
-  one node, set `"path_probe": false`
+- **TCP over IPv6 on a narrow path**: over HTTP/3 the node asks servers for smaller segments until
+  it knows that the path to WARP carries full-size ones. Otherwise WARP drops them on a path narrower than
+  1361 bytes, and downloads hang. There is no key
   ([how it works](protocols-transports.md#37-http-version)).
 - **The connection test** shows a single `auth` stage: the age and HTTP version of a live
   tunnel, or waiting for it to come up.
@@ -629,7 +627,6 @@ without empty sub-blocks.
 | `wg.buffers.receive_copy` | `memory` | `auto` \| `memory` \| `speed`: copy a received message into a small buffer (`auto` as upstream — darwin/ios only; `memory` — everywhere; `speed` — never) |
 | `wg.connected_socket` | `false` | connect the tunnel socket to the server address; Linux and Android |
 | `masque.idle_timeout` | off | the idle time after which the tunnels of all `masque-client` endpoints go to sleep |
-| `masque.path_probe` | no list, no probe | `targets` is up to 8 IP addresses for the `masque-client` path probe over HTTP/3; `enabled` (default `true`) turns it off for nodes without their own list |
 | `trusttunnel.idle_timeout` | `5m` | one idle window for `trusttunnel` nodes without their own `idle_timeout` |
 | `detour` | `true` | what the core does to a node under `detour`: `true` — MTU alignment `clamp` and every strip filter, `false` — upstream behaviour, or an object |
 | `detour.mtu_align` | `clamp` | fitting MTU and packet size of nodes above tunnels: `off`, `fill`, `clamp` |
@@ -660,8 +657,7 @@ without empty sub-blocks.
 "lx": {
   "wg": { "idle": { "suspend": "30s", "suspend_reachable": "5m" } },
   "masque": {
-    "idle_timeout": "5m",
-    "path_probe": { "targets": ["172.16.0.1", "2606:4700:4700::1111"] }
+    "idle_timeout": "5m"
   },
   "detour": { "mtu_align": "clamp", "strip": true },
   "sniff_guard": {

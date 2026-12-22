@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — a `masque-client` endpoint over HTTP/3 accepts an `mtu` it cannot carry and says nothing ([issue #100](https://github.com/Leadaxe/sing-box-lx/issues/100)) |
-| Status | I (implemented) — in `lx-1.15`, not released. Checked: unit tests on a loopback HTTP/3 and HTTP/2 server (acceptance 1–5, 8), under `-race`, of the alignment (acceptance 7), and of a packet of the limit size sent through the tunnel to a server with a 20-byte connection ID; the bytes of the calculation are measured by a test for connection IDs of 4 and 20 bytes, request numbers of 1 and 2 and packet numbers of 2 and 3. Measured on the board against a live WARP 2026-12-22 before the limit became 1408: packets up to 1410 bytes pass, 1411 and 1412 do not. Acceptance 6 passed on the board 2026-12-22, build `bb7970407`. The default of 1300 for WARP (R9, acceptance 9) is checked by unit tests; a node with `mtu` 1300 set by hand was run on the board. The default on narrow paths was run on the board 2026-12-22: TCP over IPv6 passes from a path of 1361 as with 1280 ([197](../197-MASQUE_PATH_PROBE/SPEC.md#warp-the-path-ipv6-downloads-need)); where the network drops fragments, a path of 1359 or 1370 takes the node to HTTP/2 after 6.9 s, and 1280 stays on HTTP/3 |
+| Status | I (implemented) — in `lx-1.15`, not released. Checked: unit tests on a loopback HTTP/3 and HTTP/2 server (acceptance 1–5, 8), under `-race`, of the alignment (acceptance 7), and of a packet of the limit size sent through the tunnel to a server with a 20-byte connection ID; the bytes of the calculation are measured by a test for connection IDs of 4 and 20 bytes, request numbers of 1 and 2 and packet numbers of 2 and 3. Measured on the board against a live WARP 2026-12-22 before the limit became 1408: packets up to 1410 bytes pass, 1411 and 1412 do not. Acceptance 6 passed on the board 2026-12-22, build `bb7970407`. The default of 1300 for WARP (R9, acceptance 9) is checked by unit tests; a node with `mtu` 1300 set by hand was run on the board. The default on narrow paths was run on the board 2026-12-22: TCP over IPv6 passes from a path of 1361 as with 1280 ([197](../197-MASQUE_PATH_PROBE/SPEC.md#problem)); where the network drops fragments, a path of 1359 or 1370 takes the node to HTTP/2 after 6.9 s, and 1280 stays on HTTP/3 |
 | Source | the owner's decisions of 2026-12-21 ([HISTORY](HISTORY.md)); a run on the NanoPi board against a live WARP 2026-12-21 |
 | Lines | 1.15 (`lx-1.15`) only: the endpoint `masque-client` exists there. Code: `protocol/masque/client_mtu_lx.go`, `transport/masque/client_mtu_lx.go`, `transport/http/client_h3_requests_lx.go`, `common/lxmtu/masque_h3.go`, the default of the profile in `option/masque_client_lx.go` and `// lx: SPEC 196` insertions in `protocol/masque/client.go`, `transport/masque/client.go`, `transport/masque/client_conntest_lx.go`, `transport/http/client_h3.go` |
 
@@ -270,8 +270,8 @@ path. On the board, HTTP/3, first packet 1250, through TUN with the default MTU 
 1500: 12/12 with `mtu` 1300 and 12/12 with 1298. quic-go with its 1328 bytes needs a
 larger `mtu` set by hand.
 
-On a narrow path 1300 is no worse than 1280. The board, live WARP, IPv4 server, HTTP/3, no
-path probe, 1 MB 6 times; IPv4 passes 6/6 in every cell:
+On a narrow path 1300 is no worse than 1280. The board, live WARP, IPv4 server, HTTP/3,
+before the smaller TCP segments of [197](../197-MASQUE_PATH_PROBE/SPEC.md), 1 MB 6 times; IPv4 passes 6/6 in every cell:
 
 | Path | IPv6, `mtu` 1280 | IPv6, `mtu` 1300 |
 |---|---|---|
@@ -282,7 +282,8 @@ The threshold is the same because WARP lowers TCP segments to fit the path, but 
 1280 bytes over IPv6 ([197](../197-MASQUE_PATH_PROBE/SPEC.md)). The difference shows when
 the network loses fragments of the outer packets: on paths of 1359 and 1370 the node with
 1300 goes over to HTTP/2 in 6.9 s and everything passes; the node with 1280 stays on
-HTTP/3, where everything passes on 1370 and IPv6 hangs on 1359.
+HTTP/3, where everything passes on 1370 and IPv6 hung on 1359; the smaller segments of 197 are for
+that case.
 
 ## Behaviour
 
@@ -321,8 +322,7 @@ Rules:
   forwarded flow that began over HTTP/2: it keeps the MTU of that time.
 - **R9.** With `profile: cloudflare` and no `mtu` the endpoint works with 1300, over
   HTTP/3 and HTTP/2. The first outer QUIC packet (`mtu` + 51 = 1351) and the packet
-  size of the nodes above follow it; with a path probe the packet is 1352 and the
-  full-size ping 1310 ([197](../197-MASQUE_PATH_PROBE/ALGORITHM.md#21-the-ping-and-the-quic-packet-for-warp)). Any `mtu` written
+  size of the nodes above follow it. Any `mtu` written
   in the config applies as it is, 1280 included. Without the profile and in
   `masque-server` the default stays upstream's 1280. The profile fills the value in
   before the endpoint is created, so upstream files have no insertion for it. For

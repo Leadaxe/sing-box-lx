@@ -16,7 +16,7 @@
 
 The global options of the fork had no place of their own in the config: before this task they lived in `route` (`lx_idle_suspend`, `lx_idle_suspend_reachable`, `lx_idle_teardown`), because the idle-suspend tick lives in the router. The `lx` block groups them by subsystem and takes in new families: lazy build and a cap on WG devices ([097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)), a global MASQUE idle default, naive engines ([096](../096-NAIVE_ENGINE_POOL/SPEC.md)). In `route` they would have become a list of resource options with a prefix in the name. The clients (LxBox, the launcher) are ours, so the move cost a period of aliases.
 
-What does not go into the block: everything that describes a specific node stays in its object, as upstream does — AWG fields in the endpoint, `xhttp`/`xmux` in the transport, the `chain`/dns-`group` types, `tls.reality.key_share`, the `path_probe` of a `masque-client` node.
+What does not go into the block: everything that describes a specific node stays in its object, as upstream does — AWG fields in the endpoint, `xhttp`/`xmux` in the transport, the `chain`/dns-`group` types, `tls.reality.key_share`.
 
 ## 2. Schema
 
@@ -84,9 +84,8 @@ The key names inside `idle` were proposed during implementation on 2026-11-23; t
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `idle_timeout` | duration | off | The idle window of every `masque-client` endpoint: after it the tunnel is paused, the next dial or packet wakes it ([110, ALGORITHM](../110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md)). A node has no key of its own |
-| `path_probe` | object `{enabled, targets}` | no list = no probe | The shared list of addresses for the path probe; a node overrides it with its own `path_probe` ([197](../197-MASQUE_PATH_PROBE/SPEC.md)) |
 
-On the 1.14 line the block belongs to the `masque` outbound: `idle_timeout` is the default for nodes without a key of their own, there is no `path_probe`.
+On the 1.14 line the block belongs to the `masque` outbound: `idle_timeout` is the default for nodes without a key of their own.
 
 ### 2.3 `lx.naive` — reserved (096)
 
@@ -97,7 +96,7 @@ On the 1.14 line the block belongs to the `masque` outbound: `idle_timeout` is t
 - **Validation on load**, error texts name the full key path (`lx.wg.idle.suspend_reachable must be >= lx.wg.idle.suspend`). A typo in a key name is an error, not a silent default (the principle of [SPEC 089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089)/[091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md)).
 - **The build gate** applies only to the `idle` sub-block: an effective key in `lx.wg.idle` in a build without `with_lx_idle_suspend` is ignored with one `WARN` at start: `lx.wg.idle.* is ignored: this build lacks idle-suspend support (mobile-only feature), WireGuard endpoints stay up`. The endpoints are built at start and never suspended: `lazy_build` and `build_max` do not act either, there is no lazy build and no build budget (`protocol/wireguard/lazy_build_stub_lx.go`). `build_overflow: "wait"` (the default value) does not count. `lx.wg.buffers` and `lx.wg.connected_socket` act in every build and do not take part in the gate. Until 2026-12-13 the gate was a start error (`lx.wg.idle.* is set but this build lacks idle-suspend support; …`): a phone config, where L×Box writes `lx.wg.idle` by default, did not start on a desktop core; owner's decision 2026-12-13 — a warning instead.
 - **The previous flat names** (`lx.wg.idle_suspend`, `idle_suspend_reachable`, `idle_teardown`, `lazy_build`, `build_max`, `build_overflow`) are not accepted: a config with any of them does not load, the error names the new name (`lx.wg.idle_suspend is moved to lx.wg.idle.suspend`). There is no period when both spellings work.
-- **Priority** for masque: `path_probe` of a node is stronger than `lx.masque.path_probe`; `lx.masque.idle_timeout` has no node key.
+- **Priority** for masque: `lx.masque.idle_timeout` has no node key.
 - **The `route.lx_idle_*` aliases are removed** (owner 2026-11-02). They were accepted since v1.14.1-lx.13 with a warning per key; the fields are removed from `option/route.go` (the file is back to its upstream form), a config with them does not load, with an unknown-field error, and `ResolveLX` no longer returns warnings.
 - **Running-config** ([SPEC 037](../037-RUNNING_CONFIG_RPC/SPEC.md)) returns the `lx` block in canonical form (empty sub-blocks dropped, including an empty `wg.idle`); `FormatConfig` gives the same form (since 2026-11-28).
 - **The wire, defaults and behaviour** of no node change: 098 only moves and groups keys. The parsed values used by the router and the endpoints are not renamed when moving into `idle`.

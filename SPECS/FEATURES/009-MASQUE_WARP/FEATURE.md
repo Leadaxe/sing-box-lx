@@ -39,14 +39,13 @@ The fields `id`/`ip`/`ib` in [AWG](../003-AWG/FEATURE.md) are another mechanism:
 
 ## Controlled parameters
 
-Four fork keys inside a `masque-client` endpoint; the node's other keys are upstream's.
+Three fork keys inside a `masque-client` endpoint; the node's other keys are upstream's.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `profile` | `cloudflare` | none | Fills in the upstream keys WARP needs: the protocol token, plain CONNECT on h2, headers, 30 s keepalive, MTU 1300, TLS with a neutral server name, the client certificate, the server key pin. Without it the behaviour is upstream's |
 | `private_key` | base64 | — | The registration key; required with the profile. The client certificate is issued from it at load |
 | `public_key` | base64 | — | The WARP server key; required with the profile. The server is authenticated by it |
-| `path_probe` | `{ "targets": [...] }` \| `false` | the shared list | The path probe over HTTP/3: the node's own addresses instead of `lx.masque.path_probe`, or the probe turned off. With and without the profile |
 
 With the profile the upstream key `address` is required too: WARP does not send the addresses. A
 key written in the config wins over the profile; key material given twice (`private_key` and a
@@ -55,10 +54,9 @@ stays upstream's; the MTU is 1300 with the profile. Without the profile the MTU 
 keepalive (10 s) are upstream's. The same node can be
 written with upstream keys alone. HTTP/1.1 with the profile is a load error: WARP has no such tunnel.
 
-Global keys outside the node. `lx.masque.idle_timeout` in the root `lx` block (duration ≥ 0,
+The global key outside the node. `lx.masque.idle_timeout` in the root `lx` block (duration ≥ 0,
 off by default) — the idle time after which the tunnels of all `masque-client` endpoints go to
-sleep; the node has no period of its own. `lx.masque.path_probe` — `targets` (up to 8 IP addresses, no
-probe without them) and `enabled` (default `true`): the shared list for the path probe.
+sleep; the node has no period of its own.
 
 With the profile the server name is a neutral popular host, not the endpoint's name: DPI cuts a MASQUE
 endpoint off by its name in the ClientHello. The endpoint is authenticated by a key pin, not by name, so
@@ -115,13 +113,13 @@ application traffic → internal IP stack → IP packets → into the tunnel
 - **Over `h3` the tunnel MTU is at most 1408**: a QUIC datagram carries no more. With a larger `mtu`
   there is a WARN line on every opening; over `h2` the configured `mtu` applies. The packet size of nodes
   above the endpoint is counted from no more than 1408 while `h3` is available to it.
-- **The path probe moves the tunnel from `h3` to `h2`** if the small ping returned and the ping of the
-  full MTU did not. For WARP that ping is at least 1310 bytes: it finds a path narrower than 1361, where
-  downloads over IPv6 hang. The result holds until a network change or a core restart. Without addresses, with
-  `version` 2 or 1 and with `disable_version_fallback: true` there is no probe. The rules are in the
-  [probe algorithm](../../TASKS/197-MASQUE_PATH_PROBE/ALGORITHM.md).
-- **A network change forgets the past `h3` failure** and the probe result before the reconnect starts:
-  the tunnel begins with `h3` again.
+- **TCP over IPv6 through WARP does not hang on a narrow path.** WARP drops the full-size segments
+  over IPv6 on a path narrower than 1361. While the QUIC connection of the tunnel is not known to be wide,
+  the node lowers the MSS of the SYNs over IPv6 to 1087, and the servers send smaller segments. Two
+  UDP datagrams from 1333 bytes are the sign of a wide path; then new connections use the full size.
+  Over HTTP/2 and for servers other than WARP nothing changes. The rules are in the
+  [algorithm](../../TASKS/197-MASQUE_PATH_PROBE/ALGORITHM.md).
+- **A network change forgets the past `h3` failure** before the reconnect starts: the tunnel begins with `h3` again.
 - **The `h2` path uses the core's common TLS layer** like every other TLS
   node — in particular it gets ClientHello fragmentation (see [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.md)). On `h3`
   the same feature sends a decoy byte instead of a split.
@@ -196,7 +194,7 @@ application traffic → internal IP stack → IP packets → into the tunnel
 | [152 — TUNNEL_SESSION_INTERNAL_UNDERLAY](../../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) | Analysis of 2026-11-03: `masque` behind a selector without `interrupt_exist_connections` stayed on the old node after the selection changed — the session underlay was dialed in the context of the first user connection and was considered external. `dialer.NewSessionDialerLx` on the underlay dialer (like upstream `ContextForMultiplexSession` for mux); the same seam for trusttunnel and, through `lxdatagram.Dialer`, for hysteria2/tuic | D |
 | [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | An AmneziaWG endpoint with masquerade through a sniffing relay; for `masque` it is the neighbouring case of the same decoy byte | C |
 | [196 — MASQUE_H3_MTU_LIMIT](../../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md) | The 1.15 line, issue #100: while the tunnel of `masque-client` is over HTTP/3 its MTU is at most 1408 (a QUIC datagram carries no more), with a WARN line; over HTTP/2 the configured `mtu`. Nodes above the endpoint are aligned to the same limit | I |
-| [197 — MASQUE_PATH_PROBE](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.md) | The 1.15 line, issue #101: a probe of the path after the tunnel comes up over HTTP/3 — a small ping and a full-size one to the targets of `lx.masque.path_probe`; a tight path moves the tunnel to HTTP/2 | I |
+| [197 — MASQUE_PATH_PROBE](../../TASKS/197-MASQUE_PATH_PROBE/SPEC.md) | The 1.15 line, issue #101: TCP over IPv6 through WARP over HTTP/3 no longer hangs on a path narrower than 1361: until the path is known to be wide, the MSS of the SYNs is lowered to 1087 | I |
 | [199 — MASQUE_RESTART_VERSION_MARKS](../../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) | The 1.15 line, hotfix: a network change clears the remembered HTTP/3 failure before the reconnect starts, so `masque-client` tries HTTP/3 first in the new network | I |
 
 Tasks 021, 062, 074, 091, 108, 121, 137, 146 and 152 describe the removed `masque` outbound and stay as
@@ -212,7 +210,7 @@ did not work inside another tunnel, see [HOTFIXES](../004-HOTFIXES/FEATURE.md).
 - [masque-explained](../../../docs-lx/masque-explained.md) — how it works, examples, typical failures.
 - [protocols-transports §3](../../../docs-lx/protocols-transports.md#3-masque-connect-ip--warp) — the field reference and error texts.
 - [lx-config §4](../../../docs-lx/lx-config.md#4-masque--cloudflare-warp) — the short form for WARP.
-- [lx-block, `lx.masque`](../../../docs-lx/lx-block.md#lxmasque--sleep-of-masque-client-endpoints) — the shared idle time and the list for the path probe.
+- [lx-block, `lx.masque`](../../../docs-lx/lx-block.md#lxmasque--sleep-of-masque-client-endpoints) — the shared idle time.
 
 ## Maintenance notes
 

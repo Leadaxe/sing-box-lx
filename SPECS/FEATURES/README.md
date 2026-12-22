@@ -168,7 +168,7 @@ own; HTTP/3 needs `with_quic`.
 - [152 internal underlay for tunnel sessions](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) — `masque`, `trusttunnel`, `hysteria2` and `tuic` sessions no longer belong to the first user connection, so changing the node in their `detour` no longer needs a manual restart.
 - [153 AWG masquerade over detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) — the same Xray QUIC sniffing that broke AWG `ip=quic` through a VLESS `detour`; see AWG.
 - [196 MTU limit over HTTP/3](../TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.md) — the 1.15 line only: a `masque-client` over HTTP/3 with a large `mtu` silently lost bigger packets; over HTTP/3 its MTU is now at most 1408.
-- [197 path probe](../TASKS/197-MASQUE_PATH_PROBE/SPEC.md) — the 1.15 line only: a probe after the tunnel comes up finds a path that loses full-size packets, and the tunnel is reopened over HTTP/2.
+- [197 IPv6 downloads through WARP on a narrow path](../TASKS/197-MASQUE_PATH_PROBE/SPEC.md) — the 1.15 line: over HTTP/3 the node asks the servers for smaller TCP segments until the path is known to be wide.
 - [199 HTTP/3 after a network change](../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) — a network change clears the remembered HTTP/3 failure before the reconnect; see HOTFIXES.
 
 ### [012 VLESS_ENCRYPTION](012-VLESS_ENCRYPTION/FEATURE.md)

@@ -33,7 +33,7 @@ explicitly; `lx.detour` comes back as written.
 | Sub-block | What it does | Without it |
 |---|---|---|
 | [`wg`](#lxwg--wireguard--amneziawg-endpoints) | sleep of idle WireGuard / AmneziaWG endpoints, their buffers and socket | endpoints stay up, as upstream |
-| [`masque`](#lxmasque--sleep-of-masque-client-endpoints) | one idle window and the path probe for every `masque-client` endpoint | tunnels stay up, no probe |
+| [`masque`](#lxmasque--sleep-of-masque-client-endpoints) | one idle window for every `masque-client` endpoint | tunnels stay up |
 | [`trusttunnel`](#lxtrusttunnel--trusttunnel-outbounds) | one idle window for every `trusttunnel` node | 5 minutes |
 | [`detour`](#lxdetour--what-the-core-does-to-a-node-under-detour) | fits the packet size of a node under `detour`, filters TLS mechanisms that need a kernel socket | on |
 | [`sniff_guard`](#lxsniff_guard--guard-against-rerouting-by-sni) | hides the first handshake packet from a relay that reroutes by SNI | off |
@@ -60,11 +60,7 @@ Every sub-block at once; the values show the form and are not a recommendation:
     "connected_socket": true
   },
   "masque": {
-    "idle_timeout": "5m",
-    "path_probe": {
-      "enabled": true,
-      "targets": ["172.16.0.1", "2606:4700:4700::1111"]
-    }
+    "idle_timeout": "5m"
   },
   "trusttunnel": {
     "idle_timeout": "5m"
@@ -165,14 +161,11 @@ a tunnel through `detour` has no socket of its own.
 | Key | Type | Default | What it sets |
 |---|---|---|---|
 | `idle_timeout` | duration ≥ 0 | off | Idle window for every `masque-client` endpoint: after it the tunnel is closed, and the next connection or outgoing packet brings it up again |
-| `path_probe.targets` | IP address or a list, up to 8 | none: no probe | Addresses for the path probe over HTTP/3, in the order of preference |
-| `path_probe.enabled` | bool | `true` | `false` turns the probe off for every node that uses the shared list |
 
 ```json
 "lx": {
   "masque": {
-    "idle_timeout": "5m",
-    "path_probe": { "targets": ["172.16.0.1", "2606:4700:4700::1111"] }
+    "idle_timeout": "5m"
   }
 }
 ```
@@ -183,35 +176,7 @@ WARP resets the connections opened before the sleep
 ([rules of the sleep](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md),
 [what it means in practice](masque-explained.md#5-idle-and-wake-up)).
 
-**The path probe.** Sometimes HTTP/3 opens but large packets do not pass over it: the node is connected,
-yet pages do not load. After the tunnel comes up over HTTP/3, the core sends a small ping and a ping of the
-full MTU through it to every address of the list, up to three attempts one second apart; traffic flows
-meanwhile. For WARP the full ping is at least 1310 bytes. The first address in the list that answered the small ping decides:
-
-- the full ping returned too: the tunnel stays on HTTP/3;
-- it did not: the tunnel reopens over HTTP/2 and stays there until the network changes or the core
-  restarts, with the WARN `path is too tight for HTTP/3, reopening over HTTP/2` in the log;
-- nobody answered the small one: the tunnel stays on HTTP/3, and the core repeats the probe two more times.
-
-There are no built-in addresses: without `targets` there is no probe. On WARP `172.16.0.1` answers inside
-the tunnel; for your own server give its address in the tunnel network, then the probe does not depend on
-the internet behind it. There is no probe either for a node that is not allowed to leave HTTP/3:
-`disable_version_fallback: true`, and with `version: 2` or `1`.
-
-In the node itself the `path_probe` key sets its own list instead of the shared one, and then the shared
-`enabled: false` does not affect the node, or turns the probe off for that one node:
-
-```jsonc
-{ "type": "masque-client", "tag": "office", "path_probe": { "targets": ["10.0.0.1"] } }
-{ "type": "masque-client", "tag": "warp", "path_probe": false }
-```
-
-**Load errors:**
-
-- `lx.masque.idle_timeout must be >= 0` — a negative duration;
-- `lx.masque.path_probe.targets must have at most 8 addresses, got N` — the list is too long; for a list
-  in the node the error starts with `path_probe.targets`;
-- `path_probe must be false or an object with targets` — `true` or a value of another type in the node.
+**Load error:** `lx.masque.idle_timeout must be >= 0` — a negative duration.
 
 ## `lx.trusttunnel` — TrustTunnel outbounds
 

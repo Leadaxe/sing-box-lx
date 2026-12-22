@@ -169,10 +169,10 @@ ARCHMAP.layers.push(
           "Waking is invisible to the app except for a delay: the first connection or packet brings the tunnel up, and WireGuard makes a new handshake. A tunnel with listen_port does not sleep: peers may connect to it at any moment."
         ],
         iface: "lx.wg.idle",
-        src: ["core:protocol/wireguard/endpoint.go#SuspendIfIdle", "core:protocol/wireguard/endpoint_ondemand_lx.go", "core:transport/wireguard/endpoint_suspended_lx.go"],
+        src: ["core:protocol/wireguard/endpoint_idle_lx.go#SuspendIfIdle", "core:protocol/wireguard/endpoint_ondemand_lx.go", "core:transport/wireguard/endpoint_suspended_lx.go"],
         inside: [
-          { t: "When it sleeps", d: "No rule or group leads to the tunnel, it has no open TCP connections and has carried almost no data for the set time. A tunnel in use sleeps only if a separate, longer time is set for it.", src: "core:protocol/wireguard/endpoint.go#SuspendIfIdle", lx: true },
-          { t: "Full release", d: "A tunnel that sleeps for a long time is taken apart: only its config stays in memory.", src: "core:protocol/wireguard/endpoint.go#TeardownIfSlept", lx: true },
+          { t: "When it sleeps", d: "No rule or group leads to the tunnel, it has no open TCP connections and has carried almost no data for the set time. A tunnel in use sleeps only if a separate, longer time is set for it.", src: "core:protocol/wireguard/endpoint_idle_lx.go#SuspendIfIdle", lx: true },
+          { t: "Full release", d: "A tunnel that sleeps for a long time is taken apart: only its config stays in memory.", src: "core:protocol/wireguard/endpoint_idle_lx.go#TeardownIfSlept", lx: true },
           { t: "Assembly on first use", d: "With lazy_build the tunnel is not assembled at start at all, only when the first connection comes.", src: "core:protocol/wireguard/endpoint_lazy_lx.go", lx: true },
           { t: "Limit on live tunnels", d: "If many tunnels are needed at once, an idle tunnel is taken apart to make room for a new one. If all are busy, the new one waits or is assembled above the limit, as the config says.", src: "core:protocol/wireguard/build_budget_lx.go", lx: true },
           { t: "Manual switch", d: "The client app can switch the tunnel off; then traffic does not wake it.", src: "core:protocol/wireguard/endpoint_toggle_lx.go#SetEnabled", lx: true }
@@ -183,7 +183,7 @@ ARCHMAP.layers.push(
         brief: "A tunnel over HTTP/3 or HTTP/2, compatible with Cloudflare WARP.",
         what: [
           "The masque-client endpoint asks the server to open a tunnel with an HTTP request and then sends whole IP packets inside it. To the network it looks like HTTPS traffic. The endpoint opens the tunnel at start and, if it breaks, opens it again with a growing pause: from a second to a minute.",
-          "The endpoint comes from upstream. Ours are the WARP profile, sleep on idle, the MTU limit and the path probe, and a clean reconnect after a network change. A connection that comes while the tunnel is not ready is refused at once, unless the endpoint is asleep or on_demand: then it waits for the tunnel."
+          "The endpoint comes from upstream. Ours are the WARP profile, sleep on idle, the MTU limit, smaller TCP packets over IPv6, and a clean reconnect after a network change. A connection that comes while the tunnel is not ready is refused at once, unless the endpoint is asleep or on_demand: then it waits for the tunnel."
         ],
         iface: "type: masque-client",
         src: ["core:transport/masque/client.go#loop", "core:transport/masque/client.go#connect", "core:protocol/masque/client.go#waitReady"],
@@ -192,7 +192,7 @@ ARCHMAP.layers.push(
           { t: "HTTP version", d: "If the config allows HTTP/3, it is tried first, then HTTP/2, then HTTP/1.1. A failed HTTP/3 is skipped for a while.", src: "core:transport/http/tunnel_client.go#openTunnel" },
           { t: "Address and routes", d: "They come from the config or from the server. A packet to an address outside the routes gets the reply that there is no route.", src: "core:transport/masque/client.go#handleAddressAssign" },
           { t: "MTU over HTTP/3", d: "One inner packet has to fit into one QUIC packet, so over HTTP/3 the tunnel's MTU is no more than 1408. For a larger packet the sender gets the reply that the packet is too big. Over HTTP/2 the configured value applies.", src: "core:transport/masque/client_mtu_lx.go#TunnelMTULx", lx: true },
-          { t: "Path probe", d: "If path_probe targets are set, the tunnel over HTTP/3 sends a small and a large ping. If only the small one returns, the path is too tight, and the tunnel opens again over HTTP/2. It stays there until the network changes.", src: "core:transport/masque/client_path_probe_lx.go#ReopenHTTP2Lx", lx: true },
+          { t: "Smaller TCP over IPv6", d: "WARP drops large TCP packets over IPv6 when the path is narrow. Over HTTP/3 the endpoint asks servers for smaller ones, until two large packets from WARP show that the path is wide. Connections already open keep their size.", src: "core:transport/masque/client_mss_lx.go#limitMSSLx", lx: true },
           { t: "Sleep on idle", d: "An idle tunnel closes. The first packet or connection wakes it; up to 512 packets wait in a queue and go out when the tunnel is ready.", src: "core:protocol/masque/idle_lx.go#idleLx", lx: true },
           { t: "Network change", d: "The old connection is dropped and the memory of failed HTTP versions is cleared before the tunnel reconnects. The new network starts with HTTP/3 again.", src: "core:transport/masque/client.go#RestartSession", lx: true },
           { t: "Through a group", d: "If detour holds a group, a node change in it closes the tunnel's connection, and the tunnel opens again through the new node.", src: "core:adapter/inbound.go#ContextForMultiplexSession" }
@@ -242,8 +242,7 @@ ARCHMAP.layers.push(
         src: ["core:transport/http2client/client.go#Client", "core:transport/http2client/client.go#Open", "core:transport/http/client.go#DialContext"],
         inside: [
           { t: "Version choice", d: "The HTTP proxy and MASQUE start with the highest version allowed by the config and go down. After a failure HTTP/3 is set aside for five seconds, and longer with every new failure, up to five minutes.", src: "core:transport/http/client.go#markHTTP3Broken" },
-          { t: "Connection rotation", d: "With connection_rotation_interval new streams move to a fresh connection after the set time. The old one closes when its last stream ends.", src: "core:transport/http2client/client_conn.go#rotateAt" },
-          { t: "Leaving HTTP/3", d: "The client can be told not to use HTTP/3 until further notice. The MASQUE path probe needs this.", src: "core:transport/http/avoid_http3_lx.go#AvoidHTTP3Lx", lx: true }
+          { t: "Connection rotation", d: "With connection_rotation_interval new streams move to a fresh connection after the set time. The old one closes when its last stream ends.", src: "core:transport/http2client/client_conn.go#rotateAt" }
         ]
       },
       {

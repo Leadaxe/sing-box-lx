@@ -333,5 +333,5 @@ the fallback of the sing-tun flow dispatcher for a port without an address of th
   sleeping and lazy WireGuard endpoints, whose addresses fast-fail reads without waking them.
 - [SPEC 019](../019-URLTEST/SPEC.md) — `urltest` picking a node per connection.
 - [SPEC 196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md), [SPEC 197](../197-MASQUE_PATH_PROBE/SPEC.md) — the MTU limit of
-  `masque-client` over HTTP/3 and its path probe: the case where IPv6 through a tunnel loses large
+  `masque-client` over HTTP/3 and its smaller TCP segments: the case where IPv6 through a tunnel loses large
   packets (ALGORITHM A10).

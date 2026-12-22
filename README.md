@@ -139,7 +139,7 @@ Limits: `s1`–`s4`, `h1`–`h4` and, on AWG 3.x, `header_protection_key` must m
 
 ### Cloudflare WARP connects over MASQUE on HTTP/3 or HTTP/2
 
-WARP works where its WireGuard endpoint does not answer, and over HTTP/2 also where UDP 443 is filtered. The tunnel is carried by upstream's `masque-client` endpoint: whole IP packets with CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), first over HTTP/3 and, when that fails, over HTTP/2. The fork adds a short form for WARP to it: `profile: cloudflare` with the two registration keys fills in everything WARP requires. The second addition is sleep on idle (`lx.masque.idle_timeout`): the tunnel closes and comes up on the next packet. The third is the path probe: with addresses in `lx.masque.path_probe` the endpoint checks whether large packets pass over HTTP/3 and, when they do not, moves to HTTP/2. After a network change HTTP/3 is tried again.
+WARP works where its WireGuard endpoint does not answer, and over HTTP/2 also where UDP 443 is filtered. The tunnel is carried by upstream's `masque-client` endpoint: whole IP packets with CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), first over HTTP/3 and, when that fails, over HTTP/2. The fork adds a short form for WARP to it: `profile: cloudflare` with the two registration keys fills in everything WARP requires. The second addition is sleep on idle (`lx.masque.idle_timeout`): the tunnel closes and comes up on the next packet. The third is for networks with a smaller packet size: over HTTP/3 the endpoint asks servers for smaller TCP packets over IPv6 until it knows that the path carries full-size ones, otherwise WARP drops them and pages hang. After a network change HTTP/3 is tried again.
 
 ```jsonc
 {
@@ -441,7 +441,7 @@ Use the `chrome`, `firefox` or `safari` fingerprint and leave `key_share` empty 
 | `lx-test/`, `scripts-lx/openwrt/` | sample configs and live stands; the router installer for `lxd` |
 | `transport/v2rayxhttp/`, `option/v2ray_xhttp.go` | XHTTP |
 | `transport/wireguard/device_awg.go`, `option/wireguard_awg.go`, `submodules/wireguard-go` | AmneziaWG |
-| `protocol/masque/` (`*_lx.go`), `transport/masque/` (`*_lx.go`), `option/masque_client_lx.go`, `option/masque_path_probe_lx.go` | MASQUE / CONNECT-IP: the WARP profile, sleep and path probe of `masque-client` |
+| `protocol/masque/` (`*_lx.go`), `transport/masque/` (`*_lx.go`), `option/masque_client_lx.go`, `common/lxmss/` | MASQUE / CONNECT-IP: the WARP profile, sleep and smaller TCP segments over IPv6 of `masque-client` |
 | `route/fast_fail*_lx.go` | `lx.fast_fail` |
 | `transport/trusttunnel/`, `protocol/trusttunnel/`, `option/trusttunnel.go` | TrustTunnel |
 | `protocol/chain/`, `option/chain_lx.go` | `chain` |
