@@ -59,10 +59,11 @@ upstream, and the post-start placement of the endpoints is upstream's too.
 
 After the pre-start a `tools` command with `-o <tag>`:
 
-1. Looks the tag up among the endpoints. A tag that names an outbound, or no `-o`
-   at all, changes nothing: the command works as upstream's.
-2. Collects the endpoints the named one depends on through `detour`, directly or
-   through other endpoints. Outbounds in that chain are already started.
+1. Takes the node of the tag, an endpoint or an outbound. A tag with no endpoint
+   behind it, or no `-o` at all, changes nothing: the command works as upstream's.
+2. Collects the endpoints that node leads to through `detour`, itself included,
+   directly or through other endpoints and outbounds. Outbounds in that chain are
+   already started. A group ends the walk.
 3. Takes each collected endpoint, dependencies first, through the stages a full
    start would run after the start stage. No other endpoint of the config is
    touched.
@@ -107,7 +108,7 @@ There is no option.
 - `cmd/sing-box/cmd_tools.go`: one `// lx: SPEC 198` insertion in
   `createPreStartedClient()`, after `PreStart()`: `instance.StartToolsEndpoint(<-o>)`.
 - `box_lx_tools_endpoint.go`: `Box.StartToolsEndpoint(tag)`. It collects the
-  endpoint and its endpoint dependencies through `detour` (dependencies first),
+  endpoints of the `detour` chain, through outbounds too (dependencies first),
   runs the post-start and started stages on each through the endpoint manager,
   then waits for each endpoint that implements `adapter.EndpointReadyWaiter`,
   not longer than `C.TCPTimeout`. An error closes the box, as one of `PreStart()`.
@@ -138,7 +139,10 @@ There is no option.
    ready yet"; after the new step it does not.
 2. In the same test: an endpoint that is not named and is not in the `detour`
    chain stays not started.
-3. A tag of an outbound and an empty tag start nothing and return no error.
+3. A tag of an outbound with no endpoint behind it and an empty tag start nothing
+   and return no error. An outbound whose `detour` leads to an endpoint brings
+   that endpoint up, and so does an endpoint behind such an outbound; a group
+   does not (`TestToolsEndpointStartThroughOutbound_LX`).
 4. On the board, 1.15: `tools fetch -o <masque-client>` against a live WARP
    returns the page; was `endpoint is not ready yet`.
 5. On the board, 1.14: `tools fetch -o <wireguard>` against a live WARP returns

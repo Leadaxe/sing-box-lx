@@ -59,10 +59,11 @@ post-start как стадия endpoint тоже апстримный.
 
 После pre-start команда `tools` с `-o <tag>`:
 
-1. Ищет тег среди endpoint. Тег outbound или отсутствие `-o` ничего не меняют:
-   команда работает как в апстриме.
-2. Собирает endpoint, от которых названный зависит через `detour`, напрямую или
-   через другие endpoint. Outbound в этой цепочке уже запущены.
+1. Берёт узел тега — endpoint или outbound. Тег, за которым нет endpoint, или
+   отсутствие `-o` ничего не меняют: команда работает как в апстриме.
+2. Собирает endpoint, к которым этот узел ведёт через `detour`, включая его
+   самого, напрямую или через другие endpoint и outbound. Outbound в этой цепочке
+   уже запущены. На группе обход кончается.
 3. Проводит каждый собранный endpoint, зависимости первыми, через стадии,
    которые полный старт выполняет после стадии start. Остальные endpoint
    конфига не трогает.
@@ -105,8 +106,8 @@ endpoint с ожиданием она сначала поднимает тунн
 
 - `cmd/sing-box/cmd_tools.go`: одна вставка `// lx: SPEC 198` в
   `createPreStartedClient()` после `PreStart()`: `instance.StartToolsEndpoint(<-o>)`.
-- `box_lx_tools_endpoint.go`: `Box.StartToolsEndpoint(tag)`. Собирает endpoint и
-  его endpoint-зависимости через `detour` (зависимости первыми), проводит
+- `box_lx_tools_endpoint.go`: `Box.StartToolsEndpoint(tag)`. Собирает
+  endpoint цепочки `detour`, в том числе через outbound (зависимости первыми), проводит
   каждый через стадии post-start и started менеджером endpoint, затем ждёт
   каждый endpoint, который реализует `adapter.EndpointReadyWaiter`, не дольше
   `C.TCPTimeout`. Ошибка закрывает box, как ошибка `PreStart()`.
@@ -137,7 +138,10 @@ endpoint с ожиданием она сначала поднимает тунн
    yet»; после нового шага — нет.
 2. В том же тесте: endpoint, который не назван и не входит в цепочку `detour`,
    остаётся не запущенным.
-3. Тег outbound и пустой тег ничего не запускают и не возвращают ошибку.
+3. Тег outbound, за которым нет endpoint, и пустой тег ничего не запускают и не
+   возвращают ошибку. Outbound, чей `detour` ведёт на endpoint, поднимает этот
+   endpoint, endpoint за таким outbound — тоже; группа — нет
+   (`TestToolsEndpointStartThroughOutbound_LX`).
 4. На плате, 1.15: `tools fetch -o <masque-client>` против живого WARP
    возвращает страницу; было `endpoint is not ready yet`.
 5. На плате, 1.14: `tools fetch -o <wireguard>` против живого WARP возвращает
