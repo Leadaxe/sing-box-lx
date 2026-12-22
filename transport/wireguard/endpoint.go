@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -225,64 +224,6 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 	}, nil
 }
 
-// lx:begin idle-suspend
-// Teardown releases EVERYTHING this endpoint holds — the wireguard device AND
-// the tun device with its gVisor netstack (~5.9 MB) — while keeping the recipe
-// (options/peers/ipcConf) so Rebuild can bring it back. SPEC 020 level 3: the
-// tick calls it for an endpoint that has been asleep past lx.wg.idle.teardown.
-// Idempotent; the endpoint stays flagged suspended (only a dial rebuilds it).
-func (e *Endpoint) Teardown() {
-	e.suspended.Store(true)
-	// Release the device under stateAccess, the mutex the pause handler takes, so
-	// a queued pause event finds no device.
-	e.stateAccess.Lock()
-	if e.device != nil {
-		e.device.Down()
-		e.device.Close()
-		e.storeDevice(nil) // issue #75
-	}
-	e.resetSession() // lx: SPEC 145 — a rebuilt device counts from zero
-	e.stateAccess.Unlock()
-	// The rebuild's Start makes a new pool; the old one would stay registered
-	// with the interface finder.
-	if e.egressPool != nil {
-		e.egressPool.Close()
-		e.egressPool = nil
-	}
-	e.closeTunDevice()
-	e.storeAllowedIPs(nil) // issue #75
-	if e.pauseCallback != nil {
-		e.pause.UnregisterCallback(e.pauseCallback)
-		e.pauseCallback = nil
-	}
-}
-
-// Rebuild recreates the tun device (and its netstack) after a Teardown, leaving
-// the caller to run Start again. Peers keep whatever endpoints were resolved
-// before the teardown, so a rebuild does not re-resolve unless a peer is
-// domain-based and was never resolved. lx: SPEC 020 level 3.
-func (e *Endpoint) Rebuild() error {
-	if e.loadTunDevice() != nil {
-		return nil // never torn down (or already rebuilt)
-	}
-	tunDevice, err := newDeviceFn(e.deviceOptions) // lx: SPEC 097 — counted in tests
-	if err != nil {
-		return E.Cause(err, "rebuild WireGuard device")
-	}
-	// The fresh return-path wrapper inherits the attached L3 return path; the
-	// swap is exclusive with AttachReturn (issue #75, endpoint_snapshot_lx.go).
-	e.installTunDevice(tunDevice)
-	e.suspended.Store(false)
-	return nil
-}
-
-// TornDown reports whether the tun device is currently released (level 3).
-func (e *Endpoint) TornDown() bool {
-	return e.loadTunDevice() == nil
-}
-
-// lx:end idle-suspend
-
 func (e *Endpoint) Start(postStart bool) error {
 	hasDomainPeer := common.Any(e.peers, func(peer peerConfig) bool {
 		return peer.destination.IsDomain()
@@ -472,100 +413,6 @@ func (e *Endpoint) Close() error {
 	}
 	return e.closeTunDevice() // lx: SPEC 020 level 3 — see endpoint_close_lx.go
 }
-
-// lx:begin awg
-// Suspend brings the WireGuard device down without closing it, stopping the
-// (junk) handshake machinery. Used by the selector guard to neutralise an
-// AmneziaWG endpoint when a group it detours through switches to a WireGuard
-// member. Idempotent — a nil device (never started / already closed) is a no-op.
-//
-// SPEC 020 reuses Suspend for idle-suspend: device.Down() closes the UDP socket,
-// which makes RoutineReceiveIncoming exit and release its bufsArrs (the dominant
-// per-endpoint heap / GC-scan holder, ~8 MB per recv-worker). The trade-off is
-// that Down zeroes the crypto session, so Resume pays a fresh handshake.
-//
-// The flag and the Down go under stateAccess together, as the pause handler
-// reads the flag and brings the device Up under it: a network wake that had read
-// suspended == false would otherwise raise a device that is being put to sleep.
-func (e *Endpoint) Suspend() {
-	e.stateAccess.Lock()
-	defer e.stateAccess.Unlock()
-	e.suspended.Store(true)
-	if wgDevice := e.loadDevice(); wgDevice != nil { // issue #75
-		wgDevice.Down()
-		e.markSessionDown() // lx: SPEC 145
-	}
-}
-
-// Resume brings a Suspend'd device back up (device.Up()): re-opens the UDP
-// socket, re-spawns the recv-workers (re-allocating bufsArrs), and initiates a
-// fresh handshake on the next packet. Idempotent and nil-safe. Used by SPEC 020
-// idle-suspend to wake an endpoint lazily on the next dial through it.
-//
-// The error is returned, not swallowed: device.Up() runs BindUpdate as its first
-// step, so it fails whenever the UDP socket cannot be re-opened (a network
-// transition racing the wake, a protect callback refusing the fd). wireguard-go
-// then falls back to deviceStateDown, and a caller that assumed success would
-// leave the endpoint marked live over a device that is down — silently
-// black-holing every packet routed through it, with no path back up.
-func (e *Endpoint) Resume() error {
-	e.stateAccess.Lock()
-	defer e.stateAccess.Unlock()
-	e.suspended.Store(false)
-	if e.resumeErrHook != nil { // tests only: stand in for a device.Up() failure
-		return e.resumeErrHook()
-	}
-	if wgDevice := e.loadDevice(); wgDevice != nil { // issue #75
-		e.markSessionUp() // lx: SPEC 145
-		return wgDevice.Up()
-	}
-	return nil
-}
-
-// ActiveTCPFlows reports the number of ESTABLISHED TCP connections inside the
-// device's gVisor stack (0 for the system-interface device, which has no
-// stack). lx: SPEC 020 — precise, keepalive-immune "live flows" gate for the
-// idle tick.
-func (e *Endpoint) ActiveTCPFlows() uint64 {
-	if counter, ok := e.loadTunDevice().(interface{ CurrentEstablished() uint64 }); ok { // issue #75
-		return counter.CurrentEstablished()
-	}
-	return 0
-}
-
-// TransferTotals reports the sum of rx+tx bytes across all peers, read from the
-// device's IPC state. The SPEC 020 idle tick compares it between ticks to detect
-// traffic on established flows, which never re-enters the protocol dial path.
-// NOTE: WireGuard keepalive and rekey traffic moves these counters too — the
-// caller must apply a byte threshold, not a bare "changed" check, or a
-// persistent_keepalive peer would never be considered idle. Only called for
-// suspend candidates (unreachable + dial-idle), so the IpcGet string round-trip
-// is off the hot path. Returns 0 for a nil device.
-func (e *Endpoint) TransferTotals() uint64 {
-	dev := e.loadDevice() // issue #75
-	if dev == nil {
-		return 0
-	}
-	ipc, err := dev.IpcGet()
-	if err != nil {
-		return 0
-	}
-	var total uint64
-	for _, line := range strings.Split(ipc, "\n") {
-		if value, ok := strings.CutPrefix(line, "rx_bytes="); ok {
-			if n, err := strconv.ParseUint(value, 10, 64); err == nil {
-				total += n
-			}
-		} else if value, ok := strings.CutPrefix(line, "tx_bytes="); ok {
-			if n, err := strconv.ParseUint(value, 10, 64); err == nil {
-				total += n
-			}
-		}
-	}
-	return total
-}
-
-// lx:end awg
 
 func (e *Endpoint) Lookup(address netip.Addr) *device.Peer {
 	allowedIPs := e.loadAllowedIPs() // lx: issue #75 — one snapshot; upstream reads e.allowedIPs twice
