@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/endpoint"
@@ -858,6 +860,53 @@ func TestHopTogglePersistence(t *testing.T) {
 		t.Fatal("enable persists")
 	}
 	assertTrace(t, s.dial("virt"), "exit[virt#1]", "mid[virt#0]", "in[]")
+}
+
+// slowDisabledStore holds the first write until a second one lands or 300 ms pass:
+// a read of the flags outside the lock then overwrites the newer set.
+type slowDisabledStore struct {
+	*fakeDisabledStore
+	calls  atomic.Int32
+	first  chan struct{}
+	second chan struct{}
+}
+
+func (f *slowDisabledStore) StoreChainDisabled(chainTag string, disabledTags []string) error {
+	if f.calls.Add(1) == 1 {
+		close(f.first)
+		select {
+		case <-f.second:
+		case <-time.After(300 * time.Millisecond):
+		}
+		return f.fakeDisabledStore.StoreChainDisabled(chainTag, disabledTags)
+	}
+	err := f.fakeDisabledStore.StoreChainDisabled(chainTag, disabledTags)
+	close(f.second)
+	return err
+}
+
+func TestHopToggleConcurrentPersistence(t *testing.T) {
+	store := &slowDisabledStore{
+		fakeDisabledStore: &fakeDisabledStore{data: make(map[string][]string)},
+		first:             make(chan struct{}),
+		second:            make(chan struct{}),
+	}
+	s := newStand(t)
+	s.ctx = service.ContextWith[adapter.CacheFile](s.ctx, store)
+	s.fake("in")
+	s.fake("mid")
+	s.fake("exit")
+	s.chain("virt", "in", "mid", "exit")
+	s.build()
+	c := s.chainOf("virt")
+	done := make(chan error, 1)
+	go func() { done <- c.SetPositionEnabled(0, false) }()
+	<-store.first
+	requireNoError(t, c.SetPositionEnabled(1, false))
+	requireNoError(t, <-done)
+	if got := strings.Join(store.LoadChainDisabled("virt"), ","); got != "in,mid" {
+		t.Fatalf("stored disabled set = %q, want in,mid", got)
+	}
 }
 
 func TestChainErrorNamesPositions(t *testing.T) {
