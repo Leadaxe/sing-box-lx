@@ -37,7 +37,8 @@ WireGuard (`s4=0`) сломанные ветки не исполняет, чин
 
 ## 1. Проблема / контекст
 
-Пять дефектов, все под тегом `with_awg`, все в `submodules/wireguard-go/device`.
+Пять дефектов, все под тегом `with_awg`, все в `submodules/wireguard-go/device`. Код в этом разделе —
+графт на момент находки; как устроено сейчас — в §3.
 
 ### 1.1 Transport padding overrun (основной, `SIGABRT`)
 
@@ -113,24 +114,24 @@ AmneziaWG-профиль с обфускацией не роняет проце�
 ## 3. Требования
 
 ### 3.1 Transport padding (`send.go`)
-- `InputPacket` / `InputPackets`: `allocLength += device.paddings.transport` —
-  буфер выделяется с запасом под сдвиг.
-- `RoutineSequentialSender`: ручной побайтовый цикл заменён на overlap-безопасный
-  `copy` (memmove). Если буфер мал (`need > len(elem.buffer)`) — defensive-grow через пул; если `need > MaxMessageSize` (одиночным WG-сообщением
-  не отправить; sing-аллокатор к тому же отдаёт `nil` при `size > 65536`) —
-  пакет дропается с `Errorf`, не переполняя память.
+- Открытый текст сразу кладётся за запасом отправки, паддингом `s4` и транспортным заголовком; после
+  шифрования ничего не сдвигается. `outboundLayout` считает буфер инжектируемого пакета с местом под
+  всё это и отказывает пакету, который не помещается в `MaxMessageSize`.
+- `RoutineEncryption` заполняет паддинг и заголовок на месте. Пакет, прочитанный при другом `s4`, сначала
+  переносится на текущее смещение; если места под него нет ни в каком буфере, он дропается со строкой
+  в журнале, не переполняя память.
 
 ### 3.2 rx-дубликат (`receive.go`)
 - Повторный блок `rxBytes`/timers удалён; остаётся один (как в апстриме).
 
 ### 3.3 Guard'ы значений
-- `send.go` `SendHandshakeInitiation`: при `jmax < jmin` — swap локальных
+- `noise-protocol.go` `JunkPackets`: при `jmax < jmin` — swap локальных
   границ (отвергать конфиг — задача [008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md),
   здесь только защита от паники на сыром UAPI-пути).
 - `obf.go` `parseObfLen`: длина `i1`–`i5` ограничивается диапазоном `[0, MaxMessageSize]`;
   четыре билдера (`obf_rand`/`obf_randchars`/`obf_randdigits`/`obf_datasize`)
   зовут его вместо голого `strconv.Atoi`.
-- `magic-header.go` `Generate`: `high := int64(h.end) - int64(h.start) + 1` —
+- `noise-types.go` `UintRange.PickOne`: размах считается в `uint64` —
   расширение до арифметики, чтобы полный диапазон не давал нулевой bound.
 
 ### 3.4 Изоляция
@@ -152,11 +153,10 @@ AmneziaWG-профиль с обфускацией не роняет проце�
 
 ## 5. Вне скоупа
 
-- Расширение fail-fast-валидации [008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md) на
-  `i1`–`i5` / `s4` в `awgIpcLines` — здесь только рантайм-guard'ы в форке (второй
-  слой). Config-level отклонение битых значений — отдельный шаг, если понадобится.
-- Верхний предел `s4` в UAPI/option-слое: overrun устранён, огромный `s4`
-  теперь даёт управляемый drop+`Errorf`, а не краш; жёсткий лимит — за скоупом.
+- Отклонение битых значений на уровне конфига: `jc`/`jmin`/`jmax`, `s1`–`s4` и keepalive проверяет в
+  `awgIpcLines` [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md), включая верхний предел `s4`, который
+  здешние рантайм-guard'ы не закрывают (около 65535 за буфером оказывается само смещение нагрузки).
+  У `i1`–`i5` есть только рантайм-guard'ы форка.
 - Синхронизация `paddings.*`/`headers.*` под mutex на data-path: гонка есть
   (чтение lock-free, запись под `ipcMutex`), но в проде не срабатывает —
   единственный `IpcSet` вызывается до `Up` (`transport/wireguard/endpoint.go`),
@@ -166,11 +166,11 @@ AmneziaWG-профиль с обфускацией не роняет проце�
 ## 6. Ссылки
 
 - `submodules/wireguard-go/device/send.go` — `InputPacket`/`InputPackets`
-  (alloc), `RoutineSequentialSender` (сдвиг), `SendHandshakeInitiation` (junk)
+  (`outboundLayout`), `RoutineEncryption` (раскладка); `noise-protocol.go` `JunkPackets`
 - `submodules/wireguard-go/device/receive.go` — `RoutineSequentialReceiver`
   (rx-дубликат)
 - `submodules/wireguard-go/device/obf.go` `parseObfLen` + `obf_*.go` (билдеры)
-- `submodules/wireguard-go/device/magic-header.go` `Generate`
+- `submodules/wireguard-go/device/noise-types.go` `UintRange.PickOne`
 - `submodules/wireguard-go/device/transport_padding_test.go`,
   `obf_guards_test.go`
 - [003](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) / [005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md) /

@@ -29,7 +29,7 @@ scope (CONSTITUTION §3.1).
 **Where the magic lives on receive.** `submodules/wireguard-go/device/receive.go`
 `DeterminePacketTypeAndPadding` reads the type as
 `binary.LittleEndian.Uint32(packet[padding:])`, where `padding` = `s1`/`s2`
-(handshake init/response) or `s4` (transport). The magic lies in bytes `[padding .. padding+3]` from the start of the datagram. `magicHeader.Validate`
+(handshake init/response) or `s4` (transport). The magic lies in bytes `[padding .. padding+3]` from the start of the datagram. `UintRange.Contains`
 checks `start <= val <= end` for the configured range `h1..h4`.
 
 **Reserved-clear.** For Cloudflare WARP the bind zeroes the "reserved" bytes 1–3 of the
@@ -131,7 +131,7 @@ Three places in the fork + one in the core, all gated by the source endpoint:
 ## 6. References
 
 - `submodules/wireguard-go/device/receive.go` `DeterminePacketTypeAndPadding`
-  (magic = `Uint32(packet[padding:])`), `magic-header.go` `Validate`
+  (magic = `Uint32(packet[padding:])`), `noise-types.go` `UintRange.Contains`
 - `submodules/wireguard-go/conn/{bind_std,bind_windows}.go`
   (receive-clear by `reservedForEndpoint`, `VerbatimSender`)
 - `transport/wireguard/client_bind.go` (the detour bind, receive+send gates)

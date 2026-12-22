@@ -30,7 +30,7 @@ AWG-endpoint с малым padding (`s1`/`s2`/`s4` = 0..3) и ranged `h1..h4` н
 **Где живёт magic на приёме.** `submodules/wireguard-go/device/receive.go`
 `DeterminePacketTypeAndPadding` читает тип как
 `binary.LittleEndian.Uint32(packet[padding:])`, где `padding` = `s1`/`s2`
-(handshake init/response) или `s4` (transport). Magic лежит в байтах `[padding .. padding+3]` от начала датаграммы. `magicHeader.Validate`
+(handshake init/response) или `s4` (transport). Magic лежит в байтах `[padding .. padding+3]` от начала датаграммы. `UintRange.Contains`
 проверяет `start <= val <= end` для сконфигурированного диапазона `h1..h4`.
 
 **Reserved-clear.** Для Cloudflare WARP bind обнуляет «reserved» байты 1–3
@@ -132,7 +132,7 @@ Reserved-байты трогаются только в WARP-режиме (reserv
 ## 6. Ссылки
 
 - `submodules/wireguard-go/device/receive.go` `DeterminePacketTypeAndPadding`
-  (magic = `Uint32(packet[padding:])`), `magic-header.go` `Validate`
+  (magic = `Uint32(packet[padding:])`), `noise-types.go` `UintRange.Contains`
 - `submodules/wireguard-go/conn/{bind_std,bind_windows}.go`
   (receive-clear по `reservedForEndpoint`, `VerbatimSender`)
 - `transport/wireguard/client_bind.go` (detour-bind, receive+send гейты)

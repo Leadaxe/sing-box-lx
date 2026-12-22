@@ -16,7 +16,7 @@ sets a domain, a protocol and a browser, and the engine builds a decoy packet of
 
 An extension of [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md)
 and [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md).
-Tag `with_awg`; new files in the lx zones; the submodule is not touched.
+Tag `with_awg`; new files in the lx zones; in the submodule, one hook for the per-handshake decoy (§2).
 
 ## Contents
 
@@ -42,8 +42,8 @@ Tag `with_awg`; new files in the lx zones; the submodule is not touched.
 { "type": "wireguard", /* ... */ "id": "www.google.com", "ip": "quic", "ib": "chrome" }
 ```
 
-and gets a generated `i1` string, as if they had written it by hand. No new runtime is added to
-the device — generation lives entirely in the option/transport layer.
+and gets a decoy packet before every handshake, as if they had written `i1` by hand. The generators live
+entirely in the option/transport layer.
 
 | Field | Name | Meaning |
 |-------|------|---------|
@@ -59,9 +59,10 @@ cannot change (the input contract). The result is a standard AmneziaWG `i1` CPS 
 
 ## 2. Mechanism — I1 CPS
 
-A CPS string is generated in the option/transport layer; the device stack does not change, the submodule
-`submodules/wireguard-go` is not touched. The path: option → `masqueI1` → `awgIpcLines` →
-vendored `obf.go` (`newObfChain`). The `I1` packet is sent as a decoy before the handshake with
+For `dns`/`stun`/`sip` a CPS string is generated in the option/transport layer. The path: option →
+`masqueI1` → `awgIpcLines` → vendored `obf.go` (`newObfChain`). For `ip=quic` there is no string: the
+device calls the generator `awgDecoyFunc` before every initiation through the fork's hook
+`SetDecoyPacketsFunc`, so every handshake gets a fresh Initial. The `I1` packet is sent as a decoy before the handshake with
 `Obfuscate(buf, nil)` (src=nil, there is no real data — `send.go:135`).
 
 CPS engine semantics (`submodules/wireguard-go/device/obf.go`): `<b 0xHEX>` static
@@ -311,8 +312,6 @@ Code: `quic_clienthello_utls_awg.go` (+ stub `…_utls_stub_awg.go`), the layout
 | `transport/wireguard/device_awg.go` | lx, `with_awg` | the `masqueI1` call in `awgIpcLines` |
 | `transport/wireguard/masque_awg_test.go`, `quic_initial_awg_test.go` | lx, `with_awg` | tests |
 
-The submodule `submodules/wireguard-go` is not touched.
-
 ---
 
 ## 7. Acceptance criteria
@@ -404,7 +403,7 @@ controlled server with a probe responder (the two-sided model of WireSock `amnez
 DNS/STUN/SIP to a data-center IP are anomalous by destination — only a protocol-appropriate
 destination (DNS on `:53`, etc.) helps, not a co-located responder on the same WG port. The conclusion
 "non-QUIC needs a self-hosted responder" is correct only under the active model and stays
-a hypothesis. So the code fills only `i1`/`i2` (QUIC for WARP), and `i3..i5` are left free
+a hypothesis. So the code makes one decoy packet, and `i2..i5` are left free
 for self-hosted/multi-decoy.
 
 The destination reputation is described in more detail in `transport/wireguard/masque_awg.go` (the DNS generator) and in
@@ -438,7 +437,7 @@ the real WG handshake are a constant.
 
 ## 9. QUIC — one Initial (multi-packet was considered and rejected twice)
 
-`ip=quic` emits one Initial (`i1`; `i2..i5` empty) with a whole ClientHello inside — for any
+`ip=quic` emits one Initial (the slots `i1..i5` are not used) with a whole ClientHello inside — for any
 `Ib`, including `chrome-full`, where the datagram grows past the MTU for this (§3.1).
 
 **Rejected (1): two independent Initials with different DCIDs (i1+i2).** Implemented and device-verified
@@ -457,12 +456,12 @@ several minutes. The discriminating test "two packets, the first carries a whole
 at the time of writing; the wording of the cause (the number of packets or an incomplete first Initial) is open,
 and does not affect the implementation — both variants lead to one Initial.
 
-**A remark about send.go (valid for sip i1+i2, §3.2).** The decoy slots `i1..i5` are sent as
+**A remark about send.go.** The decoy and the slots `i1..i5` are sent as
 independent UDP datagrams before the genuine `MessageInitiation`: `CreateMessageInitiation` is computed
 before the loop over `ipackets`, every decoy is `Obfuscate(buf, nil)` as a separate `sendBuffer` element,
 the genuine packet is added last and is byte-identical to stock WG; Cloudflare reacts only
-to a valid `MessageInitiation` and drops the decoy as non-WG noise. So any decoy (including
-sip-i2) does not change the handshake.
+to a valid `MessageInitiation` and drops the decoy as non-WG noise. So no decoy
+changes the handshake.
 
 ---
 
