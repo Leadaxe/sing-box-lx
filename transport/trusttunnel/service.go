@@ -185,7 +185,7 @@ func (s *Service) serveHTTP2(conn net.Conn, tlsConfig aTLS.ServerConfig) {
 		return
 	}
 	s.h2Server.ServeConn(tlsConn, &http2.ServeConnOpts{
-		Context:    s.ctx,
+		Context:    contextWithUDPFlows(s.ctx),
 		BaseConfig: s.httpServer,
 		Handler:    s,
 	})
