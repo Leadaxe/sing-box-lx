@@ -10,7 +10,7 @@ import (
 )
 
 // TestOnPauseUpdated_wakeSkipsSuspendedDevice pins the SPEC 020/007 pause fix:
-// a device the protocol layer holds down (idle-suspend or AWG guard) must NOT be
+// a device the protocol layer holds down (idle-suspend, build budget or manual switch) must NOT be
 // brought Up by a device/network wake event.
 func TestOnPauseUpdated_wakeSkipsSuspendedDevice(t *testing.T) {
 	e := &Endpoint{}
