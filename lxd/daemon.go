@@ -559,8 +559,22 @@ func shutdown(control *controller, startedService *daemon.StartedService, httpSe
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
-	_ = httpServer.Shutdown(shutdownCtx)
-	grpcServer.Stop()
+	// The streams end first: a connected launcher always holds some, and
+	// Shutdown would wait out the whole grace period for them. A stream blocked
+	// on a client that does not read keeps Stop waiting; closing the
+	// connections ends it.
+	streamsEnded := make(chan struct{})
+	go func() {
+		defer close(streamsEnded)
+		grpcServer.Stop()
+	}()
+	select {
+	case <-streamsEnded:
+	case <-shutdownCtx.Done():
+	}
+	if httpServer.Shutdown(shutdownCtx) != nil {
+		_ = httpServer.Close()
+	}
 	startedService.Close()
 }
 
