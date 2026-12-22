@@ -81,6 +81,10 @@ Behavior with the flag and a limit > 0 (the new policy mode `runtime_limit`):
 - A zero `Available` reading is treated as unknown (the `available` condition is not applied):
   on macOS with cgo `os_proc_available_memory` returns 0 outside a jetsam limit, and without this the mode
   would get stuck in `triggered` with a reset every 100 ms. The upstream modes are not touched.
+- While `triggered` holds, the reset repeats when a condition has got worse by the distance between its
+  two thresholds since the best sample after the last reset. Only a condition past its own trigger
+  threshold counts: with low `available` a core far below the limit may grow without new resets, and
+  the other way round ([HISTORY.md](HISTORY.md)).
 - The rate trigger (reset by growth speed) does not change; on Android it is not armed
   (the baseline is set only by the darwin pressure callback), a sawtooth heap growth will not wake it.
 - Without the flag, with limit 0, on iOS NE, in boxdd and lxd — nothing changes.

@@ -177,3 +177,30 @@ func TestRuntimeLimitResetDue(t *testing.T) {
 	// Unknown available memory: only the runtime figure counts.
 	require.False(t, timer.resetDue(memorySample{usage: 42 << 20}))
 }
+
+// The reset repeats only when the condition that is itself past its threshold got
+// worse: `triggered` held by one condition must not make the other one, far from its
+// own threshold, repeat the reset.
+func TestRuntimeLimitResetDueForeignCondition(t *testing.T) {
+	timer := newRuntimeLimitTestTimer(t, option.OOMKillerServiceOptions{})
+	sample := func(usage uint64, available uint64) memorySample {
+		return memorySample{usage: usage, available: available, availableKnown: true}
+	}
+	timer.hasReset = true
+
+	// Low available memory holds the state; the core grows far below its limit.
+	timer.bestSinceReset = sample(42<<20, 30<<20)
+	require.Equal(t, pressureStateTriggered, timer.nextState(sample(48<<20, 30<<20)))
+	require.False(t, timer.resetDue(sample(48<<20, 30<<20)), "48 MiB of a 200 MiB limit")
+
+	// The core holds the state at its limit; plenty of available memory swings.
+	timer.bestSinceReset = sample(195<<20, 1<<30)
+	require.Equal(t, pressureStateTriggered, timer.nextState(sample(196<<20, 800<<20)))
+	require.False(t, timer.resetDue(sample(196<<20, 800<<20)), "800 MiB available")
+
+	// Past its own threshold each condition repeats the reset as before.
+	timer.bestSinceReset = sample(190<<20, 1<<30)
+	require.True(t, timer.resetDue(sample(196<<20, 800<<20)))
+	timer.bestSinceReset = sample(42<<20, 70<<20)
+	require.True(t, timer.resetDue(sample(48<<20, 30<<20)))
+}

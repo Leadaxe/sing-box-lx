@@ -76,18 +76,21 @@ func (t *adaptiveTimer) nextStateRuntimeLimit(sample memorySample) pressureState
 }
 
 // resetDueRuntimeLimit is upstream's resetDue (d31a43ff3) for runtime_limit:
-// after a reset that left memory above armed, the next reset is due once either
+// after a reset that left memory above armed, the next reset is due once a
 // condition of the mode has worsened by the trigger–armed distance since the
-// best sample after that reset.
+// best sample after that reset. Only a condition past its own trigger counts:
+// the state may be held by the other one, and this one moves far from its limit.
 func (t *adaptiveTimer) resetDueRuntimeLimit(sample memorySample) bool {
-	if sample.usage-t.bestSinceReset.usage >= t.limitThresholds.trigger-t.limitThresholds.armed {
+	if sample.usage >= t.limitThresholds.trigger &&
+		sample.usage-t.bestSinceReset.usage >= t.limitThresholds.trigger-t.limitThresholds.armed {
 		return true
 	}
 	if !sample.availableKnown {
 		return false
 	}
 	thresholds := t.availableThresholdsRuntimeLimit(sample)
-	return t.bestSinceReset.available-sample.available >= thresholds.armed-thresholds.trigger
+	return sample.available <= thresholds.trigger &&
+		t.bestSinceReset.available-sample.available >= thresholds.armed-thresholds.trigger
 }
 
 func (t *adaptiveTimer) belowTriggerRuntimeLimit(sample memorySample) bool {
