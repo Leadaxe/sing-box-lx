@@ -62,20 +62,15 @@ func TestUserTable(t *testing.T) {
 
 type recordingLogger struct {
 	logger.ContextLogger
-	warnings []string
-	errors   []string
-}
-
-func (l *recordingLogger) WarnContext(ctx context.Context, args ...any) {
-	l.warnings = append(l.warnings, F.ToString(args...))
+	errors []string
 }
 
 func (l *recordingLogger) ErrorContext(ctx context.Context, args ...any) {
 	l.errors = append(l.errors, F.ToString(args...))
 }
 
-// A refusal is the client's fault: it is a warning, and it names the source,
-// not the credentials.
+// A refusal is logged as an error, as by the http and socks inbounds, and names
+// the source, not the credentials.
 func TestAuthenticationFailureLog(t *testing.T) {
 	recorder := &recordingLogger{ContextLogger: logger.NOP()}
 	service, err := NewService(ServiceOptions{
@@ -94,10 +89,10 @@ func TestAuthenticationFailureLog(t *testing.T) {
 	if response.Code != http.StatusProxyAuthRequired {
 		t.Fatalf("answered %d", response.Code)
 	}
-	if len(recorder.errors) != 0 || len(recorder.warnings) != 1 {
-		t.Fatalf("errors %q, warnings %q", recorder.errors, recorder.warnings)
+	if len(recorder.errors) != 1 {
+		t.Fatalf("logged errors %q", recorder.errors)
 	}
-	if line := recorder.warnings[0]; !strings.Contains(line, "192.0.2.7:1234") || strings.Contains(line, "guess") {
+	if line := recorder.errors[0]; !strings.Contains(line, "192.0.2.7:1234") || strings.Contains(line, "guess") {
 		t.Fatalf("logged %q", line)
 	}
 }

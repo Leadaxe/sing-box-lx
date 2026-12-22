@@ -153,7 +153,7 @@ the outbound options ([SPEC 133](../133-TRUSTTUNNEL_OUTBOUND/SPEC.md) §5).
   credentials are parsed and checked against `users[]` (a parsed comparison, so a
   non-canonical base64 of correct credentials is accepted where the endpoint would refuse it;
   this gives no access without the password); passwords are compared in constant time. Refusal: 407 with
-  `proxy-authenticate: Basic realm=Authorization Required` and the stream closed; logged at WARN with the source address, without the credentials. The username goes into `metadata.User`.
+  `proxy-authenticate: Basic realm=Authorization Required` and the stream closed; logged at ERROR with the source address, without the credentials. The username goes into `metadata.User`.
 - **R3. TCP.** `CONNECT` with `:authority` `host:port` (IPv6 `[addr]:port`, a domain is
   passed to the router as a domain, unresolved) becomes a connection for
   `RouteConnectionEx` with `Source` = the session's remote address, `Destination` = the
