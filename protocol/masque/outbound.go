@@ -162,6 +162,11 @@ type session struct {
 	activity atomic.Int64
 	teardown sync.Once
 	opened   time.Time // lx: SPEC 139 — the age of a reused tunnel
+	// The writers of the two pumps into the stack: inbound packets and the ICMP
+	// replies to outbound ones. Made before the pumps start: closing the device
+	// clears the dispatcher they need. nil when the device is not the stack.
+	inbound *wireguard.CoalescingWriter
+	replies *wireguard.CoalescingWriter
 }
 
 func (s *session) markActivity(now int64) { s.activity.Store(now) }
@@ -541,6 +546,9 @@ func (o *Outbound) ensureSession(ctx context.Context) (*session, error) {
 		ctx:    sessCtx,
 		cancel: cancel,
 		opened: time.Now(), // lx: SPEC 139
+
+		inbound: wireguard.NewCoalescingWriter(device),
+		replies: wireguard.NewCoalescingWriter(device),
 	}
 	s.markActivity(time.Now().UnixNano())
 	o.stateMu.Lock()
@@ -1066,7 +1074,11 @@ func (o *Outbound) pumpToTunnel(s *session) {
 				return
 			}
 			if len(icmp) > 0 {
-				_, _ = device.Write([][]byte{icmp}, 0)
+				if s.replies != nil {
+					s.replies.Write([][]byte{icmp})
+				} else {
+					_, _ = device.Write([][]byte{icmp}, 0)
+				}
 			}
 		}
 	}
@@ -1080,7 +1092,6 @@ func (o *Outbound) pumpFromTunnel(s *session) {
 	// through GRO where the device is the userspace stack: TCP then handles and
 	// acknowledges one merged segment instead of each 1280-byte packet.
 	queued, _ := s.ipConn.(interface{ ReadQueuedPacket() []byte })
-	coalescing := wireguard.NewCoalescingWriter(s.device)
 	batch := make([][]byte, 0, pumpBatchSize)
 	for s.ctx.Err() == nil {
 		packet, err := s.ipConn.ReadPacket()
@@ -1099,8 +1110,8 @@ func (o *Outbound) pumpFromTunnel(s *session) {
 				batch = append(batch, next)
 			}
 		}
-		if coalescing != nil {
-			coalescing.Write(batch)
+		if s.inbound != nil {
+			s.inbound.Write(batch)
 		} else if _, err = s.device.Write(batch, 0); err != nil {
 			o.pumpFatal(s, "write to stack", err)
 			return
