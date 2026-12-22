@@ -279,7 +279,7 @@ Protection of TLS and QUIC from a relay or local network that reads the SNI and 
 connection by that name instead of its real destination (Xray `sniffing`): a split ClientHello,
 a delay, a decoy byte before the QUIC Initial. Enabled explicitly with `lx.sniff_guard`; it
 learns which paths need protection from a pair of outcomes on one node. Released in
-`v1.14.4-lx.34`. No build tag.
+`v1.14.4-lx.34` and `v1.15.0-lx.1-rc.2`. No build tag.
 
 - [060 `lx.sniff_guard`](../TASKS/060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — the guard block: off by default, a path mark by relay tag and protocol, transitions by a pair of outcomes; the earlier default ClientHello split under `detour` is in its HISTORY.
 - [088 REALITY fragment bypass](../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) — REALITY took no part in the ClientHello split until uTLS and REALITY shared one connection wrapper.

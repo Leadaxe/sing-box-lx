@@ -6,7 +6,7 @@
 |------|----------|
 | Type | Product feature, testing tool |
 | Build tag | `with_lx_impair`; part of `LX_TAGS` and of the AAR (owner's decision 2026-11-25) |
-| State | ✅ In releases since `v1.14.4-lx.37`. Unit tests of the model and integration tests on loopback pass; no field runs |
+| State | ✅ In releases since `v1.14.4-lx.37` and `v1.15.0-lx.1-rc.2`. Unit tests of the model and integration tests on loopback pass; no field runs |
 
 > 📖 Every key with its range and examples — [docs-lx/lx-impair.md](../../../docs-lx/lx-impair.md).
 

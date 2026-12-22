@@ -6,7 +6,7 @@
 |------|----------|
 | Тип | Продуктовая фича |
 | Build-tag | `with_lx_chain` (состояние цепочки и ручки конфига — за `with_lx_command`, см. [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.ru.md)) |
-| Состояние | ✅ В релизах с `v1.14.4-lx.37`. Юнит-тесты и живые стенды `lx-test/chain` (shadowsocks-хопы, WireGuard на позиции) проходят |
+| Состояние | ✅ В релизах с `v1.14.4-lx.37` и `v1.15.0-lx.1-rc.2`. Юнит-тесты и живые стенды `lx-test/chain` (shadowsocks-хопы, WireGuard на позиции) проходят |
 
 ## Оглавление
 

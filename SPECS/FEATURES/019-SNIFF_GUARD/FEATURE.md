@@ -6,7 +6,7 @@
 |------|----------|
 | Type | Product feature |
 | Build tag | — (built into the core) |
-| State | ✅ In releases since `v1.14.4-lx.34`, off without a method in the config. Unit tests and loopback stands against the Xray sniffer pass; no field runs |
+| State | ✅ In releases since `v1.14.4-lx.34` and `v1.15.0-lx.1-rc.2`, off without a method in the config. Unit tests and loopback stands against the Xray sniffer pass; no field runs |
 
 ## Contents
 

@@ -177,8 +177,8 @@ whose core is not to start writes it a minute after its own start. A key set
 both ways takes the section's value, with a `WARN` for the old one. A
 relative `log_file` counts from the start directory and is written absolute.
 Unknown top-level keys are kept in the file and have no effect. A binary older
-than `v1.14.8-lx.53` does not read the sections: before going back to one by
-hand, restore `daemon.json.bak` ([8.6](#86-updating-sing-box-lxd-update)).
+than `v1.14.8-lx.53` on the 1.14 line or `v1.15.0-lx.1-rc.2` on the 1.15 line
+does not read the sections: before going back to one by hand, restore `daemon.json.bak` ([8.6](#86-updating-sing-box-lxd-update)).
 
 The rotation defaults keep about a day of history. In the rotation keys `0` or
 an absent key means the default, a negative value refuses the start, and there is
@@ -1468,8 +1468,8 @@ room check.
 **Going back to an earlier version** is a step by hand: `lxd update` refuses a
 version older than the installed one (`installed … is newer than …`, exit 1).
 
-1. When going to a version before `v1.14.8-lx.53`, copy `daemon.json.bak` over
-   `daemon.json` in the state directory: such a binary does not see the sections
+1. When going to a version before `v1.14.8-lx.53` on the 1.14 line or before
+   `v1.15.0-lx.1-rc.2` on the 1.15 line, copy `daemon.json.bak` over `daemon.json` in the state directory: such a binary does not see the sections
    and would come up on the dev defaults, without mTLS. If there is no `.bak`, write
    `listen`, `tls` and `secret` at the top level of the file by hand.
 2. On Linux, stop the service, put the older binary in place of the current one

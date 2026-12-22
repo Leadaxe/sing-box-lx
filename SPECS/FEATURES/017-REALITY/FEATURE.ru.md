@@ -6,7 +6,7 @@
 |------|----------|
 | Тип | Продуктовая фича |
 | Build-tag | — (правки внутри `with_utls`, который REALITY требует и в апстриме); форк-сабмодуль `submodules/utls` = [Leadaxe/utls-lx](https://github.com/Leadaxe/utls-lx) |
-| Состояние | ✅ Отгружено: гибридный key share на `chrome` с `v1.14.0-lx.36`, на `firefox` с `v1.14.1-lx.2`, на `safari` с `v1.14.1-lx.3`; `key_share` и фрагментация с `v1.14.1-lx.4`; `client_version` с `v1.14.9-lx.54`. Проверено на стенде против Xray v26.9.9, v26.7.28 и v26.7.11 и репортёром LxBox #142 в мобильной сети |
+| Состояние | ✅ Отгружено: гибридный key share на `chrome` с `v1.14.0-lx.36`, на `firefox` с `v1.14.1-lx.2`, на `safari` с `v1.14.1-lx.3`; `key_share` и фрагментация с `v1.14.1-lx.4`; `client_version` с `v1.14.9-lx.54` и `v1.15.0-lx.1-rc.2`. Проверено на стенде против Xray v26.9.9, v26.7.28 и v26.7.11 и репортёром LxBox #142 в мобильной сети |
 
 ## Назначение
 
@@ -105,8 +105,8 @@ REALITY — TLS-слой, в котором клиент выглядит как
 | [083 — REALITY_KEY_SHARE](../../TASKS/083-REALITY_KEY_SHARE/SPEC.ru.md) | Сводная задача (2026-12-08): гибридный key share и ручка `key_share`; строки 083 и 089 — её записи в HISTORY.md | D |
 | [083 — REALITY_MLKEM_KEYSHARE](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083) | Фильтр `X25519MLKEM768` снят (апстрим убрал его в `v1.14.5`); `AuthKey` по ключу, который выбирает сервер; `chrome` проходит Xray ≥ v26.9.8 | D |
 | [086 — UTLS_FORK](../../TASKS/086-UTLS_FORK/SPEC.ru.md) | Сводная задача (2026-12-08): форк uTLS и пресеты отпечатков, каждый бамп форка; строки 086, 087, 118, 122, 123 — её записи в HISTORY.md | O |
-| [086 — UTLS_FORK_FIREFOX148](../../TASKS/086-UTLS_FORK/HISTORY.md#task-086) | Форк-сабмодуль utls: пресет Firefox 148 + reuse одного X25519-ключа в обеих записях, с `v1.14.4-lx.35` — из самого metacubex; `firefox` проходит | C |
-| [087 — UTLS_SAFARI_26_3](../../TASKS/086-UTLS_FORK/HISTORY.md#task-087) | Пресет Safari 26.3 в том же форке, с `v1.14.4-lx.35` — из самого metacubex; `safari` проходит; решение по `edge`/`ios`/`android`/`360`/`qq` | C |
+| [086 — UTLS_FORK_FIREFOX148](../../TASKS/086-UTLS_FORK/HISTORY.md#task-086) | Форк-сабмодуль utls: пресет Firefox 148 + reuse одного X25519-ключа в обеих записях, с `v1.14.4-lx.35` и `v1.15.0-lx.1-rc.2` — из самого metacubex; `firefox` проходит | C |
+| [087 — UTLS_SAFARI_26_3](../../TASKS/086-UTLS_FORK/HISTORY.md#task-087) | Пресет Safari 26.3 в том же форке, с `v1.14.4-lx.35` и `v1.15.0-lx.1-rc.2` — из самого metacubex; `safari` проходит; решение по `edge`/`ios`/`android`/`360`/`qq` | C |
 | [118 — UTLS_CHROME_155](../../TASKS/086-UTLS_FORK/HISTORY.md#task-118) | Пресет Chrome 155 в том же форке по явному имени `chrome_155` (ML-DSA в подписях, `trust_anchors`, гибрид перед X25519); `chrome` остаётся Chrome 133 | D |
 | [088 — REALITY_FRAGMENT_BYPASS](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.ru.md) | `tls.fragment` доходит до REALITY-рукопожатия | D |
 | [089 — REALITY_KEY_SHARE_OPTION](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) | `tls.reality.key_share`: `classical` / `hybrid` по узлу; противовес 083 для сетей, теряющих длинный ClientHello | D |

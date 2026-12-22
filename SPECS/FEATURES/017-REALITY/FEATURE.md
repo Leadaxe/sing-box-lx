@@ -6,7 +6,7 @@
 |------|----------|
 | Type | Product feature |
 | Build tag | — (changes inside `with_utls`, which REALITY requires upstream too); the fork submodule `submodules/utls` = [Leadaxe/utls-lx](https://github.com/Leadaxe/utls-lx) |
-| State | ✅ Shipped: the hybrid key share on `chrome` since `v1.14.0-lx.36`, on `firefox` since `v1.14.1-lx.2`, on `safari` since `v1.14.1-lx.3`; `key_share` and fragmentation since `v1.14.1-lx.4`; `client_version` since `v1.14.9-lx.54`. Checked on a stand against Xray v26.9.9, v26.7.28 and v26.7.11 and by the reporter of LxBox #142 on a mobile network |
+| State | ✅ Shipped: the hybrid key share on `chrome` since `v1.14.0-lx.36`, on `firefox` since `v1.14.1-lx.2`, on `safari` since `v1.14.1-lx.3`; `key_share` and fragmentation since `v1.14.1-lx.4`; `client_version` since `v1.14.9-lx.54` and `v1.15.0-lx.1-rc.2`. Checked on a stand against Xray v26.9.9, v26.7.28 and v26.7.11 and by the reporter of LxBox #142 on a mobile network |
 
 ## Purpose
 
@@ -105,8 +105,8 @@ node config → utls fingerprint → ClientHello with the share the preset carri
 | [083 — REALITY_KEY_SHARE](../../TASKS/083-REALITY_KEY_SHARE/SPEC.md) | Consolidated task (2026-12-08): the hybrid key share and the `key_share` knob; rows 083 and 089 are its records in HISTORY.md | D |
 | [083 — REALITY_MLKEM_KEYSHARE](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-083) | The `X25519MLKEM768` filter removed (upstream removed it in `v1.14.5`); `AuthKey` from the key the server picks; `chrome` passes Xray ≥ v26.9.8 | D |
 | [086 — UTLS_FORK](../../TASKS/086-UTLS_FORK/SPEC.md) | Consolidated task (2026-12-08): the uTLS fork and fingerprint presets, every bump of the fork; rows 086, 087, 118, 122, 123 are its records in HISTORY.md | O |
-| [086 — UTLS_FORK_FIREFOX148](../../TASKS/086-UTLS_FORK/HISTORY.md#task-086) | The utls fork submodule: the Firefox 148 preset + reuse of one X25519 key in both entries, from metacubex itself since `v1.14.4-lx.35`; `firefox` passes | C |
-| [087 — UTLS_SAFARI_26_3](../../TASKS/086-UTLS_FORK/HISTORY.md#task-087) | The Safari 26.3 preset in the same fork, from metacubex itself since `v1.14.4-lx.35`; `safari` passes; the decision on `edge`/`ios`/`android`/`360`/`qq` | C |
+| [086 — UTLS_FORK_FIREFOX148](../../TASKS/086-UTLS_FORK/HISTORY.md#task-086) | The utls fork submodule: the Firefox 148 preset + reuse of one X25519 key in both entries, from metacubex itself since `v1.14.4-lx.35` and `v1.15.0-lx.1-rc.2`; `firefox` passes | C |
+| [087 — UTLS_SAFARI_26_3](../../TASKS/086-UTLS_FORK/HISTORY.md#task-087) | The Safari 26.3 preset in the same fork, from metacubex itself since `v1.14.4-lx.35` and `v1.15.0-lx.1-rc.2`; `safari` passes; the decision on `edge`/`ios`/`android`/`360`/`qq` | C |
 | [118 — UTLS_CHROME_155](../../TASKS/086-UTLS_FORK/HISTORY.md#task-118) | The Chrome 155 preset in the same fork under the explicit name `chrome_155` (ML-DSA in signatures, `trust_anchors`, hybrid before X25519); `chrome` stays Chrome 133 | D |
 | [088 — REALITY_FRAGMENT_BYPASS](../../TASKS/088-REALITY_FRAGMENT_BYPASS/SPEC.md) | `tls.fragment` reaches the REALITY handshake | D |
 | [089 — REALITY_KEY_SHARE_OPTION](../../TASKS/083-REALITY_KEY_SHARE/HISTORY.md#task-089) | `tls.reality.key_share`: `classical` / `hybrid` per node; the counterweight to 083 for networks that lose a long ClientHello | D |

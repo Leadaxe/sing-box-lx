@@ -6,7 +6,7 @@
 |-------|-------|
 | Type | Product feature |
 | Build tag | `with_lxd`; without it the subcommand does not exist. In `LX_TAGS` (desktop and router binaries), not in the Windows 7 build |
-| State | ✅ Shipped: macOS, Windows, Linux and OpenWrt. The `daemon.json` sections, the Taildrop file owner, the close deadline and the folder check are in releases since `v1.14.8-lx.53` |
+| State | ✅ Shipped: macOS, Windows, Linux and OpenWrt. The `daemon.json` sections, the Taildrop file owner, the close deadline and the folder check are in releases since `v1.14.8-lx.53` and `v1.15.0-lx.1-rc.2` |
 
 > 📖 Installation, every key and every route with examples are in the operator's guide,
 > [docs-lx/lxd-daemon.md](../../../docs-lx/lxd-daemon.md).

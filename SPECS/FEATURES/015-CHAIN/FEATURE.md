@@ -6,7 +6,7 @@
 |-------|-------|
 | Type | Product feature |
 | Build tag | `with_lx_chain` (chain state and the config handles — behind `with_lx_command`, see [OBSERVABILITY](../006-OBSERVABILITY/FEATURE.md)) |
-| State | ✅ In releases since `v1.14.4-lx.37`. Unit tests and the live stands `lx-test/chain` (shadowsocks hops, WireGuard on a position) pass |
+| State | ✅ In releases since `v1.14.4-lx.37` and `v1.15.0-lx.1-rc.2`. Unit tests and the live stands `lx-test/chain` (shadowsocks hops, WireGuard on a position) pass |
 
 ## Contents
 
