@@ -98,7 +98,7 @@ sing-box-extended; все `omitempty`):
 **Uplink data (obfs/tuning):**
 - `uplink_data_placement` (string: `body`|`auto`|`header`|`cookie`; default `auto`≈body)
 - `uplink_data_key` (string; default `X-Data`/`x_data` по placement)
-- `uplink_chunk_size` (`*badoption.Range[int]`; default зависит от placement)
+- `uplink_chunk_size` (строка `"min-max"`; default зависит от placement)
 - `uplink_http_method` (string; default `POST`; upper-case)
 
 **X-Padding obfs:**
@@ -109,12 +109,12 @@ sing-box-extended; все `omitempty`):
 - `x_padding_method` (string: `repeat-x`|`tokenish`; default `repeat-x`)
 
 **Packet-up tuning (бонус):**
-- `sc_max_each_post_bytes` (`*badoption.Range[int]`; default `[1000000,1000000]`)
-- `sc_min_posts_interval_ms` (`*badoption.Range[int]`; default `[30,30]`)
+- `sc_max_each_post_bytes` (строка `"min-max"`; default `1000000-1000000`)
+- `sc_min_posts_interval_ms` (строка `"min-max"`; default `30-30`)
 
 **Server-only (accept-but-ignore — присутствуют в struct, помечены `// server-only, ignored by client`):**
 - `server_max_header_bytes` (int), `no_sse_header` (bool), `sc_max_buffered_posts` (int64),
-  `sc_stream_up_server_secs` (`*badoption.Range[int]`)
+  `sc_stream_up_server_secs` (строка `"min-max"`)
 
 Нормализация и валидация (mode-gate'ы, дефолты по placement, upper-case метода, отказ на неизвестных
 значениях с понятными ошибками) — реплицируем семантику extended `checkV2RayXHTTPBaseOptions` +
@@ -126,10 +126,10 @@ sing-box-extended; все `omitempty`):
   по настроенным placement/key (path/query/header/cookie). Path сохраняет порядок «session первый, seq
   второй». Заменяет нынешнюю жёсткую path-логику в `requestURL`.
 - **нормализация path (trailing slash):** `NewClient` хранит `path` как в конфиге, гарантируя лишь
-  ведущий `/`; хвостовой слэш значим и сохраняется на проводе для всех режимов, кроме stream-one.
-  Единственная точка, где слэш срезается, — bare-path ветка `applyMeta` (пустой `sessionID`, stream-one):
-  Xray-сервер роутит двунаправленную stream-one ветку по точному голому пути, поэтому там путь
-  тримится (`trimBarePathSlash`, корень `/` не схлопывается в пустой). См. §9 (первопричина 301).
+  ведущий `/`; хвостовой слэш **значим и не срезается** ни в одном режиме. Когда session id или seq лежат в пути,
+  `applyMeta` добавляет недостающий слэш каждому запросу, включая stream-one (`normalizedBasePath`, как
+  `GetNormalizedPath` в Xray: [043](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.ru.md),
+  [142](../142-XHTTP_CLIENT_AUDIT/SPEC.ru.md)). См. §9 (первопричина 301).
 - **uplink-data:** для packet-up — `body`/`auto` (тело, как сейчас) или header/cookie chunked
   (`base64.RawURLEncoding`, чанки `<key>-<i>`/`<key>_<i>`, размер по `uplink_chunk_size`).
 - **uplink-метод:** upload-запросы используют `uplink_http_method` (download — всегда GET).
@@ -226,20 +226,17 @@ v2rayNG (ядро Xray) работал. На сервере nginx `location /upl
 редиректится — поэтому дефолтные конфиги Xray/3x-ui не задеты.
 
 **Фикс.** Убрать глобальный `TrimRight` из `NewClient` — путь хранится как в конфиге
-(гарантируется лишь ведущий `/`). Обрезка слэша перенесена локально в bare-path
-ветку `applyMeta` (`sessionID == ""`, только stream-one) через `trimBarePathSlash`,
-который не схлопывает корень `/` в пустую строку. Результат по режимам:
+(гарантируется лишь ведущий `/`), слэш нигде не срезается. Результат по режимам:
 
 - packet-up / stream-up + `session_placement: header|query|cookie` → путь `/upload/`
   сохраняется → nginx проксирует без 301 (кейс жалобы чинится без воркэраунда);
 - любой режим + `session_placement: path` → `appendPathSegment("/upload/", sid)` =
   `/upload/sid` (как раньше, `appendPathSegment` терпим к обоим вариантам слэша);
-- stream-one (пустой sessionId) → путь тримится до `/upload` → контракт Xray
-  bare-path соблюдён, регрессии в [SPEC 011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.ru.md) нет.
+- stream-one (пустой sessionId) → `/upload/` без сегмента сессии: Xray-сервер сверяет префикс пути со
+  слэшем ([043](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.ru.md)).
 
 **Тесты.** `TestTrailingSlashPreservedOffPath` (`url_test.go`) фиксирует: session-в-header
-+ `/upload/` сохраняет слэш на download и upload, а stream-one тримит до голого пути;
-старый `TestRequestURLPaths` (stream-one bare path) остаётся зелёным. `sing-box check`
++ `/upload/` сохраняет слэш на download и upload; `TestRequestURLPaths` фиксирует пути всех режимов. `sing-box check`
 на конфиге из жалобы принимается.
 
 Правка проверена юнит-тестами (`req.URL.Path`, что уходит в `RoundTrip`) и `check`.

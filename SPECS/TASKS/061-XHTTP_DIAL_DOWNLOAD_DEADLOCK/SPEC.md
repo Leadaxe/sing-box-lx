@@ -100,4 +100,4 @@ Field confirmation before the fix: on the user's device the node gives `-1` and 
 
 - Client only; the server side of XHTTP is not implemented in the fork.
 - `xmux` is not implemented here — task [059](../059-XHTTP_XMUX/SPEC.md).
-- **A known limitation, outside this task:** the transport is always `http2.Transport`, while ALPN goes on the wire from the config. If the server picks `http/1.1`, there will be no dial. It does not show up on this node — the server answers `h2`.
+- The HTTP version (HTTP/1.1, HTTP/2, HTTP/3) is chosen by ALPN — task [104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.md); the rule of this task holds for all three.

@@ -132,7 +132,7 @@ conn to a silently dead peer: the headers go to the kernel buffer, http2 calls
 `Read` on the body, the dial succeeds instantly, and the death is visible only
 by the absence of a response. Before 077 such a node was cut by the 15-second
 dial deadline of the WG bind through the guard; after 077 it is caught by
-`ReadIdleTimeout` (`xmux.h_keep_alive_period`; 0 by default = no pings), the
+`ReadIdleTimeout` (`xmux.h_keep_alive_period`; a ping every 45 s by default), the
 [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) give-up or the caller's
 read deadline. This price is accepted (see §4): it is common to all Go
 transports, and a guard outside the dial in any form breaks the pool.
@@ -201,8 +201,7 @@ Pitfalls:
   the first `Read` of the HTTP layer blocks on the pipe until the caller's
   first write — waiting for its return means bringing the [061](../061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.md) deadlock back in a
   new form.
-- The only transport in the package is `http2.Transport` (h2c and h2 over TLS;
-  there is no h1/h3 here). x/net http2 calls `Read` on the body right after
+- The rule holds for every HTTP version of the package ([104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.md)); the details below are HTTP/2. x/net http2 calls `Read` on the body right after
   sending the headers, before the response (`clientStream.writeRequest` →
   `writeRequestBody`), and only `Expect: 100-continue` would delay this — we do
   not set it. If the transport waits for a free stream

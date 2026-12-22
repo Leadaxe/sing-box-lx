@@ -47,7 +47,7 @@ A `vless/vmess/trojan` outbound with `transport.type=xhttp`, `mode:stream-one` b
 
 ### 3.1 The `stream-one` fix (the main one)
 - `stream-one` sends the request to the bare normalized path (`<path>`), without `sessionId` in the URL (and nowhere else — neither query nor header). The method is `POST` (as now), the body is the uplink pipe, the downlink is the response.Body of the same request (late-binding is already correct — `streamConn.created`).
-- `requestURL()` with an empty set of elements must return the bare `<path>` without a trailing slash. Now `requestURL()` with empty elem gives `<path>/` (the trap `strings.Join([], "/")==""` → `c.path + "/"`), which differs from Xray/hiddify (`<path>`).
+- The normalized path is Xray's: with the session id or seq placed in the path it ends in `/` for stream-one too. The original requirement (no trailing slash) was wrong and is replaced by [043](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md).
 - The `stream-up` and `packet-up` URLs we do not touch — they legitimately use sessionId (`conn.go:48,52,86,236`).
 
 ### 3.2 `mode=auto` as in Xray
@@ -80,7 +80,7 @@ A `vless/vmess/trojan` outbound with `transport.type=xhttp`, `mode:stream-one` b
 ## 5. Out of scope
 
 - XHTTP server/inbound, xmux/multiplexing, `downloadSettings`/asymmetric transport.
-- Switching the HTTP version (h1/h3) and dropping h2-only — our transport stays h2-only, stream-one requires h2.
+- Switching the HTTP version (h1/h3) — done later in [104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.md).
 - Mapping `type=xhttp` in the launcher (`singbox-launcher`) — a separate repository.
 - ALPN refactoring (the current behavior is harmless, see §3.4).
 

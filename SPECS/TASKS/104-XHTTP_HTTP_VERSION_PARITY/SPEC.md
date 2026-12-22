@@ -205,7 +205,7 @@ The task does not edit upstream files. The seams the implementation depends on:
 
 1. **Congestion control on HTTP/3 is Cubic (the quic-go default), not BBR.** It does not affect wire compatibility; BBR is a separate task on request.
 2. **The HTTP/2 ALPN with an empty `tls.alpn` is `["h2"]`, as now.** The server picks h2 in both cases; the REALITY branch is not touched.
-3. **The default HTTP/2 keep-alive does not change.** The divergence from Xray (45 s) and from the wording of [SPEC 059 §3](../059-XHTTP_XMUX/SPEC.md) is outside the task's scope.
+3. **The default HTTP/2 keep-alive is 45 s, as in Xray** — set by task [142](../142-XHTTP_CLIENT_AUDIT/SPEC.md); this task did not change it.
 4. **Without TLS — HTTP/1.1, as in Xray (not a deviation).** The Xray server on TCP accepts both HTTP/1.1 and h2c (`hub.go:556-559`), so direct configs without TLS that went over h2c keep working. Reverse proxies and CDNs on an unencrypted port usually accept only HTTP/1.1 — such nodes start to work. The price is no multiplexing: every download stream and every streaming request goes over a separate TCP connection, as in Xray. mihomo without TLS sends h2c (`transport/xhttp/client.go:203`) — it diverges from Xray; the contract is set by Xray.
 
 ## 11. Acceptance criteria

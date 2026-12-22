@@ -80,7 +80,7 @@ Device CPH2411 (Android 15, arm64), core `v1.14.0-lx.17-rc.5`, 12 REALITY nodes 
 - On requests with a body in `stream-one` and `stream-up`, `Content-Type: application/grpc` is set.
 - `no_grpc_header: true` suppresses this header (parity with Xray's `NoGRPCHeader`).
 - A request without a body does not get the header — in particular the downlink `GET` in `packet-up` and `stream-up`.
-- `packet-up` is not affected: its uplink carries the payload with its own content type (`application/octet-stream` for `uplink_data_placement: body`), the logic does not change.
+- `packet-up` is not affected: its upload POSTs carry no `Content-Type` at all, as in Xray ([142](../142-XHTTP_CLIENT_AUDIT/SPEC.md)).
 - The `mode:auto` resolution is not touched — it already matches Xray.
 
 ## 4. Acceptance criteria
