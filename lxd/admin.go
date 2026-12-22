@@ -306,7 +306,12 @@ func (c *controller) handleEnroll(writer http.ResponseWriter, request *http.Requ
 		writeJSON(writer, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	name := body.Name
+	// The operator's norm (FEATURE 014 §2): `client list` prints the name.
+	name, err := NormalizeClientName(body.Name)
+	if err != nil {
+		writeJSON(writer, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
 	if name == "" {
 		name = "client"
 	}

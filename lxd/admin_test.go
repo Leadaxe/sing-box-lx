@@ -701,3 +701,37 @@ func TestAdminClientCodeNameNorm(t *testing.T) {
 		}
 	}
 }
+
+// TestAdminEnrollNameNorm: the name a client gives itself follows the same
+// norm as the operator's (FEATURE 014 §2): it is printed by `client list`.
+func TestAdminEnrollNameNorm(t *testing.T) {
+	control := newTestController(t, &fakeReloader{}, nil)
+	control.clients = newTestRegistry(t)
+	handler := control.adminHandler("")
+	enroll := func(name string) (int, map[string]any) {
+		code, err := control.clients.mintCode("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal(map[string]string{"code": code, "name": name, "cert_pem": string(testClientCertPEM(t))})
+		return serveAdmin(t, handler, httptest.NewRequest(http.MethodPost, "/admin/enroll", bytes.NewReader(body)))
+	}
+	for _, name := range []string{strings.Repeat("n", 65), "a\x1b[2Jb", "two\nlines"} {
+		status, payload := enroll(name)
+		message, _ := payload["error"].(string)
+		if status != http.StatusBadRequest || !strings.HasPrefix(message, "client name: ") {
+			t.Fatalf("name %q: want 400 client name, got %d %v", name, status, payload)
+		}
+	}
+	if count := control.clients.count(); count != 0 {
+		t.Fatalf("a refused name must not enroll, %d clients", count)
+	}
+	if control.clients.activeCode == "" {
+		t.Fatal("a refused name must not burn the code")
+	}
+	for name, want := range map[string]string{"  laptop ": "laptop", "": "client"} {
+		if status, payload := enroll(name); status != http.StatusOK || payload["name"] != want {
+			t.Fatalf("name %q: want 200 %q, got %d %v", name, want, status, payload)
+		}
+	}
+}
