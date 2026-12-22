@@ -249,7 +249,7 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 	username, authenticated := s.users.verify(request.Header.Get(headerProxyAuthorization))
 	if !authenticated {
-		s.logger.ErrorContext(ctx, "trusttunnel: process connection from ", source, ": authentication failed")
+		s.logger.WarnContext(ctx, "trusttunnel: process connection from ", source, ": authentication failed")
 		writer.Header().Set(headerProxyAuthenticate, proxyAuthenticateValue)
 		writer.WriteHeader(http.StatusProxyAuthRequired)
 		return
