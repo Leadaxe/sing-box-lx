@@ -751,10 +751,10 @@ func (o *Outbound) connect(ctx context.Context, network string) (io.Closer, masq
 			o.logger.InfoContext(ctx, "masque: h3 to ", o.server, " did not come up (", h3Err, "); falling back to h2")
 		}
 	case <-budgetC:
-		// Leg still running — possibly wedged. Abandon it, do not wait.
+		// Leg still running — possibly wedged. Do not wait for it, but do not
+		// cancel it either: until h2 is up it is the only other way to a tunnel.
 		h3Err = E.New("h3 handshake exceeded ", o.autoH3Delay)
 		o.logger.InfoContext(ctx, "masque: ", h3Err, " to ", o.server, "; falling back to h2 (h3 attempt abandoned)")
-		h3Cancel()
 	case <-ctx.Done():
 		h3Cancel()
 		drainH3()
@@ -774,6 +774,7 @@ func (o *Outbound) connect(ctx context.Context, network string) (io.Closer, masq
 			// kept this Outbound — and the Box behind o.ctx — reachable after
 			// Close (issue #52).
 			if !h3Returned {
+				h3Cancel() // h2 is up: the late leg has nothing left to give
 				drainH3()
 			}
 			o.rememberNetwork("h2")
@@ -795,7 +796,12 @@ func (o *Outbound) connect(ctx context.Context, network string) (io.Closer, masq
 				o.rememberNetwork("h3")
 				return outcome.closer, outcome.ipConn, "h3", nil
 			}
-			h3Err = outcome.err
+			if h3Err == nil {
+				h3Err = outcome.err
+			} else {
+				// Keep why h3 was left, next to what the leg ended with.
+				h3Err = E.Cause(outcome.err, h3Err)
+			}
 		case <-ctx.Done():
 			drainH3()
 		}

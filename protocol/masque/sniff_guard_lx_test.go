@@ -59,7 +59,12 @@ func guardLegs(calls *[]string, h3 func(ctx context.Context, protect bool) error
 		access.Unlock()
 	}
 	return &connectLegs{
-		h3Once: func(ctx context.Context, _ time.Duration) (io.Closer, masque.IpConn, error) {
+		h3Once: func(ctx context.Context, budget time.Duration) (io.Closer, masque.IpConn, error) {
+			if budget > 0 { // as connectH3Once bounds the QUIC handshake
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, budget)
+				defer cancel()
+			}
 			protect := lxsniffguard.AttemptFromContext(ctx).Decide(lxsniffguard.ProtoQUIC, lxsniffguard.Path{Direct: true}, true).Protect
 			note("h3", protect)
 			if err := h3(ctx, protect); err != nil {
@@ -181,7 +186,7 @@ func silentH3Legs(o *Outbound, calls *[]string, beforeH2 func()) (settled chan s
 }
 
 // The fallback h2 leg starts only after the abandoned h3 leg left its pair
-// (a slow scheduler, or quic-go returning at once on the cancel): the h2
+// (its handshake budget ran out before h2 answered): the h2
 // success on the tls label does not close the quic pair.
 func TestAutoSilentH3PairSurvivesLaterH2Leg(t *testing.T) {
 	o, node := sniffGuardOutbound(t)

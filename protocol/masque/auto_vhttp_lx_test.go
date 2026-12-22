@@ -403,15 +403,20 @@ func TestAutoLateH3WinnerIsClosed(t *testing.T) {
 	}
 }
 
-// h2 упал, а живая-но-медленная h3 добежала позже бюджета — её результат
-// используется, а не выбрасывается.
+// h2 упал, а живая-но-медленная h3 добежала позже таймера — её результат
+// используется, а не выбрасывается. Нога уважает отмену, как настоящая: таймер
+// отката не должен её отменять.
 func TestAutoH2FailureWaitsForLateH3(t *testing.T) {
 	o := newAutoOutbound(true, "h3")
 	o.autoH3Delay = 40 * time.Millisecond
 	o.legsForTest = &connectLegs{
 		h3: func(ctx context.Context, budget time.Duration) (io.Closer, masque.IpConn, error) {
-			time.Sleep(120 * time.Millisecond)
-			return stubCloser{}, nil, nil
+			select {
+			case <-time.After(120 * time.Millisecond):
+				return stubCloser{}, nil, nil
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			}
 		},
 		h2: func(ctx context.Context) (io.Closer, masque.IpConn, error) {
 			return nil, nil, errors.New("tcp refused")
@@ -423,6 +428,72 @@ func TestAutoH2FailureWaitsForLateH3(t *testing.T) {
 	}
 	if got := o.effectiveNetwork(); got != "h3" {
 		t.Fatalf("h3 must be remembered, got %q", got)
+	}
+}
+
+// The h3 leg the timer left behind lives only until h2 succeeds: from then on
+// it is of no use, so it is cancelled rather than left to run out its waits.
+func TestAutoH2SuccessCancelsLateH3(t *testing.T) {
+	o := newAutoOutbound(true, "h3")
+	o.autoH3Delay = 40 * time.Millisecond
+	var h2Done atomic.Bool
+	cancelled := make(chan bool, 1)
+	o.legsForTest = &connectLegs{
+		h3: func(ctx context.Context, budget time.Duration) (io.Closer, masque.IpConn, error) {
+			<-ctx.Done()
+			cancelled <- h2Done.Load()
+			return nil, nil, ctx.Err()
+		},
+		h2: func(ctx context.Context) (io.Closer, masque.IpConn, error) {
+			time.Sleep(80 * time.Millisecond)
+			h2Done.Store(true)
+			return stubCloser{}, nil, nil
+		},
+	}
+	_, _, network, err := o.connect(context.Background(), o.effectiveNetwork())
+	if err != nil || network != "h2" {
+		t.Fatalf("network=%q err=%v", network, err)
+	}
+	select {
+	case afterH2 := <-cancelled:
+		if !afterH2 {
+			t.Fatal("the h3 leg was cancelled while h2 was still being dialled")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the h3 leg must be cancelled once h2 is up")
+	}
+}
+
+// Both legs failed after the fallback timer: the error keeps the reason h3 was
+// left (the timer) and the leg's own error, not a cancellation of our making.
+func TestAutoLateFailureKeepsH3Reason(t *testing.T) {
+	o := newAutoOutbound(true, "h3")
+	o.autoH3Delay = 40 * time.Millisecond
+	o.legsForTest = &connectLegs{
+		h3: func(ctx context.Context, budget time.Duration) (io.Closer, masque.IpConn, error) {
+			select {
+			case <-time.After(120 * time.Millisecond):
+				return nil, nil, errors.New("quic gave up")
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			}
+		},
+		h2: func(ctx context.Context) (io.Closer, masque.IpConn, error) {
+			return nil, nil, errors.New("tcp refused")
+		},
+	}
+	_, _, _, err := o.connect(context.Background(), o.effectiveNetwork())
+	if err == nil {
+		t.Fatal("expected failure")
+	}
+	message := err.Error()
+	for _, want := range []string{"h3 handshake exceeded", "quic gave up", "tcp refused"} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("error must name %q, got %q", want, message)
+		}
+	}
+	if strings.Contains(message, "context canceled") {
+		t.Fatalf("our own cancellation must not be the reason, got %q", message)
 	}
 }
 
