@@ -349,3 +349,53 @@ func TestResumeOnDial_stoppedNotWoken(t *testing.T) {
 }
 
 // lx:end idle-suspend
+
+// A dial that has entered but not finished keeps the endpoint awake, whatever
+// the clock said when the tick read it.
+func TestSuspendIfIdle_dialInFlight(t *testing.T) {
+	w := newIdleTestEndpoint()
+	w.lastActivity.Store(time.Now().Add(-time.Hour).UnixNano())
+	entered := w.enterDial()
+	w.SuspendIfIdle(false, 30*time.Second, 0)
+	if w.idleAsleep.Load() || !w.started.Load() || w.endpoint.Suspended() {
+		t.Fatal("the tick put the endpoint to sleep under a dial in flight")
+	}
+	w.leaveDial(entered)
+	w.SuspendIfIdle(false, 30*time.Second, 0)
+	if !w.idleAsleep.Load() || w.started.Load() || !w.endpoint.Suspended() {
+		t.Fatal("with the dial gone the endpoint must fall asleep")
+	}
+}
+
+// Dials against the tick: a dial is never refused, and its device never goes
+// down before it has left.
+func TestSuspendIfIdle_racesDials(t *testing.T) {
+	w := newIdleTestEndpoint()
+	stop := make(chan struct{})
+	ticker := make(chan struct{})
+	go func() {
+		defer close(ticker)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			w.lastActivity.Store(time.Now().Add(-time.Hour).UnixNano())
+			w.SuspendIfIdle(false, 30*time.Second, 0)
+		}
+	}()
+	for range 20000 {
+		entered := w.enterDial()
+		dialable := w.resumeOnDial(context.Background())
+		suspended := w.endpoint.Suspended()
+		w.leaveDial(entered)
+		if !dialable || suspended {
+			close(stop)
+			<-ticker
+			t.Fatalf("dial against the tick: dialable=%v, device suspended=%v", dialable, suspended)
+		}
+	}
+	close(stop)
+	<-ticker
+}

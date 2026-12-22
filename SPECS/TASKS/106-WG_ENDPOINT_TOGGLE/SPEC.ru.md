@@ -88,6 +88,6 @@ message SetEndpointEnabledResponse {
 
 ## 7. Тесты
 
-- `protocol/wireguard/endpoint_toggle_lx_test.go`: выключение бодрого (Suspend, `disabled`, отказ дайла/listen/L3 с новой ошибкой, тик не трогает), спящего и разобранного; включение (Resume, `up`); ошибка Resume (узел спит, следующий дайл будит); идемпотентность; `SetEnabled` после `Close`; `TeardownIfSlept` по выключенному; включение разобранного и `never_built` без сборки, сборка следующим дайлом; жертва бюджета.
+- `protocol/wireguard/endpoint_toggle_lx_test.go`: выключение бодрого (Suspend, `disabled`, отказ дайла/listen/L3 с новой ошибкой, тик не трогает), спящего и разобранного; включение (Resume, `up`, часы простоя идут от включения); ошибка Resume (узел спит, следующий дайл будит); идемпотентность; `SetEnabled` после `Close`; `TeardownIfSlept` по выключенному; включение разобранного и `never_built` без сборки, сборка следующим дайлом; жертва бюджета.
 - `daemon/started_service_endpoint_lx_test.go`: коды `NotFound`/`InvalidArgument`/`FailedPrecondition`/`Unavailable`, `state` в ответе; `_stub_lx_test.go`: `Unimplemented`.
 - `experimental/libbox/command_client_endpoint_lx_test.go`: запрос и `State` через подменённый `StartedServiceClient`, gRPC-код ошибки доходит до вызывающего; форма `EndpointToggleResult` (только экспортируемые скаляры). Страж [SPEC 037](../037-RUNNING_CONFIG_RPC/SPEC.ru.md) `TestCommandClientNoPointerBearingCValueReturns` покрывает новый метод.

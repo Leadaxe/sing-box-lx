@@ -12,7 +12,6 @@ package wireguard
 
 import (
 	"os"
-	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -57,10 +56,7 @@ func (w *Endpoint) SetEnabled(enabled bool) error {
 		// running on the device: Down cuts it, as it cuts every established
 		// flow. That is the point of the switch.
 		if w.started.Load() {
-			w.started.Store(false)
-			w.sleepSince.Store(time.Now().UnixNano())
-			w.idleAsleep.Store(true)
-			w.endpoint.Suspend()
+			w.fallAsleepLocked(nil)
 			w.budget.Notify()
 		}
 		w.logger.Info("lx endpoint: disable ", w.Tag())
@@ -79,6 +75,9 @@ func (w *Endpoint) SetEnabled(enabled bool) error {
 		w.logger.Error("lx endpoint: wake ", w.Tag(), " failed: ", err)
 		return err
 	}
+	// The idle clock still counts from the last dial before the disable: without
+	// a stamp the next tick would put the endpoint straight back to sleep.
+	w.stampActivity()
 	w.started.Store(true)
 	w.idleAsleep.Store(false)
 	w.sleepSince.Store(0)

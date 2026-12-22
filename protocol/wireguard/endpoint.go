@@ -223,9 +223,9 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 }
 
 func (w *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
-	// lx: SPEC 070 — serialise Start against Close. The daemon releases its
-	// service lock while instance.Start() runs (so a stop can interrupt a slow
-	// start), which makes Box.Close legal at ANY point during Box.Start. Close
+	// lx: SPEC 070 — serialise Start against Close. The daemon waits for the
+	// start to end before it closes the box (upstream cfddedb3d), but a program
+	// that embeds the box may still call Box.Close during Box.Start. Our Close
 	// nils the transport tun device (SPEC 020 level 3); an unserialised stage
 	// then dereferences it (field crash: SIGSEGV in transport Start at
 	// SetDevice). resumeMu makes each stage atomic with respect to Close — the
@@ -386,10 +386,10 @@ func (w *Endpoint) SuspendIfIdle(reachable bool, threshold time.Duration, reacha
 		w.stampActivity()
 		return
 	}
-	if w.idleAsleep.CompareAndSwap(false, true) {
-		w.started.Store(false)
-		w.sleepSince.Store(time.Now().UnixNano()) // lx: SPEC 020 — teardown clock starts here
-		w.endpoint.Suspend()                      // device.Down(): recv-workers exit, bufsArrs freed
+	// A dial may have entered since the clock was read above.
+	if w.fallAsleepLocked(func() bool {
+		return w.dialsInFlight.Load() > 0 || w.IdleSince() < effective
+	}) {
 		w.logger.Info("lx idle: suspend ", w.Tag(), " idle=", w.IdleSince().Truncate(time.Second))
 		w.budget.Notify() // SPEC 097 — a sleeper may be the victim a waiting build needs
 	}
@@ -436,8 +436,8 @@ func (w *Endpoint) TeardownIfSlept(threshold time.Duration) {
 }
 
 // resumeOnDial is called at the top of every dial entry. It stamps activity
-// (always, closing the race with the idle tick) and, if the endpoint was
-// idle-suspended, wakes it (device.Up()) before the dial proceeds — so the first
+// (always; see fallAsleepLocked for the race with the idle tick) and, if the
+// endpoint was idle-suspended, wakes it (device.Up()) before the dial proceeds — so the first
 // write lands on a live device. Wake pays a fresh handshake (Down zeroed the
 // session); that cost is on the first packet, as for any cold WG dial.
 //
