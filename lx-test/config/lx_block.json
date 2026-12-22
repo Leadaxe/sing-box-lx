@@ -16,6 +16,7 @@
       },
       "connected_socket": true
     },
+    "masque": { "receive_queue": 512 },
     "fast_fail": true
   },
   "inbounds": [

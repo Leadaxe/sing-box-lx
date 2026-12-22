@@ -215,7 +215,13 @@ type LXMASQUEOptions struct {
 	// IdleTimeout is the idle window of every masque-client endpoint, which
 	// has no key of its own (SPEC 110).
 	IdleTimeout badoption.Duration `json:"idle_timeout,omitempty"`
+	// ReceiveQueue is how many received HTTP/3 datagrams every masque-client
+	// tunnel may keep for the device, up to 1024; 512 is the recommended value.
+	// 0 / absent = no queue, as upstream (SPEC 110 §14).
+	ReceiveQueue int `json:"receive_queue,omitempty"`
 }
+
+const lxMASQUEReceiveQueueMax = 1024
 
 // LXTrustTunnelOptions holds the trusttunnel outbound knobs (lx: SPEC 133).
 type LXTrustTunnelOptions struct {
@@ -343,7 +349,8 @@ func lxWGDefaults() LXWGResolved {
 }
 
 type LXMASQUEResolved struct {
-	IdleTimeout time.Duration
+	IdleTimeout  time.Duration
+	ReceiveQueue int
 }
 
 type LXTrustTunnelResolved struct {
@@ -540,7 +547,11 @@ func resolveLXValues(wg LXWGOptions, masque *LXMASQUEOptions, trustTunnel *LXTru
 		if masque.IdleTimeout < 0 {
 			return nil, E.New("lx.masque.idle_timeout must be >= 0")
 		}
+		if masque.ReceiveQueue < 0 || masque.ReceiveQueue > lxMASQUEReceiveQueueMax {
+			return nil, E.New("lx.masque.receive_queue must be between 0 and 1024")
+		}
 		resolved.MASQUE.IdleTimeout = time.Duration(masque.IdleTimeout)
+		resolved.MASQUE.ReceiveQueue = masque.ReceiveQueue
 	}
 	if trustTunnel != nil {
 		if trustTunnel.IdleTimeout < 0 {
