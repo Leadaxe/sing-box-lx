@@ -191,19 +191,13 @@ jobs:
             ./protocol/masque/... ./transport/masque/... ./protocol/hysteria2/ ./protocol/tuic/ ./transport/v2rayxhttp/ ./lx-test/conntest/ \
             ./route/rule/ ./lx-test/hostingress/ \
             ./common/sniff/ ./common/interrupt/ ./common/tlsfragment/ ./common/badh2/ ./common/grpcname/ \
-            ./protocol/vless/ ./protocol/trojan/ ./protocol/wireguard/ \
+            ./protocol/vless/... ./protocol/trojan/ ./protocol/wireguard/ \
             ./transport/v2raygrpc/ ./transport/v2raygrpclite/ ./transport/v2rayhttp/ \
             ./lx-test/chain/ ./lx-test/initerr/ ./lx-test/zombie/
           go test -count=1 \
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command" \
             ./common/tls/ -run 'Reality|Lx|RecordFragment'
-          # Without -race: its checkptr stops on the uintptr arithmetic of
-          # sing-vmess NewVisionConn, which is upstream's code.
-          go test -count=1 \
-            -ldflags "-checklinkname=0" \
-            -tags "${BASE_TAGS}" \
-            ./protocol/vless/encryption/
           # The half without with_lx_command: every RPC of ours answers Unimplemented.
           go test -count=1 \
             -ldflags "-checklinkname=0" \
