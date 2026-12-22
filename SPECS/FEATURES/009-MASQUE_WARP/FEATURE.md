@@ -56,7 +56,9 @@ written with upstream keys alone. HTTP/1.1 with the profile is a load error: WAR
 
 The global key outside the node. `lx.masque.idle_timeout` in the root `lx` block (duration ≥ 0,
 off by default) — the idle time after which the tunnels of all `masque-client` endpoints go to
-sleep; the node has no period of its own.
+sleep; the node has no period of its own. `lx.masque.receive_queue` (integer 0–1024, `0` by default,
+`512` recommended) — how many packets received over `h3` each tunnel may keep for the device; one for
+all `masque-client` endpoints.
 
 With the profile the server name is a neutral popular host, not the endpoint's name: DPI cuts a MASQUE
 endpoint off by its name in the ClientHello. The endpoint is authenticated by a key pin, not by name, so
@@ -113,6 +115,11 @@ application traffic → internal IP stack → IP packets → into the tunnel
 - **Over `h3` the tunnel MTU is at most 1408**: a QUIC datagram carries no more. With a larger `mtu`
   there is a WARN line on every opening; over `h2` the configured `mtu` applies. The packet size of nodes
   above the endpoint is counted from no more than 1408 while `h3` is available to it.
+- **Received over `h3` packets wait in a queue only when `lx.masque.receive_queue` is set.** Without the
+  key receiving is upstream's: 32 places inside quic-go, the rest of a burst is dropped. With it one goroutine
+  empties quic-go into the queue and another delivers in the same order; a full queue drops the newest. Memory is taken by
+  waiting packets only. The rules are in
+  [SPEC 110 §14](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#14-the-http3-receive-queue-lxmasquereceive_queue).
 - **TCP over IPv6 through WARP does not hang on a narrow path.** WARP drops the full-size segments
   over IPv6 on a path narrower than 1361. While the QUIC connection of the tunnel is not known to be wide,
   the node lowers the MSS of the SYNs over IPv6 to 1087, and the servers send smaller segments. Two
@@ -182,7 +189,7 @@ application traffic → internal IP stack → IP packets → into the tunnel
 | [062 — MASQUE_CONFIG_SCHEMA](../../TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.md) | Consolidated task (2026-12-08): the masque config schema; `vhttp` instead of `network`, the standard TLS block instead of flat keys (those are still accepted with a warning); the records [062](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) and [131](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) are in its HISTORY.md | C |
 | [074 — MASQUE_VHTTP_AUTO](../../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.md) | `vhttp: auto` — the default: a deaf h3 through an xhttp hop → fall back to h2 within seconds (a detached fallback on a 3 s timer, the winning mode is remembered) | D |
 | [091 — CONFIG_VALIDATION_TUIC_MASQUE](../../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) (§2) | `profile: standard` without `uri` — one error text for any `vhttp`, with the form of the CONNECT-IP URI; the `uri` check goes before `vhttp` | C |
-| [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | `lx.masque.idle_timeout` — the idle time after which the tunnels of all `masque-client` endpoints go to sleep | D |
+| [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | `lx.masque.idle_timeout` — the idle time after which the tunnels of all `masque-client` endpoints go to sleep, and `lx.masque.receive_queue` — the size of their receive queue | D |
 | [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) | Research: the upstream 1.15 MASQUE against ours — compatibility with WARP, a comparison along axes, a register of defects, migration options | C |
 | [108 — MASQUE_UNBOUNDED_WAITS](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.md) | Four unbounded waits: a remembered h2 in `auto` did not return to h3, closing an h2 tunnel waited for a stuck write, the reply to CONNECT-IP over h3 was awaited without a context, and the CONNECT-IP exchange (h3 and h2) had no bound of its own — now 15 s | D |
 | [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) | The 1.15 line: the upstream endpoint `masque-client`; WARP is set with the short form `profile: cloudflare` + `private_key`, `public_key`, which expands into upstream keys before the start, or with those keys in full; the fork's own `masque` outbound is removed, the sleep is moved to the endpoint. Live WARP h3/h2 and the h2 fallback are verified on a router; not merged into `lx` | I |
@@ -210,7 +217,7 @@ did not work inside another tunnel, see [HOTFIXES](../004-HOTFIXES/FEATURE.md).
 - [masque-explained](../../../docs-lx/masque-explained.md) — how it works, examples, typical failures.
 - [protocols-transports §3](../../../docs-lx/protocols-transports.md#3-masque-connect-ip--warp) — the field reference and error texts.
 - [lx-config §4](../../../docs-lx/lx-config.md#4-masque--cloudflare-warp) — the short form for WARP.
-- [lx-block, `lx.masque`](../../../docs-lx/lx-block.md#lxmasque--sleep-of-masque-client-endpoints) — the shared idle time.
+- [lx-block, `lx.masque`](../../../docs-lx/lx-block.md#lxmasque--sleep-and-receive-queue-of-masque-client-endpoints) — the shared idle time.
 
 ## Maintenance notes
 

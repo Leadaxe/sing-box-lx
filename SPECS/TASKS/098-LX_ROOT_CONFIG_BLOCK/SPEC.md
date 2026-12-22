@@ -38,7 +38,8 @@ What does not go into the block: everything that describes a specific node stays
     "connected_socket": true
   },
   "masque": {
-    "idle_timeout": "5m"
+    "idle_timeout": "5m",
+    "receive_queue": 512
   },
   "naive": {
     "single_engine": true,
@@ -84,6 +85,7 @@ The key names inside `idle` were proposed during implementation on 2026-11-23; t
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `idle_timeout` | duration | off | The idle window of every `masque-client` endpoint: after it the tunnel is paused, the next dial or packet wakes it ([110, ALGORITHM](../110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md)). A node has no key of its own |
+| `receive_queue` | integer 0–1024 | `0` — no queue, as upstream | How many datagrams received over HTTP/3 each `masque-client` tunnel keeps for the device; `512` is recommended ([110 §14](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#14-the-http3-receive-queue-lxmasquereceive_queue)). A node has no key of its own |
 
 On the 1.14 line the block belongs to the `masque` outbound: `idle_timeout` is the default for nodes without a key of their own.
 
@@ -96,7 +98,7 @@ On the 1.14 line the block belongs to the `masque` outbound: `idle_timeout` is t
 - **Validation on load**, error texts name the full key path (`lx.wg.idle.suspend_reachable must be >= lx.wg.idle.suspend`). A typo in a key name is an error, not a silent default (the principle of [SPEC 089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089)/[091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md)).
 - **The build gate** applies only to the `idle` sub-block: an effective key in `lx.wg.idle` in a build without `with_lx_idle_suspend` is ignored with one `WARN` at start: `lx.wg.idle.* is ignored: this build lacks idle-suspend support (mobile-only feature), WireGuard endpoints stay up`. The endpoints are built at start and never suspended: `lazy_build` and `build_max` do not act either, there is no lazy build and no build budget (`protocol/wireguard/lazy_build_stub_lx.go`). `build_overflow: "wait"` (the default value) does not count. `lx.wg.buffers` and `lx.wg.connected_socket` act in every build and do not take part in the gate. Until 2026-12-13 the gate was a start error (`lx.wg.idle.* is set but this build lacks idle-suspend support; …`): a phone config, where L×Box writes `lx.wg.idle` by default, did not start on a desktop core; owner's decision 2026-12-13 — a warning instead.
 - **The previous flat names** (`lx.wg.idle_suspend`, `idle_suspend_reachable`, `idle_teardown`, `lazy_build`, `build_max`, `build_overflow`) are not accepted: a config with any of them does not load, the error names the new name (`lx.wg.idle_suspend is moved to lx.wg.idle.suspend`). There is no period when both spellings work.
-- **Priority** for masque: `lx.masque.idle_timeout` has no node key.
+- **Priority** for masque: `lx.masque.idle_timeout` and `lx.masque.receive_queue` have no node keys.
 - **The `route.lx_idle_*` aliases are removed** (owner 2026-11-02). They were accepted since v1.14.1-lx.13 with a warning per key; the fields are removed from `option/route.go` (the file is back to its upstream form), a config with them does not load, with an unknown-field error, and `ResolveLX` no longer returns warnings.
 - **Running-config** ([SPEC 037](../037-RUNNING_CONFIG_RPC/SPEC.md)) returns the `lx` block in canonical form (empty sub-blocks dropped, including an empty `wg.idle`); `FormatConfig` gives the same form (since 2026-11-28).
 - **The wire, defaults and behaviour** of no node change: 098 only moves and groups keys. The parsed values used by the router and the endpoints are not renamed when moving into `idle`.

@@ -12,7 +12,7 @@
 | Our code snapshot | `lx` = `1f08c056c` (`v1.14.2-lx.8`) |
 | Sources | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — the comparison and the defect register; [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — three fixed hangs; [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md), [062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062), [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — our implementation |
 
-What is in force: §13 (a WARP node) and [ALGORITHM.md](ALGORITHM.md) (sleep by idle time,
+What is in force: §13 (a WARP node), §14 (the receive queue) and [ALGORITHM.md](ALGORITHM.md) (sleep by idle time,
 `lx.masque.idle_timeout`). The code is in `lx-1.15`: `option/masque_client_lx.go`, `protocol/masque/`
 and `transport/masque/` (`*_lx.go`), `transport/http/*_lx.go`. §2–§11 are the design record of
 2026-09-28, made before the code: "ours" there is the `masque` outbound of the 1.14 line, removed on
@@ -68,6 +68,7 @@ pass, it closes most of them.
 - [11. Boundaries](#11-boundaries)
 - [12. Results of the first pass (2026-11-05, `lx-1.15`)](#12-results-of-the-first-pass-2026-11-05-lx-115)
 - [13. WARP: the short form and the upstream keys (`lx-1.15`)](#13-warp-the-short-form-and-the-upstream-keys-lx-115)
+- [14. The HTTP/3 receive queue: `lx.masque.receive_queue`](#14-the-http3-receive-queue-lxmasquereceive_queue)
 
 ## 1. State of decisions
 
@@ -868,3 +869,48 @@ the tunnel came up on or whether it fell back.
 
 What is left: a live WARP run of the short form; the config generator in LxBox and the launcher on the keys above; a battery measurement of
 `on_demand` against the idle timer (§7.3).
+
+## 14. The HTTP/3 receive queue: `lx.masque.receive_queue`
+
+Upstream's `loopDatagram` takes a datagram from quic-go and writes the packet to the device itself,
+with a `tun` inbound one system call per packet. A burst comes faster; quic-go keeps 32 datagrams per
+stream and drops the rest, and TCP inside the tunnel sends them again. The queue is ours, on the client
+side; quic-go is not forked. The journal with the measurements is [HISTORY.md](HISTORY.md).
+
+The key is `lx.masque.receive_queue` in the root `lx` block
+([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md#22-lxmasque--masque-client-endpoints)): an integer from 0 to 1024,
+the number of datagrams, one for every `masque-client` endpoint. A node has no key: memory is a property of the
+device. `512` is recommended (the owner's decision 2026-12-22).
+
+Rules:
+
+1. No key, or `0`: no queue. `run` starts upstream's `loopDatagram` on the stream, one goroutine, 32
+   places inside quic-go.
+2. With 1–1024 one goroutine only moves datagrams from quic-go into the queue, the second runs the same
+   `loopDatagram` over it: context ID, buffer, `handlePacket`. The order is kept.
+3. The queue is full: the new datagram is dropped, the taking goes on, the session lives.
+4. The session is over (sleep, network change, close, a write error, the end of the stream): `run` returns
+   after both goroutines have ended. A `handlePacket` already in progress is waited for, as without the queue; the rest of
+   the queue is not delivered. The error of `ReceiveDatagram` cancels the session at once, so
+   datagrams still queued at that moment are lost.
+5. Only HTTP/3 datagrams. Capsules, HTTP/2 and sending do not change. `masque-server` shares the
+   session code and keeps upstream's loop whatever the key: there is a session per client there, and the memory was
+   agreed for a client node.
+6. A number out of range is the load error `lx.masque.receive_queue must be between 0 and 1024`; a value that is
+   not an integer fails with the key's name. `0` is dropped from the canonical form, like an absent key.
+
+Memory. The empty queue is 24 bytes per place, allocated when a tunnel opens over HTTP/3 and released with
+the session: measured with the allocator's rounding, 13.7 KB for 512 and 27.4 KB for 1024, plus the stack of the second goroutine. A sleeping node and a tunnel over HTTP/2
+have no queue. A waiting datagram takes 1408 bytes with `mtu` 1300: a full queue of 512 is
+735 KB, of 1024 1.47 MB (measured). The queue passes on the slice that quic-go has allocated: no copy and no allocation per packet.
+
+What 512 gives, NanoPi (4 × Cortex-A55), live WARP, `tun`, IPv4, `mtu` 1280, medians: 20 MB — 10.4 MB/s against 9.0
+(HTTP/2 — 10.4), four connections — 9.0 against 6.9, 1 MB — 0.56 s against 0.60. Ping during a download: median 47 ms
+against 42, p90 64 against 47. Through `mixed` one 20 MB download does not change (9.2 against 9.1), four
+connections — 12.1 against 9.7. The measurement was made with a trial build of the same scheme, not with this code.
+
+Code: `transport/masque/client_datagram_queue_lx.go`, one `// lx:` line in `session.go` (`run`); the key — `option/lx.go`,
+`protocol/masque/client_lx.go`. Tests: `client_datagram_queue_lx_test.go`, `TestLXMASQUEReceiveQueue`,
+`TestReceiveQueueKeyReachesClient`.
+
+Not verified: IPv6; this code on live WARP; ten loaded nodes at once and iOS (memory is calculated); a fast processor.

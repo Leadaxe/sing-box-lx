@@ -38,7 +38,8 @@
     "connected_socket": true
   },
   "masque": {
-    "idle_timeout": "5m"
+    "idle_timeout": "5m",
+    "receive_queue": 512
   },
   "naive": {
     "single_engine": true,
@@ -84,6 +85,7 @@
 | Ключ | Тип | Дефолт | Значение |
 |---|---|---|---|
 | `idle_timeout` | длительность | выкл | Окно простоя каждого endpoint'а `masque-client`: после него туннель ставится на паузу, следующий дайл или пакет его будит ([110, ALGORITHM](../110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.ru.md)). Своего ключа у узла нет |
+| `receive_queue` | целое 0–1024 | `0` — очереди нет, как в апстриме | Сколько принятых по HTTP/3 датаграмм каждый туннель `masque-client` держит для устройства; рекомендуется `512` ([110 §14](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#14-очередь-приёма-http3-lxmasquereceive_queue)). Своего ключа у узла нет |
 
 На линии 1.14 блок относится к outbound'у `masque`: `idle_timeout` — дефолт для узлов без своего ключа.
 
@@ -96,7 +98,7 @@
 - **Валидация на загрузке**, тексты ошибок называют полный путь ключа (`lx.wg.idle.suspend_reachable must be >= lx.wg.idle.suspend`). Опечатка в имени ключа — ошибка, не молчаливый дефолт (принцип [SPEC 089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089)/[091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.ru.md)).
 - **Гейт сборки** относится только к подблоку `idle`: действующий ключ в `lx.wg.idle` в сборке без `with_lx_idle_suspend` пропускается с одним `WARN` на старте: `lx.wg.idle.* is ignored: this build lacks idle-suspend support (mobile-only feature), WireGuard endpoints stay up`. Endpoint'ы собираются на старте и не усыпляются: `lazy_build` и `build_max` тоже не действуют, ленивой сборки и лимита туннелей нет (`protocol/wireguard/lazy_build_stub_lx.go`). `build_overflow: "wait"` (значение по умолчанию) не считается. `lx.wg.buffers` и `lx.wg.connected_socket` действуют в любой сборке и в гейте не участвуют. До 2026-12-13 гейт был ошибкой старта (`lx.wg.idle.* is set but this build lacks idle-suspend support; …`): конфиг с телефона, куда L×Box по умолчанию пишет `lx.wg.idle`, не стартовал на десктопном ядре; решение владельца 2026-12-13 — предупреждение вместо отказа.
 - **Прежние плоские имена** (`lx.wg.idle_suspend`, `idle_suspend_reachable`, `idle_teardown`, `lazy_build`, `build_max`, `build_overflow`) не принимаются: конфиг с любым из них не загружается, ошибка называет новое имя (`lx.wg.idle_suspend is moved to lx.wg.idle.suspend`). Периода, когда действуют оба написания, нет.
-- **Приоритет** для masque: у `lx.masque.idle_timeout` ключа в узле нет.
+- **Приоритет** для masque: у `lx.masque.idle_timeout` и `lx.masque.receive_queue` ключей в узле нет.
 - **Алиасы `route.lx_idle_*` удалены** (владелец 2026-11-02). Они принимались с v1.14.1-lx.13 с предупреждением на каждый ключ; поля сняты из `option/route.go` (файл вернулся к апстримному виду), конфиг с ними не загружается с ошибкой неизвестного поля, `ResolveLX` больше не возвращает предупреждений.
 - **Running-config** ([SPEC 037](../037-RUNNING_CONFIG_RPC/SPEC.ru.md)) отдаёт блок `lx` в канонической форме (пустые подблоки отброшены, в том числе пустой `wg.idle`); `FormatConfig` даёт ту же форму (с 2026-11-28).
 - **Провод, дефолты и поведение** ни одного узла не меняются: 098 только переносит и группирует ключи. Разобранные значения, которыми пользуются роутер и endpoint'ы, при переезде в `idle` не переименовываются.

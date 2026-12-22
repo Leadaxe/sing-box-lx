@@ -156,7 +156,7 @@ own; HTTP/3 needs `with_quic`.
   - [131 drop the legacy `network`](../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) — `network` is no longer read as the HTTP version, and a config with it is rejected.
 - [074 `vhttp: auto`](../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.md) — HTTP/3 with a fallback to HTTP/2 after 3 s without an answer, because QUIC to WARP died behind some intermediate nodes; the winning mode is remembered.
 - [091 config validation for tuic and masque](../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) — a typo in `tuic.udp_relay_mode` is now an error, and `masque` reports a missing `uri` first.
-- [098 `lx` root config block](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) — `lx.masque.idle_timeout`, one idle window for all `masque-client` endpoints.
+- [098 `lx` root config block](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) — `lx.masque.idle_timeout`, one idle window for all `masque-client` endpoints, and `lx.masque.receive_queue`, the size of their HTTP/3 receive queue.
 - [107 comparison with upstream 1.15](../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — research: upstream 1.15 added `masque-client` and `masque-server` on the same paths; its client does not work with WARP without three seams.
 - [108 unbounded waits](../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — three silent hangs fixed: a remembered h2 never returned to h3, closing a stuck h2 tunnel waited for a TCP timeout, and the h3 CONNECT-IP answer was awaited without the dial context.
 - [110 MASQUE on the upstream transport](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — on the 1.15 line MASQUE runs on the upstream `masque-client` endpoint with the fork keys `profile`, `private_key` and `public_key`.

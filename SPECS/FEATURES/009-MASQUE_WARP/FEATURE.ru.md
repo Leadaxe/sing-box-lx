@@ -54,7 +54,9 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
 
 Глобальный ключ вне узла. `lx.masque.idle_timeout` в корневом блоке `lx` (длительность ≥ 0,
 по умолчанию выкл) — срок простоя, после которого засыпают туннели всех endpoint'ов
-`masque-client`; своего срока у узла нет.
+`masque-client`; своего срока у узла нет. `lx.masque.receive_queue` (целое 0–1024, по умолчанию `0`,
+рекомендуется `512`) — сколько принятых по `h3` пакетов может держать для устройства каждый туннель; один
+на все endpoint'ы `masque-client`.
 
 С профилем имя сервера — нейтральный популярный хост, а не имя эндпоинта: по имени в ClientHello DPI
 отсекает MASQUE-эндпоинт. Подлинность эндпоинта проверяется пином ключа, а не именем, поэтому имя
@@ -111,6 +113,11 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
 - **По `h3` MTU туннеля не больше 1408**: больше датаграмма QUIC не несёт. При большем `mtu` — строка
   WARN при каждом открытии; по `h2` действует `mtu` из конфига. Размер пакета узлов над endpoint'ом
   считается не больше чем от 1408, пока ему доступен `h3`.
+- **Принятые по `h3` пакеты ждут в очереди, только если задан `lx.masque.receive_queue`.** Без ключа приём
+  апстримный: 32 места внутри quic-go, остаток пачки отбрасывается. С ключом одна горутина перекладывает
+  пакеты из quic-go в очередь, другая отдаёт их в том же порядке; полная очередь отбрасывает новые. Память
+  занимают только ждущие пакеты. Правила — в
+  [SPEC 110 §14](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#14-очередь-приёма-http3-lxmasquereceive_queue).
 - **TCP по IPv6 через WARP не виснет на узком пути.** На пути уже 1361 WARP выбрасывает полные
   сегменты по IPv6. Пока узел не знает, что соединение QUIC туннеля широкое, он снижает MSS в SYN по
   IPv6 до 1087, и серверы шлют сегменты поменьше. Признак широкого пути — две датаграммы UDP от 1333
@@ -179,7 +186,7 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
 | [062 — MASQUE_CONFIG_SCHEMA](../../TASKS/062-MASQUE_CONFIG_SCHEMA/SPEC.ru.md) | Сводная задача (2026-12-08): схема конфига masque; `vhttp` вместо `network`, штатный блок TLS вместо плоских ключей (те пока принимаются с предупреждением); записи [062](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) и [131](../../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) — в её HISTORY.md | C |
 | [074 — MASQUE_VHTTP_AUTO](../../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.ru.md) | `vhttp: auto` — дефолт: глухой h3 через xhttp-хоп → откат на h2 за секунды (отвязанный fallback по таймеру 3 с, победивший режим запоминается) | D |
 | [091 — CONFIG_VALIDATION_TUIC_MASQUE](../../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.ru.md) (§2) | `profile: standard` без `uri` — один текст ошибки при любом `vhttp`, с формой CONNECT-IP URI; проверка `uri` стоит раньше `vhttp` | C |
-| [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) | `lx.masque.idle_timeout` — срок простоя, после которого засыпают туннели всех `masque-client` | D |
+| [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) | `lx.masque.idle_timeout` — срок простоя, после которого засыпают туннели всех `masque-client`, и `lx.masque.receive_queue` — размер их очереди приёма | D |
 | [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md) | Исследование: MASQUE апстрима 1.15 против нашего — совместимость с WARP, сравнение по осям, реестр дефектов, варианты перехода | C |
 | [108 — MASQUE_UNBOUNDED_WAITS](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) | Четыре ожидания без предела: запомненный h2 в `auto` не возвращался к h3, закрытие h2-туннеля ждало зависшую запись, ответ на CONNECT-IP по h3 ждали без контекста, у обмена CONNECT-IP (h3 и h2) не было своего срока — теперь 15 с | D |
 | [110 — MASQUE_ON_UPSTREAM_TRANSPORT](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) | Линия 1.15: апстримный endpoint `masque-client`; WARP задаётся короткой формой `profile: cloudflare` + `private_key`, `public_key`, которая до запуска раскрывается в апстримные ключи, либо этими ключами целиком; собственный outbound `masque` удалён, сон перенесён на endpoint. Живой WARP h3/h2 и откат на h2 проверены на роутере; в `lx` не влито | I |
@@ -207,7 +214,7 @@ endpoint'а, удалён: конфиг с `"type": "masque"` не загруж�
 - [masque-explained](../../../docs-lx/masque-explained.ru.md) — как устроено, примеры, типовые сбои.
 - [protocols-transports §3](../../../docs-lx/protocols-transports.ru.md#3-masque-connect-ip--warp) — справочник полей и тексты ошибок.
 - [lx-config §4](../../../docs-lx/lx-config.ru.md#4-masque--cloudflare-warp) — короткая форма для WARP.
-- [lx-block, `lx.masque`](../../../docs-lx/lx-block.ru.md#lxmasque--сон-endpointов-masque-client) — общий срок простоя.
+- [lx-block, `lx.masque`](../../../docs-lx/lx-block.ru.md#lxmasque--сон-и-очередь-приёма-endpointов-masque-client) — общий срок простоя.
 
 ## Особенности сопровождения
 

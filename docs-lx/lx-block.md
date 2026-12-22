@@ -13,7 +13,7 @@ explicitly; `lx.detour` comes back as written.
 
 - [The whole block](#the-whole-block)
 - [`lx.wg` — WireGuard / AmneziaWG endpoints](#lxwg--wireguard--amneziawg-endpoints)
-- [`lx.masque` — sleep of `masque-client` endpoints](#lxmasque--sleep-of-masque-client-endpoints)
+- [`lx.masque` — sleep and receive queue of `masque-client` endpoints](#lxmasque--sleep-and-receive-queue-of-masque-client-endpoints)
 - [`lx.trusttunnel` — TrustTunnel outbounds](#lxtrusttunnel--trusttunnel-outbounds)
 - [`lx.detour` — what the core does to a node under `detour`](#lxdetour--what-the-core-does-to-a-node-under-detour)
   - [`lx.detour.mtu_align` — path MTU / packet-size alignment](#lxdetourmtu_align--path-mtu--packet-size-alignment)
@@ -33,7 +33,7 @@ explicitly; `lx.detour` comes back as written.
 | Sub-block | What it does | Without it |
 |---|---|---|
 | [`wg`](#lxwg--wireguard--amneziawg-endpoints) | sleep of idle WireGuard / AmneziaWG endpoints, their buffers and socket | endpoints stay up, as upstream |
-| [`masque`](#lxmasque--sleep-of-masque-client-endpoints) | one idle window for every `masque-client` endpoint | tunnels stay up |
+| [`masque`](#lxmasque--sleep-and-receive-queue-of-masque-client-endpoints) | one idle window and one receive queue size for every `masque-client` endpoint | tunnels stay up, no receive queue, as upstream |
 | [`trusttunnel`](#lxtrusttunnel--trusttunnel-outbounds) | one idle window for every `trusttunnel` node | 5 minutes |
 | [`detour`](#lxdetour--what-the-core-does-to-a-node-under-detour) | fits the packet size of a node under `detour`, filters TLS mechanisms that need a kernel socket | on |
 | [`sniff_guard`](#lxsniff_guard--guard-against-rerouting-by-sni) | hides the first handshake packet from a relay that reroutes by SNI | off |
@@ -60,7 +60,8 @@ Every sub-block at once; the values show the form and are not a recommendation:
     "connected_socket": true
   },
   "masque": {
-    "idle_timeout": "5m"
+    "idle_timeout": "5m",
+    "receive_queue": 512
   },
   "trusttunnel": {
     "idle_timeout": "5m"
@@ -156,16 +157,18 @@ a tunnel through `detour` has no socket of its own.
 | `lx.wg.buffers.receive_copy must be auto, memory or speed` | An unknown value |
 | `lx.wg.<old key> is moved to lx.wg.idle.<new key>` | A flat key of the old layout, see [Removed keys](#removed-keys) |
 
-## `lx.masque` — sleep of `masque-client` endpoints
+## `lx.masque` — sleep and receive queue of `masque-client` endpoints
 
 | Key | Type | Default | What it sets |
 |---|---|---|---|
 | `idle_timeout` | duration ≥ 0 | off | Idle window for every `masque-client` endpoint: after it the tunnel is closed, and the next connection or outgoing packet brings it up again |
+| `receive_queue` | integer 0–1024 | `0` — no queue, as upstream | How many packets received over HTTP/3 each tunnel may keep while the device takes them one by one. **`512` is recommended**: downloads through `tun` are faster |
 
 ```json
 "lx": {
   "masque": {
-    "idle_timeout": "5m"
+    "idle_timeout": "5m",
+    "receive_queue": 512
   }
 }
 ```
@@ -176,7 +179,26 @@ WARP resets the connections opened before the sleep
 ([rules of the sleep](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md),
 [what it means in practice](masque-explained.md#5-idle-and-wake-up)).
 
-**Load error:** `lx.masque.idle_timeout must be >= 0` — a negative duration.
+`receive_queue` is also one for every `masque-client` endpoint: memory is a property of the device, not of a
+node. Without the key, and with `0`, packets are received as upstream does: up to 32 wait inside the QUIC
+library, the rest of a burst is lost and TCP sends it again. With `512` a 20 MB download through `tun` over WARP
+took 10.4 MB/s instead of 9.0 on a router board (4 × Cortex-A55), as fast as over HTTP/2, and four downloads
+at once took 9.0 MB/s instead of 6.9.
+
+Leave the key out where memory is short or the ping during a download matters more than its speed:
+
+- **Memory:** up to 0.7 MB per loaded tunnel (1.5 MB with `1024`). Only packets that are waiting take it; the
+  empty queue costs 14 KB per tunnel open over HTTP/3, a sleeping tunnel nothing.
+- **Ping during a download:** the slowest tenth of the pings grew from 47 to 64 ms, the median from 42 to 47 ms.
+
+The queue acts only on receiving over HTTP/3. Over HTTP/2 it is not needed and is not created. Through a `mixed`
+inbound a single download was not faster ([how it works](masque-explained.md#47-a-burst-of-received-packets-needs-a-queue)).
+
+**Load errors:**
+
+- `lx.masque.idle_timeout must be >= 0` — a negative duration;
+- `lx.masque.receive_queue must be between 0 and 1024` — a number out of range; a value that is not an integer
+  fails with the same key in the error.
 
 ## `lx.trusttunnel` — TrustTunnel outbounds
 

@@ -54,7 +54,8 @@ semantics, errors and limits of each field.
       "connected_socket": true                  // default: false. Connect the tunnel socket in single-peer mode; Linux and Android
     },
     "masque": {
-      "idle_timeout": "5m"                      // default: off. Idle time after which the tunnels of all masque-client endpoints go to sleep
+      "idle_timeout": "5m",                     // default: off. Idle time after which the tunnels of all masque-client endpoints go to sleep
+      "receive_queue": 512                      // recommended. default: 0 = as upstream. 0–1024 packets kept on receive over HTTP/3; faster downloads, up to 0.7 MB per loaded tunnel
     },
     "trusttunnel": {
       "idle_timeout": "5m"                      // default: 5m. Global idle window for trusttunnel nodes without their own key; only a node's "0" turns it off

@@ -34,6 +34,7 @@ Node keys and config examples are in [§7](#7-keys-and-examples). Error texts at
   - [4.4 UDP fragmentation is allowed](#44-udp-fragmentation-is-allowed)
   - [4.5 Over HTTP/3 a packet carries at most 1408 bytes](#45-over-http3-a-packet-carries-at-most-1408-bytes)
   - [4.6 Over IPv6 a packet must pass through WARP whole](#46-over-ipv6-a-packet-must-pass-through-warp-whole)
+  - [4.7 A burst of received packets needs a queue](#47-a-burst-of-received-packets-needs-a-queue)
 - [5. Idle and wake-up](#5-idle-and-wake-up)
   - [5.1 `lx.masque.idle_timeout` puts the tunnel to sleep](#51-lxmasqueidle_timeout-puts-the-tunnel-to-sleep)
   - [5.2 Keepalive keeps the tunnel alive](#52-keepalive-keeps-the-tunnel-alive)
@@ -213,6 +214,25 @@ An ordinary path of 1500 bytes has the room. A narrower one (PPPoE, a mobile net
 
 Downloads over TCP need less room. Over IPv4 WARP makes their packets smaller to fit the path. Over IPv6 it does not go below 1280 bytes and itself drops what does not fit: this happens on a path narrower than 1361 bytes (1381 for an IPv6 server), with any `mtu`. So over HTTP/3 the core asks the servers for smaller packets itself: when a TCP connection over IPv6 opens, it announces that it takes at most 1087 bytes of data per packet. On a path of 1500 bytes the large packets with which WARP measures the path arrive about a second after the tunnel opens. After two of them new connections use the full size, and those already open stay as they are. The price of the smaller size is about 12% more packets; a download of 10 MB on a path of 1500 took about 13% longer with it.
 
+### 4.7 A burst of received packets needs a queue
+
+Over HTTP/3 the tunnel's packets come from the network in bursts, and the core hands them to the device one by one: with a `tun` inbound every packet is a system call. While it is busy, the QUIC library keeps up to 32 packets and drops the rest. Nothing breaks: the TCP connections inside the tunnel send the lost packets again, and the download slows down. Over HTTP/2 the tunnel is a TCP stream, it waits for the reader and loses nothing.
+
+`lx.masque.receive_queue` adds a queue of the core's own: one goroutine only takes packets from the library, another hands them to the device in the same order. When the queue is full, new packets are dropped, as before. **The recommended value is `512`.** Without the key, or with `0`, receiving is as upstream, with the 32 places of the library.
+
+Measured on 2026-12-22 on a router board (NanoPi, 4 × Cortex-A55) with live WARP, over IPv4:
+
+| Through `tun` | Without the key | `512` | HTTP/2 |
+|---|---|---|---|
+| One download, 20 MB | 9.0 MB/s | 10.4 MB/s | 10.4 MB/s |
+| Four downloads at once | 6.9 MB/s | 9.0 MB/s | 10.5 MB/s |
+| 1 MB | 0.60 s | 0.56 s | 0.54 s |
+| Ping during a download, median / slowest tenth | 42 / 47 ms | 47 / 64 ms | 47 / 88 ms |
+
+Through a `mixed` inbound one download was not faster (9.1 and 9.2 MB/s): there a packet goes to the device without a system call. On a fast processor the gain is probably smaller too.
+
+Do not set the key where memory is short: a loaded tunnel takes up to 0.7 MB with `512` and up to 1.5 MB with `1024`. Only waiting packets take it. The empty queue is 14 KB per tunnel open over HTTP/3; a sleeping tunnel and a tunnel over HTTP/2 have none.
+
 ## 5. Idle and wake-up
 
 ### 5.1 `lx.masque.idle_timeout` puts the tunnel to sleep
@@ -254,6 +274,7 @@ The fork adds:
 - a short form for WARP: `profile: cloudflare` with `private_key` and `public_key` (§1.4);
 - a ban on HTTP/1.1 with this profile: WARP has no such tunnel, and the descent to it hid the real cause of the failure (§3.1);
 - idle sleep (§5.1);
+- the receive queue over HTTP/3, off without its key (§4.7);
 - smaller TCP packets over IPv6 on narrow paths (§4.6), forgetting the failure on a network change (§3.2) and the MTU limit over HTTP/3 (§4.5);
 - protection from sniffing on the relay (§2.2), truncation of long packets and a read deadline for a stream-based `detour` (§4.3), allowed UDP fragmentation (§4.4);
 - the HTTP version in the log and a stage in the connection test.
@@ -285,7 +306,7 @@ The node is written in `endpoints`, not in `outbounds`. In routes, groups and `d
 
 The other connection fields (`bind_interface`, `routing_mark`, `connect_timeout`, `domain_resolver` and others) work as on any node. The full list of keys is in [protocols-transports §3](protocols-transports.md#3-masque-connect-ip--warp).
 
-Outside the node: `lx.masque.idle_timeout` is the sleep period for all `masque-client` endpoints (§5.1).
+Outside the node: `lx.masque.idle_timeout` is the sleep period for all `masque-client` endpoints (§5.1), `lx.masque.receive_queue` is the size of their receive queue, `512` is recommended (§4.7).
 
 ### 7.2 WARP with default settings
 
@@ -402,5 +423,7 @@ The `cloudflare` profile was checked on real WARP over HTTP/3 and over HTTP/2 on
 **A QUIC node on top of `masque-client` works over IPv4 and is silent over IPv6.** Its packet does not fit in `mtu`, and WARP drops fragments. Check that `lx.detour.mtu_align` is not turned off; by hand, set `initial_packet_size: 1252` on the node (§4.1).
 
 **QUIC over IPv6 through WARP does not come up, while TCP works.** The first QUIC packet is larger than `mtu`, and WARP drops split IPv6 packets. If the node has `mtu` 1280, remove it: the default is 1300, and the packet of Chrome passes. Programs built on quic-go need `mtu: 1360`. Check that the `mtu` of the `tun` inbound is not smaller (§4.6).
+
+**Downloads through `tun` over HTTP/3 are slower than over HTTP/2.** Set `"lx": { "masque": { "receive_queue": 512 } }` (§4.7).
 
 **The exit address changed after idle.** This is how WARP anycast works: a new connection means a new node of the network. The addresses inside the tunnel (`address`) are the same.

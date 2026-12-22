@@ -154,7 +154,7 @@ outbound `masque` удалён, задачи о нём ниже остаются
   - [131 снятие старого `network`](../TASKS/062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-131) — `network` больше не читается как версия HTTP, конфиг с ним отвергается.
 - [074 `vhttp: auto`](../TASKS/074-MASQUE_VHTTP_AUTO/SPEC.ru.md) — HTTP/3 с откатом на HTTP/2 через 3 с без ответа, потому что за частью промежуточных узлов QUIC до WARP глох; победивший режим запоминается.
 - [091 проверка конфига tuic и masque](../TASKS/091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.ru.md) — опечатка в `tuic.udp_relay_mode` теперь ошибка, а `masque` сначала сообщает об отсутствии `uri`.
-- [098 корневой блок конфига `lx`](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) — `lx.masque.idle_timeout` — одно окно простоя на все endpoint'ы `masque-client`.
+- [098 корневой блок конфига `lx`](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) — `lx.masque.idle_timeout` — одно окно простоя на все endpoint'ы `masque-client`, и `lx.masque.receive_queue` — размер их очереди приёма по HTTP/3.
 - [107 сравнение с апстримом 1.15](../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md) — исследование: апстрим 1.15 добавил `masque-client` и `masque-server` по тем же путям; его клиент не работает с WARP без трёх швов.
 - [108 ожидания без предела](../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) — починены три зависания без ошибки: запомненный h2 не возвращался к h3, закрытие зависшего h2-туннеля ждало таймаута TCP, ответ на CONNECT-IP по h3 ждали без контекста дайла.
 - [110 MASQUE на апстримном транспорте](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) — на линии 1.15 MASQUE работает на апстримном endpoint `masque-client` с ключами форка `profile`, `private_key` и `public_key`.

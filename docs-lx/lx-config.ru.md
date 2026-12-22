@@ -360,6 +360,10 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
   держится поднятым. Группа `urltest`, которая проверяет узлы чаще этого срока, уснуть ему не
   даёт. Апстримный `on_demand` работает рядом: он ставит на паузу узел, на который не ссылается
   маршрутизация ([правила сна](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.ru.md)).
+- **Очередь приёма**: рекомендуемая настройка — `lx.masque.receive_queue: 512`, закачки через `tun` по HTTP/3
+  с ней примерно на 15% быстрее. Не ставьте её там, где мало памяти: она занимает до 0,7 МБ на загруженный
+  туннель, а пинг во время закачки может вырасти на 17 мс. Без ключа приём идёт как в апстриме
+  ([подробнее](lx-block.ru.md#lxmasque--сон-и-очередь-приёма-endpointов-masque-client)).
 - **Лог называет версию HTTP** каждого сеанса: `tunnel established over h3` либо
   `tunnel established over h2 (h3 failed: <ошибка>)` после отката.
 
@@ -623,6 +627,7 @@ Push тега `v*-lx.*` запускает `lx-release.yml`, который пу
 | `wg.buffers.receive_copy` | `memory` | `auto` \| `memory` \| `speed`: копировать принятое сообщение в малый буфер (`auto` как в апстриме — только darwin/ios; `memory` — везде; `speed` — никогда) |
 | `wg.connected_socket` | `false` | подключать сокет туннеля к адресу сервера; Linux и Android |
 | `masque.idle_timeout` | выкл | срок простоя, после которого засыпают туннели всех endpoint'ов `masque-client` |
+| `masque.receive_queue` | `0` — как в апстриме | 0–1024, рекомендуется `512`: сколько принятых по HTTP/3 пакетов может держать каждый туннель `masque-client`; закачки через `tun` быстрее ценой до 0,7 МБ на загруженный туннель |
 | `trusttunnel.idle_timeout` | `5m` | общее окно простоя для узлов `trusttunnel` без своего `idle_timeout` |
 | `detour` | `true` | что ядро делает с узлом под `detour`: `true` — выравнивание MTU `clamp` и все фильтры strip, `false` — поведение апстрима, или объект |
 | `detour.mtu_align` | `clamp` | подгонка MTU и размера пакета узлов над туннелями: `off`, `fill`, `clamp` |
@@ -653,7 +658,8 @@ Push тега `v*-lx.*` запускает `lx-release.yml`, который пу
 "lx": {
   "wg": { "idle": { "suspend": "30s", "suspend_reachable": "5m" } },
   "masque": {
-    "idle_timeout": "5m"
+    "idle_timeout": "5m",
+    "receive_queue": 512   // рекомендуется
   },
   "detour": { "mtu_align": "clamp", "strip": true },
   "sniff_guard": {

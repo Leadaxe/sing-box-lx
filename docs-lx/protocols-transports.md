@@ -847,8 +847,8 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `private_key` | string (base64) | with a profile | — | the client EC private key, DER. The client certificate is issued from it at load time |
 | `public_key` | string (base64) | with a profile | — | the server PKIX public key, DER, ECDSA. The server is authenticated by it |
 
-`private_key` or `public_key` without `profile: cloudflare` is a load error. Idle sleep is set outside the node:
-`lx.masque.idle_timeout` ([§3.8](#38-sleep-and-keepalive)).
+`private_key` or `public_key` without `profile: cloudflare` is a load error. Idle sleep and the receive queue are set outside the node:
+`lx.masque.idle_timeout` ([§3.8](#38-sleep-and-keepalive)) and `lx.masque.receive_queue` ([§3.7](#37-http-version)).
 
 ## 3.3 Upstream keys
 
@@ -969,6 +969,10 @@ rule applies when `protocol` is `cf-connect-ip`, which `profile: cloudflare` set
 do not become smaller: on a narrow path they need `version: 2`.
 
 After a network change the past h3 failure is forgotten: the tunnel starts with h3 again.
+
+`lx.masque.receive_queue` (0–1024, one for all `masque-client` endpoints) keeps bursts of packets received over
+h3; `512` is recommended. Without the key, or with `0`, receiving is as upstream. The gain, the cost in memory and the load errors:
+[lx-block](lx-block.md#lxmasque--sleep-and-receive-queue-of-masque-client-endpoints).
 
 ## 3.8 Sleep and keepalive
 

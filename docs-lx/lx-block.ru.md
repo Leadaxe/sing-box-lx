@@ -13,7 +13,7 @@
 
 - [Блок целиком](#блок-целиком)
 - [`lx.wg` — endpoint'ы WireGuard / AmneziaWG](#lxwg--endpointы-wireguard--amneziawg)
-- [`lx.masque` — сон endpoint'ов `masque-client`](#lxmasque--сон-endpointов-masque-client)
+- [`lx.masque` — сон и очередь приёма endpoint'ов `masque-client`](#lxmasque--сон-и-очередь-приёма-endpointов-masque-client)
 - [`lx.trusttunnel` — TrustTunnel-outbound'ы](#lxtrusttunnel--trusttunnel-outboundы)
 - [`lx.detour` — что ядро делает с узлом под `detour`](#lxdetour--что-ядро-делает-с-узлом-под-detour)
   - [`lx.detour.mtu_align` — выравнивание MTU и размера пакета по пути](#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)
@@ -33,7 +33,7 @@
 | Подблок | Что делает | Без него |
 |---|---|---|
 | [`wg`](#lxwg--endpointы-wireguard--amneziawg) | сон простаивающих endpoint'ов WireGuard / AmneziaWG, их буферы и сокет | endpoint'ы подняты всегда, как в апстриме |
-| [`masque`](#lxmasque--сон-endpointов-masque-client) | общее окно простоя для всех endpoint'ов `masque-client` | туннели подняты всегда |
+| [`masque`](#lxmasque--сон-и-очередь-приёма-endpointов-masque-client) | общее окно простоя и общий размер очереди приёма для всех endpoint'ов `masque-client` | туннели подняты всегда, очереди приёма нет, как в апстриме |
 | [`trusttunnel`](#lxtrusttunnel--trusttunnel-outboundы) | общее окно простоя для всех узлов `trusttunnel` | 5 минут |
 | [`detour`](#lxdetour--что-ядро-делает-с-узлом-под-detour) | подгоняет размер пакета узла под `detour`, фильтрует TLS-механизмы, которым нужен сокет ядра | включён |
 | [`sniff_guard`](#lxsniff_guard--защита-от-перенаправления-по-sni) | прячет первый пакет рукопожатия от релея, который перенаправляет по SNI | выключен |
@@ -60,7 +60,8 @@
     "connected_socket": true
   },
   "masque": {
-    "idle_timeout": "5m"
+    "idle_timeout": "5m",
+    "receive_queue": 512
   },
   "trusttunnel": {
     "idle_timeout": "5m"
@@ -156,16 +157,18 @@
 | `lx.wg.buffers.receive_copy must be auto, memory or speed` | Неизвестное значение |
 | `lx.wg.<старый ключ> is moved to lx.wg.idle.<новый ключ>` | Плоский ключ старой раскладки, см. [Удалённые ключи](#удалённые-ключи) |
 
-## `lx.masque` — сон endpoint'ов `masque-client`
+## `lx.masque` — сон и очередь приёма endpoint'ов `masque-client`
 
 | Ключ | Тип | По умолчанию | Что задаёт |
 |---|---|---|---|
 | `idle_timeout` | длительность ≥ 0 | выкл | Окно простоя для всех endpoint'ов `masque-client`: после него туннель закрывается, следующее соединение или исходящий пакет поднимает его заново |
+| `receive_queue` | целое 0–1024 | `0` — очереди нет, как в апстриме | Сколько принятых по HTTP/3 пакетов может держать каждый туннель, пока устройство забирает их по одному. **Рекомендуется `512`**: закачки через `tun` идут быстрее |
 
 ```json
 "lx": {
   "masque": {
-    "idle_timeout": "5m"
+    "idle_timeout": "5m",
+    "receive_queue": 512
   }
 }
 ```
@@ -176,7 +179,25 @@
 ([правила сна](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.ru.md),
 [что это значит на деле](masque-explained.ru.md#5-простой-и-пробуждение)).
 
-**Ошибка загрузки:** `lx.masque.idle_timeout must be >= 0` — отрицательная длительность.
+`receive_queue` тоже один на все endpoint'ы `masque-client`: память — свойство устройства, а не узла. Без
+ключа и с `0` приём идёт как в апстриме: до 32 пакетов ждут внутри библиотеки QUIC, остаток пачки теряется, и
+TCP шлёт его снова. С `512` закачка 20 МБ через `tun` по WARP на плате роутерного класса (4 × Cortex-A55) шла
+10,4 МБ/с вместо 9,0, как по HTTP/2, а четыре закачки сразу — 9,0 МБ/с вместо 6,9.
+
+Не ставьте ключ там, где мало памяти или пинг во время закачки важнее её скорости:
+
+- **Память:** до 0,7 МБ на загруженный туннель (с `1024` — 1,5 МБ). Её занимают только ждущие пакеты; пустая
+  очередь стоит 14 КБ на туннель, открытый по HTTP/3, спящий туннель — ничего.
+- **Пинг во время закачки:** худшая десятая часть пингов выросла с 47 до 64 мс, медиана — с 42 до 47 мс.
+
+Очередь действует только на приём по HTTP/3. По HTTP/2 она не нужна и не создаётся. Через вход `mixed`
+одиночная закачка быстрее не стала ([как это работает](masque-explained.ru.md#47-пачке-принятых-пакетов-нужна-очередь)).
+
+**Ошибки загрузки:**
+
+- `lx.masque.idle_timeout must be >= 0` — отрицательная длительность;
+- `lx.masque.receive_queue must be between 0 and 1024` — число вне пределов; значение, которое не целое число,
+  даёт ошибку с тем же ключом.
 
 ## `lx.trusttunnel` — TrustTunnel-outbound'ы
 

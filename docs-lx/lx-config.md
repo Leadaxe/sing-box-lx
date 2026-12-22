@@ -360,6 +360,10 @@ Without the profile the endpoint connects to your own server per RFC 9484, for e
   stays up. A `urltest` group that checks nodes more often than this period does not let it
   sleep. Upstream `on_demand` works alongside: it pauses a node that routing does not
   refer to ([sleep rules](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md)).
+- **Receive queue**: `lx.masque.receive_queue: 512` is the recommended setting, downloads through `tun` over
+  HTTP/3 are about 15% faster with it. Leave it out where memory is short: it takes up to 0.7 MB per loaded
+  tunnel, and pings during a download may grow by 17 ms. Without the key receiving is as upstream
+  ([details](lx-block.md#lxmasque--sleep-and-receive-queue-of-masque-client-endpoints)).
 - **The log names the HTTP version** of each session: `tunnel established over h3` or
   `tunnel established over h2 (h3 failed: <error>)` after a fallback.
 
@@ -627,6 +631,7 @@ without empty sub-blocks.
 | `wg.buffers.receive_copy` | `memory` | `auto` \| `memory` \| `speed`: copy a received message into a small buffer (`auto` as upstream — darwin/ios only; `memory` — everywhere; `speed` — never) |
 | `wg.connected_socket` | `false` | connect the tunnel socket to the server address; Linux and Android |
 | `masque.idle_timeout` | off | the idle time after which the tunnels of all `masque-client` endpoints go to sleep |
+| `masque.receive_queue` | `0` — as upstream | 0–1024, `512` is recommended: how many packets received over HTTP/3 each `masque-client` tunnel may keep; faster downloads through `tun` for up to 0.7 MB per loaded tunnel |
 | `trusttunnel.idle_timeout` | `5m` | one idle window for `trusttunnel` nodes without their own `idle_timeout` |
 | `detour` | `true` | what the core does to a node under `detour`: `true` — MTU alignment `clamp` and every strip filter, `false` — upstream behaviour, or an object |
 | `detour.mtu_align` | `clamp` | fitting MTU and packet size of nodes above tunnels: `off`, `fill`, `clamp` |
@@ -657,7 +662,8 @@ without empty sub-blocks.
 "lx": {
   "wg": { "idle": { "suspend": "30s", "suspend_reachable": "5m" } },
   "masque": {
-    "idle_timeout": "5m"
+    "idle_timeout": "5m",
+    "receive_queue": 512   // recommended
   },
   "detour": { "mtu_align": "clamp", "strip": true },
   "sniff_guard": {

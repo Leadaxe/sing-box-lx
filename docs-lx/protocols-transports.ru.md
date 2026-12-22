@@ -834,8 +834,8 @@ Endpoint `masque-client` переносит целые IP-пакеты пове�
 | `private_key` | string (base64) | с профилем | — | клиентский EC private key, DER. Из него при загрузке выпускается клиентский сертификат |
 | `public_key` | string (base64) | с профилем | — | PKIX public key сервера, DER, ECDSA. По нему проверяется подлинность сервера |
 
-`private_key` и `public_key` без `profile: cloudflare` — ошибка загрузки. Сон по простою задаётся вне узла:
-`lx.masque.idle_timeout` ([§3.8](#38-сон-и-keepalive)).
+`private_key` и `public_key` без `profile: cloudflare` — ошибка загрузки. Сон по простою и очередь приёма задаются вне узла:
+`lx.masque.idle_timeout` ([§3.8](#38-сон-и-keepalive)) и `lx.masque.receive_queue` ([§3.7](#37-версия-http)).
 
 ## 3.3 Апстримные ключи
 
@@ -956,6 +956,10 @@ ClientHello на h2 защищают узловой `tls.fragment` и секци
 внутри туннеля меньше не становятся: на узком пути им нужен `version: 2`.
 
 После смены сети прошлый отказ h3 забывается: туннель снова начинает с h3.
+
+`lx.masque.receive_queue` (0–1024, один на все endpoint'ы `masque-client`) сохраняет пачки пакетов, принятых
+по h3; рекомендуется `512`. Без ключа и с `0` приём идёт как в апстриме. Выигрыш, цена в памяти и ошибки загрузки —
+в [lx-block](lx-block.ru.md#lxmasque--сон-и-очередь-приёма-endpointов-masque-client).
 
 ## 3.8 Сон и keepalive
 
