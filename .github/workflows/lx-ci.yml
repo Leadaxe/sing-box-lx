@@ -174,7 +174,11 @@ jobs:
       # log: the line as an object for a platform receiver (SPEC 192), its daemon and
       # libbox halves run in the same step.
       # experimental/clashapi: the delay probes in the core context (issue #96).
-      - name: go test (SPEC 139 connection test, race)
+      # The last lines are packages of other tasks: lxmtu (SPEC 120), sniffers, the
+      # guards of dropped hotfixes (interrupt — SPEC 084, trojan and vless — SPEC 045,
+      # rule — SPEC 013), VLESS encryption, stream errors of the v2ray transports, and
+      # the stands over a live box (chain, initerr, zombie).
+      - name: go test (SPEC 139 connection test and other lx packages, race)
         run: |
           go test -race -count=1 \
             -ldflags "-checklinkname=0" \
@@ -184,11 +188,26 @@ jobs:
             ./common/trafficcontrol/ ./common/urltest/ ./protocol/tun/ ./log/ ./experimental/clashapi/ \
             ./common/lxhandshake/ ./common/lxmtu/ ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
             ./protocol/masque/... ./transport/masque/... ./protocol/hysteria2/ ./protocol/tuic/ ./transport/v2rayxhttp/ ./lx-test/conntest/ \
-            ./route/rule/ ./lx-test/hostingress/
+            ./route/rule/ ./lx-test/hostingress/ \
+            ./common/sniff/ ./common/interrupt/ ./common/tlsfragment/ ./common/badh2/ ./common/grpcname/ \
+            ./protocol/vless/ ./protocol/trojan/ ./protocol/wireguard/ \
+            ./transport/v2raygrpc/ ./transport/v2raygrpclite/ ./transport/v2rayhttp/ \
+            ./lx-test/chain/ ./lx-test/initerr/ ./lx-test/zombie/
           go test -count=1 \
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command" \
-            ./common/tls/ -run 'Reality|Lx'
+            ./common/tls/ -run 'Reality|Lx|RecordFragment'
+          # Without -race: its checkptr stops on the uintptr arithmetic of
+          # sing-vmess NewVisionConn, which is upstream's code.
+          go test -count=1 \
+            -ldflags "-checklinkname=0" \
+            -tags "${BASE_TAGS}" \
+            ./protocol/vless/encryption/
+          # The half without with_lx_command: every RPC of ours answers Unimplemented.
+          go test -count=1 \
+            -ldflags "-checklinkname=0" \
+            -tags "${BASE_TAGS}" \
+            ./daemon/ ./common/lxtrace/ ./lx-test/conntest/ ./transport/wireguard/
 
       # tailscale endpoint lx code: SPEC 112 send headroom, SPEC 115 peer path,
       # SPEC 149 on/off switch and login refusals, control HTTPS. No other step
@@ -207,7 +226,7 @@ jobs:
         run: |
           go test -count=1 \
             -ldflags "-checklinkname=0" \
-            -tags "${BASE_TAGS},with_trusttunnel" \
+            -tags "${BASE_TAGS},with_trusttunnel,with_lx_command" \
             ./transport/trusttunnel/ ./protocol/trusttunnel/
 
       # openvpn: the lx normalisation of inline material (SPEC 185). Without
@@ -247,7 +266,7 @@ jobs:
           go test -count=1 \
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain,with_trusttunnel" \
-            -run 'SniffGuard|ApplyLXOptions|BoxClose' .
+            -run 'SniffGuard|ApplyLXOptions|BoxClose|PrePass|MTUAlign' .
 
       # SPEC 174: the rule-set viewer reads sing's domain set through a
       # mirror of its layout; TestLXDomainSetMirror is the guard that a sing
@@ -328,9 +347,10 @@ jobs:
       # recognition that Tailscale between two nodes depends on; a regression
       # there drops handshakes silently. The whole package runs: it is our
       # fork, and the suite takes seconds.
-      - name: go test (wireguard-go fork, device, race)
+      # conn carries the lx patches of the bind: SPEC 026, 069, 160.
+      - name: go test (wireguard-go fork, device and conn, race)
         working-directory: submodules/wireguard-go
-        run: go test -race -count=1 -v ./device/
+        run: go test -race -count=1 -v ./device/ ./conn/
 
       # The sing-quic fork is a module of its own as well. SPEC 193, issue #97:
       # the hysteria2, tuic and hysteria clients must hand received datagrams to
@@ -341,6 +361,15 @@ jobs:
         run: |
           set -o pipefail
           go test -race -count=1 -v -run 'TestClientReceive' ./hysteria2/ ./tuic/ ./hysteria/ 2>&1 | tee "$RUNNER_TEMP/run.log"
+          if grep -q 'no tests to run' "$RUNNER_TEMP/run.log"; then exit 1; fi
+
+      # The utls fork: the Chrome 155 fingerprint and the release of the handshake
+      # state after it completes. Only the lx tests run.
+      - name: go test (utls fork)
+        working-directory: submodules/utls
+        run: |
+          set -o pipefail
+          go test -count=1 -v -run 'TestReleaseHandshakeState|TestChrome155|TestChrome133Cap' . 2>&1 | tee "$RUNNER_TEMP/run.log"
           if grep -q 'no tests to run' "$RUNNER_TEMP/run.log"; then exit 1; fi
 
   # SPEC 103 §4.2 p. 9: the Windows service code runs its tests on Windows —
