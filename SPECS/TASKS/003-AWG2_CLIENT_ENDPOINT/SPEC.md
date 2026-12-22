@@ -44,7 +44,7 @@ The fork `Leadaxe/wireguard-go-awg2-lx` = a 3-way graft of the AmneziaWG 2.0 obf
 
 - **`option/wireguard_awg.go`** — `AmneziaWGOptions`: `Jc/Jmin/Jmax`, `S1–S4`, `H1–H4` (type `MagicHeader` — the string `"N"` or a range `"N-M"`, JSON-compatible with the former uint32), `I1–I5` (string, case preserved). Promoted-embedded in `WireGuardEndpointOptions`.
 - **`transport/wireguard/device_awg.go`** (`//go:build with_awg`) — `awgIpcLines()` renders the IpcSet keys `jc=/jmin=/jmax=/s1..s4=/h1..h4=/i1..i5=`, appended to the device's WireGuard config. `device_stub_awg.go` (`//go:build !with_awg`) gives an explicit error when AWG fields are set.
-- **`transport/wireguard/endpoint.go`** — the MTU policy for AWG (see below).
+- **`transport/wireguard/endpoint_awg_mtu_lx.go`** — the MTU policy for AWG (see below).
 - **`validateSizes`** — rejects before start `jmin > jmax` and sizes that crash the process; sizes the handshake cannot complete with give a warning. The numbers are in [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) §3.1.
 
 The endpoint registration stays `C.TypeWireGuard` (AWG = WG + extra fields, we do not introduce a separate type).
@@ -55,7 +55,7 @@ The endpoint registration stays `C.TypeWireGuard` (AWG = WG + extra fields, we d
 
 Budget: `mtu ≤ pathMTU − 28 (UDP/IP) − 32 (WireGuard) − S4`.
 
-The logic is in [transport/wireguard/endpoint.go](../../../transport/wireguard/endpoint.go) (gated on `s4 > 0`, plain WG untouched):
+The logic is in [transport/wireguard/endpoint_awg_mtu_lx.go](../../../transport/wireguard/endpoint_awg_mtu_lx.go) (gated on `s4 > 0`, plain WG untouched):
 - **auto-default**: when `mtu` is not set on an AWG endpoint — the recommended 1280 instead of the upstream default 1408.
 - **warn**: when an explicit `mtu` is above the budget — a warning (`pathMTU = 1492`, conservative for PPPoE). For `s4=60` → `mtu ≤ 1372`.
 
@@ -82,7 +82,7 @@ The history of specific re-grafts (which bases, what upstream changed) is in [HI
 
 ## Isolation and merge zone
 
-- **sing-box-lx**: `go.mod` (replace + pin), `option/wireguard_awg.go` + `// lx` fields in the main struct, `transport/wireguard/device_awg*.go`, the MTU block in `transport/wireguard/endpoint.go`, the pass-through in `protocol/wireguard/endpoint.go` — all `// lx`.
+- **sing-box-lx**: `go.mod` (replace + pin), `option/wireguard_awg.go` + `// lx` fields in the main struct, `transport/wireguard/device_awg*.go`, the MTU policy in `transport/wireguard/endpoint_awg_mtu_lx.go` (one call in `endpoint.go`), the pass-through in `protocol/wireguard/endpoint.go` — all `// lx`.
 - **submodule wireguard-go**: rebased separately (see the re-graft procedure), not part of the main repo's merge zone except the pin in `go.mod`.
 
 ## Related features

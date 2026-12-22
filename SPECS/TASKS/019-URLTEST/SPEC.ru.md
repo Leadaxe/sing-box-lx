@@ -357,10 +357,11 @@
 (`urltest_runs_lx.go`), срочное переключение (`urltest_urgent_lx.go`), тик
 (`urltest_tick_lx.go`), пул и самовосстановление (`urltest_balance_lx.go`, `urltest_pool_lx.go`,
 `urltest_rr_*_lx.go`), статус (`urltest_status_lx.go`), однострочные входы
-(`urltest_hooks_lx.go`). Тип `tolerance` — `option/urltest_tolerance_lx.go`.
+(`urltest_hooks_lx.go`). Тип `tolerance` — `option/urltest_tolerance_lx.go`,
+имена режимов — `constant/urltest_lx.go`.
 
 Вставки `// lx:` в апстримные файлы: `protocol/group/urltest.go` (входы в lx-код, без ветвлений по
-режиму), `constant/proxy.go` (имена режимов), `option/group.go` (тип `tolerance`, блок
+режиму), `option/group.go` (тип `tolerance`, блок
 `balancer`), `daemon/started_service.proto` и `daemon/started_service.go` (поля `Group` и
 `GroupItem`, `GetGroup`, `GetPool`, вызов лёгкого списка в `SubscribeGroups`),
 `cmd/sing-box/cmd_api_group_show.go`, `experimental/libbox/command_types.go`,

@@ -65,7 +65,8 @@ message SetEndpointEnabledResponse {
 |---|---|
 | `adapter/idle_suspend_lx.go` | `EndpointToggle`, `EndpointStateDisabled = "disabled"` |
 | `protocol/wireguard/endpoint_toggle_lx.go` | `SetEnabled`, `Enabled`, `notReadyError` |
-| `protocol/wireguard/endpoint.go` | `// lx:` field `disabled`; early exit in `SuspendIfIdle`; two checks in `resumeOnDial` (before and under `resumeMu`); five dial refusal sites → `w.notReadyError()` |
+| `protocol/wireguard/endpoint.go` | `// lx:` field `disabled`; five dial refusal sites → `w.notReadyError()` |
+| `protocol/wireguard/endpoint_idle_lx.go` | early exit in `SuspendIfIdle`; two checks in `resumeOnDial` (before and under `resumeMu`) |
 | `protocol/wireguard/endpoint_lazy_lx.go` | the `disabled` branch in `IdleState()` |
 | `transport/wireguard/endpoint_suspended_lx.go` | `Suspended()` — for tests of the protocol layer |
 | `daemon/started_service.proto` + regenerated `*.pb.go` | the RPC and two messages in the `lx_command` block; the `GroupItem.endpointState` comment |
@@ -82,8 +83,8 @@ Upstream files: `protocol/wireguard/endpoint.go` (lines inside our `// lx:` zone
 
 ## 6. What to watch on merge
 
-- `protocol/wireguard/endpoint.go`: the signature and body of `resumeOnDial`, the five `notReadyError()` returns in `WritePackets`/`DialContext`/`ListenPacketWithDestination` (upstream has `E.New("WireGuard is not ready yet")` there on `!w.started.Load()`), the start of `SuspendIfIdle`. If upstream changes the shape of the refusal, move the `notReadyError()` call.
-- `transport/wireguard/endpoint.go`: `Suspend`/`Resume` are unconditional methods; the `suspended` field read by `Suspended()`.
+- `protocol/wireguard/endpoint.go`: the calls of `resumeOnDial` (the body is in `endpoint_idle_lx.go`), the five `notReadyError()` returns in `WritePackets`/`DialContext`/`ListenPacketWithDestination` (upstream has `E.New("WireGuard is not ready yet")` there on `!w.started.Load()`). If upstream changes the shape of the refusal, move the `notReadyError()` call.
+- `transport/wireguard/endpoint_suspended_lx.go`: `Suspend`/`Resume` are unconditional methods; the `suspended` field read by `Suspended()`.
 - `daemon/started_service.proto`: the `lx_command` block is carried over by hand, `*.pb.go` only by regeneration.
 
 ## 7. Tests

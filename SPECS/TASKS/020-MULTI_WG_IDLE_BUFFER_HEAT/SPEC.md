@@ -348,8 +348,10 @@ Changed:
 - [`box.go`](../../../box.go) — registration of the Router as `ReachabilityReporter`.
 - [`Makefile.lx`](../../../Makefile.lx) — the tag in `LX_FFI_TAGS_ADD` (mobile).
 - [`adapter/outbound.go`](../../../adapter/outbound.go) — the interfaces `IdleSuspendable` (3-arg `SuspendIfIdle`), `ReachabilityReporter` (now in `adapter/idle_suspend_lx.go`).
-- [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) — the state (+`listenMode`, `lastTransferSum`) + `SuspendIfIdle`/`resumeOnDial`, DNS lookup before wake, `Close` under `resumeMu`, the `resumeOnDial` insertion into the dial gates (without the tag — cheap).
-- [`transport/wireguard/endpoint.go`](../../../transport/wireguard/endpoint.go) — the `suspended` flag (the pause-wake gate), `TransferTotals()`, `ActiveTCPFlows()`.
+- [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) — the state (+`listenMode`, `lastTransferSum`), DNS lookup before wake, `Close` under `resumeMu`, the `resumeOnDial` insertion into the dial gates (without the tag — cheap).
+- [`protocol/wireguard/endpoint_idle_lx.go`](../../../protocol/wireguard/endpoint_idle_lx.go) — `SuspendIfIdle`, `TeardownIfSlept`, `resumeOnDial` and the clocks they use.
+- [`transport/wireguard/endpoint.go`](../../../transport/wireguard/endpoint.go) — the `suspended` flag (the pause-wake gate).
+- [`transport/wireguard/endpoint_suspended_lx.go`](../../../transport/wireguard/endpoint_suspended_lx.go) — `Suspend()`, `Resume()`, `TransferTotals()`, `ActiveTCPFlows()`; [`transport/wireguard/endpoint_lazy_lx.go`](../../../transport/wireguard/endpoint_lazy_lx.go) — `Teardown()`, `Rebuild()`, `TornDown()`.
 - [`transport/wireguard/device_stack.go`](../../../transport/wireguard/device_stack.go) — the `flows` field of the stack device; [`device_stack_flows_lx.go`](../../../transport/wireguard/device_stack_flows_lx.go) — `CurrentEstablished()` (on 1.14 the gVisor gauge, on 1.15 the count of TCP connections that end in the stack).
 - `protocol/group/urltest.go` — the probe gate by `ReachabilityReporter`, `balancer.onChange` → `history.NotifyUpdated`. `selector.go` no longer has a SPEC 020 seam.
 
