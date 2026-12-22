@@ -90,7 +90,7 @@ node: it sends large UDP and has nothing to fall back to ([§5](#5-a-node-throug
 
 The rule from [§1](#1-three-numbers) does not touch every node the same way.
 
-**Packet tunnels** carry IP packets as they are: `wireguard` (AmneziaWG included), `masque`, `openvpn-client`,
+**Packet tunnels** carry IP packets as they are: `wireguard` (AmneziaWG included), `masque` (`masque-client` on the 1.15 core), `openvpn-client`,
 `openconnect`, `tailscale`. They have an `mtu`, and the rule applies to every packet.
 
 **Proxies** do not carry packets. They open a connection of their own to the server and send data over it: `vless`,
@@ -109,8 +109,8 @@ A proxy delivers the UDP of a program whole: as a stream or cut into pieces of i
 |---|---|---|---|---|
 | `wireguard` | 60 / 80 | 1408 | sizes TCP to `mtu` | `mtu` by the width of the network |
 | `wireguard` with AmneziaWG | 60 + `s4` / 80 + `s4` | 1280 when `s4` is set | the same; a warning at start when `mtu` is too large | `mtu` by the width of the network |
-| `masque` over HTTP/3 | about 80 / 100 | 1280 | the same; in a narrow network makes TCP over IPv6 smaller | nothing |
-| `masque` over HTTP/2 | no limit | 1280 | carries a packet of any size | nothing |
+| WARP MASQUE over HTTP/3 | about 80 / 100 | 1280; 1300 on the 1.15 core | the same; in a narrow network makes TCP over IPv6 smaller | nothing |
+| WARP MASQUE over HTTP/2 | no limit | the same | carries a packet of any size | nothing |
 | `openvpn-client`, `openconnect` | depend on the server | — | — | `mtu` |
 | `tailscale` | — | 1280 | — | `system_interface_mtu` |
 | `hysteria2`, `tuic`, `hysteria` | 28 / 48 | no `mtu`; the QUIC packet size is searched for | the search for the size | `initial_packet_size` in a narrow network |
