@@ -130,7 +130,7 @@ you need and read its document. Each comment shows the default and the allowed v
         "host": "example.com",                  // default: TLS SNI / server. Overrides Host header
         "path": "/xhttp",                       // default: "" (root). Session id / seq appended as path segments
         "headers": { "X-Foo": "bar" },          // default: none. Extra headers on every request
-        "x_padding_bytes": "100-1000",          // default: "100-1000". "min-max" or single int — padding length
+        "x_padding_bytes": "100-1000",          // default: "100-1000". "min-max" or "n", always a string — padding length
         "xmux": {                               // default: the values below. HTTP connection pool (§1); with the object, an unnamed key is no limit
           "max_connections": "3-3",             //   "max_concurrency" is the alternative; both at once are a load error
           "h_max_request_times": "600-900",

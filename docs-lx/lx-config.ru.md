@@ -90,7 +90,8 @@ desktop `LX_TAGS`. Он усыпляет простаивающие WireGuard/Am
 XHTTP — транспорт Xray (`splithttp`/`xhttp`): прокси идёт внутри обычных HTTP-запросов, поэтому
 проходит через CDN. Он крепится к VLESS, VMess и Trojan блоком `transport` и
 сочетается с TLS и REALITY; с XTLS-Vision несовместим. Версию HTTP задаёт `tls.alpn`: по
-умолчанию HTTP/2, `["h3"]` — HTTP/3, `["http/1.1"]` — HTTP/1.1. Поля второй версии включаются
+умолчанию HTTP/2, ровно `["h3"]` — HTTP/3, ровно `["http/1.1"]` — HTTP/1.1. С REALITY — всегда
+HTTP/2, без TLS — HTTP/1.1. Поля второй версии включаются
 явно; без них провод такой же, как у клиента первой версии. Нужен build-тег `with_xhttp`.
 
 | Ключ | По умолчанию | Что задаёт |
@@ -99,7 +100,7 @@ XHTTP — транспорт Xray (`splithttp`/`xhttp`): прокси идёт �
 | `host` | `Host` из `headers`, иначе SNI или адрес сервера | заголовок `Host` |
 | `path` | `""` | префикс пути; id сессии и номер пакета дописываются сегментами |
 | `headers` | — | дополнительные заголовки на каждом запросе; регистр букв в именах не важен |
-| `x_padding_bytes` | `"100-1000"` | длина паддинга в байтах, `"min-max"` или число |
+| `x_padding_bytes` | `"100-1000"` | длина паддинга в байтах, строка `"min-max"` или `"n"` |
 | `no_grpc_header` | `false` | не слать `Content-Type: application/grpc` в `stream-one` и `stream-up` |
 | `session_placement` | `path` | где id сессии: `path`, `query`, `header`, `cookie` |
 | `session_key` | `X-Session` / `x_session` | имя поля с id сессии, если он не в пути |
@@ -155,7 +156,7 @@ AmneziaWG — WireGuard, который прячет форму своих па�
 |------|--------------|------------|
 | `jc`, `jmin`, `jmax` | `0` | число мусорных пакетов перед рукопожатием и их размер |
 | `s1`, `s2` | `0` | мусор перед сообщениями рукопожатия INIT и RESPONSE |
-| `s3`, `s4` | `0` | AWG 2.0: мусор перед cookie reply и перед каждым data-пакетом; с `s4` ядро ставит `mtu` 1280 |
+| `s3`, `s4` | `0` | AWG 2.0: мусор перед cookie reply и перед каждым data-пакетом; с `s4` значение `mtu` по умолчанию — 1280, а не 1408 |
 | `h1`–`h4` | `1`–`4`, как в WireGuard | magic-заголовки четырёх типов сообщений: число или диапазон `"min-max"` без пересечений |
 | `i1`–`i5` | `""` | приманки перед рукопожатием в формате тегов: `<b 0x…>`, `<r N>`, `<c>`, `<t>`, `<rc N>`, `<rd N>` |
 | `id`, `ip`, `ib` | `""` | сахар вместо ручного `i1`: приманка `quic`, `dns`, `stun` или `sip` с доменом `id` и браузером `ib` |
@@ -196,7 +197,7 @@ Upstream `urltest` всегда выбирает узел с наименьше�
 |---|---|---|---|
 | `fastest` (по умолчанию) | самый быстрый | когда другой быстрее на `tolerance` или подключение через текущий не удалось | все узлы |
 | `fastest` с `tolerance: false` | самый быстрый на момент выбора | только когда текущий отказал | только текущий узел |
-| `balancer` | пул живых узлов | соединения раскладываются по пулу | только пул |
+| `balancer` | пул живых узлов | соединения раскладываются по пулу | пул и небольшой запас; с `pool_tolerance > 0` — все узлы |
 | `failover` | первый живой по порядку `outbounds` | вниз по списку, когда текущий отказал; обратно вверх, когда узел выше ответил дважды с паузой 2 с | текущий узел и все выше него |
 
 `balancer` держит сайт на своём узле (sticky-привязка) и восстанавливается от самих соединений:
@@ -438,7 +439,8 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
 
 Форк добавляет в `CommandClient` libbox методы, через которые клиент видит группы, пул,
 цепочки, правила, работающий конфиг и DNS-запросы, не разбирая логи. Это API, а не ключи конфига:
-методы есть в сборке с `with_lx_command` (входит в `make -f Makefile.lx lx-build`), без тега их нет.
+методы работают в сборке с `with_lx_command` (входит в `make -f Makefile.lx lx-build`); ядро без
+тега отвечает на них `Unimplemented`.
 
 | Метод | Что отдаёт или делает |
 |-------|-----------------------|
@@ -446,14 +448,14 @@ Outbound'а `masque` в ядре нет: конфиг с `"type": "masque"` не
 | `GetRules()` | таблица route- и DNS-правил и их финалов со счётчиком срабатываний и трафиком |
 | `GetGroups()` | группы outbound'ов и их выбор |
 | `GetGroup(tag)` | одна группа целиком: члены со штрафами, прогоны проверки, настройки |
-| `GetOutbounds()` | плоский список outbound'ов и endpoint'ов; у WG/AWG — состояние и время простоя |
+| `GetOutbounds()` | плоский список outbound'ов и endpoint'ов; у WG/AWG и Tailscale — состояние, у WG/AWG ещё и время простоя |
 | `GetPool(groupTag)` | слоты пула `balancer` с состоянием и счётчиками |
 | `GetPoolState(groupTag)` | то же плюс сдвинутые ключи, проблемы в адресе и заморозка |
 | `GetDNSGroups()` | живое состояние каждого DNS-сервера `group` |
 | `GetRunningConfig()` | канонический JSON работающего конфига |
 | `GetEffectiveConfig()` | тот же конфиг после lx-предобработки: хопы цепочек добавлены, `detour` перехваченных узлов переписан, MTU выровнен |
 | `GetOutboundConfig(tag)` | один узел как написан, как собран и список изменений между ними |
-| `SubscribeDNSQueries(includeAnswers, handler)` | живой поток DNS-запросов |
+| команда `CommandDNS` в опциях клиента | живой поток DNS-запросов в `WriteDNSQuery` обработчика; `DNSIncludeAnswers` добавляет ответы (в gRPC — `SubscribeDNSQueries`) |
 | `ClearDNSCache()` | очищает кеш DNS-ответов, системный DNS-кеш и обратные соответствия; FakeIP не трогает |
 | `GetChainStatus(tag)` | состояние одного outbound `chain` по позициям |
 | `SetChainPositionEnabled(chainTag, position, enabled)` | выключает и включает одну позицию цепочки на ходу |
@@ -566,9 +568,9 @@ make -f Makefile.lx lx-check                     # сборка + check кажд
 make -f Makefile.lx lx-libbox                    # → build/ffi/libbox.aar (SDK 24) + libbox-legacy.aar (SDK 21)
 ```
 
-CI (`.github/workflows/lx-ci.yml`) собирает полный набор тегов и голый апстримный, прогоняет полной
-сборкой `check` на каждом примере конфига и проверяет, что голая сборка отклоняет `xhttp` и поля
-AWG. Кроме того, он собирает кросс-платформенную матрицу и Android `libbox.aar`. Push тега `v*-lx.*`
+CI (`.github/workflows/lx-ci.yml`) собирает бинарь с тегами XHTTP, AWG, CommandClient и `lxd` и без
+них, прогоняет первой сборкой `check` на примерах XHTTP и AWG и проверяет, что вторая их отклоняет.
+Кроме того, он собирает кросс-платформенную матрицу и Android `libbox.aar`. Push тега `v*-lx.*`
 запускает `lx-release.yml`. Он публикует ассетами GitHub Release десктоп-бинари, `libbox-<ver>.aar`
 и `libbox-legacy-<ver>.aar`, а также два legacy-бинаря:
 
@@ -749,12 +751,14 @@ Build-тег `with_lx_impair` есть в десктопных `LX_TAGS` и в A
 
 | Когда | Строка |
 |-------|--------|
-| старт, перед записью `0`: какие ключи меняются и что в них было | `auto_redirect: setting rp_filter to 0 (was: all=1, default=1, eth0=2)` |
+| старт, перед записью `0`: какие ключи меняются и что в них было | `auto_redirect: setting rp_filter to 0 (was: all=1, default=1, eth0=2, tun0=2)` |
 | старт, во всех ключах уже `0`, запоминать нечего | `auto_redirect: rp_filter is already 0 everywhere, nothing to restore on stop` |
-| штатная остановка: какие значения возвращены | `auto_redirect: rp_filter restored (all=1, default=1, eth0=2)` |
+| штатная остановка: какие значения возвращены | `auto_redirect: rp_filter restored (all=1, default=1, eth0=2, tun0=2)` |
 | остановка, часть ключей кто-то изменил за время работы | в конце той же строки `; left alone, changed while running: eth0=1` |
 | остановка, изменены все запомненные ключи | `auto_redirect: rp_filter not restored; left alone, changed while running: all=2` |
 | возврат значения отклонён ядром Linux (уровень `warn`) | `auto_redirect: restore rp_filter of eth0 to 2: <ошибка>` |
+
+`tun0` в примере — сам TUN: если большее из `all` и его собственного значения равно `1`, ядро при подъёме интерфейса ставит ему `rp_filter` = `2`, и этот ключ попадает в список вместе с остальными.
 
 Второй TUN с `auto_redirect` того же процесса в том же network namespace при старте строку не пишет: нули в ключах поставил первый. Если запомнить было нечего, остановка тоже ничего не пишет.
 

@@ -90,8 +90,8 @@ working setup: some fields are mutually exclusive or server-only. The whole exam
 XHTTP is the Xray transport (`splithttp`/`xhttp`): the proxy goes inside ordinary HTTP requests,
 so it passes through a CDN. It attaches to VLESS, VMess and Trojan through the `transport` block
 and works with TLS and REALITY; it is incompatible with XTLS-Vision. The HTTP version is set by
-`tls.alpn`: HTTP/2 by default, `["h3"]` — HTTP/3, `["http/1.1"]` — HTTP/1.1. Second-version
-fields are opt-in; without them the wire is the same as the first-version client. It needs the
+`tls.alpn`: HTTP/2 by default, exactly `["h3"]` — HTTP/3, exactly `["http/1.1"]` — HTTP/1.1.
+REALITY is always HTTP/2, a node without TLS — HTTP/1.1. Second-version fields are opt-in; without them the wire is the same as the first-version client. It needs the
 `with_xhttp` build tag.
 
 | Key | Default | What it sets |
@@ -100,7 +100,7 @@ fields are opt-in; without them the wire is the same as the first-version client
 | `host` | `Host` from `headers`, else SNI or server address | the `Host` header |
 | `path` | `""` | the path prefix; the session id and packet number are appended as segments |
 | `headers` | — | extra headers on every request; names are case-insensitive |
-| `x_padding_bytes` | `"100-1000"` | padding length in bytes, `"min-max"` or a number |
+| `x_padding_bytes` | `"100-1000"` | padding length in bytes, a string `"min-max"` or `"n"` |
 | `no_grpc_header` | `false` | do not send `Content-Type: application/grpc` in `stream-one` and `stream-up` |
 | `session_placement` | `path` | where the session id goes: `path`, `query`, `header`, `cookie` |
 | `session_key` | `X-Session` / `x_session` | the field name carrying the session id when it is not in the path |
@@ -157,7 +157,7 @@ with `protocol_version` 3.x. It needs the `with_awg` build tag.
 |-----|---------|--------------|
 | `jc`, `jmin`, `jmax` | `0` | the number of junk packets before the handshake and their size |
 | `s1`, `s2` | `0` | junk before the INIT and RESPONSE handshake messages |
-| `s3`, `s4` | `0` | AWG 2.0: junk before the cookie reply and before every data packet; with `s4` the core sets `mtu` 1280 |
+| `s3`, `s4` | `0` | AWG 2.0: junk before the cookie reply and before every data packet; with `s4` the default `mtu` is 1280, not 1408 |
 | `h1`–`h4` | `1`–`4`, as in WireGuard | magic headers of the four message types: a number or a non-overlapping `"min-max"` range |
 | `i1`–`i5` | `""` | decoys before the handshake in tag format: `<b 0x…>`, `<r N>`, `<c>`, `<t>`, `<rc N>`, `<rd N>` |
 | `id`, `ip`, `ib` | `""` | sugar instead of a hand-written `i1`: a `quic`, `dns`, `stun` or `sip` decoy with domain `id` and browser `ib` |
@@ -198,7 +198,7 @@ pool and a reserve in list order:
 |---|---|---|---|
 | `fastest` (default) | the fastest node | when another one is faster by `tolerance` or a connection through the current one fails to open | every node |
 | `fastest` with `tolerance: false` | the fastest node at selection time | only when the current one fails | only the current node |
-| `balancer` | a pool of live nodes | connections are spread over the pool | only the pool |
+| `balancer` | a pool of live nodes | connections are spread over the pool | the pool and a small reserve; every node with `pool_tolerance > 0` |
 | `failover` | the first live node in the `outbounds` order | down the list when the current one fails, back up when a node above it answers twice, 2 s apart | the current node and every node above it |
 
 `balancer` keeps a site on its node (stickiness) and recovers from the connections
@@ -440,8 +440,8 @@ how REALITY works is in [xray-protocols-explained.md §2](xray-protocols-explain
 
 The fork adds methods to libbox's `CommandClient` through which a client sees groups, the pool,
 chains, rules, the running config and DNS queries without scraping logs. This is an API, not
-config keys: the methods are in a build with `with_lx_command` (part of
-`make -f Makefile.lx lx-build`), and absent without the tag.
+config keys: the methods work in a build with `with_lx_command` (part of
+`make -f Makefile.lx lx-build`); a core without the tag answers `Unimplemented`.
 
 | Method | What it returns or does |
 |--------|-------------------------|
@@ -449,14 +449,14 @@ config keys: the methods are in a build with `with_lx_command` (part of
 | `GetRules()` | the route and DNS rule table and its finals, with a match count and traffic per rule |
 | `GetGroups()` | outbound groups and their choice |
 | `GetGroup(tag)` | one group in full: members with their penalties, check runs, settings |
-| `GetOutbounds()` | a flat list of outbounds and endpoints; for WG/AWG — state and idle time |
+| `GetOutbounds()` | a flat list of outbounds and endpoints; for WG/AWG and Tailscale — state, for WG/AWG also idle time |
 | `GetPool(groupTag)` | the `balancer` pool slots with state and counters |
 | `GetPoolState(groupTag)` | the same plus moved keys, address problems and the freeze |
 | `GetDNSGroups()` | the live state of every `group` DNS server |
 | `GetRunningConfig()` | the canonical JSON of the running config |
 | `GetEffectiveConfig()` | the same config after the lx pre-pass: chain hops added, `detour` of taken-over nodes rewritten, MTU aligned |
 | `GetOutboundConfig(tag)` | one node as written, as built, and the list of changes between them |
-| `SubscribeDNSQueries(includeAnswers, handler)` | a live stream of DNS queries |
+| the `CommandDNS` command in the client options | a live stream of DNS queries into the handler's `WriteDNSQuery`; `DNSIncludeAnswers` adds the answers (gRPC `SubscribeDNSQueries`) |
 | `ClearDNSCache()` | clears the DNS answer cache, the system DNS cache and the reverse mapping; FakeIP is not touched |
 | `GetChainStatus(tag)` | the state of one `chain` outbound by position |
 | `SetChainPositionEnabled(chainTag, position, enabled)` | turns one chain position off and on at runtime |
@@ -573,9 +573,9 @@ make -f Makefile.lx lx-check                     # build + check every lx-test/c
 make -f Makefile.lx lx-libbox                    # → build/ffi/libbox.aar (SDK 24) + libbox-legacy.aar (SDK 21)
 ```
 
-The CI (`.github/workflows/lx-ci.yml`) builds the full tag set and the bare upstream one, runs
-`check` on every sample config with the full build and makes sure the bare build rejects `xhttp`
-and AWG fields. It also builds a cross-platform matrix and the Android `libbox.aar`. Pushing a
+The CI (`.github/workflows/lx-ci.yml`) builds the binary with the XHTTP, AWG, CommandClient and
+`lxd` tags and without them, runs `check` on the XHTTP and AWG sample configs with the first build
+and makes sure the second one rejects them. It also builds a cross-platform matrix and the Android `libbox.aar`. Pushing a
 `v*-lx.*` tag runs `lx-release.yml`. It publishes as GitHub Release assets the desktop binaries,
 `libbox-<ver>.aar` and `libbox-legacy-<ver>.aar`, and two legacy binaries:
 
@@ -756,12 +756,14 @@ Every change of `rp_filter` leaves a line in the log of the inbound (`inbound/tu
 
 | When | Line |
 |------|------|
-| start, before `0` is written: the keys that change and what they held | `auto_redirect: setting rp_filter to 0 (was: all=1, default=1, eth0=2)` |
+| start, before `0` is written: the keys that change and what they held | `auto_redirect: setting rp_filter to 0 (was: all=1, default=1, eth0=2, tun0=2)` |
 | start, every key is `0` already, nothing to remember | `auto_redirect: rp_filter is already 0 everywhere, nothing to restore on stop` |
-| clean stop: the values written back | `auto_redirect: rp_filter restored (all=1, default=1, eth0=2)` |
+| clean stop: the values written back | `auto_redirect: rp_filter restored (all=1, default=1, eth0=2, tun0=2)` |
 | stop, someone changed some of the keys while the core was running | the same line ends with `; left alone, changed while running: eth0=1` |
 | stop, every remembered key was changed | `auto_redirect: rp_filter not restored; left alone, changed while running: all=2` |
 | the kernel refuses a write-back (level `warn`) | `auto_redirect: restore rp_filter of eth0 to 2: <error>` |
+
+`tun0` in the example is the TUN itself: when the larger of `all` and its own value is `1`, the core sets the TUN's `rp_filter` to `2` as it brings the interface up, and the key is listed with the rest.
 
 A second TUN with `auto_redirect` of the same process in the same network namespace logs nothing at its start: the zeros in the keys are the first one's. When there was nothing to remember, the stop logs nothing either.
 
