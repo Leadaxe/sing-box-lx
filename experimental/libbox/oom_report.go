@@ -41,7 +41,7 @@ func OOMRecorderOptions(startedService *daemon.StartedService) oomkiller.Recorde
 	return oomkiller.RecorderOptions{
 		BasePath:    sWorkingPath,
 		Logger:      log.StdLogger(),
-		AcceptDraft: acceptOOMDraft,
+		AcceptDraft: acceptOOMDraftInto(sWorkingPath), // lx: SPEC 039
 		MetadataCallback: func(status oomkiller.ReportStatus) any {
 			metadata := oomReportMetadata{
 				reportMetadata: baseReportMetadata(),
@@ -98,6 +98,22 @@ func acceptOOMDraft(metadataContent []byte) bool {
 	}
 	return draftMetadata.AppVersion == sAppVersion && draftMetadata.AppMarketingVersion == sAppMarketingVersion
 }
+
+// lx:begin report-rotation
+// acceptOOMDraftInto caps the archive once a draft is accepted, right before it
+// is moved there: the recorder promotes the previous session's draft by itself
+// on every start, past the owner callback (SPEC 039).
+func acceptOOMDraftInto(workingPath string) func(metadataContent []byte) bool {
+	return func(metadataContent []byte) bool {
+		if !acceptOOMDraft(metadataContent) {
+			return false
+		}
+		pruneReports(filepath.Join(workingPath, oomkiller.ReportsDirectoryName), maxReportCount, maxReportBytes)
+		return true
+	}
+}
+
+// lx:end
 
 type oomConnectionsInfo struct {
 	UploadTotal       string              `json:"uploadTotal,omitempty"`
@@ -260,7 +276,5 @@ func PromoteOOMDraft() {
 }
 
 func PromoteOOMDraftAt(workingPath string) {
-	oomkiller.PromoteDraft(workingPath, acceptOOMDraft)
-	// lx: SPEC 039 — a promoted draft is a new archive entry too; keep the cap.
-	pruneReports(filepath.Join(workingPath, oomkiller.ReportsDirectoryName), maxReportCount, maxReportBytes)
+	oomkiller.PromoteDraft(workingPath, acceptOOMDraftInto(workingPath)) // lx: SPEC 039
 }

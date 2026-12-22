@@ -21,6 +21,8 @@ func PowerReportOptions(startedService *daemon.StartedService) powerreport.Optio
 		reportMetadata: baseReportMetadata(),
 		StartedAt:      time.Now().UTC().Format(time.RFC3339),
 	}
+	// lx: SPEC 039 — closing the recorder adds its one draft to the archive; make room for it.
+	pruneReports(filepath.Join(sWorkingPath, powerreport.ReportsDirectoryName), maxReportCount, maxReportBytes)
 	return powerreport.Options{
 		BasePath:      sWorkingPath,
 		Logger:        log.StdLogger(),
