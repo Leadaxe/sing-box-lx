@@ -13,8 +13,8 @@
 единого владельца семьи полевых отказов жизненного цикла WG-эндпоинта
 (решение владельца 2026-08-18, см. [HISTORY](../072-WG_DETOUR_LIFECYCLE_FREEZE/HISTORY.md)).
 
-Механизм действует и не менялся: `Start(stage)` под `resumeMu` с гейтом `closing`
-(`protocol/wireguard/endpoint.go`) + CAS-идемпотентность `Box.Close`
-(`box.go`), маркеры `// lx: SPEC 070` сохранены. Актуальное состояние,
+Механизм действует: `Start(stage)` под `resumeMu` с гейтом `closing`
+(`protocol/wireguard/endpoint.go`, маркер `// lx: SPEC 070`). Идемпотентность
+`Box.Close` теперь апстримная (`Scope.Close`), нашего CAS в `box.go` нет. Актуальное состояние,
 верификация и условия снятия — в SPEC [задачи 072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.ru.md). Полный исходный текст —
 в git-истории этого файла.

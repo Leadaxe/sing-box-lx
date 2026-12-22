@@ -13,10 +13,10 @@ This task is merged into [072-WG_DETOUR_LIFECYCLE_FREEZE](../072-WG_DETOUR_LIFEC
 the single owner of the family of field failures in the WG endpoint lifecycle
 (owner's decision 2026-08-18, see [HISTORY](../072-WG_DETOUR_LIFECYCLE_FREEZE/HISTORY.md)).
 
-Both mechanisms are in force and unchanged: the bounded dial in `ClientBind.connect()`
-(`transport/wireguard/client_bind.go`) and the detached latest-wins dispatch
-of pause events (`transport/wireguard/endpoint.go`); the `// lx: SPEC 071` markers
-are kept. The field dump of 2026-08-17 showed two holes that made the dial
+The bounded dial in `ClientBind.connect()`
+(`transport/wireguard/client_bind.go`, the `// lx: SPEC 071` marker) is in force. The detached
+dispatch of pause events is removed: upstream `cc022098f` runs the handler in a goroutine
+itself. The field dump of 2026-08-17 showed two holes that made the dial
 bound ineffective (the [SPEC 050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) watchdog being removed when the raise failed, without breaking the pipe;
 a 15-second deadline cutting a live stream through the request ctx) — they are closed
 by mechanisms 3–4 of [task 072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md). Current state, verification and removal

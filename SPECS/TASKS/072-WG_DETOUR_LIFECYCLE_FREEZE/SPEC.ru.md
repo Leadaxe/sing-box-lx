@@ -17,8 +17,8 @@
 | Связано | [050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.ru.md) (дедлайны соединений; её страж dial-контекста, на котором строились срезы 3–4, снят задачей [077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.ru.md) — дайл ждёт подъёма), [061](../061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.ru.md) (асинхронное ожидание download, которое эта задача оставляет нетронутым), [059](../059-XHTTP_XMUX/SPEC.ru.md) (пулированные соединения; `fail` освобождает слот), [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.ru.md) (тот же класс «мёртвый detour замораживает постороннюю машинерию»), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)/[041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) (заходы suspend/rebind умножают подверженность), [030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md)/[047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.ru.md) (соседние окна жизненного цикла) |
 
 **Touches (код):**
-- `protocol/wireguard/endpoint.go` (`Start` под `resumeMu` + гейт `closing`) и `box.go` (CAS в `Close`) — `// lx: SPEC 070`, здесь без изменений;
-- `transport/wireguard/client_bind.go` (ограниченный дайл) и `transport/wireguard/endpoint.go` (отсоединённая рассылка паузы) — `// lx: SPEC 071`, здесь без изменений, кроме комментария о контракте;
+- `protocol/wireguard/endpoint.go` (`Start` под `resumeMu` + гейт `closing`) — `// lx: SPEC 070`;
+- `transport/wireguard/client_bind.go` (ограниченный дайл) — `// lx: SPEC 071`;
 - `transport/v2rayxhttp/conn.go` (разрыв pipe при сбое подъёма, контексты запросов в границах соединения, ограничение packet-up POST) — `// lx: SPEC 072`, нативный для форка пакет;
 - тесты `protocol/wireguard/endpoint_start_close_race_lx_test.go`, `lx-test/startclose/`, `transport/wireguard/client_bind_dial_timeout_lx_test.go`, `transport/wireguard/endpoint_pause_dispatch_lx_test.go`, `transport/v2rayxhttp/raise_failure_test.go`.
 
@@ -103,15 +103,24 @@
 
 ## Исправление — четыре механизма, текущее состояние
 
-1. **Гейт гонки старта и закрытия** (`protocol/wireguard/endpoint.go`, `box.go` —
-   `// lx: SPEC 070`, без изменений): `Start(stage)` — критическая секция под
-   `resumeMu` с гейтом `closing`; идемпотентность `Box.Close` — атомарный CAS.
+1. **Гейт гонки старта и закрытия** (`protocol/wireguard/endpoint.go` —
+   `// lx: SPEC 070`): `Start(stage)` — критическая секция под `resumeMu` с
+   гейтом `closing`. Вторая половина, атомарный CAS в `Box.Close`, снята:
+   апстримный `Scope.Close` отдаёт очистку одному вызывающему. Демон больше не
+   закрывает box, который ещё стартует: с апстримного `cfddedb3d` `CloseService`
+   прерывает старт и ждёт его конца. Гейт держим ради программ, которые
+   встраивают box и сами зовут `Box.Close`, и потому, что падение, от которого он
+   защищает, наше: наш `Close` обнуляет tun-устройство
+   (`transport/wireguard/endpoint_close_lx.go`), апстримный — нет.
 
-2. **Ограниченный bind-дайл и отсоединённая пауза** (`transport/wireguard/` —
-   `// lx: SPEC 071`, без изменений): `connect()` дайлит под
-   `WithTimeout(bindCtx, C.TCPTimeout)`, cancel освобождается при смерти поколения;
-   `onPauseUpdated` рассылает `Down`/`Up` асинхронно, побеждает последнее событие
-   под `pauseOpAccess`, `Close`/`Teardown` сдвигают штамп.
+2. **Ограниченный bind-дайл** (`transport/wireguard/client_bind.go` —
+   `// lx: SPEC 071`): `connect()` дайлит под
+   `WithTimeout(bindCtx, C.TCPTimeout)`, cancel освобождается при смерти поколения.
+   Вторая половина, наша отсоединённая рассылка событий паузы, снята: апстрим
+   `cc022098f` запускает `updateNetworkPause` в горутине под `stateAccess` и
+   применяет текущее состояние паузы, поэтому зависший `Down` больше не держит
+   менеджер паузы, а устаревшее событие ничего не меняет. (`pauseOpAccess` из
+   дампа выше — этот мьютекс.)
 
 3. **Разрыв pipe при сбое подъёма** (`transport/v2rayxhttp/conn.go` —
    `// lx: SPEC 072`): каждый путь, проваливающий подъём, идёт через
@@ -206,13 +215,14 @@
 
 ## Условия снятия (HOTFIXES P1)
 
-- **Механизм 1** снимается, когда upstream сериализует жизненный цикл сервиса
-  (следить за разблокировкой вокруг `instance.Start()` в `daemon/started_service.go`
-  и за `Start`/`Close` в `protocol/wireguard/endpoint.go`; конфликты лягут
-  на маркеры `// lx: SPEC 070`).
+- **Механизм 1** снимается, когда никто не сможет вызвать `Box.Close` во время
+  `Box.Start` (демон уже не может, апстрим `cfddedb3d`; встраивающая программа
+  может), либо вместе с нашим обнулением tun-устройства в
+  `transport/wireguard/endpoint_close_lx.go` ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md), уровень 3).
+  Сам флаг `closing` остаётся: он нужен [SPEC 030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md) и
+  [SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md).
 - **Механизм 2** снимается, когда upstream сам ограничит дайл `ClientBind`
-  (следить за `connect()`), а его половина паузы — когда `sing` перестанет вызывать колбэки
-  под `d.access` (следить за `service/pause/default.go` при бампах).
+  (следить за `connect()`).
 - **Механизмы 3–4** нативны для форка (`transport/v2rayxhttp` существует только в
   этом форке) — снимать нечего; это постоянный контракт пакета.
   Любой рефакторинг пути дайла/подъёма обязан сохранить инварианты, покрытые

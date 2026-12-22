@@ -17,8 +17,8 @@ This task is the single owner of the WG-endpoint lifecycle field-fault family. I
 | Related | [050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) (conn deadlines; its dial-context guard, which cuts 3–4 were built on, was retired by [077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md) — the dial waits for the raise), [061](../061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.md) (async download await this task keeps intact), [059](../059-XHTTP_XMUX/SPEC.md) (pooled connections; `fail` releases the slot), [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.md) (same "dead detour freezes unrelated machinery" class), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)/[041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (suspend/rebind visits multiply exposure), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md)/[047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md) (adjacent lifecycle windows) |
 
 **Touches (code):**
-- `protocol/wireguard/endpoint.go` (`Start` under `resumeMu` + `closing` gate) and `box.go` (`Close` CAS) — `// lx: SPEC 070`, unchanged here;
-- `transport/wireguard/client_bind.go` (bounded dial) and `transport/wireguard/endpoint.go` (detached pause dispatch) — `// lx: SPEC 071`, unchanged here except the comment on the contract;
+- `protocol/wireguard/endpoint.go` (`Start` under `resumeMu` + `closing` gate) — `// lx: SPEC 070`;
+- `transport/wireguard/client_bind.go` (bounded dial) — `// lx: SPEC 071`;
 - `transport/v2rayxhttp/conn.go` (raise-failure pipe break, conn-scoped request contexts, packet-up post bound) — `// lx: SPEC 072`, fork-native package;
 - tests `protocol/wireguard/endpoint_start_close_race_lx_test.go`, `lx-test/startclose/`, `transport/wireguard/client_bind_dial_timeout_lx_test.go`, `transport/wireguard/endpoint_pause_dispatch_lx_test.go`, `transport/v2rayxhttp/raise_failure_test.go`.
 
@@ -108,15 +108,24 @@ Both defects are in our fork-native transport package; [SPEC 071](../071-WG_BIND
 
 ## Fix — four mechanisms, current state
 
-1. **Start/close race gate** (`protocol/wireguard/endpoint.go`, `box.go` —
-   `// lx: SPEC 070`, unchanged): `Start(stage)` is a `resumeMu` critical
-   section with a `closing` gate; `Box.Close` idempotency is an atomic CAS.
+1. **Start/close race gate** (`protocol/wireguard/endpoint.go` —
+   `// lx: SPEC 070`): `Start(stage)` is a `resumeMu` critical section with a
+   `closing` gate. The other half, an atomic CAS in `Box.Close`, is removed:
+   upstream's `Scope.Close` hands the cleanups to one caller. The daemon no
+   longer closes a box that is still starting: since upstream `cfddedb3d`
+   `CloseService` cancels the start and waits for its end. The gate is held for
+   programs that embed the box and call `Box.Close` themselves, and because the
+   crash it prevents is of our making: our `Close` nils the tun device
+   (`transport/wireguard/endpoint_close_lx.go`), upstream's does not.
 
-2. **Bounded bind dial + detached pause** (`transport/wireguard/` —
-   `// lx: SPEC 071`, unchanged): `connect()` dials under
-   `WithTimeout(bindCtx, C.TCPTimeout)`, cancel released on generation death;
-   `onPauseUpdated` dispatches `Down`/`Up` asynchronously, latest-event-wins
-   under `pauseOpAccess`, `Close`/`Teardown` bump the stamp.
+2. **Bounded bind dial** (`transport/wireguard/client_bind.go` —
+   `// lx: SPEC 071`): `connect()` dials under
+   `WithTimeout(bindCtx, C.TCPTimeout)`, cancel released on generation death.
+   The other half, our detached dispatch of pause events, is removed: upstream
+   `cc022098f` runs `updateNetworkPause` in a goroutine under `stateAccess` and
+   applies the current pause state, so a blocked `Down` no longer holds the
+   pause manager and a stale event changes nothing. (The `pauseOpAccess` of the
+   dump above is this mutex.)
 
 3. **Raise-failure pipe break** (`transport/v2rayxhttp/conn.go` —
    `// lx: SPEC 072`): every path that fails the raise goes through
@@ -211,13 +220,14 @@ names the contract from the WG side.
 
 ## Removal conditions (HOTFIXES P1)
 
-- **Mechanism 1** lifts when upstream serialises the service lifecycle
-  (watch the unlock around `instance.Start()` in `daemon/started_service.go`
-  and `Start`/`Close` in `protocol/wireguard/endpoint.go`; conflicts land on
-  the `// lx: SPEC 070` markers).
+- **Mechanism 1** lifts when no caller can run `Box.Close` during `Box.Start`
+  (the daemon already cannot, upstream `cfddedb3d`; an embedding program can),
+  or together with our nil-ing of the tun device in
+  `transport/wireguard/endpoint_close_lx.go` ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) level 3).
+  The `closing` flag itself stays: [SPEC 030](../030-FAST_BOX_SHUTDOWN/SPEC.md) and
+  [SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) need it.
 - **Mechanism 2** lifts when upstream bounds the `ClientBind` dial itself
-  (watch `connect()`), and its pause half when `sing` stops calling callbacks
-  under `d.access` (watch `service/pause/default.go` on bumps).
+  (watch `connect()`).
 - **Mechanisms 3–4** are fork-native (`transport/v2rayxhttp` exists only in
   this fork) — nothing to lift; they are the package's permanent contract.
   Any refactor of the dial/raise path must keep the invariants covered by
