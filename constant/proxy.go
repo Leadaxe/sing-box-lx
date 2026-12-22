@@ -26,7 +26,7 @@ const (
 	TypeVLESS              = "vless"
 	TypeTUIC               = "tuic"
 	TypeHysteria2          = "hysteria2"
-	TypeMASQUE             = "masque"
+	TypeMASQUE             = "masque" // lx: SPEC 021
 	TypeOpenConnect        = "openconnect"
 	TypeOpenVPNClient      = "openvpn-client"
 	TypeOpenVPNServer      = "openvpn-server"
@@ -135,6 +135,7 @@ func ProxyDisplayName(proxyType string) string {
 		return "TUIC"
 	case TypeHysteria2:
 		return "Hysteria2"
+	// lx: SPEC 021
 	case TypeMASQUE:
 		return "MASQUE"
 	case TypeAnyTLS:
