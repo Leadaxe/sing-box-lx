@@ -113,7 +113,10 @@ What the core does then:
 - starts a handshake with that peer. The current keys stay: if the refusal was
   false, or the old session is still good on the server, nothing is lost;
 - does not start it more often than the handshake limits already allow: once
-  per rekey timeout (5 seconds), and not while a handshake is already in flight.
+  per rekey timeout (5 seconds), and not while a handshake is already in flight;
+- sends it from a goroutine of its own, one at a time per peer. The receive
+  routine must not send: reopening the socket waits for that routine under the
+  lock the send needs, and both would wait forever.
 
 Anything else shorter than 32 bytes is dropped as before.
 
@@ -170,6 +173,7 @@ Not checked:
 6. Against a live WARP, with the probe of [HISTORY](HISTORY.md): after a port change on the old session the answer comes in under a second, was 0 answers of 3 in 1.5 seconds.
 7. On the emulator through the application: the pause after a return to Wi-Fi, in seconds, on the same scenario as on 2026-12-20, before and after.
 8. An ordinary WireGuard server: a port change on the old session works as before, with no extra handshake.
+9. A test in the fork: the socket is reopened while the initiation of a refusal is being sent, and under a stream of refusals; every reopening returns.
 
 ## Removal condition
 
