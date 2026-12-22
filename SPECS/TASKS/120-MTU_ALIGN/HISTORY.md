@@ -11,6 +11,12 @@
 
 ---
 
+## 2026-12-22 — удалён код карты опций
+
+После [165](../073-CHAIN/HISTORY.md#task-165) цепочка своей логики MTU не держит, и `AlignMap` с помощниками (`common/lxmtu/map.go`) и `Decision.ChainReason` (`mode.go`) вызывали только тесты. Спека держала вопрос «убрать или оставить» открытым; 22.12 AI PM решил убрать. Удалены `map.go`, `ChainReason`, `TestAlignMap` и проверки `ChainReason` в `TestDecisionString`. Выравнивание на старте (`Resolver`) не менялось, его тесты прежние. Описания `AlignMap` в записях ниже относятся к коду до этой даты.
+
+---
+
 <a id="task-144"></a>
 
 ## 144 — MTU_ALIGN_STREAM_BOUNDARY

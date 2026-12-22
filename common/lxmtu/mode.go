@@ -186,19 +186,3 @@ func (d Decision) String() string {
 	}
 	return b.String()
 }
-
-// ChainReason is the mtu_reason text for ChainInfo: the reason with the mode
-// prefix of SPEC 120 §4 (`clamped:` / `filled:` / `kept (explicit, fill)`).
-func (d Decision) ChainReason() string {
-	switch {
-	case d.Changed && d.Explicit:
-		return "clamped: " + d.Reason
-	case d.Changed:
-		return "filled: " + d.Reason
-	case d.Warning != "" && d.Reason != "":
-		return d.Reason + ": " + d.Warning
-	case d.Warning != "":
-		return d.Warning
-	}
-	return d.Reason
-}

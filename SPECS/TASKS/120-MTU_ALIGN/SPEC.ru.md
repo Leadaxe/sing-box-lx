@@ -155,4 +155,3 @@ mtu_align: wg-exit mtu 1280 is above the path: detour wg-in[wireguard] mtu 1280 
 - **Полевой случай [144](HISTORY.md#task-144) на устройстве** (критерий 10): конфиг «Warp chain» через `Warp relay` без правок, URLTest на IPv4 и IPv6 — не прогнан.
 - **Внешние IPv6-фрагменты к WARP** под полом 1280 на узком пути не проверялись; по IPv4 фрагменты проходят.
 - **`InitialPacketSize` 1331 на мобильной сети** не замерялся; вопрос №8 из [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) закрыт только для канала GL.
-- **Мёртвый код.** После [165](../073-CHAIN/HISTORY.md#task-165) `AlignMap` (`common/lxmtu/map.go`) и `Decision.ChainReason` вызываются только из тестов: цепочка своей MTU-логики больше не держит. Убрать или оставить — решение владельца.

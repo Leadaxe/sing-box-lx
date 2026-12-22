@@ -155,4 +155,3 @@ Every changed field is an entry in `changes` of `GetOutboundConfig(tag)` with `b
 - **The field case [144](HISTORY.md#task-144) on a device** (criterion 10): the config "Warp chain" through `Warp relay` without edits, URLTest over IPv4 and IPv6 — not run.
 - **Outer IPv6 fragments to WARP** under the 1280 floor on a narrow path were not checked; over IPv4 the fragments pass.
 - **`InitialPacketSize` 1331 on a mobile network** was not measured; question No. 8 from [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) is closed only for the GL link.
-- **Dead code.** After [165](../073-CHAIN/HISTORY.md#task-165) `AlignMap` (`common/lxmtu/map.go`) and `Decision.ChainReason` are called only from tests: the chain no longer holds its own MTU logic. Remove or keep — the owner's decision.
