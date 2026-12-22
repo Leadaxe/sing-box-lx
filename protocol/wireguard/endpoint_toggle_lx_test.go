@@ -254,3 +254,16 @@ func TestBuildBudget_evictsDisabled(t *testing.T) {
 	assertState(t, a, adapter.EndpointStateDisabled)
 	assertDisabledRefusal(t, a)
 }
+
+// Enable wakes the endpoint for real: the idle clock starts at the enable, so
+// the next tick does not put it straight back to sleep.
+func TestSetEnabled_enableStartsIdleClock(t *testing.T) {
+	w := newIdleTestEndpoint()
+	w.lastActivity.Store(time.Now().Add(-time.Hour).UnixNano())
+	_ = w.SetEnabled(false)
+	if err := w.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	w.SuspendIfIdle(false, 30*time.Second, 0)
+	assertState(t, w, adapter.EndpointStateUp)
+}

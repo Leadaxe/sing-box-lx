@@ -108,6 +108,28 @@ func (w *Endpoint) budgetRegister() {
 	w.budget.Register(w)
 }
 
+// fallAsleepLocked puts an awake endpoint to sleep, under resumeMu: the one
+// place for the idle tick, the manual switch and the budget. busy, if not nil,
+// is asked once more after the endpoint is marked asleep; true takes the mark
+// back and leaves the endpoint awake. Reports whether it fell asleep.
+//
+// A dial that read idleAsleep == false before the store has already raised
+// dialsInFlight and stamped its activity, so busy sees it; one that reads it
+// after takes the slow path of resumeOnDial, waits for resumeMu and wakes the
+// endpoint. started stays true until busy has answered, so no dial is refused
+// as "not ready" meanwhile.
+func (w *Endpoint) fallAsleepLocked(busy func() bool) bool {
+	w.idleAsleep.Store(true)
+	if busy != nil && busy() {
+		w.idleAsleep.Store(false)
+		return false
+	}
+	w.sleepSince.Store(time.Now().UnixNano()) // SPEC 020 — the teardown clock starts here
+	w.started.Store(false)
+	w.endpoint.Suspend() // device.Down(): recv-workers exit, their buffers are freed
+	return true
+}
+
 // evictionVerdict is the outcome of TeardownForBudget.
 type evictionVerdict uint8
 
@@ -171,20 +193,8 @@ func (w *Endpoint) TeardownForBudget() evictionVerdict {
 	if verdict := w.liveFlowsLocked(); verdict != evictionDone {
 		return verdict
 	}
-	if awake {
-		// A dial that read idleAsleep == false before the store below has
-		// already incremented dialsInFlight, so the re-check sees it; one that
-		// reads it after takes the slow path and waits for resumeMu, then finds
-		// the endpoint torn down and rebuilds it. started stays true until the
-		// re-check, so no dial is refused as "not ready" meanwhile.
-		w.idleAsleep.Store(true)
-		if w.dialsInFlight.Load() > 0 {
-			w.idleAsleep.Store(false)
-			return evictionRefused
-		}
-		w.started.Store(false)
-		w.sleepSince.Store(time.Now().UnixNano())
-		w.endpoint.Suspend()
+	if awake && !w.fallAsleepLocked(func() bool { return w.dialsInFlight.Load() > 0 }) {
+		return evictionRefused
 	}
 	w.torndown.Store(true)
 	w.endpoint.Teardown()

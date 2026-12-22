@@ -57,7 +57,7 @@ versions (`lx.wg.idle_suspend` and the rest) are a load error that names the new
 The gRPC method `SetEndpointEnabled(tag, enabled)` (`with_lx_command`) switches a
 WG/AWG node off and on. Switching off puts the node to sleep (established connections are dropped) and
 rejects accesses with the error `WireGuard endpoint is disabled`; switching on wakes
-a sleeping node at once, and a freed or not-built one is built on the next
+a sleeping node at once and starts its idle clock anew, and a freed or not-built one is built on the next
 access. The state is not persisted: a config reload switches all nodes on.
 It works without `with_lx_idle_suspend` too. The contract and error codes are in
 [SPEC 106](../../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.md).
