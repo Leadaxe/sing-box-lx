@@ -228,6 +228,15 @@ func (r *xmuxRelease) roundTrip(request *http.Request) (*http.Response, error) {
 	return r.client.roundTrip(request)
 }
 
+// dead reports whether the pooled connection is known to be gone: closed, or
+// retired by the breaker.
+func (r *xmuxRelease) dead() bool {
+	if r == nil || r.client == nil {
+		return false
+	}
+	return r.client.conn.IsClosed() || r.client.failing.Load()
+}
+
 // noteSuccess/noteFailure forward stream-health observations from the conns
 // (download-body reads, drained upload POSTs) to the pooled connection's
 // breaker. Nil-safe like release. lx: SPEC 076.

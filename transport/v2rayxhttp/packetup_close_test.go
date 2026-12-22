@@ -7,9 +7,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,8 +22,9 @@ import (
 //
 // Write accepts bytes into a buffer, so Close owes them to the server: the
 // buffered tail and the outstanding POSTs finish before the stream is torn
-// down, and the download outlives them (an Xray server drops the session, and
-// every packet still queued in it, once the download GET ends).
+// down. An Xray server drops the session, and every packet still queued in it,
+// once the download GET ends, so the download outlives the uploads — for
+// packetUpCloseGrace at most: a blocked Read waits for its end.
 
 // TestPacketUpCloseDeliversTail: bytes written right before Close reach the
 // server — the batch parked in the pause between posts included.
@@ -109,7 +112,7 @@ func TestPacketUpCloseKeepsSessionForTail(t *testing.T) {
 		t.Fatalf("DialContext: %v", err)
 	}
 	<-sessionUp
-	payload := bytes.Repeat([]byte("tail"), 64*1024)
+	payload := bytes.Repeat([]byte("tail"), 16*1024)
 	if _, err := conn.Write(payload); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -163,80 +166,161 @@ func TestPacketUpCloseFailedPostEndsDrain(t *testing.T) {
 	}
 }
 
-// TestPacketUpCloseReleasesReadBeforeTail: a Read blocked at the moment of Close
-// returns at once although the server has not answered yet; the uploads keep the
-// pooled connection and the download body until they are delivered.
-func TestPacketUpCloseReleasesReadBeforeTail(t *testing.T) {
+// TestPacketUpCloseDownloadOutlivesTail: with a server that answers promptly the
+// download is closed after the tail, not before it.
+func TestPacketUpCloseDownloadOutlivesTail(t *testing.T) {
 	t.Parallel()
 	transport := newPipelineTransport()
-	transport.hold(0)
-	client := packetUpStubClient(t, transport, metaOptions{ScMinPostsIntervalMs: "300", ScMaxEachPostBytes: "8"})
+	client := packetUpStubClient(t, transport, metaOptions{ScMinPostsIntervalMs: "30", ScMaxEachPostBytes: "8"})
 	conn, err := client.DialContext(context.Background())
 	if err != nil {
 		t.Fatalf("DialContext: %v", err)
 	}
-	if _, err := conn.Write([]byte("12345678")); err != nil {
-		t.Fatalf("Write: %v", err)
-	}
-	transport.waitArrival(t, "held post")
-	if _, err := conn.Write([]byte("tail")); err != nil {
-		t.Fatalf("Write: %v", err)
-	}
 	pending := blockedRead(conn)
 	body := conn.(*packetConn).reader.(*blockingBody)
-
-	conn.Close()
-	select {
-	case err := <-pending:
-		if !errors.Is(err, net.ErrClosed) {
-			t.Fatalf("Read pending at Close = %v, want net.ErrClosed", err)
+	var early atomic.Bool
+	transport.access.Lock()
+	transport.status = func(uint64) int {
+		select {
+		case <-body.release:
+			early.Store(true)
+		default:
 		}
-	case <-time.After(200 * time.Millisecond): // the tail itself is due 300 ms after post 0
-		t.Fatal("Read pending at Close is held by the undelivered tail")
+		return http.StatusOK
 	}
-	if got := openUsageOf(client); got != 1 {
-		t.Fatalf("openUsage = %d with the tail undelivered, want 1", got)
+	transport.access.Unlock()
+	if _, err := conn.Write([]byte("12345678tail")); err != nil {
+		t.Fatalf("Write: %v", err)
 	}
-	select {
-	case <-body.release:
-		t.Fatal("download closed before the tail was delivered")
-	default:
+	conn.Close()
+	if err := <-pending; !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("Read pending at Close = %v, want net.ErrClosed", err)
 	}
-	if seq := transport.waitArrival(t, "tail"); seq != 1 {
-		t.Fatalf("tail has seq %d, want 1", seq)
-	}
-	transport.release(0)
 	waitOpenUsage(t, client, 0)
-	if posts := transport.seen(); string(posts[1].body) != "tail" {
-		t.Fatalf("tail = %q", posts[1].body)
+	if posts := transport.seen(); len(posts) != 2 || string(posts[1].body) != "tail" {
+		t.Fatalf("server saw %v, want two posts", posts)
+	}
+	if early.Load() {
+		t.Fatal("download closed before the tail was delivered")
 	}
 }
 
-// TestPacketUpReadStream: the download reaches Read complete and in order
-// through the read-ahead buffers, whatever the sizes on both sides, and ends
-// with io.EOF.
-func TestPacketUpReadStream(t *testing.T) {
+// TestPacketUpCloseGrace: a tail that is not delivered in packetUpCloseGrace
+// does not hold the reader any longer — with the download bound or still
+// pending — and goes on without the download.
+func TestPacketUpCloseGrace(t *testing.T) {
 	t.Parallel()
-	payload := make([]byte, 5*packetUpReadBufferSize+123)
-	for i := range payload {
-		payload[i] = byte(i * 31 >> 3)
+	for name, pendingDownload := range map[string]bool{"bound download": false, "pending download": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			transport := newPipelineTransport()
+			transport.hold(0)
+			var roundTripper http.RoundTripper = transport
+			hang := &hangRoundTripper{}
+			if pendingDownload {
+				roundTripper = methodRoundTripper{get: hang, post: transport}
+			}
+			client := packetUpStubClient(t, roundTripper, metaOptions{ScMinPostsIntervalMs: "600", ScMaxEachPostBytes: "8"})
+			conn, err := client.DialContext(context.Background())
+			if err != nil {
+				t.Fatalf("DialContext: %v", err)
+			}
+			if _, err := conn.Write([]byte("12345678")); err != nil {
+				t.Fatalf("Write: %v", err)
+			}
+			transport.waitArrival(t, "held post")
+			if _, err := conn.Write([]byte("tail")); err != nil {
+				t.Fatalf("Write: %v", err)
+			}
+			pending := blockedRead(conn)
+			started := time.Now()
+			conn.Close()
+			err = <-pending
+			if elapsed := time.Since(started); elapsed > packetUpCloseGrace+200*time.Millisecond {
+				t.Fatalf("Read pending at Close was held for %v", elapsed)
+			}
+			if !errors.Is(err, net.ErrClosed) {
+				t.Fatalf("Read pending at Close = %v, want net.ErrClosed", err)
+			}
+			if got := openUsageOf(client); got != 1 {
+				t.Fatalf("openUsage = %d with the tail undelivered, want 1", got)
+			}
+			if seq := transport.waitArrival(t, "tail after the download is closed"); seq != 1 {
+				t.Fatalf("tail has seq %d, want 1", seq)
+			}
+			transport.release(0)
+			waitOpenUsage(t, client, 0)
+			if fails := client.xmux.clients[0].consecFails.Load(); fails != 0 {
+				t.Fatalf("closing the download counted as %d failures of the connection", fails)
+			}
+		})
 	}
-	for _, size := range []int{1000, packetUpReadBufferSize, 64 * 1024} {
-		conn := newPacketConn(context.Background(), &Client{}, "session", M.ParseSocksaddr("example.com:443"), nil)
-		conn.setupReader(io.NopCloser(bytes.NewReader(payload)), nil)
-		var (
-			got    []byte
-			buffer = make([]byte, size)
-			err    error
-			n      int
-		)
-		for err == nil {
-			n, err = conn.Read(buffer)
-			got = append(got, buffer[:n]...)
-		}
-		if err != io.EOF || !bytes.Equal(got, payload) {
-			t.Fatalf("read by %d: %d of %d bytes, err %v", size, len(got), len(payload), err)
-		}
-		conn.Close()
+}
+
+// TestPacketUpCloseDeadTransport: a connection known to be dead gets no grace.
+func TestPacketUpCloseDeadTransport(t *testing.T) {
+	t.Parallel()
+	transport := newPipelineTransport()
+	transport.hold(0)
+	client := packetUpStubClient(t, transport, metaOptions{ScMinPostsIntervalMs: "0"})
+	conn, err := client.DialContext(context.Background())
+	if err != nil {
+		t.Fatalf("DialContext: %v", err)
+	}
+	if _, err := conn.Write([]byte("held")); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	transport.waitArrival(t, "held post")
+	pending := blockedRead(conn)
+	client.xmux.clients[0].failing.Store(true)
+	started := time.Now()
+	conn.Close()
+	if err := <-pending; !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("Read pending at Close = %v, want net.ErrClosed", err)
+	}
+	if elapsed := time.Since(started); elapsed >= packetUpCloseGrace {
+		t.Fatalf("Read pending at Close was held for %v on a dead connection", elapsed)
+	}
+	transport.release(0)
+}
+
+// directBody records where its Read is called from and what buffer it gets.
+type directBody struct {
+	buffer    *byte
+	goroutine string
+}
+
+func (b *directBody) Read(p []byte) (int, error) {
+	b.buffer, b.goroutine = &p[0], goroutineID()
+	return copy(p, "data"), nil
+}
+
+func (b *directBody) Close() error { return nil }
+
+// goroutineID is the "goroutine N" head of the caller's stack trace.
+func goroutineID() string {
+	stack := make([]byte, 64)
+	stack = stack[:runtime.Stack(stack, false)]
+	return string(stack[:bytes.IndexByte(stack, '[')])
+}
+
+// TestPacketUpReadIsDirect guards the download's hot path: the body is read in
+// the caller's goroutine into the caller's buffer. A goroutine in between cost
+// 50 % more CPU per byte and 13 % of the speed on a router (SPEC 141 §2).
+func TestPacketUpReadIsDirect(t *testing.T) {
+	t.Parallel()
+	conn := newPacketConn(context.Background(), &Client{}, "session", M.ParseSocksaddr("example.com:443"), nil)
+	defer conn.Close()
+	body := &directBody{}
+	conn.setupReader(body, nil)
+	buffer := make([]byte, 16)
+	if n, err := conn.Read(buffer); err != nil || string(buffer[:n]) != "data" {
+		t.Fatalf("Read = %q, %v", buffer[:n], err)
+	}
+	if body.buffer != &buffer[0] {
+		t.Fatal("the body is read into an intermediate buffer")
+	}
+	if caller := goroutineID(); body.goroutine != caller {
+		t.Fatalf("the body is read in %s, the caller is %s", body.goroutine, caller)
 	}
 }

@@ -356,14 +356,14 @@ func TestPacketUpFailedPostFailsStream(t *testing.T) {
 	}
 }
 
-// TestPacketUpCloseWithHeldResponses: neither Close nor a blocked Read waits for
-// the server, later reads and writes are refused, and a response that never
+// TestPacketUpCloseWithHeldResponses: Close does not wait for the server, a
+// blocked Read waits for packetUpCloseGrace at most, later reads and writes are refused, and a response that never
 // comes is given up after the close bound: the pooled connection is released,
 // and giving up is our own teardown, not a failure of that connection (SPEC 094).
 func TestPacketUpCloseWithHeldResponses(t *testing.T) {
 	// NOT parallel: overrides packetUpCloseTimeout.
 	restore := packetUpCloseTimeout
-	packetUpCloseTimeout = 300 * time.Millisecond
+	packetUpCloseTimeout = time.Second
 	t.Cleanup(func() { packetUpCloseTimeout = restore })
 
 	transport := newPipelineTransport()
@@ -381,7 +381,7 @@ func TestPacketUpCloseWithHeldResponses(t *testing.T) {
 	pendingRead := blockedRead(conn)
 	started := time.Now()
 	conn.Close()
-	if elapsed := time.Since(started); elapsed >= packetUpCloseTimeout {
+	if elapsed := time.Since(started); elapsed >= packetUpCloseGrace {
 		t.Fatalf("Close blocked on a held upload response for %v", elapsed)
 	}
 	if _, err := conn.Write([]byte("after close")); !errors.Is(err, net.ErrClosed) {
@@ -393,7 +393,7 @@ func TestPacketUpCloseWithHeldResponses(t *testing.T) {
 	if err := <-pendingRead; !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("Read pending at Close = %v, want net.ErrClosed", err)
 	}
-	if elapsed := time.Since(started); elapsed >= packetUpCloseTimeout {
+	if elapsed := time.Since(started); elapsed >= packetUpCloseGrace+200*time.Millisecond {
 		t.Fatalf("Read pending at Close was held for %v", elapsed)
 	}
 	waitOpenUsage(t, client, 0)
