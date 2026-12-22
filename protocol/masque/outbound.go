@@ -495,6 +495,11 @@ func (o *Outbound) ensureSession(ctx context.Context) (*session, error) {
 		o.traceTunnelReusedLx(ctx, s) // lx: SPEC 139 — REUSED `auth` with the tunnel's age
 		return s, nil
 	}
+	if err := ctx.Err(); err != nil {
+		// The caller's time ran out in the queue for runMu.
+		o.stateMu.Unlock()
+		return nil, err
+	}
 	// lx: SPEC 146 — the connect runs under a context Close can cancel, so a
 	// closing outbound does not wait for a dial parked in a detour or a
 	// handshake; the caller gets a cancellation error instead of a tunnel.
@@ -508,32 +513,25 @@ func (o *Outbound) ensureSession(ctx context.Context) (*session, error) {
 		connectCancel()
 	}()
 
-	device, err := wireguard.NewDevice(wireguard.DeviceOptions{
-		Context: o.ctx,
-		Logger:  o.logger,
-		MTU:     o.mtu,
-		Address: o.prefixes,
-	})
-	if err != nil {
-		return nil, E.Cause(err, "create userspace stack")
-	}
-	if err = device.Start(); err != nil {
-		return nil, E.Cause(err, "start userspace stack")
-	}
-
 	// Transport-phase logging: the dial failure mode (UDP left the device vs. no
 	// reply came back) is otherwise invisible without a goroutine dump. lx: SPEC 021.
 	network := o.effectiveNetwork()
 	o.logger.DebugContext(ctx, "masque: establishing ", network, " tunnel to ", o.server, " (sni=", o.tlsConfig.ServerName, ")")
-	var closer io.Closer
-	var ipConn masque.IpConn
-	closer, ipConn, network, err = o.connect(connectCtx, network)
+	closer, ipConn, network, err := o.connect(connectCtx, network)
 	if err != nil {
 		o.logger.WarnContext(ctx, "masque: ", network, " tunnel to ", o.server, " failed: ", err)
-		_ = device.Close()
 		return nil, err
 	}
 	o.logger.InfoContext(ctx, "masque: ", network, " tunnel established to ", o.server)
+
+	// The stack comes after the tunnel: a dial that fails (a dead server, the
+	// probes of a group) must not build and drop one each time.
+	device, err := o.startDevice()
+	if err != nil {
+		_ = ipConn.Close()
+		_ = closer.Close()
+		return nil, err
+	}
 
 	sessCtx, cancel := context.WithCancel(o.ctx)
 	s := &session{
@@ -563,6 +561,24 @@ func (o *Outbound) ensureSession(ctx context.Context) (*session, error) {
 	}
 
 	return s, nil
+}
+
+// startDevice builds and starts the userspace stack of a session.
+func (o *Outbound) startDevice() (wireguard.Device, error) {
+	device, err := wireguard.NewDevice(wireguard.DeviceOptions{
+		Context: o.ctx,
+		Logger:  o.logger,
+		MTU:     o.mtu,
+		Address: o.prefixes,
+	})
+	if err != nil {
+		return nil, E.Cause(err, "create userspace stack")
+	}
+	if err = device.Start(); err != nil {
+		_ = device.Close()
+		return nil, E.Cause(err, "start userspace stack")
+	}
+	return device, nil
 }
 
 // teardownSession closes the session's tunnel + stack and clears it as current
@@ -879,10 +895,6 @@ func (o *Outbound) forgetNetwork() {
 }
 
 // lx:end masque-auto
-
-func (o *Outbound) connectH3(ctx context.Context) (io.Closer, masque.IpConn, error) {
-	return o.connectH3WithBudget(ctx, 0)
-}
 
 // connectH3WithBudget dials h3, optionally capping the QUIC handshake.
 //

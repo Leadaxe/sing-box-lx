@@ -395,8 +395,8 @@ It lives lazily and recovers itself:
 NewOutbound: parse keys/prefixes/profile; quicConfig{EnableDatagrams,InitialPacketSize:1242,KeepAlive}
              idleTimeout (default 0 = off, since lx.31; previously 5m); bring nothing up.
 ensureSession(ctx) (under runMu, lazy): if sess==nil →
-  1. device = wireguard.NewDevice(System:false → gVisor stackDevice, prefixes, mtu); device.Start()
-  2. connectH3/connectH2 → (closer, ipConn)
+  1. connectH3/connectH2 → (closer, ipConn)
+  2. device = wireguard.NewDevice(System:false → gVisor stackDevice, prefixes, mtu); device.Start()
   3. s = &session{...}; s.markActivity(now); o.sess = s
   4. go pumpToTunnel(s), go pumpFromTunnel(s), go idleWatcher(s)  (if idleTimeout>0)
 TX pump: for { device.Read → markActivity → ipConn.WritePacket [→ icmp? → device.Write] }
@@ -468,6 +468,7 @@ Boundaries:
 - The ban on fragmentation does not appear: the socket is owned by the outbound.
 - Coalescing is enabled only for MASQUE: it is a separate writer, `stackDevice.Write` and the WireGuard path
   stay as in upstream.
+- The read counters of the dialer (power report) get the bytes of each batch, as with a plain read.
 - The h2 path is not affected.
 
 The coalescing flush is repeated for the whole capacity of the bucket: gVisor's `gro.Flush` releases one packet from the bucket

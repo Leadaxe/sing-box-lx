@@ -395,8 +395,8 @@ WG-специфика (`SetDevice`, `Events`, wg `bind`) для MASQUE не ну
 NewOutbound: разобрать ключи/prefixes/profile; quicConfig{EnableDatagrams,InitialPacketSize:1242,KeepAlive}
              idleTimeout (деф. 0 = выкл, с lx.31; ранее 5m); ничего не поднимаем.
 ensureSession(ctx) (под runMu, lazy): если sess==nil →
-  1. device = wireguard.NewDevice(System:false → gVisor stackDevice, prefixes, mtu); device.Start()
-  2. connectH3/connectH2 → (closer, ipConn)
+  1. connectH3/connectH2 → (closer, ipConn)
+  2. device = wireguard.NewDevice(System:false → gVisor stackDevice, prefixes, mtu); device.Start()
   3. s = &session{...}; s.markActivity(now); o.sess = s
   4. go pumpToTunnel(s), go pumpFromTunnel(s), go idleWatcher(s)  (если idleTimeout>0)
 насос TX: for { device.Read → markActivity → ipConn.WritePacket [→ icmp? → device.Write] }
@@ -468,6 +468,7 @@ ICMP-ответа (`restoreHopCount`).
 - Запрет фрагментации не появляется: сокетом владеет outbound.
 - Склейка включена только для MASQUE: это отдельный писатель, `stackDevice.Write` и путь WireGuard
   остаются как в апстриме.
+- Счётчики чтения дозвонщика (отчёт об энергии) получают байты каждой пачки, как при обычном чтении.
 - Путь h2 не затронут.
 
 Сброс склейки повторяется на всю ёмкость корзины: `gro.Flush` gVisor за вызов отпускает из корзины
