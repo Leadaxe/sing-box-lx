@@ -1003,6 +1003,8 @@ func TestHealthCheckLateAnswer(t *testing.T) {
 			var client *Client
 			client, conn := newScriptedClient(t, func(ctx context.Context) error {
 				if testCase.data {
+					// Past the clock's resolution after the check was sent.
+					time.Sleep(10 * time.Millisecond)
 					client.session.markReceived()
 				}
 				<-ctx.Done()
