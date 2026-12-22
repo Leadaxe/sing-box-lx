@@ -2,6 +2,11 @@
 // loop. Upstream dispatches the exchange off the caller since 04b42a812; this
 // guard runs the real DNS router and transports over a dial that hangs (a DNS
 // server behind a dead detour) and fails if the loop is blocked again.
+//
+// The two transports cover the two branches of queryMultiplexer.dispatch: udp
+// goes through exchangeAsync, the call 04b42a812 moved off the caller; tcp,
+// which probes connection reuse first, goes through exchangeSingle. Undoing
+// 04b42a812 alone turns only udp red.
 package route
 
 import (
