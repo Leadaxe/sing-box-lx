@@ -59,8 +59,11 @@ type Chain struct {
 	// through directDialer. The hops dial before the chain starts (a WG node
 	// on a position handshakes at its own start), so the persisted set is
 	// loaded on first use, not at Start.
-	disabled          []atomic.Bool
-	loadDisabledOnce  sync.Once
+	disabled         []atomic.Bool
+	loadDisabledOnce sync.Once
+	// toggleAccess covers a toggle with the write of the set it leaves. Not
+	// access: every dial takes that one, and the write goes to disk.
+	toggleAccess      sync.Mutex
 	directOnce        sync.Once
 	directDialer      N.Dialer
 	directErr         error
@@ -275,6 +278,7 @@ func (c *Chain) loadDisabled() {
 	}
 }
 
+// persistDisabled writes the whole set; the caller holds toggleAccess.
 func (c *Chain) persistDisabled() {
 	store := c.disabledStore()
 	if store == nil {
@@ -299,9 +303,19 @@ func (c *Chain) SetPositionEnabled(position int, enabled bool) error {
 	if position < 0 || position >= len(c.tags) {
 		return E.New("position ", position, " out of range [0, ", len(c.tags)-1, "]")
 	}
+	if c.togglePosition(position, enabled) {
+		c.interruptGroup.Interrupt(c.interruptExternal)
+	}
+	return nil
+}
+
+// togglePosition reports whether the position changed.
+func (c *Chain) togglePosition(position int, enabled bool) bool {
+	c.toggleAccess.Lock()
+	defer c.toggleAccess.Unlock()
 	c.loadDisabledOnce.Do(c.loadDisabled)
 	if c.disabled[position].Swap(!enabled) == !enabled {
-		return nil
+		return false
 	}
 	if enabled {
 		c.logger.Info("position ", position, " (", c.tags[position], ") enabled")
@@ -309,8 +323,7 @@ func (c *Chain) SetPositionEnabled(position int, enabled bool) error {
 		c.logger.Info("position ", position, " (", c.tags[position], ") disabled")
 	}
 	c.persistDisabled()
-	c.interruptGroup.Interrupt(c.interruptExternal)
-	return nil
+	return true
 }
 
 // direct is the dialer of a disabled entry (Х5): a plain dialer with default
