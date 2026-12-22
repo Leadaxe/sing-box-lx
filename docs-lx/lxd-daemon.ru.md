@@ -384,7 +384,7 @@ loopback: одним биндом это не выразить. `0.0.0.0` не �
 | `--invite-out <файл>` | с `--service=install` (macOS, Windows) — записать инвайт сопряжения в этот новый файл вместо stdout; существующий файл — отказ всей команды, провал минта — выход 1 ([9](#9-сопряжение-клиента-одинаково-на-всех-ос)) |
 | `--invite-name <имя>` | с `--service=install` — имя клиента, которого сопрягает инвайт (дефолт `singbox-launcher` при `--invite-out`, без него — без имени) |
 | `client add [--name <метка>] [--invite-out <файл>]` | сминтить одноразовый инвайт для нового клиента; `--invite-out` пишет его в новый файл вместо печати |
-| `client list` / `client remove <имя-или-отпечаток>` | просмотр / отзыв доверенных клиентов |
+| `client list` / `client remove <имя-или-отпечаток>` | просмотр / отзыв доверенных клиентов; у отозванного обрываются и уже открытые потоки |
 | `update [--dry-run] [--prerelease] [--no-restart] [--low-space] [--service <name>]` | самообновление из последнего релиза под платформу этого бинаря и рестарт службы через init (Linux под root, macOS; [8.6](#86-обновление-sing-box-lxd-update)) |
 
 `client` и `update` сами находят state-каталог установленной службы;
@@ -678,6 +678,8 @@ sudo sing-box lxd --service=install    # системный LaunchDaemon: root, 
 sing-box lxd --service=install-user    # LaunchAgent: без sudo, старт при логине, десктоп-UX
 ```
 
+Запускайте `install-user` без sudo: root не пишет в папку пользователя, и
+`sudo … --service=install-user` отказывает.
 `install-user` работает от имени залогиненного пользователя и поэтому не может
 владеть TUN. Создание интерфейса на macOS требует root, так что конфиг с
 inbound'ом `tun` под пользовательской областью упадёт с ошибкой прав. Настройка
@@ -723,6 +725,7 @@ sing-box lxd --service=status             # что установлено; вы�
 sudo sing-box lxd --service=copy          # только root-owned копия, без службы (7.1)
 sudo sing-box lxd --service=uninstall          # снять службу (sudo — для системной); state сохраняется
 sudo sing-box lxd --service=uninstall --purge  # снять службу и снести state (клиенты, ключи, last-good)
+sing-box lxd --service=uninstall               # без sudo: снять пользовательский агент; под sudo он остаётся
 sing-box lxd --service=uninstall --dry-run --purge   # показать, что было бы удалено
 sudo sing-box lxd client add --name mac-book   # новый инвайт на живом демоне (state-dir найдётся сам)
 ```
@@ -1164,8 +1167,8 @@ OpenWrt/procd, контейнеры без того и другого. Неве�
 ### 8.1. Общая часть (любой init)
 
 ```bash
-mkdir -p /var/lib/sing-box-lxd/state        # OpenWrt: /etc/sing-box-lxd/state — см. 8.3
-cat > /var/lib/sing-box-lxd/state/daemon.json <<EOF
+# OpenWrt: /etc/sing-box-lxd/state — см. 8.3
+(umask 077; mkdir -p /var/lib/sing-box-lxd/state && cat > /var/lib/sing-box-lxd/state/daemon.json) <<EOF
 {
   "api": {
     "listen": "127.0.0.1:19091",

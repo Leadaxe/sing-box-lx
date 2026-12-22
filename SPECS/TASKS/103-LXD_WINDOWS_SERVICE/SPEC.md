@@ -332,9 +332,13 @@ without this the SCM cancels the start by timeout (error 1053). The handler's `E
 3. `lxd.Run` in a goroutine with a context that the handler cancels; `Running` at once with
    `AcceptStop | AcceptShutdown` (the core's bootstrap may take longer than the SCM start timeout, and
    the control channel comes up first anyway).
-4. `Interrogate` — answered with the current status. `Stop`/`Shutdown` — `StopPending` with `WaitHint`,
-   context cancellation, waiting for `Run` to return; a 10 s watchdog, on expiry — a log line and
-   `os.Exit(1)`; then `Stopped`.
+4. `Interrogate` — answered with the current status. `Stop`/`Shutdown` — context
+   cancellation and waiting for `Run` to return, with `StopPending` reported again every 3 s (a growing
+   `CheckPoint`, `WaitHint` 15 s) while the core closes; then `Stopped` with exit code 0. The same
+   `Stopped` ends a stop that does not finish: when the core close deadline
+   ([182](../182-LXD_CORE_CLOSE_DEADLINE/SPEC.md)) fires, or after 65 s, with a log line. A stop that was
+   asked for is never a failure to the SCM, otherwise the recovery of 2.6 item 6 would start the service
+   again. `install` and `uninstall` wait for the stop up to 70 s.
 5. `Run` returned an error itself — it is written to the log, `Execute` returns code 1 (the service is
    stopped with an error, the recovery of 2.6 item 6 restarts it).
 
@@ -537,10 +541,11 @@ installed; `--invite-name` exists only on install, on `client add` the name is s
 
 ### 4.2 Core decisions on open points (2026-09-24)
 
-1. **The service's working directory.** `Execute` does `os.Chdir(<state-dir>)` before `Run`:
-   relative config paths (`cache.db`, the default tailscale `state_directory`)
-   resolve into `state\`, not into `System32`. The service arguments stay as on macOS.
-   A `Chdir` error is a start refusal into the log.
+1. **The service's working directory.** As on every system it is `core.dir` (default
+   `state\core`, [SPEC 180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §4), entered before `Run`:
+   relative config paths (`cache.db`) resolve there, not into `System32`. The service arguments stay
+   as on macOS. A `core.dir` that is not trusted is not entered, and the core does not start until it is
+   fixed ([SPEC 183](../183-LXD_FOREIGN_DIRS/SPEC.md) §4.6).
 2. **`libcronet.dll` from `PATH`.** The `PATH` search is off: in service context and with an elevated `run`,
    if `<exe directory>\libcronet.dll` is absent, at start `cronet.LoadLibrary(<exe directory>\libcronet.dll)`
    is called — `loadOnce` remembers the error, and the
@@ -612,7 +617,7 @@ the SCM stop); `lxd.Run` without the registry returns an error; panics of the ad
    AU with `CHANGE_CONFIG` → `UNSAFE`; an extra file, a different presence of `libcronet.dll` →
    `MISMATCH`; `STOPPED`/`START_PENDING` → `NOT RUNNING`; `ComposeCommandLine` →
    `DecomposeCommandLine` for paths with spaces; the handler's `Execute` on substituted
-   requests (the order of statuses, `Interrogate`, the watchdog).
+   requests (the order of statuses, `Interrogate`, a stop that does not finish).
 3. The self-check by the contexts of 2.11 on both platforms, including the `INFO` line.
 4. CI: `GOOS=windows go vet ./lxd/ ./cmd/sing-box/` with the full tag set in lint;
    the darwin vet and the Linux tests are green without changes of semantics.

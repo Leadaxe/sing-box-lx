@@ -82,7 +82,9 @@ a close pass begins it logs what has not closed and a goroutine dump
    2. A record goes to the state directory: the operation, the time, the
       wait, and whether the core that did not close had failed to start
       (then also the SHA-256 of its config and the version of the daemon).
-   3. The process exits with code 1.
+   3. The process exits with code 1. A Windows service that is being stopped
+      reports `Stopped` and ends with code 0 instead
+      ([103](../103-LXD_WINDOWS_SERVICE/SPEC.md) §2.10): the stop was asked for.
 
    Steps 1 and 2 run aside, and the exit waits for them at most 1 s: the
    worst case is T0 + 31 s.

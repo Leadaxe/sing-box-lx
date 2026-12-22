@@ -387,7 +387,7 @@ Rules for the address list:
 | `--invite-out <file>` | with `--service=install` (macOS, Windows) — write the pairing invite into this new file instead of stdout; an existing file refuses the command, a failed mint exits 1 ([9](#9-pairing-a-client-the-same-on-every-os)) |
 | `--invite-name <name>` | with `--service=install` — the name of the client the invite pairs (default `singbox-launcher` with `--invite-out`, no name without it) |
 | `client add [--name <label>] [--invite-out <file>]` | mint a one-time invite for a new client; `--invite-out` writes it into a new file instead of printing it |
-| `client list` / `client remove <name-or-fingerprint>` | list / revoke trusted clients |
+| `client list` / `client remove <name-or-fingerprint>` | list / revoke trusted clients; a revoked client also loses the streams it has open |
 | `update [--dry-run] [--prerelease] [--no-restart] [--low-space] [--service <name>]` | self-update from the latest release for this binary's platform and a service restart through the init (Linux as root, macOS; [8.6](#86-updating-sing-box-lxd-update)) |
 
 `client` and `update` find the state directory of an installed service by
@@ -683,7 +683,8 @@ sudo sing-box lxd --service=install    # system LaunchDaemon: root, starts befor
 sing-box lxd --service=install-user    # LaunchAgent: no sudo, starts at login, desktop UX
 ```
 
-`install-user` runs as the logged-in user and therefore cannot own TUN.
+`install-user` runs as the logged-in user and therefore cannot own TUN. Run it without
+sudo: root does not write into a user's folder, so `sudo … --service=install-user` is refused.
 Creating the interface on macOS needs root, so a config with a `tun` inbound
 fails with a permission error under the user scope. The `tls` setting in
 daemon.json does not affect this; for TUN install the system scope
@@ -730,6 +731,7 @@ sing-box lxd --service=status             # what is installed; exit 0/2/3/4/5 (s
 sudo sing-box lxd --service=copy          # only the root-owned copy, no service (7.1)
 sudo sing-box lxd --service=uninstall          # remove the service (sudo for the system one); state is kept
 sudo sing-box lxd --service=uninstall --purge  # remove the service AND the state (clients, keys, last-good)
+sing-box lxd --service=uninstall               # without sudo: remove the per-user agent; under sudo it is left in place
 sing-box lxd --service=uninstall --dry-run --purge   # show what would be removed
 sudo sing-box lxd client add --name mac-book   # a fresh invite on a live daemon (state-dir is found automatically)
 ```
@@ -1180,8 +1182,8 @@ The sections below are the same steps for doing it by hand. The recipe writes
 ### 8.1. Common part (any init)
 
 ```bash
-mkdir -p /var/lib/sing-box-lxd/state        # OpenWrt: /etc/sing-box-lxd/state — see 8.3
-cat > /var/lib/sing-box-lxd/state/daemon.json <<EOF
+# OpenWrt: /etc/sing-box-lxd/state — see 8.3
+(umask 077; mkdir -p /var/lib/sing-box-lxd/state && cat > /var/lib/sing-box-lxd/state/daemon.json) <<EOF
 {
   "api": {
     "listen": "127.0.0.1:19091",
