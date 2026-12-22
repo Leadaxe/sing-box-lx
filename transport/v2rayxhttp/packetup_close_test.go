@@ -177,6 +177,7 @@ func TestPacketUpCloseDownloadOutlivesTail(t *testing.T) {
 		t.Fatalf("DialContext: %v", err)
 	}
 	pending := blockedRead(conn)
+	<-conn.(*packetConn).created // the download goroutine writes reader before this
 	body := conn.(*packetConn).reader.(*blockingBody)
 	var early atomic.Bool
 	transport.access.Lock()

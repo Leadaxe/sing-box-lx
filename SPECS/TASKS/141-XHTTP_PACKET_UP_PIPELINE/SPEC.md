@@ -106,7 +106,10 @@ undelivered rest answers `net.ErrClosed` right away.
 
 The limit of this: if the server ends the session with the download before the
 rest arrives, the rest is lost. That takes a rest that needs more than 200 ms:
-a slow uplink, a full buffer, a long RTT. Xray's own client behaves the same,
+a slow uplink, a full buffer, a long RTT; `sc_min_posts_interval_ms` of 200 ms
+or more, when the download may close before the rest starts to be sent; or HTTP/1.1
+with the response to the previous POST taking longer than 200 ms, since the next POST waits
+for it. Xray's own client behaves the same,
 without the head start: it closes the download at once.
 
 The other way out is a goroutine that reads the body into its own buffer: `Read` is
