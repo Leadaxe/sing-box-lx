@@ -81,7 +81,7 @@ endpoint AmneziaWG 2.0 / 3.x с ключами маскировки `id`/`ip`/`i
       "tls": {
         "method": "record_fragment",            // по умолчанию: off. record_fragment | fragment | delay | off
         "delay": "300ms",                       // по умолчанию: 300ms. Пауза метода delay; > 0
-        "persist": true,                        // по умолчанию: false. Лейблы релеев в experimental.cache_file
+        "persist": true,                        // по умолчанию: false. Лейблы релеев в experimental.cache_file; без включённого cache_file — ошибка загрузки
         "detour_type": { "ssh": "suspect" }     // по умолчанию: общая карта. Перекрытие для TLS
       },
       "quic": {
@@ -92,7 +92,7 @@ endpoint AmneziaWG 2.0 / 3.x с ключами маскировки `id`/`ip`/`i
       }
     },
     "fast_fail": {                              // по умолчанию: выкл. true — обе проверки; объект — только те, что true
-      "ip_version": true,                       // по умолчанию: false. Отказ, если у туннеля нет адреса той же версии IP, что у назначения
+      "ip_version": true,                       // по умолчанию: false. Отказ, если у туннеля нет адреса той же версии IP, что у назначения, или его MTU меньше 1280 для IPv6
       "allowed_ips": true                       // по умолчанию: false. Отказ, если назначение вне allowed_ips пиров.
                                                 //   TCP за правилом sniff требует ещё tcp_lookahead в этом правиле
     },
@@ -100,6 +100,9 @@ endpoint AmneziaWG 2.0 / 3.x с ключами маскировки `id`/`ip`/`i
       "metro": { "link_params": { "rate": "8mbit", "delay": "35ms", "loss": "3%" } }
     }
   },
+
+  // sniff_guard.*.persist: true требует включённого cache_file.
+  "experimental": { "cache_file": { "enabled": true } },
 
   "endpoints": [
     // ─────────────────────────────────────────────────────────────────────────

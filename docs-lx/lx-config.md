@@ -88,9 +88,10 @@ working setup: some fields are mutually exclusive or server-only. The whole exam
 XHTTP is the Xray transport (`splithttp`/`xhttp`): the proxy goes inside ordinary HTTP requests,
 so it passes through a CDN. It attaches to VLESS, VMess and Trojan through the `transport` block
 and works with TLS and REALITY; it is incompatible with XTLS-Vision. The HTTP version is set by
-`tls.alpn`: HTTP/2 by default, `["h3"]` — HTTP/3, `["http/1.1"]` — HTTP/1.1. The placement and
-padding fields are opt-in: without them the client sends the session id and the packet number in
-the path and the padding in `Referer`. It needs the `with_xhttp` build tag.
+`tls.alpn`: HTTP/2 by default, exactly `["h3"]` — HTTP/3, exactly `["http/1.1"]` — HTTP/1.1. REALITY
+is always HTTP/2, a node without TLS — HTTP/1.1. The placement and padding fields are opt-in:
+without them the client sends the session id and the packet number in the path and the padding in
+`Referer`. It needs the `with_xhttp` build tag.
 
 | Key | Default | What it sets |
 |-----|---------|--------------|
@@ -159,7 +160,7 @@ with `protocol_version` 3.x. It needs the `with_awg` build tag.
 |-----|---------|--------------|
 | `jc`, `jmin`, `jmax` | `0` | the number of junk packets before the handshake and their size |
 | `s1`, `s2` | `0` | junk before the INIT and RESPONSE handshake messages |
-| `s3`, `s4` | `0` | AWG 2.0: junk before the cookie reply and before every data packet; with `s4` the core sets `mtu` 1280 |
+| `s3`, `s4` | `0` | AWG 2.0: junk before the cookie reply and before every data packet; with `s4` the default `mtu` is 1280, not 1408 |
 | `h1`–`h4` | `1`–`4`, as in WireGuard | magic headers of the four message types: a number or a non-overlapping `"min-max"` range |
 | `i1`–`i5` | `""` | decoys before the handshake in tag format: `<b 0x…>`, `<r N>`, `<t>`, `<rc N>`, `<rd N>` |
 | `id`, `ip`, `ib` | `""` | sugar instead of a hand-written `i1`: a `quic`, `dns`, `stun` or `sip` decoy with domain `id` and browser `ib` |
@@ -200,7 +201,7 @@ pool and a reserve in list order:
 |---|---|---|---|
 | `fastest` (default) | the fastest node | when another one is faster by `tolerance` or a connection through the current one fails to open | every node |
 | `fastest` with `tolerance: false` | the fastest node at selection time | only when the current one fails | only the current node |
-| `balancer` | a pool of live nodes | connections are spread over the pool | only the pool |
+| `balancer` | a pool of live nodes | connections are spread over the pool | the pool and a small reserve; every node with `pool_tolerance > 0` |
 | `failover` | the first live node in the `outbounds` order | down the list when the current one fails, back up when a node above it answers twice, 2 s apart | the current node and every node above it |
 
 `balancer` keeps a site on its node (stickiness) and recovers from the connections
@@ -388,8 +389,8 @@ For a new server on such a network, ClientHello splitting (`record_fragment`) an
 
 The fork adds methods to libbox's `CommandClient` through which a client sees groups, the pool,
 chains, rules, the running config and DNS queries without scraping logs. This is an API, not
-config keys: the methods are in a build with `with_lx_command` (part of
-`make -f Makefile.lx lx-build`), and absent without the tag.
+config keys: the methods work in a build with `with_lx_command` (part of
+`make -f Makefile.lx lx-build`); a core without the tag answers `Unimplemented`.
 
 | Method | What it returns or does |
 |--------|-------------------------|
@@ -399,14 +400,14 @@ config keys: the methods are in a build with `with_lx_command` (part of
 | `StartConnectionTest(request, handler)` | a test of one connection stage by stage: rules, group, DNS, tunnel, TLS |
 | `GetGroups()` | outbound groups and their choice; at most 10 nodes per group |
 | `GetGroup(tag)` | one group with all its nodes, settings and check state |
-| `GetOutbounds()` | a flat list of outbounds and endpoints; for WG/AWG — state and idle time |
+| `GetOutbounds()` | a flat list of outbounds and endpoints; for WG/AWG and Tailscale — state, for WG/AWG also idle time |
 | `GetPool(groupTag)` | the `balancer` pool slots with state and counters |
 | `GetPoolState(groupTag)` | the same plus moved keys, address problems and the freeze |
 | `GetDNSGroups()` | the live state of every `group` DNS server |
 | `GetRunningConfig()` | the canonical JSON of the running config |
 | `GetEffectiveConfig()` | the same config after the lx pre-pass: chain hops added, `detour` of taken-over nodes rewritten, MTU aligned |
 | `GetOutboundConfig(tag)` | one node as written, as built, and the list of changes between them |
-| `SubscribeDNSQueries(includeAnswers, handler)` | a live stream of DNS queries |
+| the `CommandDNS` command in the client options | a live stream of DNS queries into the handler's `WriteDNSQuery`; `DNSIncludeAnswers` adds the answers (gRPC `SubscribeDNSQueries`) |
 | `GetChainStatus(tag)` | the state of one `chain` outbound by position |
 | `SetChainPositionEnabled(chain, position, enabled)` | turns a chain position off and on at runtime |
 | `SetEndpointEnabled(tag, enabled)` | turns a WG/AWG or Tailscale endpoint off and on at runtime |
@@ -414,6 +415,7 @@ config keys: the methods are in a build with `with_lx_command` (part of
 | `TailscaleLogin(tag, authKey)` | starts a Tailscale login |
 | `SetImpair`, `ScheduleImpair`, `GetImpairStatus` | change and show the line of an `impair` outbound, [§15](#15-impair-outbound--a-degraded-link-for-testing) |
 | `ClearDNSCache()` | clears the DNS cache, FakeIP stays |
+| `StartSTUNTestWithStages(server, tag, handler)` | a STUN test; with an empty tag it goes through the routing rules and reports its stages |
 
 Connections in the stream carry a `detourList` field — the path through `detour` to the final
 outbound.
@@ -522,9 +524,9 @@ make -f Makefile.lx lx-check                     # build + check every lx-test/c
 make lib_install && make lib_android             # → libbox.aar (SDK24) + libbox-legacy.aar (SDK21)
 ```
 
-On a push the CI (`.github/workflows/lx-ci.yml`) builds the binary with the fork's tags and without
-them and runs `check` on the sample configs; the build without the tags must reject them. The
-cross-platform matrix and the Android `libbox.aar` are built there on a manual run.
+On a push the CI (`.github/workflows/lx-ci.yml`) builds the binary with the XHTTP, AWG, CommandClient
+and `lxd` tags and without them, and runs `check` on the XHTTP and AWG sample configs; the build
+without the tags must reject them. The cross-platform matrix and the Android `libbox.aar` are built there on a manual run.
 
 Pushing a `v*-lx.*` tag runs `lx-release.yml`, which publishes the GitHub Release assets:
 
@@ -696,19 +698,21 @@ Every change of `rp_filter` leaves a line in the log of the inbound (`inbound/tu
 
 | When | Line |
 |------|------|
-| start, before `0` is written: the keys that change and what they held | `auto_redirect: setting rp_filter to 0 (was: all=1, default=1, eth0=2)` |
-| start, every key is `0` already, nothing to remember | `auto_redirect: rp_filter is already 0 everywhere, nothing to restore on stop` |
-| clean stop: the values written back | `auto_redirect: rp_filter restored (all=1, default=1, eth0=2)` |
+| start, before `0` is written: the keys that change and what they held | `auto_redirect: setting rp_filter to 0 (was: all=1, default=1, eth0=2, tun0=2)` |
+| start, the other keys are `0` already: only the TUN itself is listed | `auto_redirect: setting rp_filter to 0 (was: tun0=2)` |
+| clean stop: the values written back | `auto_redirect: rp_filter restored (all=1, default=1, eth0=2, tun0=2)` |
 | stop, someone changed some of the keys while the core was running | the same line ends with `; left alone, changed while running: eth0=1` |
 | stop, every remembered key was changed | `auto_redirect: rp_filter not restored; left alone, changed while running: all=2` |
 | the kernel refuses a write-back (level `warn`) | `auto_redirect: restore rp_filter of eth0 to 2: <error>` |
 
-A second TUN with `auto_redirect` of the same process in the same network namespace logs nothing at its start: the zeros in the keys are the first one's. When there was nothing to remember, the stop logs nothing either.
+The TUN's own interface is always in these lines: the core sets its `rp_filter` to `2` when it brings the interface up.
+
+A second TUN with `auto_redirect` of the same process in the same network namespace adds to the first one's list. If `default` was not `0`, the first one's line already names the second interface, and the second start logs nothing; if it was `0`, the second start lists only its own interface. The line about the values written back appears when the last of them stops.
 
 The values stay `0` when the process is killed with SIGKILL, crashes or is killed for memory. They can also stay `0` when `sing-box run` exits with `sing-box did not close!`: it does so if the stop takes longer than 10 s, and the TUN may not have been closed by then.
 
-Two sing-box processes with `auto_redirect` in one network namespace keep separate lists. The second one finds `0` everywhere, remembers nothing and logs `rp_filter is already 0 everywhere`. The first one to stop puts the values back, so the reverse-path check comes back on while the other one still runs.
+Two sing-box processes with `auto_redirect` in one network namespace keep separate lists. The second one finds `0` in every key but its own TUN's and remembers only that one. The first one to stop puts the values back, so the reverse-path check comes back on while the other one still runs.
 
-After a kill or a crash `sysctl net.ipv4.conf.all.rp_filter` shows `0`. The next start finds only zeros and remembers nothing, so its clean stop does not bring the values back either. The log of that start keeps the line `rp_filter is already 0 everywhere, nothing to restore on stop`: it shows that the values were zero before the start. They return with a reboot or with `sysctl -w net.ipv4.conf.<name>.rp_filter=<value>` for each key, with the value the machine had before.
+After a kill or a crash `sysctl net.ipv4.conf.all.rp_filter` shows `0`. The next start finds zeros in every key but its own TUN's, so its clean stop does not bring the values back either. The log of that start says `setting rp_filter to 0 (was: tun0=2)`, with no `all` or `eth0`: it shows that the values were zero before the start. They return with a reboot or with `sysctl -w net.ipv4.conf.<name>.rp_filter=<value>` for each key, with the value the machine had before.
 
 > 📖 The task with its acceptance runs — [rp_filter restore after auto_redirect](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md).

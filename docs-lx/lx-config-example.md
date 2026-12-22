@@ -81,7 +81,7 @@ semantics, errors and limits of each field.
       "tls": {
         "method": "record_fragment",            // default: off. record_fragment | fragment | delay | off
         "delay": "300ms",                       // default: 300ms. Pause of the delay method; > 0
-        "persist": true,                        // default: false. Relay labels in experimental.cache_file
+        "persist": true,                        // default: false. Relay labels in experimental.cache_file; a load error unless it is enabled
         "detour_type": { "ssh": "suspect" }     // default: the shared map. Override for TLS
       },
       "quic": {
@@ -92,7 +92,7 @@ semantics, errors and limits of each field.
       }
     },
     "fast_fail": {                              // default: off. true — both checks; an object — only those set to true
-      "ip_version": true,                       // default: false. Refuse if the tunnel has no address of the destination's IP version
+      "ip_version": true,                       // default: false. Refuse if the tunnel has no address of the destination's IP version, or its MTU is below 1280 for IPv6
       "allowed_ips": true                       // default: false. Refuse if the destination is outside the peers' allowed_ips.
                                                 //   TCP behind a sniff rule also needs tcp_lookahead in that rule
     },
@@ -100,6 +100,9 @@ semantics, errors and limits of each field.
       "metro": { "link_params": { "rate": "8mbit", "delay": "35ms", "loss": "3%" } }
     }
   },
+
+  // sniff_guard.*.persist: true needs an enabled cache file.
+  "experimental": { "cache_file": { "enabled": true } },
 
   "endpoints": [
     // ─────────────────────────────────────────────────────────────────────────

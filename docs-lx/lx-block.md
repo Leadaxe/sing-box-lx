@@ -238,7 +238,7 @@ visible in the start log with its reason.
 | Mode | Field not set | Set explicitly and above the limit | Set explicitly and fits |
 |---|---|---|---|
 | `off` | left alone | left alone | left alone |
-| `fill` | the limit is filled in; a tunnel whose default `mtu` fits keeps it | left alone; warning "does not fit under `<tag>`" | left alone |
+| `fill` | the limit is filled in; a tunnel whose default `mtu` fits keeps it | left alone; warning `… does not fit (detour <tag>…; limit <n>)` | left alone |
 | `clamp` (default) | the same as in `fill` | lowered to the limit; logged as configured → effective with the reason | left alone |
 
 No mode ever raises a value. A node in `except_outbounds` is never touched in any mode. Without
@@ -280,8 +280,9 @@ is never raised.
 If a QUIC node's limit is below 1200 (a tunnel with `mtu` < 1248 under an IPv6 server), 1200 is set
 with a warning: QUIC cannot go below its minimum. PMTUD is switched off together with the derived
 `initial_packet_size`: quic-go only searches upwards to 1452, over IPv6 the probes are lost with
-the fragments, over IPv4 they pass by fragmentation, and every packet then travels as two. A node
-with an explicit `initial_packet_size` is left alone entirely, PMTUD included.
+the fragments, over IPv4 they pass by fragmentation, and every packet then travels as two. An
+explicit `initial_packet_size` that fits is left alone, PMTUD included. One above the limit is
+lowered in `clamp`, and PMTUD is switched off with it; in `fill` it stays, with a warning.
 
 **Example — default WARP** (`masque` with `mtu` 1280) and hysteria2 with a `detour` to it:
 
@@ -306,7 +307,7 @@ cost matters, there are three ways out: an explicit value in `fill` mode, the ta
 
 ```
 mtu_align: hy2 initial_packet_size → 1232 (detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)
-mtu_align: wg-exit mtu 1420 → 1200 clamped (limited by warp[masque] mtu 1280 via sel −80 ipv6)
+mtu_align: wg-exit mtu 1420 → 1200 clamped (detour warp[masque] mtu 1280 via sel − 80 ipv6)
 ```
 
 Every changed field is also a change record in `GetOutboundConfig(tag)`: `by.type` is
