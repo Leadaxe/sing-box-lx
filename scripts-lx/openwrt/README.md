@@ -294,7 +294,9 @@ uci set firewall.sbtun_tcp.dest_ip='<new address>'
 uci commit firewall && fw4 reload
 ```
 
-To drop the coupling entirely: `"stack": "gvisor"` in the core config. sing-box then parses TCP internally, no local listener appears, and the `sbtun_tcp` rule is unnecessary. The price — higher CPU load.
+To drop the coupling entirely on the 1.15 line: remove the `stack` key from the tun inbound. The core then uses sing-tun's own TCP/IP stack, parses TCP internally, no local listener appears, and the `sbtun_tcp` rule is unnecessary. `"stack": "gvisor"` and `"mixed"` give the same there: gVisor is not in the build. On the 1.14 line the same is done by `"stack": "gvisor"`, at the price of a higher CPU load.
+
+On the 1.15 line the `stack` key itself is deprecated: `"system"` works as before and the core logs a deprecation warning at start; upstream removes the key in 1.17.
 
 ## OpenWrt quirks baked into the script
 
