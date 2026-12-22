@@ -67,6 +67,9 @@ type ClientOptions struct {
 	// the protocol in use; when empty it is set to it. HTTP/3 needs a
 	// configuration that yields a standard *tls.Config.
 	TLSConfig aTLS.Config
+	// TLSHandshake, when set, runs the TLS handshake of the HTTP/2 session in
+	// place of the plain aTLS.ClientHandshake.
+	TLSHandshake func(ctx context.Context, conn net.Conn, config aTLS.Config) (aTLS.Conn, error)
 	// Protocol is ProtocolHTTP2 (default) or ProtocolHTTP3.
 	Protocol string
 	QUIC     *QUICOptions
@@ -115,6 +118,7 @@ type Client struct {
 	idleTimeout    time.Duration
 	staleWindow    time.Duration
 	quicDialHook   QUICDialHook
+	tlsHandshake   func(ctx context.Context, conn net.Conn, config aTLS.Config) (aTLS.Conn, error)
 
 	// opening is held by the caller that opens a session; the others wait for
 	// it within their own contexts. access is never held during a dial.
@@ -189,6 +193,10 @@ func NewClient(options ClientOptions) (*Client, error) {
 	if contextLogger == nil {
 		contextLogger = logger.NOP()
 	}
+	tlsHandshake := options.TLSHandshake
+	if tlsHandshake == nil {
+		tlsHandshake = aTLS.ClientHandshake
+	}
 	staleWindow := options.IdleTimeout
 	if staleWindow <= 0 {
 		staleWindow = DefaultStaleWindow
@@ -198,6 +206,7 @@ func NewClient(options ClientOptions) (*Client, error) {
 		logger:         contextLogger,
 		dialer:         options.Dialer,
 		quicDialHook:   options.QUICDialHook,
+		tlsHandshake:   tlsHandshake,
 		server:         options.Server,
 		tlsConfig:      tlsConfig,
 		protocol:       protocol,

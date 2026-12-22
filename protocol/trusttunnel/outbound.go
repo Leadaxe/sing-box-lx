@@ -104,6 +104,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		QUICDialHook: newSniffGuardHook(lxsniffguard.FromContext(ctx).Node(tag), logger), // lx: SPEC 060
 		Server:       options.ServerOptions.Build(),
 		TLSConfig:    tlsConfig,
+		TLSHandshake: tls.ClientHandshake, // lx: SPEC 060, 139 — the session's handshake is seen by lx.sniff_guard and the connection test
 		Protocol:     protocol,
 		QUIC: &trusttunnel.QUICOptions{
 			CongestionControl: options.QUICCongestionControl,
