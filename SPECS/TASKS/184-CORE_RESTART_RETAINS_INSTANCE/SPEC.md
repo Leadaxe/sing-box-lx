@@ -105,7 +105,9 @@ reproduces them with a platform stub that keeps what it was given.
    - `ExchangeContext` carries only the cancellation of the query context; its
      context ends when the exchange returns.
 4. `CommandServer.CloseService` drops the wrapper's network manager after the
-   instance is closed, unless a newer instance has set its own.
+   instance is closed, unless a newer instance has set its own. A network
+   change still running at that moment finishes with its own reference to the
+   manager or ends quietly; the close does not wait for it.
 
 On the 1.15 line items 3–4 hold for the listener and the network manager
 only, see "Line 1.15: sing-ffi".
