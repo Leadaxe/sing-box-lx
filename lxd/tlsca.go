@@ -12,13 +12,11 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
-	"errors"
-	"io/fs"
 	"math/big"
-	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/sagernet/sing-box/log"
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
@@ -84,36 +82,50 @@ func generateIdentity(commonName string, timeNow time.Time) (*identity, error) {
 // loadOrCreateServerIdentity reads the server identity from the state dir, or
 // creates and persists it on first boot. The fingerprint is stable across
 // restarts — the property the invite string relies on — so a new identity is
-// generated ONLY when the cert is genuinely absent: a transient IO failure
-// must fail the boot, not silently mint a new fingerprint and void every pin
-// the launchers hold.
+// generated ONLY when there is none that a client could have pinned: a
+// transient IO failure must fail the boot, not silently mint a new fingerprint
+// and void every pin the launchers hold.
+//
+// Half a pair — one file missing or empty — is what a first start cut short
+// leaves behind. With no client enrolled nobody holds the fingerprint, and a
+// new pair is made; with clients enrolled the boot fails.
 func loadOrCreateServerIdentity(dir string, timeNow time.Time) (*identity, error) {
+	stateStore := &store{dir: dir}
 	certPath := filepath.Join(dir, "server_cert.pem")
 	keyPath := filepath.Join(dir, "server_key.pem")
-	certPEM, err := os.ReadFile(certPath)
-	if err == nil {
-		keyPEM, keyErr := os.ReadFile(keyPath)
-		if keyErr != nil {
-			return nil, E.Cause(keyErr, "read server key")
-		}
-		return identityFromPEM(certPEM, keyPEM)
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
+	certPEM, certExists, err := readOptional(certPath)
+	if err != nil {
 		return nil, E.Cause(err, "read server cert")
 	}
-	if _, keyErr := os.Stat(keyPath); keyErr == nil {
-		// A key without its cert is a half-broken identity; regenerating would
-		// change the fingerprint behind the operator's back.
-		return nil, E.New("server key exists but server cert is missing — restore ", certPath, " or delete ", keyPath, " to mint a new identity")
+	keyPEM, keyExists, err := readOptional(keyPath)
+	if err != nil {
+		return nil, E.Cause(err, "read server key")
+	}
+	if certPEM != "" && keyPEM != "" {
+		return identityFromPEM([]byte(certPEM), []byte(keyPEM))
+	}
+	if certExists || keyExists {
+		missing, other := certPath, keyPath
+		if certPEM != "" {
+			missing, other = keyPath, certPath
+		}
+		enrolled, err := stateStore.LoadClients()
+		if err != nil {
+			return nil, E.Cause(err, "server identity: ", missing, " is missing or empty")
+		}
+		if len(enrolled) > 0 {
+			return nil, E.New("server identity: ", missing, " is missing or empty, and the enrolled clients pin this identity — restore the file, or delete ", other, " and ", missing, " to mint a new identity and pair the clients again")
+		}
+		log.Warn("lxd: server identity: ", missing, " is missing or empty; no client is enrolled, making a new pair")
 	}
 	created, err := generateIdentity("sing-box-lxd", timeNow)
 	if err != nil {
 		return nil, E.Cause(err, "generate server identity")
 	}
-	if err = os.WriteFile(keyPath, created.keyPEM, 0o600); err != nil {
+	if err = stateStore.writeAtomic(keyPath, created.keyPEM); err != nil {
 		return nil, E.Cause(err, "persist server key")
 	}
-	if err = os.WriteFile(certPath, created.certPEM, 0o644); err != nil {
+	if err = stateStore.writeAtomic(certPath, created.certPEM); err != nil {
 		return nil, E.Cause(err, "persist server cert")
 	}
 	return created, nil
