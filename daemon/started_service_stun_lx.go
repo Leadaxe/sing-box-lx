@@ -30,7 +30,7 @@ import (
 
 // stunTestInboundType marks the routed STUN test in the connection list
 // (SPEC 139 §3.5, §5.8).
-const stunTestInboundType = "lx-stun-test"
+const stunTestInboundType = lxtrace.InboundTypeSTUNTest
 
 // stunTestMaxRuntime is a safety cap, not a test timeout: upstream's STUN test
 // has none, and its NAT type detection reads a missing reply as an answer

@@ -32,7 +32,7 @@ import (
 
 // networkQualityTestInboundType marks the routed quality test in the
 // connection list (SPEC 139 §3.6, §5.8).
-const networkQualityTestInboundType = "lx-nq-test"
+const networkQualityTestInboundType = lxtrace.InboundTypeNetworkQualityTest
 
 // networkQualityRefusalWait bounds how long a broken pipe waits for the
 // router's reason: the router closes the pipe before it reports why.

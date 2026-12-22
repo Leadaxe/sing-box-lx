@@ -80,6 +80,9 @@ func TestStartNetworkQualityTest_ThroughRouter_LX(t *testing.T) {
 	if !slices.Equal(routeBefore, routeAfter) || !slices.Equal(dnsBefore, dnsAfter) {
 		t.Fatalf("rule counters moved: route %v → %v, dns %v → %v", routeBefore, routeAfter, dnsBefore, dnsAfter)
 	}
+	if upload, download := traffic(t, service); slices.Max(upload) != 0 || slices.Max(download) != 0 {
+		t.Fatalf("the test's bytes were counted for a rule: %v/%v", upload, download)
+	}
 	// The same connection without the probe trace is counted: the check above
 	// is not vacuous.
 	clientConn, serverConn := net.Pipe()

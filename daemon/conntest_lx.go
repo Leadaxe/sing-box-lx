@@ -49,7 +49,7 @@ const (
 	// connectionTestInboundType marks the test connection in the connection
 	// list (SPEC 139 §5.8). Rules match the inbound by tag, so the type is
 	// free to carry the marker.
-	connectionTestInboundType = "lx-connection-test"
+	connectionTestInboundType = lxtrace.InboundTypeConnectionTest
 
 	// Stage kinds the handler itself writes (SPEC 139 §4).
 	stageAppDNS      = "app_dns"

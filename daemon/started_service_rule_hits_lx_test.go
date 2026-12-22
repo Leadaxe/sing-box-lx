@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -444,4 +446,34 @@ func TestRuleHits_P8_TrafficPerRule_LX(t *testing.T) {
 	if hits, _ := counts(t, s); !equalCounts(hits, []uint64{2, 1}) {
 		t.Fatalf("matches = %v, want [2 1]", hits)
 	}
+}
+
+// П5 + П8: the connection of a test counts neither as a match nor as traffic of its rule.
+func TestRuleHits_P8_ConnectionTestTrafficNotCounted_LX(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Write(make([]byte, 1000))
+	}))
+	defer server.Close()
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+	s, router, _ := ruleHitsServiceWith(t, fmt.Sprintf(ruleTrafficConfig, port))
+	stream := newRecordingStream(context.Background())
+	if err := s.StartConnectionTest(&ConnectionTestRequest{Link: server.URL}, stream); err != nil {
+		t.Fatal(err)
+	}
+	if result := stream.result(); result == nil || result.HttpStatus != http.StatusOK || len(result.Body) != 1000 {
+		t.Fatalf("result = %v", result)
+	}
+	for deadline := time.Now().Add(5 * time.Second); s.instance.trafficManager.ConnectionsLen() != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the connection of the test is still open")
+		}
+	}
+	if _, download := s.instance.trafficManager.Total(); download < 1000 {
+		t.Fatalf("the test was not tracked: total download %d", download)
+	}
+	waitTraffic(t, s, []int64{0, 0}, []int64{0, 0})
+	conn, done := routeTCP(t, router, fmt.Sprintf("127.0.0.1:%d", port))
+	conn.Close()
+	waitDone(t, done)
+	waitCounts(t, s, []uint64{1, 0})
 }
