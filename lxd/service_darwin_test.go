@@ -832,3 +832,66 @@ func TestServiceDefaultExecDirCreated(t *testing.T) {
 		t.Fatalf("a symlinked default must be refused, got %v", err)
 	}
 }
+
+// TestServiceRootLeavesUserAgent: under sudo HOME is still the caller's, so
+// root sees the caller's agent — and must not touch it, its state included.
+func TestServiceRootLeavesUserAgent(t *testing.T) {
+	env, out, _ := testServiceEnv(t)
+	setSource(t, env, "core v1")
+	var unloaded []string
+	env.unload = func(scope serviceScope) error {
+		unloaded = append(unloaded, scope.name())
+		return nil
+	}
+	userState := filepath.Join(filepath.Dir(env.user.logPath), "state")
+	mustDo(t, os.MkdirAll(userState, 0o700))
+	mustDo(t, os.WriteFile(env.user.plist, []byte(buildPlist(launchdLabel, []string{env.source, "lxd"}, env.user.logPath)), 0o644))
+	intact := func() bool {
+		_, plistErr := os.Lstat(env.user.plist)
+		_, stateErr := os.Lstat(userState)
+		return plistErr == nil && stateErr == nil
+	}
+
+	// Both services: the system one goes, the agent stays with a hint.
+	mustDo(t, env.installSystem([]string{"lxd"}))
+	out.Reset()
+	mustDo(t, env.uninstall(true, false, false))
+	if !intact() || len(unloaded) != 1 || unloaded[0] != env.system.name() {
+		t.Fatalf("root touched the user's agent: intact=%v unloaded=%v\n%s", intact(), unloaded, out.String())
+	}
+	if _, err := os.Lstat(env.system.plist); !os.IsNotExist(err) {
+		t.Fatal("the system service must be removed")
+	}
+	if !strings.Contains(out.String(), env.user.plist+" is left in place") {
+		t.Fatalf("the agent left behind must be named:\n%s", out.String())
+	}
+
+	// Only the agent: nothing root may do, and that is an error.
+	if err := env.uninstall(true, false, false); err == nil || !strings.Contains(err.Error(), "without sudo") || !intact() {
+		t.Fatalf("root over an agent only: err=%v intact=%v", err, intact())
+	}
+
+	// The user removes it as before.
+	env.root = false
+	mustDo(t, env.uninstall(true, false, false))
+	if intact() {
+		t.Fatal("the user's own uninstall must remove the agent")
+	}
+}
+
+func TestUserScopeUnderSudo(t *testing.T) {
+	if err := checkUserScope("darwin", 0); err == nil || !strings.Contains(err.Error(), "must run without sudo") {
+		t.Fatalf("install-user as root must be refused, got %v", err)
+	}
+	mustDo(t, checkUserScope("darwin", 501))
+	mustDo(t, checkUserScope("linux", 0))
+	for _, testCase := range []struct {
+		uid     int
+		sudoUID string
+		want    int
+	}{{501, "", 501}, {501, "502", 501}, {0, "501", 501}, {0, "", 0}} {
+		if got := launchdUserID(testCase.uid, testCase.sudoUID); got != testCase.want {
+			t.Fatalf("uid %d, SUDO_UID %q: %d, want %d", testCase.uid, testCase.sudoUID, got, testCase.want)
+		}
+	}
+}
