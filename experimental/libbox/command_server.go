@@ -231,7 +231,7 @@ func (s *CommandServer) SetError(message string) {
 }
 
 func (s *CommandServer) NeedWIFIState() bool {
-	// lx: early-rpc-guard — Ready() вместо Box() != nil, SPECS/TASKS/047
+	// lx: early-rpc-guard — Ready() instead of Box() != nil, SPECS/TASKS/047
 	if !s.StartedService.Ready() {
 		return false
 	}
@@ -243,7 +243,7 @@ func (s *CommandServer) NeedWIFIState() bool {
 }
 
 func (s *CommandServer) NeedFindProcess() bool {
-	// lx: early-rpc-guard — Ready() вместо Box() != nil, SPECS/TASKS/047
+	// lx: early-rpc-guard — Ready() instead of Box() != nil, SPECS/TASKS/047
 	if !s.StartedService.Ready() {
 		return false
 	}
@@ -303,9 +303,9 @@ func (s *CommandServer) RecordScreenState(on bool) {
 }
 
 func (s *CommandServer) ResetNetwork() {
-	// lx: early-rpc-guard — Ready() вместо Box() != nil, SPECS/TASKS/047.
-	// Box() перестаёт быть nil при создании box, а поля NetworkManager
-	// присваиваются только на StartStateInitialize — окно паники.
+	// lx: early-rpc-guard — Ready() instead of Box() != nil, SPECS/TASKS/047.
+	// Box() is non-nil as soon as the box is created, but the fields of
+	// NetworkManager are only set on StartStateInitialize: a panic window.
 	if !s.StartedService.Ready() {
 		return
 	}
@@ -317,7 +317,7 @@ func (s *CommandServer) ResetNetwork() {
 }
 
 func (s *CommandServer) UpdateWIFIState() {
-	// lx: early-rpc-guard — Ready() вместо Box() != nil, SPECS/TASKS/047
+	// lx: early-rpc-guard — Ready() instead of Box() != nil, SPECS/TASKS/047
 	if !s.StartedService.Ready() {
 		return
 	}
