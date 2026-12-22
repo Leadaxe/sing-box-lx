@@ -36,7 +36,7 @@ Selected by the criterion "the shape is determined by the protocol, not by a heu
 
 | Name | Network | First client packet | Why it is unambiguous |
 |-----|------|----------------------|-------------------|
-| `openvpn` | UDP, TCP | `P_CONTROL_HARD_RESET_CLIENT_V2/V3` | opcode in the top 5 bits (`0x38`/`0x50`), session id 8 bytes; without tls-auth exactly 14 bytes with an empty ack array and packet-id 0; with tls-crypt — replay packet-id `1` and net-time; with tls-auth — an HMAC of known lengths, followed by packet-id `1`; TCP — the same behind a 2-byte length |
+| `openvpn` | UDP, TCP | `P_CONTROL_HARD_RESET_CLIENT_V2/V3` | opcode in the top 5 bits (`0x38`/`0x50`), session id 8 bytes; without tls-auth exactly 14 bytes with an empty ack array and packet-id 0; with tls-crypt — replay packet-id `1` and net-time; with tls-auth — an HMAC of known lengths, followed by packet-id `1` and net-time; net-time is the client's clock, only "past 2010" is required of it, the clock of our device is not consulted; TCP — the same behind a 2-byte length |
 | `ike` | UDP | ISAKMP `IKE_SA_INIT` (v2) / `Identity Protection`, `Aggressive` (v1) | SPIr = 0, version `0x20`/`0x10`, exchange type 34 / 2 / 4, Initiator flag, message id 0, length field == packet size; on 4500 a 4-byte non-ESP marker comes first |
 | `tailscale-disco` (upstream) | UDP | disco ping | magic `TS💬` (6 bytes), 32-byte key, 24-byte nonce → ≥ 62 bytes, also inside a peer relay; sets `client: tailscale`; the Tailscale tunnel itself is WireGuard, caught by [SPEC 078](../078-WIREGUARD_PACKET_SNIFFER/SPEC.md) |
 | `sip` | UDP, TCP | request line | `METHOD sip:… SIP/2.0\r\n`, the method from RFC 3261/3262/3265/3428/3515/3903; host from the Request-URI → `Domain` |
