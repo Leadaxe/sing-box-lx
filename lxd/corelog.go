@@ -135,15 +135,3 @@ func (c *controller) coreLogPath(content string) string {
 	}
 	return path
 }
-
-func coreLogOutput(content string, workDir string) string {
-	blanked, err := blankJSONComments([]byte(content))
-	if err != nil {
-		return ""
-	}
-	logText, exists, err := findCoreLog(blanked)
-	if err != nil || !exists {
-		return ""
-	}
-	return logText.file(workDir)
-}

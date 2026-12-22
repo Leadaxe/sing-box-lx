@@ -23,8 +23,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	E "github.com/sagernet/sing/common/exceptions"
 )
 
 // trustMaxLinks caps the links followed on one path, as the kernel does.
@@ -395,9 +393,4 @@ func statFile(file *os.File) (trustStat, error) {
 		return trustStat{}, err
 	}
 	return trustStatOf(info), nil
-}
-
-// errTrust wraps a problem for callers that return errors.
-func errTrust(key string, path string, problem *pathProblem) error {
-	return E.New(key, " ", path, ": ", problem.text)
 }

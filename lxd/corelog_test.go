@@ -13,6 +13,19 @@ import (
 
 // SPEC 180 §5: the core's own log file within core.log's limits.
 
+// coreLogOutput is the file log.output names, as findCoreLog reads it.
+func coreLogOutput(content string, workDir string) string {
+	blanked, err := blankJSONComments([]byte(content))
+	if err != nil {
+		return ""
+	}
+	logText, exists, err := findCoreLog(blanked)
+	if err != nil || !exists {
+		return ""
+	}
+	return logText.file(workDir)
+}
+
 func TestCoreLogOutput(t *testing.T) {
 	work := t.TempDir()
 	for content, want := range map[string]string{
