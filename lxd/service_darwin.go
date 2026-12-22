@@ -135,10 +135,20 @@ func newServiceEnv(execDir string) (serviceEnv, error) {
 	}, nil
 }
 
-// launchctlSettle bounds how long a (re)load waits for launchd: first for
-// the old job to disappear after bootout, then for bootstrap to stop
-// answering "already in progress".
-const launchctlSettle = 10 * time.Second
+// launchdExitTimeout is the plist's ExitTimeOut: how long launchd waits for
+// the daemon between SIGTERM and SIGKILL. Its own default is 20 s, while a
+// close of the core may take 31 s (SPEC 182) and the post_stop hook comes
+// after it.
+const launchdExitTimeout = 50 * time.Second
+
+const (
+	// launchctlUnloadWait bounds how long a (re)load waits for the old job to
+	// disappear after bootout: all the time launchd gives it to exit.
+	launchctlUnloadWait = launchdExitTimeout + 5*time.Second
+	// launchctlSettle bounds how long it then waits for bootstrap to stop
+	// answering "already in progress".
+	launchctlSettle = 10 * time.Second
+)
 
 // launchctlLoad replaces the job: bootout, wait until launchd has really
 // removed it, bootstrap. `launchctl bootout` returns as soon as the request
@@ -149,8 +159,8 @@ func launchctlLoad(scope serviceScope) error {
 	target := scope.bootTgt + "/" + launchdLabel
 	_ = exec.Command("launchctl", "bootout", target).Run()
 	gone := func() bool { return exec.Command("launchctl", "print", target).Run() != nil }
-	if !waitUntilGone(os.Stdout, gone, launchctlSettle, 250*time.Millisecond) {
-		fmt.Fprintln(os.Stdout, "lxd: the old service is still loaded after", launchctlSettle, "— trying bootstrap anyway")
+	if !waitUntilGone(os.Stdout, gone, launchctlUnloadWait, 250*time.Millisecond) {
+		fmt.Fprintln(os.Stdout, "lxd: the old service is still loaded after", launchctlUnloadWait, "— trying bootstrap anyway")
 	}
 	deadline := time.Now().Add(launchctlSettle)
 	for {
@@ -1071,13 +1081,15 @@ func buildPlist(label string, programArgs []string, logPath string) string {
     <true/>
     <key>KeepAlive</key>
     <true/>
+    <key>ExitTimeOut</key>
+    <integer>%d</integer>
     <key>StandardOutPath</key>
     <string>%s</string>
     <key>StandardErrorPath</key>
     <string>%s</string>
 </dict>
 </plist>
-`, plistEscape(label), args.String(), plistEscape(logPath), plistEscape(logPath))
+`, plistEscape(label), args.String(), launchdExitTimeout/time.Second, plistEscape(logPath), plistEscape(logPath))
 }
 
 func plistEscape(s string) string {

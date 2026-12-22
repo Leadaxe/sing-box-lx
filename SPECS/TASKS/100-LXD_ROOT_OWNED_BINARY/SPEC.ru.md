@@ -163,7 +163,7 @@ real file or directory owned by root`). Предикат платформенн�
 живым ядром выгружается ещё несколько секунд: на живой проверке 2026-09-24 — около 3 с.
 `bootstrap` в это окно падает с `Bootstrap failed: 5: Input/output error` (в логе launchd —
 `37: Operation already in progress`), и служба остаётся незагруженной. Поэтому install после
-bootout ждёт исчезновения job'а: `launchctl print` → not found, опрос каждые 250 мс, до 10 с,
+bootout ждёт исчезновения job'а: `launchctl print` → not found, опрос каждые 250 мс, до 55 с,
 с сообщением `waiting for the old service to unload (Ns)`. Затем он делает bootstrap и
 повторяет его до 10 с на ошибках «already in progress» / «Input/output error»; другие ошибки
 bootstrap финальны.

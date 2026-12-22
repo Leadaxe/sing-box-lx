@@ -705,7 +705,7 @@ Install does everything itself, in five steps:
    the service runs that copy, not the file you installed from
    ([7.1](#71-the-root-owned-copy-of-the-binary));
 4. writes the plist (`com.leadaxe.sing-box-lxd`) and bootstraps the service.
-   After a bootout it waits for the old job to disappear (up to 10 s,
+   After a bootout it waits for the old job to disappear (up to 55 s,
    `waiting for the old service to unload (Ns)`) and retries a bootstrap that
    answers "already in progress": a live core takes seconds to exit. The plist
    reduces to `sing-box lxd --state-dir <dir>`; every setting lives in

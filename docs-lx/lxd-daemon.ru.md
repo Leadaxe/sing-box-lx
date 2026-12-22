@@ -701,7 +701,7 @@ Install делает всё сам, в пять шагов:
    и служба исполняет эту копию, а не файл, из которого её поставили
    ([7.1](#71-root-owned-копия-бинаря));
 4. пишет plist (`com.leadaxe.sing-box-lxd`) и бутстрапит службу. После bootout
-   ждёт, пока старый job исчезнет (до 10 с, `waiting for the old service to
+   ждёт, пока старый job исчезнет (до 55 с, `waiting for the old service to
    unload (Ns)`), и повторяет bootstrap, который ответил «already in progress»:
    живое ядро выходит несколько секунд. plist сводится к
    `sing-box lxd --state-dir <dir>`, все настройки — в daemon.json;

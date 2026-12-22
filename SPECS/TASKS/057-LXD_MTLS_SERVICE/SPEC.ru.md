@@ -82,7 +82,8 @@ enroll, подчиняется норме лейбла оператора: пу�
 `install-user` — пользовательский LaunchAgent (без sudo, десктоп-UX как у
 обычных .app, `~/Library/…`, `gui/<uid>`). Обе роли переносят командную строку
 демона (минус `--service`) в plist (`RunAtLoad`+`KeepAlive` = launchd-аналог
-`Restart=always`), абсолютизируя все пути (state-dir/config-force/`-c`) — иначе
+`Restart=always`; `ExitTimeOut` 50 — собственных 20 с launchd меньше, чем вправе занять закрытие ядра,
+[182](../182-LXD_CORE_CLOSE_DEADLINE/SPEC.ru.md)), абсолютизируя все пути (state-dir/config-force/`-c`) — иначе
 launchd-юнит с cwd `/` крэш-циклит на относительном `--state-dir`; дефолтный
 state-dir службы = `<support>/state` (абсолютный). install сам создаёт каталоги
 лога/состояния (`0700` — внутри серверный ключ, доверенные клиенты, last-good).

@@ -111,6 +111,11 @@ func TestBuildPlist(t *testing.T) {
 	if nextTagAfterKey(t, plist, "KeepAlive") != "<true/>" {
 		t.Fatal("KeepAlive must be true")
 	}
+	// launchd's own 20 s would kill the daemon in the middle of a core close
+	// (up to 31 s, SPEC 182).
+	if got := nextTagAfterKey(t, plist, "ExitTimeOut"); got != "<integer>50</integer>" {
+		t.Fatalf("ExitTimeOut must be 50, got %s", got)
+	}
 
 	// Both stdout and stderr land in the same log file.
 	wantLog := "<string>" + logPath + "</string>"

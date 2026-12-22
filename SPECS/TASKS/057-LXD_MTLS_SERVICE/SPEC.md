@@ -82,7 +82,8 @@ a system LaunchDaemon (root, for a server: TUN, before login, `/Library/…`);
 `install-user` is a user LaunchAgent (no sudo, desktop UX like ordinary
 .app bundles, `~/Library/…`, `gui/<uid>`). Both roles carry the daemon's command line
 (minus `--service`) into the plist (`RunAtLoad`+`KeepAlive` = the launchd analog of
-`Restart=always`), making all paths absolute (state-dir/config-force/`-c`) — otherwise
+`Restart=always`; `ExitTimeOut` 50 — launchd's own 20 s is less than a core close may take,
+[182](../182-LXD_CORE_CLOSE_DEADLINE/SPEC.md)), making all paths absolute (state-dir/config-force/`-c`) — otherwise
 a launchd unit with cwd `/` crash-loops on a relative `--state-dir`; the service's default
 state-dir is `<support>/state` (absolute). install itself creates the log/state
 directories (`0700` — the server key, trusted clients and last-good are inside).
