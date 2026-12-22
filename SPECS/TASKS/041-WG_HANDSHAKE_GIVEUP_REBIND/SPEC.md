@@ -169,8 +169,8 @@ The contract (invariants of all three triggers):
 ## Rebase cost (§3.1a3)
 
 - `transport/wireguard/endpoint.go` — already touched by v1 (1 line
-  `SetGiveUpRebind` behind a marker); v2 adds to the same marker block the forwarding of
-  the public `RebindIfSessionStale()` (~2 lines).
+  `SetGiveUpRebind` behind a marker); the forwarding method of v2,
+  `RebindIfSessionStale()`, is in our `endpoint_suspended_lx.go`.
 - `protocol/wireguard/endpoint.go` — a wrapper method with sleep gates; in the
   existing lx block of [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) or a new file
   `protocol/wireguard/endpoint_rebind_lx.go` (preferred — 0 new lines

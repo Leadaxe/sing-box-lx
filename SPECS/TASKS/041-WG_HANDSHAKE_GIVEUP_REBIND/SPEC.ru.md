@@ -169,8 +169,8 @@ rebind там оставляет tailnet без прямого UDP — весь 
 ## Ребейз-цена (§3.1а3)
 
 - `transport/wireguard/endpoint.go` — уже тронут v1 (1 строка
-  `SetGiveUpRebind` за маркером); v2 добавляет в тот же маркер-блок проброс
-  публичного `RebindIfSessionStale()` (~2 строки).
+  `SetGiveUpRebind` за маркером); метод-проброс из v2,
+  `RebindIfSessionStale()`, лежит в нашем `endpoint_suspended_lx.go`.
 - `protocol/wireguard/endpoint.go` — метод-обёртка с гейтами сна; в
   существующем lx-блоке [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) или новым файлом
   `protocol/wireguard/endpoint_rebind_lx.go` (предпочтительно — 0 новых строк
