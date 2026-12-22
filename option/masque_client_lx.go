@@ -35,9 +35,6 @@ type MASQUEClientLXOptions struct {
 	// PublicKey is the key of the WARP server (base64 of the DER PKIX public
 	// key): the server is authenticated by it.
 	PublicKey string `json:"public_key,omitempty"`
-	// PathProbe replaces the shared lx.masque.path_probe (SPEC 197). It is not
-	// a part of the profile.
-	PathProbe *MASQUEPathProbeOptions `json:"path_probe,omitempty"`
 	// MTUByProfile marks an mtu filled in by the profile (SPEC 196): the
 	// alignment (SPEC 120) treats it as a default, not as a written value.
 	MTUByProfile bool `json:"-"`
@@ -142,7 +139,7 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 		})
 	}
 
-	expanded.MASQUEClientLXOptions = MASQUEClientLXOptions{PathProbe: o.PathProbe}
+	expanded.MASQUEClientLXOptions = MASQUEClientLXOptions{}
 	record("profile", o.Profile, nil, masqueProfileRemovedReason)
 	record("private_key", o.PrivateKey, nil, masqueProfileRemovedReason)
 	record("public_key", o.PublicKey, nil, masqueProfileRemovedReason)

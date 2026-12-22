@@ -60,7 +60,6 @@ type ClientEndpoint struct {
 	state         atomic.Pointer[clientState]
 	idleLx        *idleLx       // lx: SPEC 110
 	tunnelMTU     atomic.Uint32 // lx: SPEC 196
-	pathProbeLx   *pathProbeLx  // lx: SPEC 197
 }
 
 type clientState struct {
@@ -86,16 +85,6 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		http2Options.KeepAlivePeriod = badoption.Duration(defaultKeepAlivePeriod)
 	}
 	options.HTTP3Options.HTTP2Options = http2Options
-	// lx:begin SPEC 197
-	pathProbeTargets, err := options.ResolvePathProbeTargetsLX(service.PtrFromContext[option.LXResolved](ctx).MASQUEOrZero().PathProbeTargets, version)
-	if err != nil {
-		return nil, err
-	}
-	pathProbeSize := masque.TunnelMTULx(options.MTU, "h3")
-	if len(pathProbeTargets) > 0 {
-		pathProbeSize, options.HTTP3Options.InitialPacketSize = pathProbeSizesLx(options)
-	}
-	// lx:end SPEC 197
 	if options.HTTP3Options.InitialPacketSize == 0 {
 		options.HTTP3Options.InitialPacketSize = min(int(options.MTU)+masque.QUICPacketOverhead, math.MaxUint16)
 	}
@@ -171,8 +160,7 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		httpClient.Close()
 		return nil, err
 	}
-	clientEndpoint.idleLx = newIdleLx(ctx, logger, clientEndpoint.client, options.OnDemand)                     // lx: SPEC 110
-	clientEndpoint.pathProbeLx = newPathProbeLx(logger, clientEndpoint.client, pathProbeTargets, pathProbeSize) // lx: SPEC 197
+	clientEndpoint.idleLx = newIdleLx(ctx, logger, clientEndpoint.client, options.OnDemand) // lx: SPEC 110
 	return clientEndpoint, nil
 }
 
@@ -188,9 +176,6 @@ func (c *ClientEndpoint) Start(stage adapter.StartStage, scope *adapter.Scope) e
 		tunnelDevice.SetPacketWriter(c.writePacketBuffers)
 		c.device = tunnelDevice
 		c.deviceOptions = nil
-		if c.pathProbeLx != nil { // lx: SPEC 197 — closed after the client, whose close ends a ping being sent
-			scope.Add(c.pathProbeLx.close)
-		}
 		scope.Add(c.client.Close)
 	case adapter.StartStatePostStart:
 		c.idleLx.start(scope) // lx: SPEC 110
@@ -242,10 +227,6 @@ func (c *ClientEndpoint) WaitWriteInboundBuffers(packetBuffers []*buf.Buffer) er
 		buf.ReleaseMulti(packetBuffers)
 		return nil
 	}
-	packetBuffers = c.pathProbeLx.filterInbound(packetBuffers) // lx: SPEC 197
-	if len(packetBuffers) == 0 {
-		return nil
-	}
 	c.idleLx.active() // lx: SPEC 110
 	err := c.device.WaitWriteInboundBuffers(packetBuffers)
 	buf.ReleaseMulti(packetBuffers)
@@ -257,7 +238,6 @@ func (c *ClientEndpoint) FrontHeadroom() int {
 }
 
 func (c *ClientEndpoint) InterfaceUpdated(ctx context.Context) {
-	c.pathProbeLx.reset() // lx: SPEC 197
 	c.client.RestartSession()
 }
 

@@ -108,7 +108,7 @@ func startMTUServer(t *testing.T) (M.Socksaddr, <-chan mtuDatagram) {
 			}
 		}
 		<-request.Context().Done()
-	}), datagrams
+	}, &quic.Config{EnableDatagrams: true}), datagrams
 }
 
 // mtuDatagram is an inner packet the server got, without the context ID.
@@ -117,7 +117,7 @@ type mtuDatagram struct {
 	packet  []byte
 }
 
-func startTunnelServer(t *testing.T, handler http.HandlerFunc) M.Socksaddr {
+func startTunnelServer(t *testing.T, handler http.HandlerFunc, quicConfig *quic.Config) M.Socksaddr {
 	t.Helper()
 	// A port that is free for TCP may be taken for UDP: take another one.
 	var (
@@ -149,8 +149,7 @@ func startTunnelServer(t *testing.T, handler http.HandlerFunc) M.Socksaddr {
 	// The longest connection ID, as WARP has: it takes room in every packet of
 	// the client (SPEC 196).
 	transport := &quic.Transport{Conn: packetConn, ConnectionIDLength: 20}
-	// The largest inner packet fits a datagram from the start (SPEC 197).
-	listener, err := transport.ListenEarly(http3Server.TLSConfig, &quic.Config{EnableDatagrams: true, InitialPacketSize: 1452})
+	listener, err := transport.ListenEarly(http3Server.TLSConfig, quicConfig)
 	require.NoError(t, err)
 	go http3Server.ServeListener(listener)
 	t.Cleanup(func() {

@@ -92,8 +92,7 @@ func TestClientProfileKeepAlive(t *testing.T) {
 }
 
 // SPEC 196: the default mtu of a WARP node is 1300, of a node without the
-// profile 1280; the first outer QUIC packet and the full ping of the path
-// probe follow it.
+// profile 1280; the first outer QUIC packet follows it.
 func TestClientProfileMTU(t *testing.T) {
 	t.Parallel()
 	profile := warpProfileLx(t)
@@ -110,7 +109,7 @@ func TestClientProfileMTU(t *testing.T) {
 			t.Run(testCase.name+version, func(t *testing.T) {
 				ctx := service.ContextWith[adapter.NetworkManager](context.Background(), keepAliveTestNetwork{})
 				var options option.MASQUEClientEndpointOptions
-				require.NoError(t, json.UnmarshalContext(ctx, []byte(`{"server": "127.0.0.1", "server_port": 1, "address": ["172.16.0.2/32"], "path_probe": {"targets": ["172.16.0.1"]}`+testCase.extra+version+`}`), &options))
+				require.NoError(t, json.UnmarshalContext(ctx, []byte(`{"server": "127.0.0.1", "server_port": 1, "address": ["172.16.0.2/32"]`+testCase.extra+version+`}`), &options))
 				expanded, _, err := options.ExpandLXProfile()
 				require.NoError(t, err)
 				if expanded != nil {
@@ -125,7 +124,6 @@ func TestClientProfileMTU(t *testing.T) {
 				if !hasHTTP3 {
 					return
 				}
-				require.Equal(t, int(testCase.mtu), endpoint.pathProbeLx.mtu)
 				quicConfig := reflect.ValueOf(endpoint.client).Elem().FieldByName("httpClient").Elem().
 					FieldByName("http3").Elem().Elem().FieldByName("quicConfig").Elem()
 				require.Equal(t, uint64(testCase.mtu)+51, quicConfig.FieldByName("InitialPacketSize").Uint())

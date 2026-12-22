@@ -118,7 +118,7 @@ func lxDefaults() LXResolved {
 func TestLXResolvedNilIsAllOff(t *testing.T) {
 	t.Parallel()
 	var resolved *LXResolved
-	if resolved.WGOrZero() != (LXWGResolved{ReadDatagramCount: 128}) || !reflect.DeepEqual(resolved.MASQUEOrZero(), LXMASQUEResolved{}) ||
+	if resolved.WGOrZero() != (LXWGResolved{ReadDatagramCount: 128}) || resolved.MASQUEOrZero() != (LXMASQUEResolved{}) ||
 		resolved.TrustTunnelOrZero() != (LXTrustTunnelResolved{}) {
 		t.Fatal("a nil *LXResolved must read as all-off")
 	}
@@ -505,22 +505,16 @@ func TestLXWGSchema(t *testing.T) {
 	}
 }
 
-// lx: SPEC 197 — lx.masque.path_probe in the canonical form: a block without
-// targets is dropped, one with them is written back as it was read.
-func TestLXMASQUEPathProbeCanonical(t *testing.T) {
+// lx: SPEC 197, D2 — the keys of the removed path probe are unknown fields.
+func TestMASQUEPathProbeKeysRemoved(t *testing.T) {
 	t.Parallel()
-	options, resolved := mustResolveLX(t, `{"lx":{"masque":{"path_probe":{"enabled":true,"targets":[]}}}}`)
-	if options.LX != nil || resolved.MASQUE.PathProbeTargets != nil {
-		t.Fatalf("a block without targets must be dropped: %+v", options.LX)
+	_, err := decodeLXConfig(t, `{"lx":{"masque":{"path_probe":{"targets":["10.0.0.1"]}}}}`)
+	if err == nil || !strings.Contains(err.Error(), "path_probe") {
+		t.Fatalf("lx.masque.path_probe: %v", err)
 	}
-	original := mustDecodeLXConfig(t, `{"lx":{"masque":{"path_probe":{"enabled":false,"targets":["10.0.0.1"]}}}}`)
-	options = original
-	resolved, err := ResolveLX(&options)
-	if err != nil || resolved.MASQUE.PathProbeTargets != nil {
-		t.Fatalf("a disabled probe has no targets: %+v %v", resolved, err)
-	}
-	content, err := json.Marshal(options)
-	if err != nil || !strings.Contains(string(content), `"path_probe":{"enabled":false,"targets":"10.0.0.1"}`) {
-		t.Fatalf("canonical form: %s %v", content, err)
+	var options MASQUEClientEndpointOptions
+	err = json.UnmarshalContextDisallowUnknownFields(context.Background(), []byte(`{"path_probe":false}`), &options)
+	if err == nil || !strings.Contains(err.Error(), "path_probe") {
+		t.Fatalf("path_probe of an endpoint: %v", err)
 	}
 }

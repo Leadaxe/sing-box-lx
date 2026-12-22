@@ -1,7 +1,6 @@
 package option
 
 import (
-	"net/netip"
 	"reflect"
 	"sync"
 	"time"
@@ -216,9 +215,6 @@ type LXMASQUEOptions struct {
 	// IdleTimeout is the idle window of every masque-client endpoint, which
 	// has no key of its own (SPEC 110).
 	IdleTimeout badoption.Duration `json:"idle_timeout,omitempty"`
-	// PathProbe is the list of targets of every masque-client endpoint without
-	// a path_probe of its own (SPEC 197).
-	PathProbe *LXMASQUEPathProbeOptions `json:"path_probe,omitempty"`
 }
 
 // LXTrustTunnelOptions holds the trusttunnel outbound knobs (lx: SPEC 133).
@@ -348,9 +344,6 @@ func lxWGDefaults() LXWGResolved {
 
 type LXMASQUEResolved struct {
 	IdleTimeout time.Duration
-	// PathProbeTargets is the shared list of the path probe, nil when it is off
-	// (SPEC 197).
-	PathProbeTargets []netip.Addr
 }
 
 type LXTrustTunnelResolved struct {
@@ -455,7 +448,9 @@ func ResolveLX(options *Options) (*LXResolved, error) {
 	} else {
 		lx.WG = nil
 	}
-	lx.MASQUE = canonicalLXMASQUE(lx.MASQUE)
+	if lx.MASQUE != nil && *lx.MASQUE == (LXMASQUEOptions{}) {
+		lx.MASQUE = nil
+	}
 	if lx.TrustTunnel != nil && *lx.TrustTunnel == (LXTrustTunnelOptions{}) {
 		lx.TrustTunnel = nil
 	}
@@ -546,13 +541,6 @@ func resolveLXValues(wg LXWGOptions, masque *LXMASQUEOptions, trustTunnel *LXTru
 			return nil, E.New("lx.masque.idle_timeout must be >= 0")
 		}
 		resolved.MASQUE.IdleTimeout = time.Duration(masque.IdleTimeout)
-		// lx:begin SPEC 197
-		var err error
-		resolved.MASQUE.PathProbeTargets, err = resolveMASQUEPathProbe(masque.PathProbe)
-		if err != nil {
-			return nil, err
-		}
-		// lx:end SPEC 197
 	}
 	if trustTunnel != nil {
 		if trustTunnel.IdleTimeout < 0 {
