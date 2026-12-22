@@ -171,7 +171,7 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 			scheme = "http"
 		} else {
 			scheme = "https"
-			tlsDialer = tls.NewDialer(dialer, tlsConfig)
+			tlsDialer = newSniffGuardTLSDialer(ctx, tls.NewDialer(dialer, tlsConfig)) // lx: SPEC 060
 		}
 		newConn = func() xmuxConn {
 			return &http1XmuxConn{transport: newHTTP1Transport(dialer, tlsDialer)}
@@ -185,7 +185,7 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 		if len(tlsConfig.NextProtos()) == 0 {
 			tlsConfig.SetNextProtos([]string{http2.NextProtoTLS})
 		}
-		tlsDialer := tls.NewDialer(dialer, tlsConfig)
+		tlsDialer := newSniffGuardTLSDialer(ctx, tls.NewDialer(dialer, tlsConfig)) // lx: SPEC 060
 		newConn = func() xmuxConn {
 			return &http2XmuxConn{transport: newHTTP2Transport(tlsDialer, xmuxConfig.keepAlivePeriod)}
 		}

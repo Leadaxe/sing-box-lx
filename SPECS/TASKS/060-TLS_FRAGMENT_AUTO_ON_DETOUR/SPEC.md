@@ -186,9 +186,10 @@ implementation:
   | Protocol | Handshake | Retry | Outcome |
   |---|---|---|---|
   | vless, trojan, vmess, shadowtls, http with TLS — without mux | in every dial | in the same dial | dial error |
-  | the same with mux, anytls, XHTTP h2, trusttunnel h2 | when the session comes up; other dials — on a ready one | in the dial that brings the session up | error of the whole wrapper dial, including a target error in the first stream of a new session (§7) |
+  | the same with mux, anytls, trusttunnel h2 | when the session comes up; other dials — on a ready one | in the dial that brings the session up | error of the whole wrapper dial, including a target error in the first stream of a new session (§7) |
   | masque h3, masque h2 | own seams `connectH3Once` / `connectH2Once`, not through `DialContext` | in the seam: its own `Node.Dial` around one leg attempt; h3 — before the fallback to h2 in `auto` | session bring-up error, without the first stream |
   | trusttunnel with QUIC, XHTTP h3 | own seams when the session comes up | in the seam, its own `Node.Dial` | QUIC handshake error |
+  | XHTTP h2 and HTTP/1.1 | when a pooled connection comes up; in `packet-up` after the node's dial has returned | in the seam (`sniffGuardTLSDialer`), its own `Node.Dial` around TCP and TLS | TCP or TLS error, without the first stream |
   | hysteria2, tuic | inside `sing-quic`, with the context of outbound construction, not of the dial; the result is not visible | no | the dialer seam takes the node by tag (`Node.Begin`) and reports: success — by a timer, when the connection has lived 30 s or survived a port hop; failure (closed earlier than 30 s) — at the next new connection. The report goes with the mark of the same attempt, with its network epoch |
   | wireguard (AmneziaWG) | the masquerade packet before the WG handshake | no | does not move the label; the decision (`Peek`) — once per socket generation, on `StdNetBind` — at every handshake (the same stream) |
 
@@ -264,10 +265,9 @@ read). The result is stored on the node and serves two purposes: the `nodes.sni_
   chosen with a margin over the URL-test interval; revisit by field logs of transitions.
 - The decoy byte through `socks` with UDP-over-TCP broke the tunnel without a sniffer (report
   2026-11-06) — the cause on the carrier is not analyzed; in LxBox configs this path is `never`.
-- trusttunnel h2, XHTTP h2 and `http` with TLS: the wrapper judges the whole dial, so a target
+- trusttunnel h2 and `http` with TLS: the wrapper judges the whole dial, so a target
   error in the first stream of a freshly brought-up session (for `http`, a refusal of CONNECT)
-  counts into the pair: on `clean` it gives a retry, on `suspect` it spends the probe window. For
-  masque h2 this is closed by its own `Node.Dial` around the session bring-up; whether to move the
+  counts into the pair: on `clean` it gives a retry, on `suspect` it spends the probe window. For masque h2 and XHTTP this is closed by its own `Node.Dial` around the session bring-up; whether to move the
   same to these two is decided after a stand.
 - The hysteria2/tuic report (`Report`) may pick up a pending pair taken by a parallel attempt of
   the same node — an edge case, not covered by a test.
