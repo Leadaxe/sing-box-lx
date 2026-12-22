@@ -193,8 +193,8 @@ func (e *RealityClientConfig) prepareClientHello(conn net.Conn) (*utls.UConn, *r
 	uConfig.VerifyPeerCertificate = verifier.VerifyPeerCertificate
 	// lx: SPEC 088 — the same `fragment` / `record_fragment` wrappers the plain
 	// uTLS client gets; upstream builds the UConn on the bare conn, so those
-	// flags were written to the config and
-	// ignored here.
+	// flags were written to the config and ignored here. A handshake shaped by
+	// lx.sniff_guard (SPEC 060) skips them, as in the plain uTLS client.
 	conn, err := e.uClient.wrapClientConn(conn)
 	if err != nil {
 		return nil, nil, err
