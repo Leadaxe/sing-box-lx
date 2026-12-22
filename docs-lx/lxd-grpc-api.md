@@ -127,9 +127,10 @@ Everything else in this document — `SubscribeConnections`, `SubscribeStatus`,
 
 ## Rules that apply to every stream
 
-**`interval` is nanoseconds.** Every `Subscribe*Request.interval` is a
-`time.Duration` count, following the sing-box/libbox convention. Values below the
-200 ms floor are clamped and logged as a warning (`minSubscribeInterval` /
+**`interval` is nanoseconds.** `SubscribeStatusRequest.interval` and
+`SubscribeConnectionsRequest.interval` are a `time.Duration` count, following the
+sing-box/libbox convention. Values below the 200 ms floor are clamped to it, a
+positive one with a warning in the log; `0` gives 200 ms silently (`minSubscribeInterval` /
 `clampSubscribeInterval` in [daemon/started_service.go](../daemon/started_service.go)).
 
 > ⚠️ A client that sends `1000` meaning milliseconds gets 200 ms, not the 1 s it
@@ -138,8 +139,9 @@ Everything else in this document — `SubscribeConnections`, `SubscribeStatus`,
 
 **Streams wait only for a core that is starting.** A subscription made while the
 core is `STARTING` blocks until it is up. When the core is stopped or has failed,
-the call returns at once with `Unknown` and the text `invalid argument`. This
-holds for `SubscribeConnections`, `SubscribeDNSQueries`, `SubscribeGroups` and
+the call returns at once with `Unknown` and the text `invalid argument`. If the
+start it was waiting for fails, the call returns `FailedPrecondition` with the
+error of the core. This holds for `SubscribeConnections`, `SubscribeDNSQueries`, `SubscribeGroups` and
 `SubscribeOutbounds`. `SubscribeServiceStatus`, `SubscribeStatus` and
 `SubscribeLog` work without a core: watch `SubscribeServiceStatus` and open the
 others on `STARTED`.
@@ -147,7 +149,8 @@ others on `STARTED`.
 **A restart of the core ends two streams.** An apply, a stop or a start replaces
 the core instance, and `SubscribeConnections` and `SubscribeDNSQueries` of the old
 one end without an error (`io.EOF`). Subscribe again after `STARTED`. The other
-streams go on.
+streams go on; `SubscribeGroups` and `SubscribeOutbounds` send an empty list while
+no core runs.
 
 **`Unimplemented` has two causes.** One is a build without the tag. The other is a
 core without connection or DNS tracking; its text is `connection tracking not
@@ -234,7 +237,7 @@ otherwise nothing.
 | `id` | string | UUID; the key for `CloseConnection` and for your own table |
 | `inbound`, `inboundType` | string | which inbound accepted it |
 | `network` | string | `tcp` / `udp` |
-| `ipVersion` | int32 | 4 or 6 |
+| `ipVersion` | int32 | 4 or 6; `0` when the destination is a hostname |
 | `source`, `destination` | string | `host:port`; destination may be an IP or a hostname |
 | `domain` | string | the sniffed domain; empty when sniffing did not fire |
 | `protocol` | string | sniffed application protocol (`http`, `tls`, `quic`, …) |
@@ -286,7 +289,7 @@ the response records in `answers`.
 | `answers` | repeated `DnsAnswer` | `{name, type (uint32), rdata, ttl (uint32)}` in wire order; only when `includeAnswers` |
 | `dnsServer` | string | which transport (DNS server tag) resolved it |
 | `dnsServerType` | string | that server's type |
-| `outbound` | repeated string | the channel(s) that server is bound to; empty on cached/optimistic |
+| `outbound` | repeated string | the `detour` of that server, for a group followed by its current node; empty on cached/optimistic and for a server without a `detour` |
 | `processInfo` | `ProcessInfo` | app attribution — package / uid |
 | `dnsGroupPath` | repeated string | group nesting, inside-out; empty = no group involved |
 | `attempts` | repeated `DnsGroupAttempt` | probe chronology at answer time: `{server, serverType, outcome, rttMs (uint32)}` |
@@ -302,9 +305,9 @@ CNAME hops first, then the A/AAAA records. Walk them in order to reconstruct the
 chain. There is no separate CNAME field and none is needed. The launcher does this
 in `core/services/dns_query.go` (see `dnsTypeCNAME`).
 
-**Empty `outbound` is state, not a bug.** It means the query never left the
-device: the answer was cached or optimistic. Likewise, an empty `dnsGroupPath`
-means the query did not go through a DNS group.
+**Empty `outbound` is state, not a bug.** Either the answer was cached or
+optimistic and the query never left the device, or the DNS server has no `detour`;
+`source` tells which. Likewise, an empty `dnsGroupPath` means the query did not go through a DNS group.
 
 **`attempts` is a snapshot at answer time.** It omits fan-out members that
 answered after the answer was returned. `GetDNSGroups` gives the
@@ -315,7 +318,7 @@ full picture.
 | RPC | Use |
 |---|---|
 | `SubscribeStatus(interval) → stream Status` | memory, goroutines, `connectionsIn`/`connectionsOut`, traffic per tick and totals — the header line of a profiler |
-| `GetStartedAt → StartedAt` | core start time, for uptime; negative while no core runs |
+| `GetStartedAt → StartedAt` | core start time, for uptime; negative before the first start and after a stop. After a failed start it still holds the time of the previous core, so read it only on `STARTED` |
 | `GetRules → RuleList` | **lx**: structured rules with match counters — resolves `Connection.rule` |
 | `GetGroups → Groups` / `SubscribeGroups` | **lx** (`GetGroups`) / upstream (stream) — the group list: at most 10 nodes per group, no check state, penalties or settings |
 | `GetGroup(tag) → Group` | **lx**: one group in full — every node with its penalties, the check state, the settings; an empty tag is `InvalidArgument`, an unknown one `NotFound` |
@@ -382,7 +385,7 @@ A core that does not know `structured` ignores it and sends the whole line:
 | `goroutines` | int32 | live goroutine count |
 | `connectionsIn` / `connectionsOut` | int32 | active inbound / outbound connections |
 | `trafficAvailable` | bool | false = accounting off; do not render the byte fields as zero |
-| `uplink` / `downlink` | int64 | bytes since the previous frame; equals bytes/s only at an interval of 1 s |
+| `uplink` / `downlink` | int64 | bytes since the previous frame; equals bytes/s only at an interval of 1 s. Negative in the frame after the core stopped or restarted, since the totals start from zero: show `0` |
 | `uplinkTotal` / `downlinkTotal` | int64 | bytes since core start |
 
 **`ServiceStatus`** (`SubscribeServiceStatus`): `status` enum
@@ -458,6 +461,7 @@ here", not an error.
 **`WireGuardEndpointStatus`** (`GetWireGuardStatus`) — **lx**: `endpointTag`,
 `endpointState` and `idleSinceSeconds` as in `GroupItem`, and `peers` in config
 order, empty while there is no device. The call neither builds nor wakes a device.
+An unknown tag is `NotFound`, an endpoint of another type `InvalidArgument`.
 
 | `PeerStatus` field | Type | Meaning |
 |---|---|---|
@@ -504,6 +508,9 @@ deadline (bounded only by the call). Judge the outcome by `error`: with an empty
 this reply, it does not show up in `SubscribeGroups` or `SubscribeOutbounds`, and a failed probe
 does not change any node's liveness for the groups.
 
+Both `URLTestOutbound` and `GetURLViaOutbound` verify TLS as the core does: with the
+roots of the `certificate` section of the config and the time of the core.
+
 **`GetURLViaOutbound`** (**lx**) — a diagnostic HTTP probe through one node. It
 returns the response body and answers which exit IP, geo or warp state this node
 gives:
@@ -523,7 +530,7 @@ gives:
 | `truncated` | bool | body hit `maxBytes` and was cut |
 | `contentType` | string | response `Content-Type` |
 | `remoteAddr` | string | the address of the target the request reached through the node, after redirects; not the exit IP of the node, which the body tells |
-| `elapsedMs` | uint32 | round-trip time |
+| `elapsedMs` | uint32 | the whole exchange in ms, redirects and body included; not a latency figure |
 | `error` | string | set when the fetch never completed (unknown tag, dial/TLS failure, timeout); a status like 403 is a result, not an error |
 | `responseHeaders` | repeated `{key, value}` | headers of the final response |
 | `headersTruncated` | bool | the headers did not fit into 16 KiB, one budget for all responses |
@@ -597,9 +604,10 @@ Same wire contract, different behaviour.
 
 | What | Change |
 |---|---|
-| `Subscribe*.interval` | clamped to a 200 ms floor with a warning naming the unit; upstream takes any value |
+| `interval` of `SubscribeStatus` and `SubscribeConnections` | clamped to a 200 ms floor, a positive value with a warning naming the unit; upstream takes any value |
 | `Group.selected` | for `mode: balancer` there is no single current node. The field carries the last node the balancer picked; treat it as a hint and read rotation state from `GetPool` |
 | `GetGroups` / `SubscribeGroups` | since `v1.14.8-lx.51` at most 10 nodes per group, selected first; `tolerance`, `hold`, `interval_seconds`, the check state and the penalties are left empty and read from `GetGroup`. In a build with `with_lx_command` only: without it there is no `GetGroup` and the list stays full |
+| `SubscribeGroups` | groups without nodes are listed too; upstream skips them |
 
 ## A remote machine is profiled over gRPC only
 

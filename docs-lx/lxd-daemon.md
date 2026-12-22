@@ -387,7 +387,7 @@ Rules for the address list:
 | `--invite-name <name>` | with `--service=install` — the name of the client the invite pairs (default `singbox-launcher` with `--invite-out`, no name without it) |
 | `client add [--name <label>] [--invite-out <file>]` | mint a one-time invite for a new client; `--invite-out` writes it into a new file instead of printing it |
 | `client list` / `client remove <name-or-fingerprint>` | list / revoke trusted clients |
-| `update [--dry-run] [--prerelease] [--no-restart] [--low-space] [--service <name>]` | self-update from the latest release for this binary's platform and a service restart through the init (linux, root; [8.6](#86-updating-sing-box-lxd-update)) |
+| `update [--dry-run] [--prerelease] [--no-restart] [--low-space] [--service <name>]` | self-update from the latest release for this binary's platform and a service restart through the init (Linux as root, macOS; [8.6](#86-updating-sing-box-lxd-update)) |
 
 `client` and `update` find the state directory of an installed service by
 themselves; `--state-dir` names another one. On Linux `install`, `install-user`
@@ -497,14 +497,15 @@ no longer exists.
 
 | Event | When | `LXD_REASON` | If the script fails (non-zero exit, timeout, gate) |
 |---|---|---|---|
-| `pre_start` | before the core starts | `boot` (daemon boot), `start` (`POST /admin/start`), `apply` / `sighup` (an apply that brings the core up from nothing) | fail-closed: the core does not start, `status: fatal`, `last_error` names the hook |
-| `post_start` | after the core came up — tun and routes exist | `boot`, `start`, `apply` / `sighup` (same case) | the core keeps running; Error in the log, label in `/admin/status` |
-| `post_reload` | after the instance was swapped in the live process | `apply`, `sighup`, `rollback` (the new config did not come up, last-good is up; also `POST /admin/rollback` over a live core) | the core keeps running; Error, label in the status |
+| `pre_start` | before the core starts | `boot` (daemon boot), `start` (`POST /admin/start` or `/admin/rollback` with no core running), `apply` / `sighup` (an apply that brings the core up from nothing) | fail-closed: the core does not start, `status: fatal`, `last_error` names the hook |
+| `post_start` | after the core came up — tun and routes exist | `boot`, `start`, `apply` / `sighup` (same case), `rollback` (the same case, but the new config did not come up and last-good did) | the core keeps running; Error in the log, label in `/admin/status` |
+| `post_reload` | after the instance was swapped in the live process | `apply`, `sighup`, `rollback` (the new config did not come up, last-good is up; also `POST /admin/rollback` or `/admin/start` over a live core) | the core keeps running; Error, label in the status |
 | `post_stop` | after the core is gone | `stop`, `shutdown` (SIGTERM, `update`, service restart), `fatal` (the start failed after `pre_start` passed, or the rollback failed too), `recover` (see below) | log only; nothing blocks the stop |
 
 Every start ends with either `post_start` or `post_stop(fatal)`. A rollback
-inside an apply is a `post_reload(rollback)`, and `LXD_ERROR` holds why the new
-config was rejected. There is no `pre_stop` or `pre_reload`: a crash of the
+inside an apply is a `post_reload(rollback)`, or a `post_start(rollback)` when no
+core was running before the apply; `LXD_ERROR` holds why the new config was
+rejected. There is no `pre_stop` or `pre_reload`: a crash of the
 daemon process takes the core with it, and nothing before the crash can be
 relied on. Hence the contract for the `post_*` scripts: they are idempotent and
 restore state. Read your own snapshot in `$LXD_HOOK_DIR`, act on it, and never
@@ -726,8 +727,8 @@ Other actions:
 sing-box lxd --service=install --dry-run  # show the copy plan, the plist and what would happen, touch nothing
 sing-box lxd --service=status             # what is installed; exit 0/2/3/4/5 (see 7.1), no root needed
 sudo sing-box lxd --service=copy          # only the root-owned copy, no service (7.1)
-sing-box lxd --service=uninstall          # remove the service; state is kept
-sing-box lxd --service=uninstall --purge  # remove the service AND the state (clients, keys, last-good)
+sudo sing-box lxd --service=uninstall          # remove the service (sudo for the system one); state is kept
+sudo sing-box lxd --service=uninstall --purge  # remove the service AND the state (clients, keys, last-good)
 sing-box lxd --service=uninstall --dry-run --purge   # show what would be removed
 sudo sing-box lxd client add --name mac-book   # a fresh invite on a live daemon (state-dir is found automatically)
 ```
@@ -1345,8 +1346,9 @@ detached command with a copy of the TUN fd would keep the interface alive
 across a restart, and the new core could not open it.
 
 Output and exit code are written to `<dir of the log file>/commands/`, or to
-the state dir when the daemon has no log file. On a router that is tmpfs, so a
-run wears no flash. The records survive the daemon's restart:
+the state dir when the daemon has no log file. On a router with the log in `/tmp`
+([8.3](#83-openwrt--procd-routers)) that is tmpfs, so a run wears no
+flash. The records survive the daemon's restart:
 `GET /admin/commands/update` afterwards shows `done`, the exit code and the log
 tail. `lost` means the process died before it could record an exit code.
 
@@ -1377,7 +1379,8 @@ version, its release asset (`Platform:` in `sing-box version`, e.g.
 `linux-armv7`, `linux-mipsle-softfloat`) and the host's init. Steps:
 
 1. `SHA256SUMS` of the latest stable release (`--prerelease`: the newest
-   release including rc, through the GitHub API) gives the asset name, the
+   release including rc, through the GitHub API, of any line: a host on 1.14 can
+   get an rc of 1.15, and going back is a step by hand) gives the asset name, the
    version and the sum in one request. Same version → `already up to date`,
    exit 0. An installed version newer than the available one is refused —
    no downgrades. A UPX-packed binary (`UPX!` in its first 4 KiB) takes the
@@ -1390,9 +1393,10 @@ version, its release asset (`Platform:` in `sing-box version`, e.g.
    sha256 over the compressed bytes, gunzip, tar, only the `sing-box` entry
    is written — nothing lands in `/tmp` (RAM on a router). Before the write
    the free space is checked again against the size in the entry's tar header
-   (+ 10 %): the plain binary replacing a packed one is 4–5× larger, and the
-   update stops here, after the first kilobytes of the archive. Progress goes to
-   the output at most once a second (`downloading <asset>: 3.2 / 14.1 MiB
+   (+ 10 %): the plain binary replacing a packed one is 4–5× larger. When it does
+   not fit, the download is dropped after the first kilobytes and the update
+   switches to the low-space mode below (on macOS it stops with exit 1).
+   Progress goes to the output at most once a second (`downloading <asset>: 3.2 / 14.1 MiB
    (23%)`; bytes only when the server gave no length). A sum mismatch
    deletes `.new`.
 4. `<binary>.new version` must run; with an applied config
@@ -1406,7 +1410,8 @@ version, its release asset (`Platform:` in `sing-box version`, e.g.
    binary in place and asks you to restart — nothing to roll back from.
 7. Health: the init must report the service running within 15 s and still
    running 3 s later (a crash loop under procd flickers). Otherwise
-   `binary.old` goes back and the service is restarted again — exit 2.
+   `binary.old` and the `daemon.json` saved before the restart go back and the
+   service is restarted again — exit 2.
 8. The core, not just the process. The init's "running" is the daemon. A
    daemon that lost the TUN to the old process during the restart stays up
    with a control channel but no VPN. So the updater asks the new daemon's
@@ -1694,7 +1699,7 @@ started without either file ignores the signal with a `WARN`.
 |---|---|
 | `status` | `started` — the core runs; `idle` — it does not and nothing failed; `fatal` — the last start failed |
 | `active_sha256`, `last_good_sha256` | sha256 of the running and of the last-good config, `""` when there is none |
-| `last_error` | why the last start or apply failed; after a rollback it stays filled while `status` is `started` |
+| `last_error` | why the last start failed; after a rollback it stays filled while `status` is `started`. A config refused by `POST /admin/apply` with `422` or `503` does not change it: the reason is in that answer |
 | `interrupted_apply` | `true` when the previous process died during an apply; until the next successful apply |
 | `hooks` | `enabled` and, per event, the last outcome: `state` (`ok`, `failed`, `timeout`, `skipped`, `never`), `reason`, `exit_code`, `finished_at`, `detail` ([6a](#6a-hooks-the-daemon-runs-the-admins-scripts-when-the-core-changes-state)) |
 | `core_close_timeout` | `operation`, `at`, `waited_seconds`; present when the previous process ended because the core did not close ([6b](#6b-a-core-that-does-not-close-ends-the-daemon)) |
@@ -1732,7 +1737,8 @@ file. The previous copy is kept until a core has reloaded or started with the
 new one and comes back if a start fails. The answer says which it was:
 `"replace": "confirmed"` — the running core took the new set, `"pending"` — the
 next start of the core confirms it. A set that no rule of the running config uses
-is always `pending`: the core does not watch its file.
+is always `pending`: the core does not watch its file. There is no `replace` when
+nothing was replaced: the same bytes, a new file, or a name no config references.
 
 ### 10.4. Tailscale state directories
 
@@ -1743,7 +1749,7 @@ removes unused ones by itself after `tailscale.state_retention_days`
 | Route | What it does |
 |---|---|
 | `GET /admin/tailscale-state` | `root`, `retention_seconds` and `directories`: per directory `name`, `in_use`, `used_by` (tags of the active and last-good config), `tags` (tags the daemon saw it under), `expires_in_seconds` (daemon running time left before removal) |
-| `DELETE /admin/tailscale-state/{name}` | remove one directory at once; the name is one path segment, symlinks are refused |
+| `DELETE /admin/tailscale-state/{name}` | remove one directory at once, together with the node's folder under `taildrop_dir` and the files received in it; the name is one path segment, symlinks are refused |
 | `DELETE /admin/tailscale-state?tag=<tag>` | the same by a node's tag: the daemon finds the directory from its own records, else by the name it computes from the tag |
 | `POST /admin/tailscale-state/touch` | body `{"tags": [...]}`: restarts the term of the directories of nodes the client keeps disabled; answers `touched` (tag → name) and `missing` |
 
@@ -1875,7 +1881,9 @@ only there. Off Linux `os_id` is a constant (`macos`, `windows`) and
 **Off Linux the shape stays the same and unavailable fields are `null`.** On
 macOS that means no thermals (they need CGO) and no CPU percentages (Mach API);
 memory, disks, descriptors and load averages work. A client checks for `null`
-rather than branching on `os`.
+rather than branching on `os`. On Windows only `cpu.cores`, `arch` and the platform
+ids are filled: `memory.total_bytes` and `uptime_seconds` are `0`, `disk.mounts` is
+`null`, the interface list is empty. Treat `total_bytes: 0` as no data.
 
 ## 11. The daemon is diagnosed through the same control port
 

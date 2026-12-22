@@ -217,7 +217,10 @@ The same channel serves `sing-box api`:
 | `sing-box api group show <group>` | one group in full |
 | `sing-box api connection-test <url>` | a connection test with its stages |
 | `sing-box api peers [tag]` | the peers of WG/AWG endpoints |
+| `sing-box api tailscale peers` | the peers of a Tailscale endpoint with the path to each |
 | `sing-box api dns clear-cache` | clears the DNS cache |
+| `sing-box api stun` | a STUN test; without `--outbound` it goes by the rules and prints its stages |
+| `sing-box api impair status <tag>`, `set`, `schedule` | the state and control of an `impair` outbound |
 
 A binary with these commands is built with:
 

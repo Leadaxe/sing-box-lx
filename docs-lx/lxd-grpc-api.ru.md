@@ -128,9 +128,10 @@ DNS-плоскости, стоит один раз проверить это н�
 
 ## Правила, общие для всех стримов
 
-**`interval` — в наносекундах.** Любой `Subscribe*Request.interval` — это счёт
-`time.Duration`, по конвенции sing-box/libbox. Значения ниже пола в 200 мс
-прижимаются и логируются предупреждением (`minSubscribeInterval` /
+**`interval` — в наносекундах.** `SubscribeStatusRequest.interval` и
+`SubscribeConnectionsRequest.interval` — это счёт `time.Duration`, по конвенции
+sing-box/libbox. Значения ниже пола в 200 мс прижимаются к нему, положительные — с
+предупреждением в логе; `0` молча даёт 200 мс (`minSubscribeInterval` /
 `clampSubscribeInterval` в [daemon/started_service.go](../daemon/started_service.go)).
 
 > ⚠️ Клиент, который шлёт `1000` в расчёте на миллисекунды, получает 200 мс, а не
@@ -139,7 +140,8 @@ DNS-плоскости, стоит один раз проверить это н�
 
 **Стримы ждут только стартующее ядро.** Подписка, сделанная в состоянии `STARTING`,
 блокируется, пока ядро не поднимется. Если ядро остановлено или не стартовало, вызов
-сразу возвращает `Unknown` с текстом `invalid argument`. Так ведут себя
+сразу возвращает `Unknown` с текстом `invalid argument`. Если старт, которого ждал
+вызов, не удался, он возвращает `FailedPrecondition` с ошибкой ядра. Так ведут себя
 `SubscribeConnections`, `SubscribeDNSQueries`, `SubscribeGroups` и
 `SubscribeOutbounds`. `SubscribeServiceStatus`, `SubscribeStatus` и `SubscribeLog`
 работают и без ядра: следите за `SubscribeServiceStatus` и открывайте остальные по
@@ -148,7 +150,8 @@ DNS-плоскости, стоит один раз проверить это н�
 **Перезапуск ядра закрывает два стрима.** Apply, остановка и запуск заменяют инстанс
 ядра, и `SubscribeConnections` и `SubscribeDNSQueries` прежнего инстанса
 заканчиваются без ошибки (`io.EOF`). Подпишитесь заново после `STARTED`. Остальные
-стримы продолжаются.
+стримы продолжаются; `SubscribeGroups` и `SubscribeOutbounds`, пока ядро не работает,
+присылают пустой список.
 
 **У `Unimplemented` две причины.** Первая — сборка без тега. Вторая — ядро без учёта
 соединений или DNS-запросов, с текстом `connection tracking not available` или
@@ -232,7 +235,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `id` | string | UUID; ключ для `CloseConnection` и для вашей таблицы |
 | `inbound`, `inboundType` | string | какой inbound принял соединение |
 | `network` | string | `tcp` / `udp` |
-| `ipVersion` | int32 | 4 или 6 |
+| `ipVersion` | int32 | 4 или 6; `0`, когда назначение — имя хоста |
 | `source`, `destination` | string | `host:port`; назначением может быть и IP, и имя хоста |
 | `domain` | string | сниффнутый домен; пусто, если сниффинг не сработал |
 | `protocol` | string | сниффнутый прикладной протокол (`http`, `tls`, `quic`, …) |
@@ -283,7 +286,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `answers` | repeated `DnsAnswer` | `{name, type (uint32), rdata, ttl (uint32)}` в проводном порядке; только при `includeAnswers` |
 | `dnsServer` | string | какой транспорт (тег DNS-сервера) разрешил запрос |
 | `dnsServerType` | string | тип этого сервера |
-| `outbound` | repeated string | канал(ы), к которому привязан сервер; пусто на cached/optimistic |
+| `outbound` | repeated string | `detour` этого сервера, у группы следом её текущий узел; пусто на cached/optimistic и у сервера без `detour` |
 | `processInfo` | `ProcessInfo` | привязка к приложению — пакет / uid |
 | `dnsGroupPath` | repeated string | вложенность групп, изнутри наружу; пусто = группа не участвовала |
 | `attempts` | repeated `DnsGroupAttempt` | хронология проб на момент ответа: `{server, serverType, outcome, rttMs (uint32)}` |
@@ -299,9 +302,10 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 восстановится. Отдельного поля CNAME нет, и оно не нужно. Лаунчер делает это в
 `core/services/dns_query.go` (см. `dnsTypeCNAME`).
 
-**Пустой `outbound` — это состояние, а не баг.** Он означает, что запрос не
-покидал устройство: ответ из кеша либо оптимистичный. Пустой `dnsGroupPath` так
-же означает, что запрос не шёл через DNS-группу.
+**Пустой `outbound` — это состояние, а не баг.** Либо ответ взят из
+кеша или оптимистичный и запрос не покидал устройство, либо у DNS-сервера нет
+`detour`; что именно, видно по `source`. Пустой `dnsGroupPath` так же
+означает, что запрос не шёл через DNS-группу.
 
 **`attempts` — снимок на момент ответа.** В нём нет участников, которые ответили уже
 после возврата ответа. Полная картина — в `GetDNSGroups`.
@@ -311,7 +315,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | RPC | Зачем |
 |---|---|
 | `SubscribeStatus(interval) → stream Status` | память, горутины, `connectionsIn`/`connectionsOut`, трафик за тик и итоги — шапка профайлера |
-| `GetStartedAt → StartedAt` | время старта ядра, для uptime; отрицательное, пока ядро не работает |
+| `GetStartedAt → StartedAt` | время старта ядра, для uptime; отрицательное до первого старта и после остановки. После неудавшегося старта в нём остаётся время прежнего ядра, поэтому читайте его только при `STARTED` |
 | `GetRules → RuleList` | **lx**: структурные правила со счётчиками срабатываний — раскрывает `Connection.rule` |
 | `GetGroups → Groups` / `SubscribeGroups` | **lx** (`GetGroups`) / апстрим (стрим) — список групп: не больше 10 узлов на группу, без состояния проверки, штрафов и настроек |
 | `GetGroup(tag) → Group` | **lx**: одна группа целиком — все узлы со штрафами, состояние проверки, настройки; пустой тег — `InvalidArgument`, неизвестный — `NotFound` |
@@ -378,7 +382,7 @@ ConnectionEvent  { ConnectionEventType type; string id; Connection connection;
 | `goroutines` | int32 | число живых горутин |
 | `connectionsIn` / `connectionsOut` | int32 | активные in / out соединения |
 | `trafficAvailable` | bool | false = учёт выключен; байтовые поля нулями не рисовать |
-| `uplink` / `downlink` | int64 | байты с прошлого кадра; равны байт/с только при интервале 1 с |
+| `uplink` / `downlink` | int64 | байты с прошлого кадра; равны байт/с только при интервале 1 с. В кадре после остановки или перезапуска ядра отрицательные, потому что итоги считаются заново: показывайте `0` |
 | `uplinkTotal` / `downlinkTotal` | int64 | байты с момента старта ядра |
 
 **`ServiceStatus`** (`SubscribeServiceStatus`): enum `status`
@@ -454,6 +458,7 @@ DNS-правила; последняя запись каждого списка 
 **`WireGuardEndpointStatus`** (`GetWireGuardStatus`) — **lx**: `endpointTag`,
 `endpointState` и `idleSinceSeconds`, как в `GroupItem`, и `peers` в порядке конфига;
 список пуст, пока устройства нет. Вызов не собирает и не будит устройство.
+Неизвестный тег — `NotFound`, endpoint другого типа — `InvalidArgument`.
 
 | Поле `PeerStatus` | Тип | Смысл |
 |---|---|---|
@@ -502,6 +507,9 @@ DNS-правила; последняя запись каждого списка 
 `SubscribeGroups` и `SubscribeOutbounds` она не появляется, а неудачная проба не меняет живость
 узла для групп.
 
+`URLTestOutbound` и `GetURLViaOutbound` проверяют TLS так же, как ядро: корнями из
+секции `certificate` конфига и по часам ядра.
+
 **`GetURLViaOutbound`** (**lx**) — диагностическая HTTP-проба через один узел.
 Она возвращает тело ответа и отвечает на вопрос, какой exit-IP, гео или
 warp-статус даёт этот узел:
@@ -521,7 +529,7 @@ warp-статус даёт этот узел:
 | `truncated` | bool | тело упёрлось в `maxBytes` и обрезано |
 | `contentType` | string | `Content-Type` ответа |
 | `remoteAddr` | string | адрес цели, к которому запрос подключился через узел, после редиректов; это не exit-IP узла, его называет тело ответа |
-| `elapsedMs` | uint32 | round-trip время |
+| `elapsedMs` | uint32 | весь обмен в мс, с редиректами и телом; это не задержка узла |
 | `error` | string | заполнен, когда запрос не завершился (неизвестный тег, сбой дозвона или TLS, таймаут); код вроде 403 — результат, а не ошибка |
 | `responseHeaders` | repeated `{key, value}` | заголовки итогового ответа |
 | `headersTruncated` | bool | заголовки не поместились в 16 KiB, бюджет один на все ответы |
@@ -595,9 +603,10 @@ proto-дополнения: апстримные клиенты их игнор�
 
 | Что | Изменение |
 |---|---|
-| `Subscribe*.interval` | прижимается к полу в 200 мс с предупреждением, в котором названа единица; апстрим берёт любое значение |
+| `interval` у `SubscribeStatus` и `SubscribeConnections` | прижимается к полу в 200 мс, положительное значение — с предупреждением, в котором названа единица; апстрим берёт любое значение |
 | `Group.selected` | при `mode: balancer` единственного текущего узла нет. Поле несёт последний узел, который выбрал балансировщик; считайте это подсказкой, а состояние ротации читайте в `GetPool` |
 | `GetGroups` / `SubscribeGroups` | с `v1.14.8-lx.51` не больше 10 узлов на группу, выбранный первым; `tolerance`, `hold`, `interval_seconds`, состояние проверки и штрафы не заполняются, их читают из `GetGroup`. Только в сборке с `with_lx_command`: без неё `GetGroup` нет и список остаётся полным |
+| `SubscribeGroups` | отдаются и группы без узлов; апстрим их пропускает |
 
 ## Удалённую машину профилируют только через gRPC
 
