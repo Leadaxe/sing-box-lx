@@ -84,7 +84,7 @@ Upstream files: `protocol/wireguard/endpoint.go` (lines inside our `// lx:` zone
 ## 6. What to watch on merge
 
 - `protocol/wireguard/endpoint.go`: the calls of `resumeOnDial` (the body is in `endpoint_idle_lx.go`), the five `notReadyError()` returns in `WritePackets`/`DialContext`/`ListenPacketWithDestination` (upstream has `E.New("WireGuard is not ready yet")` there on `!w.started.Load()`). If upstream changes the shape of the refusal, move the `notReadyError()` call.
-- `transport/wireguard/endpoint_suspended_lx.go`: `Suspend`/`Resume` are unconditional methods; the `suspended` field read by `Suspended()`.
+- `transport/wireguard/endpoint_suspended_lx.go`: `Suspend`/`Resume` are unconditional methods; the `suspended` field read by `Suspended()` is declared in `transport/wireguard/endpoint.go`.
 - `daemon/started_service.proto`: the `lx_command` block is carried over by hand, `*.pb.go` only by regeneration.
 
 ## 7. Tests
