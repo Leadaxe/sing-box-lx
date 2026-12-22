@@ -222,7 +222,10 @@ outbound или DNS-сервер финала. Туда считаются со�
 | `sing-box api group show <group>` | одна группа целиком |
 | `sing-box api connection-test <url>` | проверка соединения с этапами |
 | `sing-box api peers [tag]` | пиры WG/AWG-endpoint'ов |
+| `sing-box api tailscale peers` | пиры Tailscale-endpoint'а и путь к каждому |
 | `sing-box api dns clear-cache` | очищает DNS-кеш |
+| `sing-box api stun` | тест STUN; без `--outbound` идёт по правилам и печатает этапы |
+| `sing-box api impair status <tag>`, `set`, `schedule` | состояние outbound'а `impair` и управление им |
 
 Бинарь с этими командами собирает:
 
