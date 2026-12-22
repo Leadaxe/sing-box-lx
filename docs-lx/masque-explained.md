@@ -118,6 +118,9 @@ There is also a path on which HTTP/3 opens and small packets pass, but large one
 
 ## 4. Packet size
 
+The rule common to every node type and an index of symptoms are in
+[Packet size in a tunnel](mtu-ipv6-quic.md). Below is what concerns MASQUE only.
+
 ### 4.1 WARP drops inner IPv6 fragments
 
 The tunnel splits an inner packet larger than `mtu` into fragments. WARP passes IPv4 fragments and drops IPv6 fragments. So a node on top of `masque-client` (through `detour`, in a group or at a `chain` position) whose packet does not fit in `mtu` is silent over IPv6 and works over IPv4. A typical case is a QUIC proxy (Hysteria2, TUIC) with a 1280-byte packet: over IPv6 that is 1328 bytes. Measurement on a clean channel, 2026-10-09: with `mtu` 1280, no more than 1232 bytes of UDP payload pass over IPv6; with `mtu` 1340, no more than 1280.

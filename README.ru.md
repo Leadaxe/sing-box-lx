@@ -414,7 +414,7 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 | Протоколы и транспорты | [docs-lx/protocols-transports.ru.md](docs-lx/protocols-transports.ru.md) — XHTTP, AmneziaWG, MASQUE, REALITY, VLESS `encryption`, TrustTunnel в деталях |
 | Как устроены протоколы Xray | [docs-lx/xray-protocols-explained.ru.md](docs-lx/xray-protocols-explained.ru.md) — REALITY, Vision, XHTTP, VLESS `encryption`: механика, примеры Xray ↔ sing-box-lx |
 | Как устроен AmneziaWG | [docs-lx/amneziawg-explained.ru.md](docs-lx/amneziawg-explained.ru.md) — три слоя обфускации, бюджет MTU, `awg.conf` ↔ endpoint |
-| MTU, IPv6 и QUIC через туннель | [docs-lx/mtu-ipv6-quic.ru.md](docs-lx/mtu-ipv6-quic.ru.md) — сайты виснут или открываются с задержкой: симптомы, проверка сети, какой `mtu` ставить |
+| Размер пакета в туннеле | [docs-lx/mtu-ipv6-quic.ru.md](docs-lx/mtu-ipv6-quic.ru.md) — MTU, IPv6 и QUIC: одно правило для всех типов узлов, что ядро подстраивает само, указатель по симптомам |
 | Как устроен MASQUE | [docs-lx/masque-explained.ru.md](docs-lx/masque-explained.ru.md) — путь пакета, HTTP/3 и HTTP/2, профиль WARP, размер пакета, простой и пробуждение, типовые сбои |
 | Как устроен TrustTunnel | [docs-lx/trusttunnel-protocols-explained.ru.md](docs-lx/trusttunnel-protocols-explained.ru.md) — формат на проводе, модель сессии, outbound и inbound |
 | Руководство по энергии | [docs-lx/lx-energy.ru.md](docs-lx/lx-energy.ru.md) — уровни сна, `tolerance: false`, конфиг для мобильного клиента |
