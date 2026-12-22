@@ -62,7 +62,7 @@ One module per feature: what it gives, how, an example, the limits. Every field 
 
 ### REALITY works with current Xray servers, including post-quantum X25519MLKEM768
 
-A node on a server updated to Xray ≥ v26.9.8 connects instead of failing with `reality verification failed`. Such a server accepts only a ClientHello that carries the hybrid key share `X25519MLKEM768` ahead of `X25519`. The core sends it on `chrome`, on `firefox` and `safari` (Firefox 148 and Safari 26.3 presets from the [utls-lx](https://github.com/Leadaxe/utls-lx) fork) and on the opt-in `chrome_155`.
+A node on a server updated to Xray ≥ v26.9.8 connects instead of failing with `reality verification failed`. Such a server accepts only a ClientHello that carries the hybrid key share `X25519MLKEM768` ahead of `X25519`. The core sends it on `chrome`, on `firefox` and `safari` (Firefox 148 and Safari 26.3 presets) and on the opt-in `chrome_155` from the [utls-lx](https://github.com/Leadaxe/utls-lx) fork.
 
 ```jsonc
 "tls": {
@@ -353,7 +353,7 @@ upstream/stable  ──merge──►  lx  =  upstream  +  // lx seams  +  lx-ow
 
 - **Every `upstream/stable` release is merged by hand, never rebased.** The `lx` branch is never force-pushed; drift is measured against `upstream/stable` only. The 1.15 line lives in the `lx-1.15` branch on top of `upstream/testing` until upstream moves 1.15 to `stable`.
 - **The fork's code is separable.** New code lives in its own files behind build tags; an edit in an upstream file is a block marked `// lx`, and `grep -rn "lx:begin"` lists them all. The Go module path stays `github.com/sagernet/sing-box`.
-- **Four fork submodules, each its upstream plus a few commits:** [wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx) (AmneziaWG runtime), [sing-tun-lx](https://github.com/Leadaxe/sing-tun-lx) (accept-loop self-heal), [utls-lx](https://github.com/Leadaxe/utls-lx) (Firefox 148 and Safari 26.3 presets), [sing-quic-lx](https://github.com/Leadaxe/sing-quic-lx) (UDP packet order in Hysteria 2, TUIC and Hysteria clients).
+- **Four fork submodules, each its upstream plus a few commits:** [wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx) (AmneziaWG runtime), [sing-tun-lx](https://github.com/Leadaxe/sing-tun-lx) (accept-loop self-heal, `rp_filter` put back when auto-redirect closes, idle limit of a half-closed spliced connection), [utls-lx](https://github.com/Leadaxe/utls-lx) (Chrome 155 preset, handshake memory released), [sing-quic-lx](https://github.com/Leadaxe/sing-quic-lx) (UDP packet order in Hysteria 2, TUIC and Hysteria clients).
 - **Fixes carry an expiry.** Bugs found in real use are fixed here with a test; every patch in the [HOTFIXES registry](SPECS/FEATURES/004-HOTFIXES/FEATURE.md) names the condition under which it is removed.
 - **Releases.** Tags `vX.Y.Z-lx.N` are stable, `-rc.N` / `-alpha.N` / `-beta.N` are pre-releases. Procedure — [release runbook](docs-lx/lx-release-runbook.md) ([RU](docs-lx/lx-release-runbook.ru.md)); notes — [`docs-lx/releases/`](docs-lx/releases/); engineering log — [lx-changelog.md](docs-lx/lx-changelog.md).
 - **Rules and process.** [CONSTITUTION](SPECS/CONSTITUTION.md) holds the rules every feature lives by; [`SPECS/FEATURES`](SPECS/FEATURES/README.md) describes each feature's current state, [`SPECS/TASKS`](SPECS/README.md) each unit of work. The path of a feature and the PR requirements — [CONTRIBUTING.md](CONTRIBUTING.md).

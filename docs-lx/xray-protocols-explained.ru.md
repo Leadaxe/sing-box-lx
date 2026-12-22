@@ -208,10 +208,11 @@ Chrome от Firefox, а Go-программу — от любого браузе
 > Узел с пресетом без гибридного key share на новом Xray-сервере умирает у нас
 > так же, как у самого Xray-клиента, и это не дефект ядра ([§1.3](#13-браузеры-шлют-гибридный-key-share), [§2.6](#26-форк-следует-за-правилами-приёма-сервера-xray-апстрим-отстаёт)).
 
-У нас uTLS — форк-сабмодуль `Leadaxe/utls-lx` поверх `metacubex/utls`. Форк
-нужен для гибридного key share ([§1.3](#13-браузеры-шлют-гибридный-key-share)):
-два из трёх пресетов с ним принесены нами. Ещё форк несёт Chrome 155 под
-явным именем `chrome_155`. Пресет `chrome` — это Chrome 133.
+У нас uTLS — форк-сабмодуль `Leadaxe/utls-lx` поверх `metacubex/utls`. Пресеты
+с гибридным key share ([§1.3](#13-браузеры-шлют-гибридный-key-share)) —
+`chrome` (Chrome 133), `firefox` (Firefox 148) и `safari` (Safari 26.3) —
+приходят из самого `metacubex/utls`. Форк добавляет Chrome 155 под явным
+именем `chrome_155`.
 
 ## 1.3 Браузеры шлют гибридный key share
 
@@ -1010,8 +1011,8 @@ sing-box-lx:
     "host": "cdn.example.com",
     "path": "/xhttp",
     "x_padding_bytes": "100-1000",
-    "sc_max_each_post_bytes": 1000000,
-    "sc_min_posts_interval_ms": 30,
+    "sc_max_each_post_bytes": "1000000",
+    "sc_min_posts_interval_ms": "30",
     "xmux": {
       "max_concurrency": "16-32",
       "max_connections": 0,
@@ -1041,7 +1042,7 @@ sing-box-lx:
 | `tlsSettings.alpn` | `tls.alpn` — решает версию HTTP | [Версия HTTP](protocols-transports.ru.md#версия-http), [§4.3](#43-версия-http-выводится-а-не-задаётся) |
 | `tlsSettings.serverName`, `fingerprint` | `tls.server_name`, `tls.utls.fingerprint` | как в [§2.8](#28-пример-xray-и-sing-box-lx) |
 | `security: "reality"` + `realitySettings` | `tls.reality` | как в [§2.8](#28-пример-xray-и-sing-box-lx); `mode: auto` при этом даёт `stream-one` |
-| диапазоны `"16-32"` | те же строки или число | [§1.9 Формы записи диапазонов](protocols-transports.ru.md#19-формы-записи-диапазонов) |
+| диапазоны `"16-32"` | те же строки; число без кавычек принимает только `xmux`, в остальных полях пишите строку: `"1000000"` | [§1.9 Формы записи диапазонов](protocols-transports.ru.md#19-формы-записи-диапазонов) |
 
 Серверные поля Xray (`scMaxBufferedPosts`, `scStreamUpServerSecs`,
 `noSSEHeader`) принимаются и игнорируются:
@@ -1426,7 +1427,7 @@ build-тегами. Обратный порт, платформы sing-box в Xr
 | **REALITY: версия клиента** | Константа `1.8.2`; сервер с `minClientVer` (включён по умолчанию с Xray v26.7.11) отсекает | Минимум, который требует сервер (`26.3.27`); `client_version` на узле для сервера с другими границами | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
 | **REALITY: `key_share`** | Поля нет | `classical` / `hybrid` по узлу — для сетей, теряющих двухсегментное приветствие | [§1.3](#13-браузеры-шлют-гибридный-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
 | **REALITY: фрагментация** | `fragment` действует на REALITY | То же; защиту от релея, перенаправляющего по SNI, настраивает `lx.sniff_guard` | [§1.4](#14-фрагментация-разрезает-sni-на-куски), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
-| **Отпечатки uTLS** | `metacubex/utls`: гибридный шар только у `chrome` | Форк `utls-lx`: плюс `firefox` (Firefox 148) и `safari` (Safari 26.3) с гибридом и `chrome_155` (Chrome 155) по явному имени | [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
+| **Отпечатки uTLS** | `metacubex/utls`: гибридный шар у `chrome`, `firefox` (Firefox 148) и `safari` (Safari 26.3) | Форк `utls-lx`: те же пресеты плюс `chrome_155` (Chrome 155) по явному имени | [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.ru.md) |
 | **Vision** | Есть (`sing-vmess`), только поверх TLS/REALITY на голом TCP | То же, плюс поверх VLESS `encryption` на любом транспорте | [§3.3](#33-vision-работает-поверх-голого-tcp-или-vless-encryption), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md) |
 | **VLESS `encryption`** | Нет; поле отвергается как неизвестное, узлы с ним не работают во всей экосистеме sing-box | Клиентская половина `mlkem768x25519plus`: все виды, `0rtt`/`1rtt`, паддинг | [§5](#5-vless-encryption-постквантовый-слой), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.ru.md) |
 | **VLESS `decryption`** (сервер) | Нет | Нет, намеренно: форк клиентский | [§5.3](#53-слой-лежит-между-vless-и-транспортом) |

@@ -243,7 +243,7 @@ T=30m idle_timeout добивает тикер AUTO насовсем
 - У спящего узла 0 recv-воркеров устройства (goroutine profile) и нулевой rx/tx.
 - Узел не засыпает, хотя должен: проверьте, достижим ли он (селектор, пул, правило, DNS-detour — §2) и нет ли через него established TCP или объёмного UDP.
 - Пробы идут ночью: проверьте, есть ли трафик через группу (`Touch` держит тикер). Фоновые push-соединения приложений — тоже трафик.
-- `lx idle: teardown <tag> by=budget` — бюджет сборок разобрал узел, чтобы освободить место другому (§11); `lx idle: build over budget N+1/N <tag>` — сборка ушла сверх `build_max`, потому что все собранные узлы держали живые соединения (`build_overflow: "build"`); `lx idle: build <tag>: build budget exhausted (N built, none idle)` — дайл не дождался места (`build_overflow: "wait"`).
+- `lx idle: teardown <tag> by=budget` — бюджет сборок разобрал узел, чтобы освободить место другому (§11); `lx idle: build over budget N+1/N <tag>` — сборка ушла сверх `build_max`, потому что все собранные узлы держали живые соединения (`build_overflow: "build"`); `lx idle: build budget: build budget exhausted (N built, none idle)` — дайл не дождался места (`build_overflow: "wait"`).
 
 ## 11. Ленивая сборка и бюджет не дают собирать устройства впустую
 

@@ -395,8 +395,9 @@ git merge upstream/stable             # ручной merge, НЕ rebase
 - `submodules/wireguard-go`, `submodules/sing-tun`, `submodules/utls` и `submodules/sing-quic` — наши
   форк-сабмодули. Upstream-бамп не принимать вслепую, в том числе коммит вида «Update sing-tun» и
   бамп `metacubex/utls` в `go.mod`. Такой бамп молча уводит `replace` с форка
-  и откатывает наши патчи: обфускацию AWG, SPEC 040 self-heal acceptLoop, SPEC 041 rebind,
-  SPEC 086/087 Firefox 148 + reuse key share + Safari 26.3 в utls, SPEC 193 порядок датаграмм клиента в sing-quic.
+  и откатывает наши патчи: обфускацию AWG, SPEC 041 rebind, в sing-tun — SPEC 040 self-heal acceptLoop,
+  SPEC 173 возврат `rp_filter` при закрытии auto-redirect и SPEC 186 предел простоя полузакрытого splice,
+  в utls — SPEC 118 пресет Chrome 155 и SPEC 122 освобождение состояния рукопожатия, SPEC 193 порядок датаграмм клиента в sing-quic.
   См. `wg-1.14-migration` и синк 2026-08-01 в changelog.
   Откат бесшумный: всё собирается, тесты пакета зелёные, а баг возвращается в поле. Поэтому
   после мержа, тронувшего `go.mod`, сверять `go list -m` по всем четырём:
@@ -406,10 +407,10 @@ git merge upstream/stable             # ручной merge, НЕ rebase
   # каждый должен резолвиться в => ./submodules/<name>
   ```
 
-  Для `utls` страж есть и в тестах: `go test -tags with_utls ./common/tls/` (`TestLxFirefox…`,
-  `TestLxRealityFingerprints…`) падает, если `replace` съехал на голый metacubex. Признаки:
-  `HelloFirefox_Auto` перестал быть Firefox 148, `HelloSafari_Auto` — Safari 26.3, или гибридный
-  key share ушёл из `chrome`/`firefox`/`safari`.
+  Для `utls` страж есть и в сборке: если `replace` съехал на голый metacubex, `./common/tls/` с тегом
+  `with_utls` не компилируется, потому что `HelloChrome_155` там не определён. Сами пресеты держит
+  `go test -tags with_utls ./common/tls/` (`TestLxFirefox…`, `TestLxRealityFingerprints…`): он падает, если
+  `HelloFirefox_Auto` перестал быть Firefox 148 или гибридный key share ушёл из `chrome`/`firefox`/`safari`.
 - `experimental/libbox/ffi.json` — апстримный, без наших правок. Теги AAR — `LX_FFI_TAGS_ADD` и
   `LX_FFI_TAGS_REMOVE` в `Makefile.lx`, они накладываются на копию файла: если апстрим поменял
   свои списки тегов, сверить их с этими двумя.

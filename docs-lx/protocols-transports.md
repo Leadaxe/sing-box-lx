@@ -191,7 +191,7 @@ version.
 | `host` | string | `Host` from `headers`, then TLS SNI / server address | overrides the HTTP `Host` header |
 | `path` | string | `""` (root) | request path prefix; the session id (and, for `packet-up`, the upload sequence number) are appended as path segments when their placement is `path` |
 | `headers` | object | — | extra request headers sent on every XHTTP request. Names are case-insensitive; a header set here replaces the Chrome one the client sends by default. `User-Agent`: `chrome` or absent sends the whole Chrome set, `golang` sends Go's own, any other value goes out alone, without the Chrome set |
-| `x_padding_bytes` | string range | `"100-1000"` | inclusive byte-length range of the padding value (`"min-max"` or a single int). Sets both the legacy Referer `x_padding` length and the obfs-mode padding length |
+| `x_padding_bytes` | string range | `"100-1000"` | inclusive byte-length range of the padding value (`"min-max"` or `"n"`). Sets both the legacy Referer `x_padding` length and the obfs-mode padding length |
 | `no_grpc_header` | bool | `false` | omit the `Content-Type: application/grpc` header that streamed-body modes (`stream-one`, `stream-up`) send by default; the counterpart of Xray's `NoGRPCHeader`. Reverse proxies and CDNs turn on unbuffered response streaming by the gRPC content type, and without the header a `stream-one` dial can hang until timeout. Leave off unless the server rejects the gRPC content type |
 
 ## 1.3 Session / seq placement (v2)
@@ -308,13 +308,17 @@ doesn't error, but never acts on them:
 
 ## 1.9 Range value forms
 
-Every field marked "range" (`x_padding_bytes`, `uplink_chunk_size`, `sc_*`, all
-`xmux.*` except `h_keep_alive_period`) accepts three forms:
+Every field marked "range" accepts a string: `"600-900"` (`"min-max"`) or `"4000"`
+(equivalent to `"4000-4000"`).
 
-- `"min-max"` string — `"600-900"`
-- a single integer — `4` (equivalent to `4-4`) or `"4000"`
-- a two-element JSON array — `[600, 900]` (for configs authored against Xray /
-  sing-box-extended)
+The `xmux.*` ranges (all but `h_keep_alive_period`) accept two more forms, for configs
+authored against Xray / sing-box-extended:
+
+- a bare integer — `4` (equivalent to `"4-4"`)
+- a two-element JSON array — `[600, 900]`
+
+In `x_padding_bytes`, `uplink_chunk_size`, `session_length`, `sc_max_each_post_bytes` and
+`sc_min_posts_interval_ms` a bare number or an array is a load error.
 
 An empty value means the default from the field's table.
 
@@ -1158,8 +1162,8 @@ key share before `X25519`. The core does not substitute the fingerprint.
 |---|---|---|---|
 | `chrome` and the upstream `chrome_*` | GREASE, **X25519MLKEM768**, X25519 | passes | metacubex/utls, Chrome 133 |
 | `chrome_155` | GREASE, **X25519MLKEM768**, X25519 | passes | utls-lx fork, Chrome 155: opt-in, adds ML-DSA signature schemes and `trust_anchors`; `chrome` stays 133 |
-| `firefox` | **X25519MLKEM768**, X25519 | passes | utls-lx fork, Firefox 148 |
-| `safari` | **X25519MLKEM768**, X25519 | passes | utls-lx fork, Safari 26.3 |
+| `firefox` | **X25519MLKEM768**, X25519 | passes | metacubex/utls, Firefox 148 |
+| `safari` | **X25519MLKEM768**, X25519 | passes | metacubex/utls, Safari 26.3 |
 | `edge`, `ios`, `android`, `360`, `qq` | X25519 only | rejected | no presets with the hybrid exist |
 | `random` | as the drawn preset: `chrome`, `firefox` or `safari` | passes | pool without `edge`/`ios` |
 | `randomized` | **X25519MLKEM768**, X25519, P-256; ALPN always | passes | `HelloRandomizedALPN` with the hybrid always on; the rest stays random |

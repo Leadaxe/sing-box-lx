@@ -393,8 +393,9 @@ semantics, accept upstream logic.
 - `submodules/wireguard-go`, `submodules/sing-tun`, `submodules/utls` and `submodules/sing-quic` — our
   fork submodules. Never accept an upstream bump blindly, including a commit like "Update sing-tun"
   and a `metacubex/utls` bump in `go.mod`. Such a bump silently moves `replace`
-  off the fork and reverts our patches: AWG obfuscation, SPEC 040 acceptLoop self-heal, SPEC 041 rebind,
-  SPEC 086/087 Firefox 148 + key share reuse + Safari 26.3 in
+  off the fork and reverts our patches: AWG obfuscation, SPEC 041 rebind, in sing-tun SPEC 040 acceptLoop
+  self-heal, SPEC 173 `rp_filter` put back when auto-redirect closes and SPEC 186 idle limit of a half-closed
+  splice, SPEC 118 Chrome 155 preset and SPEC 122 handshake state release in
   utls, SPEC 193 client datagram order in sing-quic. See `wg-1.14-migration` and the 2026-08-01 sync in the changelog.
   The revert is silent: everything builds, package tests are green, and the bug returns in the
   field. So after any merge that touched `go.mod`, verify all four with `go list -m`:
@@ -404,10 +405,10 @@ semantics, accept upstream logic.
   # each must resolve to => ./submodules/<name>
   ```
 
-  For `utls` the tests guard it too: `go test -tags with_utls ./common/tls/` (`TestLxFirefox…`,
-  `TestLxRealityFingerprints…`) fails if `replace` slid onto bare metacubex. The signs:
-  `HelloFirefox_Auto` stops being Firefox 148, `HelloSafari_Auto` stops being Safari 26.3, or the
-  hybrid key share leaves `chrome`/`firefox`/`safari`.
+  For `utls` the build guards it too: with `replace` slid onto bare metacubex, `./common/tls/` does not
+  compile with `with_utls`, because `HelloChrome_155` is undefined there. The presets themselves are held by
+  `go test -tags with_utls ./common/tls/` (`TestLxFirefox…`, `TestLxRealityFingerprints…`): it fails if
+  `HelloFirefox_Auto` stops being Firefox 148 or the hybrid key share leaves `chrome`/`firefox`/`safari`.
 - `experimental/libbox/ffi.json` — upstream's, without our edits. The AAR tags are `LX_FFI_TAGS_ADD`
   and `LX_FFI_TAGS_REMOVE` in `Makefile.lx`, applied to a copy of the file: if upstream changed its
   tag lists, compare them with these two.

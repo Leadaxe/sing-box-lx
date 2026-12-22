@@ -216,10 +216,10 @@ selects the preset.
 > core defect ([§1.3](#13-browsers-send-a-hybrid-key-share), [§2.6](#26-the-fork-follows-the-xray-servers-acceptance-rules-upstream-lags-behind)).
 
 Our uTLS is the fork submodule `Leadaxe/utls-lx` on top of `metacubex/utls`.
-The fork is needed for the hybrid key share ([§1.3](#13-browsers-send-a-hybrid-key-share)):
-two of the three presets that carry it were added by us. The fork also
-carries Chrome 155 under the explicit name `chrome_155`. The `chrome` preset
-is Chrome 133.
+The presets with the hybrid key share ([§1.3](#13-browsers-send-a-hybrid-key-share)) —
+`chrome` (Chrome 133), `firefox` (Firefox 148) and `safari` (Safari 26.3) —
+come from `metacubex/utls` itself. The fork adds Chrome 155 under the explicit
+name `chrome_155`.
 
 ## 1.3 Browsers send a hybrid key share
 
@@ -1036,8 +1036,8 @@ sing-box-lx:
     "host": "cdn.example.com",
     "path": "/xhttp",
     "x_padding_bytes": "100-1000",
-    "sc_max_each_post_bytes": 1000000,
-    "sc_min_posts_interval_ms": 30,
+    "sc_max_each_post_bytes": "1000000",
+    "sc_min_posts_interval_ms": "30",
     "xmux": {
       "max_concurrency": "16-32",
       "max_connections": 0,
@@ -1067,7 +1067,7 @@ everything is flat inside `transport`, and names are converted to snake_case.
 | `tlsSettings.alpn` | `tls.alpn`, decides the HTTP version | [HTTP version](protocols-transports.md#http-version), [§4.3](#43-the-http-version-is-derived-not-set) |
 | `tlsSettings.serverName`, `fingerprint` | `tls.server_name`, `tls.utls.fingerprint` | as in [§2.8](#28-example-xray-and-sing-box-lx) |
 | `security: "reality"` + `realitySettings` | `tls.reality` | as in [§2.8](#28-example-xray-and-sing-box-lx); `mode: auto` then gives `stream-one` |
-| ranges `"16-32"` | the same strings or a number | [§1.9 Range value forms](protocols-transports.md#19-range-value-forms) |
+| ranges `"16-32"` | the same strings; a bare number is accepted only in `xmux`, elsewhere write it as a string: `"1000000"` | [§1.9 Range value forms](protocols-transports.md#19-range-value-forms) |
 
 Xray server fields (`scMaxBufferedPosts`, `scStreamUpServerSecs`,
 `noSSEHeader`) are accepted and ignored:
@@ -1459,7 +1459,7 @@ submodule. For this document that is `utls-lx` ([§1.2](#12-utls-builds-the-clie
 | **REALITY: client version** | The constant `1.8.2`; a server with `minClientVer` (on by default since Xray v26.7.11) rejects it | The minimum the server requires (`26.3.27`); `client_version` per node for a server with other bounds | [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **REALITY: `key_share`** | No such field | `classical` / `hybrid` per node, for networks that lose a two-segment ClientHello | [§1.3](#13-browsers-send-a-hybrid-key-share), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **REALITY: fragmentation** | `fragment` applies to REALITY | The same; protection against a relay that reroutes by SNI is configured by `lx.sniff_guard` | [§1.4](#14-fragmentation-cuts-the-sni-into-chunks), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
-| **uTLS fingerprints** | `metacubex/utls`: hybrid share only in `chrome` | Fork `utls-lx`: adds `firefox` (Firefox 148) and `safari` (Safari 26.3) with the hybrid, and the opt-in `chrome_155` (Chrome 155) | [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
+| **uTLS fingerprints** | `metacubex/utls`: hybrid share in `chrome`, `firefox` (Firefox 148) and `safari` (Safari 26.3) | Fork `utls-lx`: the same presets plus the opt-in `chrome_155` (Chrome 155) | [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset), [REALITY](../SPECS/FEATURES/017-REALITY/FEATURE.md) |
 | **Vision** | Present (`sing-vmess`), only over TLS/REALITY on bare TCP | The same, plus over VLESS `encryption` on any transport | [§3.3](#33-vision-works-over-bare-tcp-or-vless-encryption), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
 | **VLESS `encryption`** | None; the field is rejected as unknown, and nodes with it do not work anywhere in the sing-box ecosystem | The client half of `mlkem768x25519plus`: all wire appearances, `0rtt`/`1rtt`, padding | [§5](#5-vless-encryption-the-post-quantum-layer), [VLESS encryption](../SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) |
 | **VLESS `decryption`** (server) | None | None, intentionally: the fork is client-side | [§5.3](#53-the-layer-sits-between-vless-and-the-transport) |

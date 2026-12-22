@@ -673,7 +673,7 @@ had closed reported the node as available.
 | State | Ships since lx.21 |
 | Build tag | `with_trusttunnel`, in `LX_TAGS` since 2026-10-16; HTTP/3 also needs `with_quic`, which is in the set |
 | Where it is | Desktop binaries, static router builds, the Android AAR |
-| Without the tag | `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` when the config loads; the rest of the core is upstream byte for byte |
+| Without the tag | `trusttunnel is not included in this build, rebuild with -tags with_trusttunnel` when the config loads; the rest of the core does not change |
 | In the UI | The Clash API and libbox label the type "TrustTunnel" |
 | Discussion | [Leadaxe/sing-box-lx#46](https://github.com/Leadaxe/sing-box-lx/issues/46) |
 

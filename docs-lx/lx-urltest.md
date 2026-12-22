@@ -9,7 +9,7 @@ a pool that spreads connections and a reserve in list order:
 |---|---|---|---|
 | `fastest` (default) | the fastest good node | at the end of a check, to a node faster by more than `tolerance`; at once, away from a node that died or collected penalties | every node, the selected one first |
 | `fastest` with `tolerance: false` | the fastest good node at selection time | only when the current one dies or collects penalties; the next one is again the fastest | only the current node |
-| `balancer` | a pool of live nodes | connections are spread over the pool | only the pool |
+| `balancer` | a pool of live nodes | connections are spread over the pool | the pool and a small reserve; every node with `pool_tolerance > 0` |
 | `failover` | the first live node in the `outbounds` order | down the list when the current one fails, back up when a node above it comes back | the current node and every node above it |
 
 The `url`, `interval`, `idle_timeout` and `interrupt_exist_connections` fields work as upstream.
@@ -216,8 +216,9 @@ Every rule and constant is in [ALGORITHM.md §5.1–§5.2 and §7](../SPECS/TASK
 
 ## 3. balancer — pool with stickiness
 
-`balancer` spreads connections over a pool of several live nodes. Each `interval` only the
-pool is checked, not every node, so the mode suits lists of hundreds of nodes. A node is picked
+`balancer` spreads connections over a pool of several live nodes. With `pool_tolerance: 0`
+each `interval` checks only the pool and a small reserve, not every node, so the mode suits lists
+of hundreds of nodes. A node is picked
 once per connection; a UDP/QUIC session stays on its node. The upstream `tolerance` field does
 not apply here; `pool_tolerance` takes its place. If `tolerance` is set and `pool_tolerance` is
 not, a startup warning says so.
@@ -570,7 +571,7 @@ A node whose TCP works and UDP does not is not detected in any mode: there is no
 | always the fastest node, at the cost of checking every node | `fastest` |
 
 On energy: `fastest` wakes every node each `interval`, `tolerance: false` one node, `balancer` only
-the pool (with `pool_tolerance: 0`), `failover` the current node and the nodes above it — one node
+the pool and a small reserve (with `pool_tolerance: 0`), `failover` the current node and the nodes above it — one node
 while the first one is alive; details in [lx-energy.md §6](lx-energy.md#6-urltest-probes-wake-sleepers-so-five-mechanisms-bound-them).
 
 ## 7. Former names and migration
