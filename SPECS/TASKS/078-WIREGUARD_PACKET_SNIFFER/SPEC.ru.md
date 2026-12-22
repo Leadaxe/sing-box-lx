@@ -13,7 +13,7 @@
 | Связанные | [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) (найдено при проверке `ip=quic` через роутер 2026-09-05) |
 
 **Touches:** `constant/protocol.go`, `route/route.go` (дефолтный порядок),
-`route/rule/rule_action.go` (ветка по имени) — три маркера `lx:begin sniff-wireguard`;
+`route/rule/rule_action.go` (ветка по имени) — в каждом под маркером `lx:begin sniff-lx`;
 новые `common/sniff/wireguard_lx.go` + тест; строка в `docs/configuration/route/sniff{,.zh}.md`.
 Промисы других фич не затронуты.
 

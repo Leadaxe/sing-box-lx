@@ -97,6 +97,6 @@ the first packet and an example for a router; section 11 of
 ## Maintenance notes
 
 - **The order of default sniffers on a merge:** `sniff.WireGuard` stands before `sniff.UTP`.
-- **Upstream's uTP check** (`common/sniff/bittorrent.go`): if it stops accepting `01 00 …` of length
-  148, P1 is still needed for the protocol name in rules, and the comment in `route/route.go` about
-  the reason for the order has to be updated.
+- **Upstream's uTP check** (`common/sniff/bittorrent.go`): since 2026-12-13 it refuses a WireGuard
+  initiation with zero reserved bytes and still accepts one with a client id whose first byte is zero
+  (`01 00 xx xx`, WARP). P1 stays needed for that shape and for the protocol name in rules.

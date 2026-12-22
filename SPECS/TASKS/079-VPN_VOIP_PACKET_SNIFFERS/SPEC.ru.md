@@ -13,8 +13,8 @@
 | Связанные | [078](../078-WIREGUARD_PACKET_SNIFFER/SPEC.ru.md) (образец и порядок), [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) (decoy `ip=sip` получит собственное имя) |
 
 **Touches:** `constant/protocol.go`, `route/route.go` (дефолтные packet- и
-stream-списки), `route/rule/rule_action.go` (имена) — под теми же маркерами
-`lx:begin sniff-*`; новые `common/sniff/{openvpn,ike,tailscale,sip}_lx.go` + тесты;
+stream-списки), `route/rule/rule_action.go` (имена) — под тем же маркером
+`lx:begin sniff-lx`; новые `common/sniff/{openvpn,ike,tailscale,sip}_lx.go` + тесты;
 строки в `docs/configuration/route/sniff{,.zh}.md`; общая страница
 `docs-lx/lx-sniff.md` / `.ru.md`. Промисы других фич не затронуты.
 
@@ -30,7 +30,7 @@ VPN-клиенты работают на произвольных портах, 
 
 | Имя | Сеть | Первый пакет клиента | Почему однозначно |
 |-----|------|----------------------|-------------------|
-| `openvpn` | UDP, TCP | `P_CONTROL_HARD_RESET_CLIENT_V2/V3` | opcode в старших 5 битах (`0x38`/`0x50`), session id 8 б; без tls-auth ровно 14 б с нулевым ack-массивом и packet-id 0; с tls-crypt — replay packet-id `1` и net-time; с tls-auth — HMAC известных длин, за ним packet-id `1`; TCP — то же за 2-байтной длиной |
+| `openvpn` | UDP, TCP | `P_CONTROL_HARD_RESET_CLIENT_V2/V3` | opcode в старших 5 битах (`0x38`/`0x50`), session id 8 б; без tls-auth ровно 14 б с нулевым ack-массивом и packet-id 0; с tls-crypt — replay packet-id `1` и net-time; с tls-auth — HMAC известных длин, за ним packet-id `1` и net-time; net-time — часы клиента, от него требуется только «позже 2010 года», часы нашего устройства не спрашиваются; TCP — то же за 2-байтной длиной |
 | `ike` | UDP | ISAKMP `IKE_SA_INIT` (v2) / `Identity Protection`, `Aggressive` (v1) | SPIr = 0, version `0x20`/`0x10`, exchange type 34 / 2 / 4, флаг Initiator, message id 0, поле length == размер пакета; на 4500 впереди 4-байтный non-ESP маркер |
 | `tailscale` | UDP | disco ping | магия `TS💬` (6 б), 32 б ключ, 24 б nonce, ≥16 б box → ≥ 78 б; сам туннель Tailscale = WireGuard, его ловит [SPEC 078](../078-WIREGUARD_PACKET_SNIFFER/SPEC.ru.md) |
 | `sip` | UDP, TCP | request-line | `METHOD sip:… SIP/2.0\r\n`, метод из RFC 3261/3262/3265/3428/3515/3903; host из Request-URI → `Domain` |

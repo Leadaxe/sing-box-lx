@@ -13,7 +13,7 @@
 | Related | [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) (found while checking `ip=quic` through the router 2026-09-05) |
 
 **Touches:** `constant/protocol.go`, `route/route.go` (default order),
-`route/rule/rule_action.go` (branch by name) — three markers `lx:begin sniff-wireguard`;
+`route/rule/rule_action.go` (branch by name) — under the `lx:begin sniff-lx` marker in each;
 new `common/sniff/wireguard_lx.go` + test; a row in `docs/configuration/route/sniff{,.zh}.md`.
 Promises of other features are not affected.
 
