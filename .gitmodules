@@ -17,7 +17,7 @@
 [submodule "submodules/sing-tun"]
 	path = submodules/sing-tun
 	url = https://github.com/Leadaxe/sing-tun-lx
-	branch = lx
+	branch = lx-1.15
 [submodule "submodules/utls"]
 	path = submodules/utls
 	url = https://github.com/Leadaxe/utls-lx
