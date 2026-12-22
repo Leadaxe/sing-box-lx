@@ -119,3 +119,22 @@ roots and the clock from the core context.
 
 **Checked.** `TestLxURLTestOutboundCertificate`, `TestLxProbeClock`: fail on
 the previous code.
+
+## A client that stops reading no longer keeps a test slot (2026-12-22)
+
+**Before.** `Send` of a gRPC stream blocks once the client stops reading
+and the flow-control window is full, and it unblocks only when the stream
+ends. The handler waited for the stage emitter with no limit, so a stuck
+client held one of the 4 slots until the core restarted; four of them made
+every later test `busy`.
+
+**Now.** The test runs beside the handler (`runGuardedStream`). When one
+`Send` stays blocked for 30 s, the handler returns, gRPC ends the stream,
+the test unwinds and frees its slot. A slow client that keeps reading is
+not cut. In the same change the emitter no longer reads the target of the
+test while the handler writes it (a data race without an effect on the
+result).
+
+**Checked.** `TestStalledClientFreesTheSlot_LX` for both tests: fails on
+the previous code. The data race is fixed from reading the code: the race
+detector did not catch it.
