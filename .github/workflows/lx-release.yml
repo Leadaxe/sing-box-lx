@@ -53,7 +53,7 @@ jobs:
           HEAD_COMMIT="$(git rev-parse HEAD)"
           # An annotated tag lists two lines: the tag object and the commit ("^{}").
           REFS="$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"
-          TAG_COMMIT="$(awk '/\^\{\}$/ {c=$1; next} {t=$1} END {print (c != "" ? c : t)}' <<< "$REFS")"
+          TAG_COMMIT="$(awk 'index($2, "^{}") {c=$1; next} {t=$1} END {print (c != "" ? c : t)}' <<< "$REFS")"
           if [ -z "$TAG_COMMIT" ]; then
             echo "OK: $TAG does not exist yet, the release will create it at $HEAD_COMMIT"
           elif [ "$TAG_COMMIT" = "$HEAD_COMMIT" ]; then
@@ -97,8 +97,8 @@ jobs:
       - name: Fork submodules
         run: git submodule update --init --depth 1 submodules/*
 
-      # Toolchain pin lives in go.version (SPEC 049) — go.mod's 1.24 is the
-      # language floor, not a toolchain (and makes badtls a stub). SPEC 044.
+      # Toolchain pin lives in go.version (SPEC 049) — the `go` line of go.mod
+      # (1.26.x) is the language floor, not a toolchain. SPEC 044.
       # The win7 matrix leg builds its own patched toolchain below instead.
       - name: Go toolchain pin
         id: go_pin
@@ -237,8 +237,8 @@ jobs:
       - name: Fork submodules
         run: git submodule update --init --depth 1 submodules/*
 
-      # Toolchain pin lives in go.version (SPEC 049) — go.mod's 1.24 is the
-      # language floor, not a toolchain (and makes badtls a stub). SPEC 044.
+      # Toolchain pin lives in go.version (SPEC 049) — the `go` line of go.mod
+      # (1.26.x) is the language floor, not a toolchain. SPEC 044.
       - name: Go toolchain pin
         id: go_pin
         run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"
@@ -414,8 +414,8 @@ jobs:
       - name: Fork submodules
         run: git submodule update --init --depth 1 submodules/*
 
-      # Toolchain pin lives in go.version (SPEC 049) — go.mod's 1.24 is the
-      # language floor, not a toolchain (and makes badtls a stub). SPEC 044.
+      # Toolchain pin lives in go.version (SPEC 049) — the `go` line of go.mod
+      # (1.26.x) is the language floor, not a toolchain. SPEC 044.
       - name: Go toolchain pin
         id: go_pin
         run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"
@@ -634,9 +634,9 @@ jobs:
       # Android kernels inside the VPN process — "context deadline exceeded"
       # on each dial while TCP and wireguard-go UDP work (device-verified on
       # OnePlus Nord CE 2 / MTK / Android 15; the same source built with
-      # go1.25.5 works on the same device, GSO/ECN knobs ruled out). go.mod
-      # still says `go 1.24.x` (upstream parity), so go-version-file would
-      # silently downgrade the toolchain here — the pin lives in go.version
+      # go1.25.5 works on the same device, GSO/ECN knobs ruled out). The
+      # `go` line of go.mod is the language floor (upstream parity), so
+      # go-version-file would downgrade the toolchain — the pin lives in go.version
       # (SPEC 049), which F-Droid also reads to build the AAR from source.
       - name: Go toolchain pin
         id: go_pin
@@ -666,7 +666,7 @@ jobs:
           # on the commit of its rc) describe prefers the annotated neighbour. Only
           # this runner's clone loses the others.
           git tag -f "$TAG"
-          git tag --points-at HEAD | grep -vxF "$TAG" | xargs -r git tag -d
+          git tag --points-at HEAD | { grep -vxF "$TAG" || true; } | xargs -r git tag -d
           test "$(git describe --tags)" = "$TAG"
 
       - name: Build libbox.aar (with_xhttp + with_awg baked in by build_libbox)
@@ -810,7 +810,7 @@ jobs:
           <summary><b>🏷️ Standing lx features &amp; build tags / Постоянные фичи форка</b></summary>
 
           - **AmneziaWG 2.0 / 3.x** (\`with_awg\`) — \`wireguard\` endpoint with \`jc/jmin/jmax\`, \`s1\`–\`s4\`, \`h1\`–\`h4\`, \`i1\`–\`i5\`.
-          - **XHTTP** transport (\`with_xhttp\`) — Xray-compatible "splithttp", composes with Reality; modes \`auto\`, \`packet-up\` and \`stream-one\`.
+          - **XHTTP** transport (\`with_xhttp\`) — Xray-compatible "splithttp", composes with Reality; modes \`auto\`, \`packet-up\`, \`stream-up\` and \`stream-one\`.
           - **CommandClient extensions** (\`with_lx_command\`) — native libbox gRPC parity for the Clash API dropped from the **Android AAR**: URLTestOutbound, GetRules, GetGroups/GetOutbounds, Connection.Detour, SubscribeDNSQueries. (Desktop/CLI binaries keep \`with_clash_api\` for external dashboards.)
           - **Tailscale** (\`with_tailscale\`) — upstream \`tailscale\` endpoint, DNS transport and DERP service, in the desktop and router binaries **and in the Android AAR** (there with upstream's \`ts_omit_*\` trims).
 

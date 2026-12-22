@@ -103,8 +103,8 @@ jobs:
       # upstream's client apps (clients/*), which no lx job builds.
       - name: Fork submodules
         run: git submodule update --init --depth 1 submodules/*
-      # Toolchain pin lives in go.version (SPEC 049) — go.mod's 1.24 is the
-      # language floor, not a toolchain (and makes badtls a stub). SPEC 044.
+      # Toolchain pin lives in go.version (SPEC 049) — the `go` line of go.mod
+      # (1.26.x) is the language floor, not a toolchain. SPEC 044.
       - name: Go toolchain pin
         id: go_pin
         run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"
@@ -144,8 +144,8 @@ jobs:
       # upstream's client apps (clients/*), which no lx job builds.
       - name: Fork submodules
         run: git submodule update --init --depth 1 submodules/*
-      # Toolchain pin lives in go.version (SPEC 049) — go.mod's 1.24 is the
-      # language floor, not a toolchain (and makes badtls a stub). SPEC 044.
+      # Toolchain pin lives in go.version (SPEC 049) — the `go` line of go.mod
+      # (1.26.x) is the language floor, not a toolchain. SPEC 044.
       - name: Go toolchain pin
         id: go_pin
         run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"
@@ -190,8 +190,8 @@ jobs:
       # upstream's client apps (clients/*), which no lx job builds.
       - name: Fork submodules
         run: git submodule update --init --depth 1 submodules/*
-      # Toolchain pin lives in go.version (SPEC 049) — go.mod's 1.24 is the
-      # language floor, not a toolchain (and makes badtls a stub). SPEC 044.
+      # Toolchain pin lives in go.version (SPEC 049) — the `go` line of go.mod
+      # (1.26.x) is the language floor, not a toolchain. SPEC 044.
       - name: Go toolchain pin
         id: go_pin
         run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"
