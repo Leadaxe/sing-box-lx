@@ -55,6 +55,25 @@ type healNode struct {
 	probeFails  atomic.Int32
 	dialErr     error
 	active      atomic.Int32 // probes in flight through the node
+	load        *probeLoad   // the probes in flight through every node that shares it
+}
+
+// probeLoad counts the probes in flight through several nodes in one counter, so
+// that the peak is a moment that was, not a sum of counters read one after another.
+type probeLoad struct {
+	now  atomic.Int32
+	peak atomic.Int32
+}
+
+// enter counts a probe in and returns its way out.
+func (l *probeLoad) enter() func() {
+	if l == nil {
+		return func() {}
+	}
+	now := l.now.Add(1)
+	for peak := l.peak.Load(); now > peak && !l.peak.CompareAndSwap(peak, now); peak = l.peak.Load() {
+	}
+	return func() { l.now.Add(-1) }
 }
 
 // Type is a proxy by default (its failed open puts the node itself under
@@ -75,6 +94,7 @@ func (n *healNode) DialContext(ctx context.Context, network string, destination 
 		n.probes.Add(1)
 		n.active.Add(1)
 		defer n.active.Add(-1)
+		defer n.load.enter()()
 		if n.hold != nil {
 			select {
 			case <-n.hold:
