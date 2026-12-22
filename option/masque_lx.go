@@ -18,7 +18,7 @@ type MASQUEOutboundOptions struct {
 	ServerOptions
 	// lx: SPEC 062 — the standard `tls: {…}` block, same container every other
 	// TLS outbound uses. The flat sni/skip_cert_verify/fragment* fields below
-	// are kept as aliases for it until v1.14.0-lx.30.
+	// are kept as aliases for it to the end of the 1.14 line.
 	OutboundTLSOptionsContainer
 
 	// Profile selects behaviour: "cloudflare" (default) or "standard" (RFC 9484).
@@ -57,22 +57,22 @@ type MASQUEOutboundOptions struct {
 	MTU uint32 `json:"mtu,omitempty"`
 
 	// The fields below moved into the `tls` block. Each is still honoured, and
-	// using one reports a deprecation once per outbound. Removed in
-	// v1.14.0-lx.30. lx: SPEC 062.
+	// using one reports a deprecation. They stay to the end of the 1.14 line; the
+	// 1.15 line has no `masque` outbound at all. lx: SPEC 062.
 	//
 	// Note on the bool ones: an unset field and an explicit `false` are
 	// indistinguishable here, so only a legacy `true` can be carried over — see
 	// resolveLegacyOptions.
 
-	// Deprecated: use `tls.server_name`. Removed in v1.14.0-lx.30.
+	// Deprecated: use `tls.server_name`.
 	SNI string `json:"sni,omitempty"`
-	// Deprecated: use `tls.insecure`. Removed in v1.14.0-lx.30.
+	// Deprecated: use `tls.insecure`.
 	SkipCertVerify bool `json:"skip_cert_verify,omitempty"`
-	// Deprecated: use `tls.fragment`. Removed in v1.14.0-lx.30.
+	// Deprecated: use `tls.fragment`.
 	Fragment bool `json:"fragment,omitempty"`
-	// Deprecated: use `tls.fragment_fallback_delay`. Removed in v1.14.0-lx.30.
+	// Deprecated: use `tls.fragment_fallback_delay`.
 	FragmentFallbackDelay badoption.Duration `json:"fragment_fallback_delay,omitempty"`
-	// Deprecated: use `tls.record_fragment`. Removed in v1.14.0-lx.30.
+	// Deprecated: use `tls.record_fragment`.
 	RecordFragment bool `json:"record_fragment,omitempty"`
 
 	// IdleTimeout suspends the tunnel after this long with no traffic (freeing

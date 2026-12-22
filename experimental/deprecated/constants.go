@@ -171,14 +171,13 @@ var OptionImplicitDefaultHTTPClient = Note{
 // version lived in `network` (which means tcp/udp everywhere else) and its TLS settings
 // were flat fields instead of the standard `tls` block. Both shapes still work,
 // and using either reports this once per outbound.
-// ⚠️ ScheduledVersion is deliberately left empty even though the removal target
-// is known (v1.14.0-lx.30, see SPEC 062). Impending() compares MINOR versions,
+// ⚠️ ScheduledVersion is deliberately left empty: the fields stay to the end of
+// the 1.14 line (see SPEC 062). Impending() compares MINOR versions,
 // so any lx tag scheduled inside 1.14 reads as "removal is imminent" and the
 // stderr manager turns the warning into a fatal error demanding
 // ENABLE_DEPRECATED_MASQUE_LEGACY_FIELDS — which would break exactly the
 // configs this deprecation is meant to keep working. Upstream's scheme assumes
 // removals land a minor apart; the lx line numbers releases within one minor.
-// The removal date lives in SPEC 062 instead.
 var OptionMASQUELegacyFields = Note{
 	Name:              "masque-legacy-fields",
 	Description:       "legacy flat masque TLS options (sni, skip_cert_verify, fragment*), replaced by the standard `tls` block",

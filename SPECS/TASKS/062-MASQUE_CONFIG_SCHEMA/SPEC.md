@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — the config schema of the `masque` outbound and parsing of old keys |
-| Status | C (complete) — nested `tls` and `vhttp` in releases since `v1.14.0-lx.26`; the `network` key was removed in `v1.14.3-lx.18`; flat TLS aliases are read with a warning, no removal date is set. Both forms were checked on live WARP over h3; `tls.disable_sni` was not checked on the wire |
+| Status | C (complete) — nested `tls` and `vhttp` in releases since `v1.14.0-lx.26`; the `network` key was removed in `v1.14.3-lx.18`; flat TLS aliases are read with a warning and stay to the end of the 1.14 line (the 1.15 line has no `masque` outbound). Both forms were checked on live WARP over h3; `tls.disable_sni` was not checked on the wire |
 | Build tag | — none of its own; the `masque` type is built with the upstream tag `with_quic` |
 | Related | [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md); [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) — the outbound itself; [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — `vhttp: auto`; [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — automatic fragmentation; [091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) — order of the `uri`/`vhttp` checks; [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — the 1.15 line |
 | Consolidated from | [062](HISTORY.md#task-062) (2026-08), [131](HISTORY.md#task-131) (2026-10) |
@@ -200,7 +200,5 @@ There is no test for the `fragment_fallback_delay` conflict. Ignoring of inappli
 
 ## 10. Open
 
-- **The removal date of the flat TLS aliases.** The promised `v1.14.0-lx.30` has passed, there is no owner's decision ([131 §6](HISTORY.md#task-131)). If removing: delete `legacy_options_lx.go`, the alias fields and the `OptionMASQUELegacyFields` note in one wave, as with `network`.
-- **Outdated comments in the code.** `option/masque_lx.go` still says "Removed in v1.14.0-lx.30" on each alias and on the `tls` container. The comment on `OptionMASQUELegacyFields` in `experimental/deprecated/constants.go` names the same target. Fix together with the decision on the date.
 - **Docs disagree with the code about booleans.** [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) and `docs-lx/protocols-transports.md`/`.ru.md` §3.10 call any disagreement between the old and new form an error. In the code only `sni` and `fragment_fallback_delay` give an error; for booleans an old `true` overrides (§5). The same place says that every flat field writes the deprecation line; in the code it is one per process.
 - **On h3 everything except three fields is silently ignored** (§3): `min_version`, `cipher_suites`, `certificate` and others. There is no warning; whether to add one was not decided.

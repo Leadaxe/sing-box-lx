@@ -974,7 +974,7 @@ The config is rejected at load if:
 
 ## 3.10 Migrating from the old shape
 
-The flat TLS fields in the table below are accepted; a node with any of them logs one
+The flat TLS fields in the table below are accepted to the end of the 1.14 line; a node with any of them logs one
 deprecation line. If `sni` or `fragment_fallback_delay` disagrees with its replacement in
 the `tls` block, the config does not load. The `network` key for the HTTP version is not
 accepted: rename it to `vhttp`; the values are the same.

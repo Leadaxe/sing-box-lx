@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — схема конфига outbound `masque` и разбор старых ключей |
-| Статус | C (complete) — вложенный `tls` и `vhttp` в релизах с `v1.14.0-lx.26`; ключ `network` снят в `v1.14.3-lx.18`; плоские TLS-алиасы читаются с предупреждением, срок их снятия не назначен. Обе формы проверены на живом WARP по h3; `tls.disable_sni` на проводе не проверялся |
+| Статус | C (complete) — вложенный `tls` и `vhttp` в релизах с `v1.14.0-lx.26`; ключ `network` снят в `v1.14.3-lx.18`; плоские TLS-алиасы читаются с предупреждением и остаются до конца линии 1.14 (в линии 1.15 outbound'а `masque` нет). Обе формы проверены на живом WARP по h3; `tls.disable_sni` на проводе не проверялся |
 | Build-tag | — собственного нет; тип `masque` собирается с апстрим-тегом `with_quic` |
 | Связано | [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md); [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) — сам outbound; [074](../074-MASQUE_VHTTP_AUTO/SPEC.ru.md) — `vhttp: auto`; [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) — авто-фрагментация; [091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.ru.md) — порядок проверок `uri`/`vhttp`; [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) — линия 1.15 |
 | Собрана из | [062](HISTORY.md#task-062) (2026-08), [131](HISTORY.md#task-131) (2026-10) |
@@ -200,7 +200,5 @@ outbounds[N].network: json: unknown field "network"
 
 ## 10. Открыто
 
-- **Срок снятия плоских TLS-алиасов.** Обещанный `v1.14.0-lx.30` прошёл, решения владельца нет ([131 §6](HISTORY.md#task-131)). Если снимать: удалить `legacy_options_lx.go`, поля-алиасы и ноту `OptionMASQUELegacyFields` одной волной, как с `network`.
-- **Устаревшие комментарии в коде.** `option/masque_lx.go` по-прежнему пишет «Removed in v1.14.0-lx.30» у каждого алиаса и у контейнера `tls`. Комментарий у `OptionMASQUELegacyFields` в `experimental/deprecated/constants.go` называет ту же цель. Править вместе с решением по сроку.
 - **Расхождение доков с кодом про булевы.** [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md) и `docs-lx/protocols-transports.md`/`.ru.md` §3.10 называют ошибкой любое расхождение старой и новой формы. В коде ошибка только у `sni` и `fragment_fallback_delay`, у булевых старый `true` перекрывает (§5). Там же сказано, что строку депрекации пишет каждое плоское поле; по коду она одна на процесс.
 - **На h3 молча игнорируется всё, кроме трёх полей** (§3): `min_version`, `cipher_suites`, `certificate` и прочие. Предупреждения нет; делать ли его — не решалось.
