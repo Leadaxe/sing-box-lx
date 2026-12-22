@@ -80,7 +80,7 @@ mode = packet-up
 - На запросах с телом в `stream-one` и `stream-up` ставится `Content-Type: application/grpc`.
 - `no_grpc_header: true` подавляет этот заголовок (паритет с `NoGRPCHeader` Xray).
 - Запрос без тела заголовок не получает — в частности даунлинк-`GET` в `packet-up` и `stream-up`.
-- `packet-up` не затрагивается: его аплинк несёт нагрузку с собственным типом контента (`application/octet-stream` для `uplink_data_placement: body`), логика не меняется.
+- `packet-up` не затрагивается: его upload-POST'ы идут вовсе без `Content-Type`, как в Xray ([142](../142-XHTTP_CLIENT_AUDIT/SPEC.ru.md)).
 - Разрешение `mode:auto` не трогается — оно уже соответствует Xray.
 
 ## 4. Критерии приёмки

@@ -98,7 +98,7 @@ sing-box-extended; all `omitempty`):
 **Uplink data (obfs/tuning):**
 - `uplink_data_placement` (string: `body`|`auto`|`header`|`cookie`; default `auto`≈body)
 - `uplink_data_key` (string; default `X-Data`/`x_data` by placement)
-- `uplink_chunk_size` (`*badoption.Range[int]`; default depends on placement)
+- `uplink_chunk_size` (string `"min-max"`; default depends on placement)
 - `uplink_http_method` (string; default `POST`; upper-case)
 
 **X-Padding obfs:**
@@ -109,12 +109,12 @@ sing-box-extended; all `omitempty`):
 - `x_padding_method` (string: `repeat-x`|`tokenish`; default `repeat-x`)
 
 **Packet-up tuning (bonus):**
-- `sc_max_each_post_bytes` (`*badoption.Range[int]`; default `[1000000,1000000]`)
-- `sc_min_posts_interval_ms` (`*badoption.Range[int]`; default `[30,30]`)
+- `sc_max_each_post_bytes` (string `"min-max"`; default `1000000-1000000`)
+- `sc_min_posts_interval_ms` (string `"min-max"`; default `30-30`)
 
 **Server-only (accept-but-ignore — present in the struct, marked `// server-only, ignored by client`):**
 - `server_max_header_bytes` (int), `no_sse_header` (bool), `sc_max_buffered_posts` (int64),
-  `sc_stream_up_server_secs` (`*badoption.Range[int]`)
+  `sc_stream_up_server_secs` (string `"min-max"`)
 
 Normalization and validation (mode gates, defaults by placement, upper-casing of the method, rejection of unknown
 values with clear errors) — we replicate the semantics of extended `checkV2RayXHTTPBaseOptions` +
@@ -126,10 +126,11 @@ values with clear errors) — we replicate the semantics of extended `checkV2Ray
   by the configured placement/key (path/query/header/cookie). The path keeps the order "session first, seq
   second". It replaces the current rigid path logic in `requestURL`.
 - **path normalization (trailing slash):** `NewClient` stores `path` as in the config, guaranteeing only
-  the leading `/`; the trailing slash is significant and preserved on the wire for all modes except stream-one.
-  The only place where the slash is cut is the bare-path branch of `applyMeta` (empty `sessionID`, stream-one):
-  the Xray server routes the bidirectional stream-one branch by the exact bare path, so the path
-  is trimmed there (`trimBarePathSlash`, the root `/` is not collapsed to empty). See §9 (root cause of the 301).
+  the leading `/`; the trailing slash is **significant and never cut**, in any mode. When the session id or seq is placed
+  in the path, `applyMeta` adds the missing slash to every request, stream-one included
+  (`normalizedBasePath`, as Xray's `GetNormalizedPath`:
+  [043](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md), [142](../142-XHTTP_CLIENT_AUDIT/SPEC.md)). See §9
+  (root cause of the 301).
 - **uplink-data:** for packet-up — `body`/`auto` (the body, as now) or header/cookie chunked
   (`base64.RawURLEncoding`, chunks `<key>-<i>`/`<key>_<i>`, size by `uplink_chunk_size`).
 - **uplink method:** upload requests use `uplink_http_method` (download is always GET).
@@ -226,20 +227,17 @@ With `session_placement: path` the bug is invisible: the path becomes `/upload/<
 so the default Xray/3x-ui configs are not affected.
 
 **Fix.** Remove the global `TrimRight` from `NewClient` — the path is stored as in the config
-(only the leading `/` is guaranteed). The slash cutting is moved locally into the bare-path
-branch of `applyMeta` (`sessionID == ""`, stream-one only) through `trimBarePathSlash`,
-which does not collapse the root `/` into an empty string. The result by mode:
+(only the leading `/` is guaranteed), the slash is not cut anywhere. The result by mode:
 
 - packet-up / stream-up + `session_placement: header|query|cookie` → the path `/upload/`
   is preserved → nginx proxies without a 301 (the complaint case is fixed without a workaround);
 - any mode + `session_placement: path` → `appendPathSegment("/upload/", sid)` =
   `/upload/sid` (as before, `appendPathSegment` tolerates both slash variants);
-- stream-one (empty sessionId) → the path is trimmed to `/upload` → the Xray bare-path
-  contract is kept, no regression in [SPEC 011](../011-XHTTP_STREAM_ONE_DOWNLINK/SPEC.md).
+- stream-one (empty sessionId) → `/upload/`, no session segment: the Xray server prefix-matches the path
+  with the slash ([043](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.md)).
 
 **Tests.** `TestTrailingSlashPreservedOffPath` (`url_test.go`) fixes: session-in-header
-+ `/upload/` keeps the slash on download and upload, while stream-one trims to the bare path;
-the old `TestRequestURLPaths` (stream-one bare path) stays green. `sing-box check`
++ `/upload/` keeps the slash on download and upload; `TestRequestURLPaths` fixes the paths of all modes. `sing-box check`
 accepts the config from the complaint.
 
 The change was verified by unit tests (`req.URL.Path`, what goes into `RoundTrip`) and `check`.

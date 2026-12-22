@@ -47,7 +47,7 @@ Xray (`dialer.go`): `auto` → packet-up по умолчанию, но если 
 
 ### 3.1 Фикс `stream-one` (главное)
 - `stream-one` шлёт запрос на голый нормализованный путь (`<path>`), без `sessionId` в URL (и нигде — ни query, ни header). Метод — `POST` (как сейчас), тело — uplink-pipe, downlink — response.Body того же запроса (late-binding уже корректен — `streamConn.created`).
-- `requestURL()` при пустом наборе элементов обязан вернуть голый `<path>` без trailing-slash. Сейчас `requestURL()` с пустым elem даёт `<path>/` (ловушка `strings.Join([], "/")==""` → `c.path + "/"`), что отличается от Xray/hiddify (`<path>`).
+- Нормализованный путь — как в Xray: когда session id или seq лежат в пути, он кончается на `/` и у stream-one. Исходное требование (без хвостового слэша) было ошибкой, его заменила задача [043](../043-XHTTP_STREAM_ONE_PATH_PREFIX/SPEC.ru.md).
 - `stream-up` и `packet-up` URL не трогаем — они законно используют sessionId (`conn.go:48,52,86,236`).
 
 ### 3.2 `mode=auto` как Xray
@@ -80,7 +80,7 @@ Xray (`dialer.go`): `auto` → packet-up по умолчанию, но если 
 ## 5. Вне скоупа
 
 - XHTTP server/inbound, xmux/мультиплекс, `downloadSettings`/asymmetric transport.
-- Переключение HTTP-версии (h1/h3) и отказ от h2-only — наш транспорт остаётся h2-only, stream-one требует h2.
+- Переключение HTTP-версии (h1/h3) — сделано позже в [104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md).
 - Маппинг `type=xhttp` в лаунчере (`singbox-launcher`) — отдельный репозиторий.
 - ALPN-рефактор (текущее поведение безвредно, см. §3.4).
 
