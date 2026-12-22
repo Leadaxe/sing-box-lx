@@ -316,12 +316,19 @@ func echoRoundTrip(t *testing.T, conn net.Conn, size int) {
 	t.Helper()
 	payload := make([]byte, size)
 	rand.Read(payload)
-	go conn.Write(payload)
+	written := make(chan struct{})
+	go func() {
+		conn.Write(payload)
+		close(written)
+	}()
 	received := make([]byte, size)
 	_, err := io.ReadFull(conn, received)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The caller closes conn, which an HTTP/3 stream does not allow next to a
+	// Write.
+	<-written
 	if !bytes.Equal(payload, received) {
 		t.Fatal("echo mismatch")
 	}
@@ -716,7 +723,11 @@ func testResetWhileOpening(t *testing.T, protocol string) {
 	t.Run("ResetTwice", func(t *testing.T) {
 		client, dialer, results := start(t)
 		quickly(t, client.Reset)
-		<-dialer.started
+		select {
+		case <-dialer.started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no second try after a reset")
+		}
 		quickly(t, client.Reset)
 		if err := wait(t, results).err; !errors.Is(err, errSessionInterrupted) {
 			t.Fatalf("interrupted dial returned %v", err)
