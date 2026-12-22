@@ -1475,7 +1475,7 @@ source. When the client sends a zero source, the session address becomes the sou
   official endpoint answers. With a `sniff` route action the router reads before dialing,
   so the 200 goes out early and a later dial failure is a plain stream close.
 - **Refused credentials** → 407 + `proxy-authenticate: Basic realm=Authorization Required`;
-  the log line (WARN) names the source address, without the credentials.
+  the log line (ERROR) names the source address, without the credentials.
 - **UDP flows are capped.** One client session holds at most 1024 flows (address pairs), all
   its `_udp2` streams together; a new one above that replaces the flow idle for longest.
 - **Not the AdGuard product.** No rules by `client_random`, no subscription endpoint, no
