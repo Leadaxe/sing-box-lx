@@ -554,7 +554,8 @@ These rules hold in every mode.
 - **Forced checks of one group merge into one.** A request that comes during a forced check
   joins it. One that comes less than 5 seconds after the end of a forced check gets its result. One
   that comes during a scheduled check waits for its end and then runs. A re-test from an app follows
-  the same rules.
+  the same rules. A check cut short by the timeout of whoever asked for it, and a check started
+  before the latest network change, give their result to nobody else: a new check runs.
 - **Only a TCP probe decides whether a node is alive.** An error opening UDP is a complaint: the
   node's delay record is not erased, the error itself does not change the selection, and the node
   gets an ordinary TCP check, at most once a minute per node; that check decides. In `fastest` the
