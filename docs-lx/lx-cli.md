@@ -192,7 +192,7 @@ sing-box api peers [endpoint tag]
 ```
 
 Shows the peers of WireGuard and AmneziaWG endpoints. It wakes and builds nothing. The call is
-`GetWireGuardStatus`, one per endpoint; without a tag the list of endpoints comes from `GetOutbounds`.
+`GetWireGuardStatus`, one per endpoint; without a tag the list of WireGuard and AmneziaWG endpoints comes from `GetOutbounds`.
 
 | Column | What it holds |
 |---|---|
@@ -202,13 +202,12 @@ Shows the peers of WireGuard and AmneziaWG endpoints. It wakes and builds nothin
 | `HANDSHAKE` | the age of the last handshake, `never` without one |
 | `RX (TOTAL)`, `TX (TOTAL)` | bytes of the current session, in brackets since the device was built |
 
-An endpoint without a device takes one row with `-` for the peer. With a `tailscale` endpoint in the config
-give the tag: without it the command reaches that endpoint and ends with `endpoint is not WireGuard`.
+An endpoint without a device takes one row with `-` for the peer.
 
 ### `api tailscale peers`
 
-Shows how each node of the tailnet is reached. The call is `GetTailscaleStatus`. No flags; the command
-works in a config with one `tailscale` endpoint.
+Shows how each node of the tailnet is reached. The call is `GetTailscaleStatus`. With several
+`tailscale` endpoints in the config, `--endpoint` picks one.
 
 | Column | What it holds |
 |---|---|

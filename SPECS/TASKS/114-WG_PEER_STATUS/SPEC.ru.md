@@ -112,7 +112,7 @@ message PeerStatus {
 
 ### 3.7. CLI
 
-`sing-box api peers [тег]` (`--url` или `BOX_API_URL`, `--secret` или `BOX_API_SECRET`). Колонки: `ENDPOINT STATE PEER ADDRESS HANDSHAKE RX (TOTAL) TX (TOTAL)` — байты сессии, в скобках итог устройства. Без тега команда обходит все узлы, у которых `GetOutbounds` показывает непустой `endpointState`, и зовёт `GetWireGuardStatus` по каждому. Ключ в `PEER` сокращён как в логах wireguard-go (символы 0–3 и 39–42 base64, `fIrJ…Gmz4`). Хендшейка нет — `never`. Endpoint без устройства — строка с `-` в колонке пира. Ошибка gRPC по любому тегу прерывает команду.
+`sing-box api peers [тег]` (`--url` или `BOX_API_URL`, `--secret` или `BOX_API_SECRET`). Колонки: `ENDPOINT STATE PEER ADDRESS HANDSHAKE RX (TOTAL) TX (TOTAL)` — байты сессии, в скобках итог устройства. Без тега команда обходит узлы, которые `GetOutbounds` отдаёт с типом `wireguard` (WG и AWG; у endpoint'а Tailscale `endpointState` тоже есть, но пиров WG нет), и зовёт `GetWireGuardStatus` по каждому. Ключ в `PEER` сокращён как в логах wireguard-go (символы 0–3 и 39–42 base64, `fIrJ…Gmz4`). Хендшейка нет — `never`. Endpoint без устройства — строка с `-` в колонке пира. Ошибка gRPC по любому тегу прерывает команду.
 
 ## 4. Как устроено
 

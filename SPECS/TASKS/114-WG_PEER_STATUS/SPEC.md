@@ -112,7 +112,7 @@ Config order, stable between polls. The UAPI dump goes through a map, and the co
 
 ### 3.7. CLI
 
-`sing-box api peers [tag]` (`--url` or `BOX_API_URL`, `--secret` or `BOX_API_SECRET`). Columns: `ENDPOINT STATE PEER ADDRESS HANDSHAKE RX (TOTAL) TX (TOTAL)` — session bytes, with the device total in parentheses. Without a tag the command walks all nodes for which `GetOutbounds` shows a non-empty `endpointState` and calls `GetWireGuardStatus` for each. The key in `PEER` is shortened as in the wireguard-go logs (base64 characters 0–3 and 39–42, `fIrJ…Gmz4`). No handshake — `never`. An endpoint without a device — a row with `-` in the peer column. A gRPC error for any tag aborts the command.
+`sing-box api peers [tag]` (`--url` or `BOX_API_URL`, `--secret` or `BOX_API_SECRET`). Columns: `ENDPOINT STATE PEER ADDRESS HANDSHAKE RX (TOTAL) TX (TOTAL)` — session bytes, with the device total in parentheses. Without a tag the command walks the nodes `GetOutbounds` lists with the type `wireguard` (WG and AWG; a Tailscale endpoint has an `endpointState` too, but no WG peers) and calls `GetWireGuardStatus` for each. The key in `PEER` is shortened as in the wireguard-go logs (base64 characters 0–3 and 39–42, `fIrJ…Gmz4`). No handshake — `never`. An endpoint without a device — a row with `-` in the peer column. A gRPC error for any tag aborts the command.
 
 ## 4. How it works
 

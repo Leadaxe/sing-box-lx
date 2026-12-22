@@ -193,7 +193,7 @@ sing-box api peers [тег endpoint'а]
 ```
 
 Показывает пиров endpoint'ов WireGuard и AmneziaWG. Ничего не будит и не строит. Вызов —
-`GetWireGuardStatus`, по одному на endpoint; без тега список endpoint'ов берётся из `GetOutbounds`.
+`GetWireGuardStatus`, по одному на endpoint; без тега список endpoint'ов WireGuard и AmneziaWG берётся из `GetOutbounds`.
 
 | Колонка | Что в ней |
 |---|---|
@@ -203,13 +203,12 @@ sing-box api peers [тег endpoint'а]
 | `HANDSHAKE` | сколько прошло с последнего рукопожатия, `never` — его не было |
 | `RX (TOTAL)`, `TX (TOTAL)` | байты текущей сессии, в скобках — с постройки устройства |
 
-Endpoint без устройства занимает одну строку с `-` вместо пира. Если в конфиге есть endpoint `tailscale`,
-тег нужен: без него команда доходит до этого endpoint'а и завершается с `endpoint is not WireGuard`.
+Endpoint без устройства занимает одну строку с `-` вместо пира.
 
 ### `api tailscale peers`
 
-Показывает, каким путём доступен каждый узел tailnet. Вызов — `GetTailscaleStatus`. Флагов нет; команда
-работает в конфиге с одним endpoint'ом `tailscale`.
+Показывает, каким путём доступен каждый узел tailnet. Вызов — `GetTailscaleStatus`. Если в конфиге
+несколько endpoint'ов `tailscale`, нужный выбирает `--endpoint`.
 
 | Колонка | Что в ней |
 |---|---|

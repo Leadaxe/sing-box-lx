@@ -5,6 +5,7 @@ package main
 import (
 	"time"
 
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/daemon"
 	E "github.com/sagernet/sing/common/exceptions"
 	F "github.com/sagernet/sing/common/format"
@@ -42,17 +43,11 @@ func runAPIPeers(tag string) error {
 	if tag != "" {
 		tags = []string{tag}
 	} else {
-		// Without a tag: every WG/AWG endpoint, found by the state GetOutbounds
-		// reports for them and for nothing else.
 		outbounds, err := client.GetOutbounds(globalCtx, &emptypb.Empty{})
 		if err != nil {
 			return err
 		}
-		for _, item := range outbounds.GetOutbounds() {
-			if item.GetEndpointState() != "" {
-				tags = append(tags, item.GetTag())
-			}
-		}
+		tags = wireGuardEndpointTags(outbounds.GetOutbounds())
 	}
 	table := tableWriter{
 		header:       []string{"ENDPOINT", "STATE", "PEER", "ADDRESS", "HANDSHAKE", "RX (TOTAL)", "TX (TOTAL)"},
@@ -77,6 +72,18 @@ func runAPIPeers(tag string) error {
 	}
 	table.flush()
 	return nil
+}
+
+// wireGuardEndpointTags picks the WG/AWG endpoints. The endpoint state does not tell
+// them apart: a Tailscale endpoint reports one too, and GetWireGuardStatus refuses it.
+func wireGuardEndpointTags(items []*daemon.GroupItem) []string {
+	var tags []string
+	for _, item := range items {
+		if item.GetType() == C.TypeWireGuard {
+			tags = append(tags, item.GetTag())
+		}
+	}
+	return tags
 }
 
 // abbreviatePeerKey shortens a base64 key the way wireguard-go names a peer in
