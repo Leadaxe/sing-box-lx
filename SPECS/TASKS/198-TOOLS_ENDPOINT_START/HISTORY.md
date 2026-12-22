@@ -85,3 +85,10 @@ NanoPi, сеть хоста, без TUN, живой WARP; по две сборк
 На плате без IPv6 узел WireGuard пишет при этом строку
 `failed to send data packets: address family not supported by protocol`; на
 результат команды она не влияет.
+
+## 2026-12-22 — endpoint за outbound
+
+Находка инспекции кода. Обход цепочки кончался на первом не-endpoint: команда с
+`-o <прокси>`, у которого `detour` ведёт на `wireguard`, и с endpoint за таким прокси
+по-прежнему падала с «not ready yet». Стало: обход идёт и через outbound; на группе он
+кончается, как и раньше. Тест `TestToolsEndpointStartThroughOutbound_LX`.

@@ -12,7 +12,7 @@ import (
 // endpoint brings its device up only at post-start, so `-o <endpoint>` was
 // refused as "not ready yet". StartToolsEndpoint brings the endpoint named by
 // tag up after PreStart: the endpoint and the endpoints it reaches through
-// `detour` (dependencies first) go through the stages a full start runs after
+// `detour`, directly or through outbounds (dependencies first), go through the stages a full start runs after
 // the start stage — post-start, then finish-start, each endpoint in its own
 // scope of the endpoint manager. PreStart has already run initialize and start
 // for every endpoint (the outbound manager starts endpoints at the start
@@ -20,7 +20,8 @@ import (
 // when its tunnel is up (adapter.EndpointReadyWaiter) is waited for, not longer
 // than C.TCPTimeout.
 //
-// A tag that names no endpoint (an outbound, or empty) is a no-op. On an error
+// The tag may name an outbound whose `detour` leads to an endpoint. A tag with no
+// endpoint behind it, a group or an empty tag is a no-op. On an error
 // the box is closed, as PreStart does.
 func (s *Box) StartToolsEndpoint(tag string) error {
 	err := s.startToolsEndpoint(tag)
@@ -33,9 +34,6 @@ func (s *Box) StartToolsEndpoint(tag string) error {
 
 func (s *Box) startToolsEndpoint(tag string) error {
 	if tag == "" {
-		return nil
-	}
-	if _, loaded := s.endpoint.Get(tag); !loaded {
 		return nil
 	}
 	endpoints := s.toolsEndpointChain(tag)
@@ -62,9 +60,10 @@ func (s *Box) startToolsEndpoint(tag string) error {
 	return nil
 }
 
-// toolsEndpointChain returns the endpoint of tag and the endpoints it depends
-// on through detour, directly or through other endpoints, dependencies first.
-// Outbounds end the walk: they are started by PreStart. The outbound manager
+// toolsEndpointChain returns the endpoints tag leads to through detour, its own
+// one included, dependencies first. The walk goes through outbounds, which
+// PreStart has started already, and stops at a group: its members are not
+// brought up for a command. The outbound manager
 // rejects a dependency cycle at initialize, the visited set only guards the walk.
 func (s *Box) toolsEndpointChain(tag string) []adapter.Endpoint {
 	var (
@@ -77,14 +76,19 @@ func (s *Box) toolsEndpointChain(tag string) []adapter.Endpoint {
 			return
 		}
 		visited[tag] = true
-		endpoint, loaded := s.endpoint.Get(tag)
+		outbound, loaded := s.outbound.Outbound(tag) // endpoints included
 		if !loaded {
 			return
 		}
-		for _, dependency := range endpoint.Dependencies() {
+		if _, isGroup := outbound.(adapter.OutboundGroup); isGroup {
+			return
+		}
+		for _, dependency := range outbound.Dependencies() {
 			visit(dependency)
 		}
-		chain = append(chain, endpoint)
+		if endpoint, isEndpoint := s.endpoint.Get(tag); isEndpoint {
+			chain = append(chain, endpoint)
+		}
 	}
 	visit(tag)
 	return chain

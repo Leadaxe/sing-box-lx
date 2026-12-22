@@ -96,3 +96,50 @@ func TestToolsEndpointStart_LX(t *testing.T) {
 	require.False(t, notReady(t, instance, "wg-base"), "the detour endpoint of -o is still not ready")
 	require.True(t, notReady(t, instance, "wg-other"), "an endpoint outside the -o chain was started")
 }
+
+// The endpoint may stand behind an outbound: `-o <proxy>` with a detour to an
+// endpoint, and an endpoint whose detour is such a proxy. A group is not
+// entered: its members stay down.
+func TestToolsEndpointStartThroughOutbound_LX(t *testing.T) {
+	proxy := func(tag, detour string) option.Outbound {
+		options := &option.SOCKSOutboundOptions{}
+		options.Server = "127.0.0.1"
+		options.ServerPort = 21010
+		options.Detour = detour
+		return option.Outbound{Type: C.TypeSOCKS, Tag: tag, Options: options}
+	}
+	start := func(t *testing.T) *box.Box {
+		ctx, cancel := context.WithCancel(include.Context(context.Background()))
+		t.Cleanup(cancel)
+		instance, err := box.New(box.Options{
+			Context: ctx,
+			Options: option.Options{
+				Log: &option.LogOptions{Level: "warning"},
+				Endpoints: []option.Endpoint{
+					toolsTestEndpoint(t, "wg-top", "10.82.0.2/32", "proxy", 21011),
+					toolsTestEndpoint(t, "wg-base", "10.82.1.2/32", "", 21012),
+				},
+				Outbounds: []option.Outbound{
+					proxy("proxy", "wg-base"),
+					{Type: C.TypeSelector, Tag: "group", Options: &option.SelectorOutboundOptions{Outbounds: []string{"wg-base"}}},
+				},
+			},
+		})
+		require.NoError(t, err)
+		require.NoError(t, instance.PreStart())
+		t.Cleanup(func() { instance.Close() })
+		return instance
+	}
+
+	instance := start(t)
+	require.NoError(t, instance.StartToolsEndpoint("group"))
+	require.True(t, notReady(t, instance, "wg-base"), "a member was started for a group")
+	require.NoError(t, instance.StartToolsEndpoint("proxy"))
+	require.False(t, notReady(t, instance, "wg-base"), "the endpoint behind the -o outbound is still not ready")
+	require.True(t, notReady(t, instance, "wg-top"), "an endpoint outside the chain was started")
+
+	instance = start(t)
+	require.NoError(t, instance.StartToolsEndpoint("wg-top"))
+	require.False(t, notReady(t, instance, "wg-top"), "the -o endpoint is still not ready")
+	require.False(t, notReady(t, instance, "wg-base"), "the endpoint behind the outbound of the chain is still not ready")
+}
