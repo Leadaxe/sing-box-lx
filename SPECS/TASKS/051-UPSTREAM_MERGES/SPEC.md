@@ -28,17 +28,18 @@ Since 2026-12-08 syncs do not get their own numbers; all of them are kept here, 
 | `upstream/stable` in `lx` | `b66874723` — v1.14.10, merge `f5bd99fde` (2026-12-19). Measure drift with the runbook §2 before every tag |
 | `upstream.version` | `1.14.10` |
 | Go | `go.version` = `go1.27.5`, the newest release (the owner's decision of 2026-12-12); upstream and the macOS 10.13 and Windows 7 legs are on `1.26.12`; `go` in `go.mod` is `1.26.0` |
-| `go.mod` | four `replace` on the fork submodules; `x/*`, `grpc`, `genproto`, `go-jose`, `klauspost/compress`, `pion/dtls`, `pion/transport` are newer than upstream, marked `lx:` |
+| `go.mod` | five `replace` on the fork submodules; `x/*`, `grpc`, `genproto`, `go-jose`, `klauspost/compress`, `pion/dtls`, `pion/transport` are newer than upstream, marked `lx:` |
 | `CRONET_GO_VERSION`, NDK, JDK, protoc | match upstream or are marked `lx:` (NDK r28c) |
 
-The fork submodules (gitlinks at `f5bd99fde` and later):
+The fork submodules (the gitlinks of `lx` on 2026-12-22):
 
 | Submodule | Gitlink | What we hold on top of upstream (among other things) |
 |---|---|---|
 | `sing-tun` | `382ff0b` — a merge of the upstream pin `72d5a0b` | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) accept loop self-heal, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) `rp_filter` restore |
-| `wireguard-go` | `2a1d5c9` — a merge of the upstream pin `e688bed` | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) |
+| `wireguard-go` | `2774bce` — `2a1d5c9` (a merge of the upstream pin `e688bed`) plus our commit | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md), [195](../195-WG_WARP_SESSION_REFUSAL/SPEC.md) |
 | `gvisor` | `117243a` | [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) |
 | `utls` | `5b1d579` | [086](../086-UTLS_FORK/HISTORY.md#task-086), [087](../086-UTLS_FORK/HISTORY.md#task-087), [118](../086-UTLS_FORK/HISTORY.md#task-118), [122](../086-UTLS_FORK/HISTORY.md#task-122) |
+| `sing-quic` | `39411bc` — the upstream pin `a512d10` plus our commits | [193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md) |
 
 ## 3. The last sync and what is left from it
 
