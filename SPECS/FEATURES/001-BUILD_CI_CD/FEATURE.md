@@ -23,7 +23,7 @@ cheap.
 ### Build tags
 
 `LX_TAGS` in `Makefile.lx` is the upstream feature set without what a client does not need
-(`with_ccm`, `with_ocm`, `with_acme`), plus `with_purego` and our features:
+(`with_acme`, `with_cloudflared`, `with_usbip`), plus `with_purego` and our features:
 
 ```
 with_gvisor, with_quic, with_dhcp, with_wireguard, with_utls, with_clash_api,
@@ -72,9 +72,9 @@ the script by hand.
 
 | Workflow | What it does |
 |----------|------------|
-| `lx-ci.yml` | A cheap gate on every push and pull request to `lx` and the `lx-*` branches: vet and gofmt, tests of the listed packages, a native build with `sing-box check`. Commits that touch only documentation are skipped (`paths-ignore` includes `SPECS/**`) |
+| `lx-ci.yml` | A cheap gate on every push and pull request to `lx` and the `lx-*` branches: vet and gofmt, tests of the listed packages, a native build with the full `LX_TAGS` and `sing-box check` of the sample configs. Commits that touch only documentation are skipped (`paths-ignore` includes `SPECS/**`) |
 | `lx-build.yml` | Artifacts on demand from any branch: AAR, Apple xcframework, linux/amd64 binary, linux-musl |
-| `lx-release.yml` | A release by tag: all targets of the table above |
+| `lx-release.yml` | A release by tag: all targets of the table above. Stops at once if the tag points at another commit |
 | `lx-musl-toolchain-mirror.yml` | Uploads the Chromium musl toolchain into a release asset |
 
 There is no auto-rebase: the sync is a manual merge of `upstream/stable`, and drift is measured by
