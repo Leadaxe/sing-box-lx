@@ -604,7 +604,8 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
 
 - **PR1. What is probed.** Every outbound whose type is not in `exclude`, `direct` and `tailscale`
   included. Groups (`selector`, `urltest`) are not probed: the node a group resolves to is. `block`
-  and `dns` are not probed: they open no connections.
+  and `dns` are not probed: they open no connections. A node that carries no TCP (`network: udp`)
+  is not probed either: the probe is TCP and says nothing of it, so its IPv6 goes by `auto` alone.
 - **PR2. The mark.** One per outbound: unknown, works or fails, and the time it was set. A new
   outbound starts unknown. `direct` and endpoints out of `exclude` have one more state, "no
   answer" (PR4): no mark is set, and IPv6 passes as if there were no probe.
@@ -621,8 +622,11 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   every address of `addresses` at once, IPv6 and IPv4 together, and on each a TLS 1.3 handshake.
   The ClientHello carries X25519MLKEM768 and is ≈1.6 KB — more than 1280 towards the server; the
   answer with the certificate is 4.8–5.7 KB — full packets back (A8, A10). The certificate is not
-  checked, no data is sent, the connection is closed after the server's handshake messages. The
-  result:
+  checked, no data is sent, the connection is closed after the server's handshake messages. An
+  answer is only a completed handshake: every server of `addresses` has to support TLS 1.3 with
+  X25519MLKEM768. One that refuses the handshake with an alert counts as silent, although packets
+  go both ways, and with such servers alone the node is taken for one that does not answer; the
+  log tells the two apart (PR10). The result:
   - any IPv6 address answered → "works", the other attempts are cancelled;
   - an IPv4 address answered and no IPv6 one within `timeout` → "fails";
   - nobody answered within `timeout`, neither IPv4 nor IPv6:
@@ -682,7 +686,11 @@ passes" of J2 (by AU1–AU3). The 1.14 line keeps the form and the behaviour of 
   `fast-fail: ipv6 probe through outbound/<type>[<tag>]: works (<address>, <ms> ms)` or
   `fast-fail: ipv6 probe through outbound/<type>[<tag>]: fails, no TLS answer in <timeout>`
   or `fast-fail: ipv6 probe through outbound/<type>[<tag>]: node does not answer over IPv4 or IPv6 in <timeout>, no mark`
-  or, for the pair retry, `fast-fail: ipv6 probe through outbound/<type>[<tag>]: pair <IPv6>, <IPv4> does not answer, next in 5m`. A
+  or, for the pair retry, `fast-fail: ipv6 probe through outbound/<type>[<tag>]: pair <IPv6>, <IPv4> does not answer, next in 5m`.
+  When a server refused the handshake with a TLS alert, the line ends with
+  `; <address> refused the handshake: <error>` for each such server, and with no answer at all it
+  reads `no TLS answer over IPv4 or IPv6 in <timeout>, no mark; <address> refused …` instead of
+  `node does not answer …`. A
   refusal is logged by G1 with the reasons of AU1–AU3, PR3.
 
 ### 10.5 Where it acts

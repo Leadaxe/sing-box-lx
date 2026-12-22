@@ -201,7 +201,8 @@ approved by the owner on 2026-12-22.
     protocol with `network: tcp`.
 - **`ipv6_probe`** — whether IPv6 goes through a node:
   - every outbound except the types in `exclude`, `direct` and `tailscale` included; a group is
-    judged by the node it resolves to; `wireguard` in `exclude` covers AWG and WARP;
+    judged by the node it resolves to; `wireguard` in `exclude` covers AWG and WARP; a node that
+    carries no TCP (`network: udp`) is not judged by the probe, since the probe is TCP;
   - a TLS 1.3 handshake to port 443 of every address in `addresses` at once, through the outbound:
     the ClientHello is ≈1.6 KB, the answer 4.8–5.7 KB, so full packets go both ways and the
     1280-byte IPv6 floor is checked too (RFC 8200 §5, RFC 8201 §4); the certificate is not checked,
@@ -212,6 +213,9 @@ approved by the owner on 2026-12-22.
     does not work; after such silence the traffic repeats the probe at most once in 5 minutes with
     one pair (an IPv6 and an IPv4 address, the next pair in turn), and a pair that answers starts
     the full probe at once;
+  - only a completed handshake is an answer, so the servers of a custom `addresses` have to support
+    TLS 1.3 with X25519MLKEM768; otherwise the node is taken for one that does not answer. A
+    handshake refused by the server is named in the log, the verdict is the same;
   - only global IPv6 destinations are judged by the probe; `::1`, link-local, ULA, multicast,
     `::` and IPv4-mapped are not;
   - only after real traffic: the first bytes through the node to a destination that is not an IPv6
