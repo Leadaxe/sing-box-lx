@@ -44,6 +44,17 @@ func NewLocalClient(listen, secret string, useTLS bool) *LocalClient {
 	return &LocalClient{base: scheme + "://" + listen, secret: secret, http: transport}
 }
 
+// LocalAddress is the address the host's own commands dial: a loopback one
+// when the daemon listens on it, because the operator routes answer a loopback
+// peer only (requireLoopback). A daemon bound only to LAN addresses is dialed
+// at the first of them, and its refusal is the answer.
+func LocalAddress(listen ListenConfig) string {
+	if address := loopbackAdminAddress(listen); address != "" {
+		return address
+	}
+	return listen.Advertise()
+}
+
 func (c *LocalClient) do(method, path string, body any) ([]byte, int, error) {
 	var reader io.Reader
 	if body != nil {

@@ -555,9 +555,7 @@ func clientConnection(stateDir string) (listen string, useTLS bool, secret strin
 	if !found {
 		return "", false, "", E.New("no daemon.json in ", stateDir, " — no installed daemon to talk to (pass --state-dir of the daemon's home)")
 	}
-	// A client dials ONE address; with several configured the first is the
-	// operator's own preference (ListenConfig.Advertise).
-	listen = fileConfig.Listen.Advertise()
+	listen = lxd.LocalAddress(fileConfig.Listen)
 	if listen == "" {
 		listen = devDefaultListen
 	}
@@ -837,7 +835,7 @@ func printServiceSummary(config lxd.DaemonConfig, stateDir string, userScope boo
 			return E.Cause(err, "service installed, but the invite file cannot be created")
 		}
 	}
-	client := lxd.NewLocalClient(config.Listen.Advertise(), config.Secret, config.TLS)
+	client := lxd.NewLocalClient(lxd.LocalAddress(config.Listen), config.Secret, config.TLS)
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		code, err := client.MintClientCode(invite.name)
