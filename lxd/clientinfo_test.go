@@ -362,6 +362,9 @@ func TestClientInfoEmptySnapshotIsAMapNotNull(t *testing.T) {
 	if len(clients) != 0 {
 		t.Fatalf("expected no clients, got %v", clients)
 	}
+	if sources, isList := payload["sources"].([]any); !isList || len(sources) != 0 {
+		t.Fatalf("sources must be [] when no provider spoke, payload: %v", payload)
+	}
 	if _, ok = payload["updated_unix"].(float64); !ok {
 		t.Fatalf("updated_unix must be present, payload: %v", payload)
 	}
