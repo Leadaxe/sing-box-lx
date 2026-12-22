@@ -51,9 +51,9 @@ func (r *Router) SelectionRefs(tag string) (manual int, auto int) {
 
 // startIdleSuspend launches the idle-suspend tick goroutine. No-op (nil error)
 // when the feature is disabled (idleSuspend == 0) — zero overhead. Built only
-// with `with_lx_idle_suspend`; the stub build (idle_suspend_stub_lx.go) returns
-// an explicit error if the option is set without the tag. Signature returns error
-// for symmetry with that stub.
+// with `with_lx_idle_suspend`; the stub build (idle_suspend_stub_lx.go) ignores
+// the options with one warning. The signature returns an error for the
+// prerequisite checks below.
 //
 // The ticker is registered with the pause.Manager (like the urltest ticker): a
 // paused device (screen off / no network) already has every WG device Down'd by
