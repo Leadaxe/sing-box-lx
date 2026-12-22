@@ -697,9 +697,10 @@ start_service() {
     procd_set_param respawn 600 5 10
     procd_set_param stdout 1
     procd_set_param stderr 1
-    # Stop budget: the post_stop hook ($STATE_DIR/hooks/post_stop, SPEC 135) runs
-    # synchronously under SIGTERM; procd's default 5 s would SIGKILL it mid-way.
-    procd_set_param term_timeout 30
+    # Stop budget: a stop waits for the core to close (up to 31 s, SPEC 182), then
+    # the post_stop hook ($STATE_DIR/hooks/post_stop, SPEC 135) runs; procd's
+    # default 5 s would SIGKILL both mid-way.
+    procd_set_param term_timeout 50
     procd_close_instance
 }
 EOF

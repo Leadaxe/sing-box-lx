@@ -321,9 +321,11 @@ start_service() {
     procd_set_param limits nofile="%d %d"
     procd_set_param stdout 1
     procd_set_param stderr 1
+    # a stop waits for the core to close (up to 31 s, SPEC 182) and for the post_stop hook; procd's default 5 s would kill both
+    procd_set_param term_timeout %d
     procd_close_instance
 }
-`, commandLine, serviceNofile, serviceNofile)
+`, commandLine, serviceNofile, serviceNofile, serviceStopSeconds)
 }
 
 func shellJoin(args []string) string {

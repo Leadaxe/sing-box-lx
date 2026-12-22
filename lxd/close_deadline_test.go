@@ -803,3 +803,13 @@ func waitUntil(t *testing.T, what string, condition func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// TestServiceStopCoversTheDeadline: a service manager with our stop time does
+// not kill a daemon that waits for its core, writes its record or runs
+// post_stop (SPEC 182 rule 10).
+func TestServiceStopCoversTheDeadline(t *testing.T) {
+	longest := coreCloseHardLimit + coreCloseWriteBudget + defaultHookTimeout + shutdownGrace
+	if serviceStopSeconds*time.Second < longest {
+		t.Fatalf("%d s, a stop may take %s", serviceStopSeconds, longest)
+	}
+}
