@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing/common/buf"
@@ -19,6 +20,12 @@ import (
 // udpFlowQueueSize bounds the datagrams queued for one flow; beyond it new
 // datagrams are dropped, as a full socket buffer would.
 const udpFlowQueueSize = 64
+
+// udpFlowLimit bounds the flows of one _udp2 stream: the client chooses the
+// frame addresses, and every new pair costs a goroutine and an outbound socket.
+// At the limit a new flow takes the place of the one idle for longest. The
+// official endpoint has no such limit.
+const udpFlowLimit = 1024
 
 type udpFlowKey struct {
 	source      netip.AddrPort
@@ -87,8 +94,13 @@ func (s *udpSession) dispatch(source M.Socksaddr, destination M.Socksaddr, paylo
 		payload.Release()
 		return
 	}
+	var evicted *udpFlow
 	flow, loaded := s.flows[key]
 	if !loaded {
+		if len(s.flows) >= udpFlowLimit {
+			evicted = s.idlestLocked()
+			delete(s.flows, evicted.key)
+		}
 		flow = &udpFlow{
 			session:     s,
 			key:         key,
@@ -99,7 +111,11 @@ func (s *udpSession) dispatch(source M.Socksaddr, destination M.Socksaddr, paylo
 		}
 		s.flows[key] = flow
 	}
+	flow.markActivity()
 	s.access.Unlock()
+	if evicted != nil {
+		evicted.Close()
+	}
 	if !loaded {
 		metadataSource := source
 		if !source.Addr.IsValid() || source.Addr.IsUnspecified() {
@@ -115,6 +131,16 @@ func (s *udpSession) dispatch(source M.Socksaddr, destination M.Socksaddr, paylo
 		})
 	}
 	flow.push(payload)
+}
+
+func (s *udpSession) idlestLocked() *udpFlow {
+	var idlest *udpFlow
+	for _, flow := range s.flows {
+		if idlest == nil || flow.activity.Load() < idlest.activity.Load() {
+			idlest = flow
+		}
+	}
+	return idlest
 }
 
 func (s *udpSession) remove(flow *udpFlow) {
@@ -182,7 +208,12 @@ type udpFlow struct {
 	destination M.Socksaddr
 	packets     chan *buf.Buffer
 	done        chan struct{}
+	activity    atomic.Int64
 	closeOnce   sync.Once
+}
+
+func (f *udpFlow) markActivity() {
+	f.activity.Store(time.Now().UnixNano())
 }
 
 func (f *udpFlow) push(payload *buf.Buffer) {
@@ -219,6 +250,7 @@ func (f *udpFlow) WritePacket(buffer *buf.Buffer, destination M.Socksaddr) error
 		return net.ErrClosed
 	default:
 	}
+	f.markActivity()
 	sender := destination
 	if !sender.IsIP() {
 		sender = f.destination
