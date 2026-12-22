@@ -550,13 +550,13 @@ type RuleIterator interface {
 	HasNext() bool
 }
 
-// PoolSlot is the libbox view of one round_robin rotation-pool slot (SPEC 019 v2). Slot is
+// PoolSlot is the libbox view of one balancer rotation-pool slot (SPEC 019 v2). Slot is
 // the fixed slot index; Tag is the node currently in it; Delay is its last test result in
 // ms (0 = dead/not-measured — a live node is clamped to >= 1 server-side).
 // Quarantined, Connections and ConfirmedFailures are the self-heal state of the node
 // (SPEC 138): taken out of rotation until the next scheduled run, manual run or network
 // change; the slot counters since the node took the slot (both halved at 256
-// connections). All zero outside round_robin and from a core without them.
+// connections). All zero outside balancer and from a core without them.
 type PoolSlot struct {
 	Slot              int32
 	Tag               string
@@ -572,7 +572,7 @@ type PoolSlotIterator interface {
 	HasNext() bool
 }
 
-// PoolState is the libbox view of a round_robin pool with the group-wide self-heal
+// PoolState is the libbox view of a balancer pool with the group-wide self-heal
 // state (SPEC 138). ShiftedKeys: keys moved off their own slot; MarkedKeys: keys marked as
 // an address problem; Frozen: the self-heal does nothing for now, FrozenSeconds is what is
 // left of it (0 while it lasts only for the full run after a network change).
@@ -589,8 +589,8 @@ func (s *PoolState) Slots() PoolSlotIterator {
 	return newIterator(s.slots)
 }
 
-// GetPool returns the current round_robin rotation pool of a urltest group (SPEC 019 v2).
-// A non-round_robin group (selector/least_test) or unknown tag yields an empty iterator —
+// GetPool returns the current balancer rotation pool of a urltest group (SPEC 019 v2).
+// A non-balancer group (selector/least_test) or unknown tag yields an empty iterator —
 // "no pool", not an error. Lets the UI show which N nodes are actually in rotation, with
 // their delays, instead of the full 1000-node config list.
 func (c *CommandClient) GetPool(groupTag string) (PoolSlotIterator, error) {
@@ -602,7 +602,7 @@ func (c *CommandClient) GetPool(groupTag string) (PoolSlotIterator, error) {
 }
 
 // GetPoolState is GetPool with the group-wide self-heal state (SPEC 138), from the same
-// GetPool call. A non-round_robin group or unknown tag yields no slots and zero state.
+// GetPool call. A non-balancer group or unknown tag yields no slots and zero state.
 func (c *CommandClient) GetPoolState(groupTag string) (*PoolState, error) {
 	return callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*PoolState, error) {
 		list, err := client.GetPool(ctx, &daemon.GetPoolRequest{GroupTag: groupTag})

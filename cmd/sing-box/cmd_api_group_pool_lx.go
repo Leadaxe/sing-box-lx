@@ -11,12 +11,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// lx: SPEC 019 v2 / SPEC 138 — the round_robin rotation pool of a urltest group with
+// lx: SPEC 019 v2 / SPEC 138 — the balancer rotation pool of a urltest group with
 // the self-heal state, from GetPool.
 
 var commandAPIGroupPool = &cobra.Command{
 	Use:   "pool <group>",
-	Short: "Show the round_robin rotation pool of a urltest group",
+	Short: "Show the balancer rotation pool of a urltest group",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runAPIGroupPool(args[0])
@@ -38,7 +38,7 @@ func runAPIGroupPool(groupTag string) error {
 		return err
 	}
 	if len(pool.GetSlots()) == 0 {
-		writeStderrLine("no pool: unknown tag or not a round_robin group")
+		writeStderrLine("no pool: unknown tag or not a balancer group")
 		return nil
 	}
 	block := blockWriter{}
