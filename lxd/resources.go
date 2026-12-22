@@ -21,7 +21,7 @@ import (
 // version handle the client diffs against before deciding to re-upload.
 //
 // Writes are atomic (tmp + fsync + rename in the same directory) so a crash
-// never leaves a torn resource, mirroring store.writeAtomic.
+// never leaves a torn resource.
 type resourceStore struct {
 	dir string
 }
@@ -81,30 +81,10 @@ func (rs *resourceStore) pathOf(name string) string {
 	return filepath.Join(rs.dir, name)
 }
 
-// writeAtomic writes content to path via a temp file in the same directory,
-// fsync'd and renamed — a rename within one directory is atomic, so a reader
-// (or a crash) never sees a partial resource.
+// writeAtomic is store.writeAtomic in the resources folder: a reader (or a
+// crash) never sees a partial resource.
 func (rs *resourceStore) writeAtomic(path string, content []byte) error {
-	temp, err := os.CreateTemp(rs.dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tempName := temp.Name()
-	if _, err = temp.Write(content); err == nil {
-		err = temp.Sync()
-	}
-	if closeErr := temp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		os.Remove(tempName)
-		return err
-	}
-	if err = os.Rename(tempName, path); err != nil {
-		os.Remove(tempName)
-		return err
-	}
-	return nil
+	return (&store{dir: rs.dir}).writeAtomic(path, content)
 }
 
 // Put stores content under name, overwriting any prior version atomically.
