@@ -87,23 +87,39 @@ instead of `context canceled` from the closed downlink. After our `Close` a canc
 neutral ([SPEC 094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md)), a refused one ends the delivery of the rest.
 
 **Close.** `Write` answers success for bytes that are still in the buffer, so
-`Close` owes them to the server. It returns at once, and
-so does a `Read` blocked at that moment: it and every later `Read` and `Write`
-answer `net.ErrClosed`. If anything is undelivered (the buffer or a POST without a response),
-the rest goes on in the background: the loop drains the buffer, the POSTs get
-their responses, and only then is the downlink closed — an Xray server drops
-the session together with the queued packets as soon as the download GET ends
-(`hub.go`). The wait is bounded by 3 s plus the undelivered bytes at 128 KiB/s,
-at most 15 s (`packetUpCloseTimeout`, `packetUpCloseRate`,
-`packetUpCloseLimit`); a refused POST or a dead transport ends it at once. With
-nothing undelivered the teardown is immediate. The background part holds only
-what it needs: the download body, the conn context and the pool slot.
+`Close` owes them to the server. It returns at once and refuses new writes. If
+anything is undelivered (the buffer or a POST without a response), the rest
+goes on in the background: the loop drains the buffer, the POSTs get their
+responses. This is bounded by 3 s plus the undelivered bytes at 128 KiB/s, at
+most 15 s (`packetUpCloseTimeout`, `packetUpCloseRate`, `packetUpCloseLimit`);
+a refused POST or a dead transport ends it at once. With nothing undelivered
+the teardown is immediate.
 
-An HTTP/2 body can be interrupted only by closing it, and that ends the
-session. So the download is read by a goroutine of its own (`readLoop`) into
-two 16 KiB buffers, and `Read` waits for a buffer, the close or the read
-deadline. When both buffers are full the loop stops reading, and flow control
-holds the server. After `Close` nothing more is read.
+The downlink is closed as soon as the rest is delivered, but no later than
+200 ms after `Close` (`packetUpCloseGrace`). Two needs meet here. An Xray
+server drops the session together with the queued packets when the download GET
+ends (`hub.go`), so the rest gets a head start. A `Read` blocked in the body is
+released only by closing the body, and WireGuard waits for its readers on every
+network change, so the head start is short. A connection known to be dead (closed, or
+retired by the breaker) gets none. A `Read` that starts after `Close` with an
+undelivered rest answers `net.ErrClosed` right away.
+
+The limit of this: if the server ends the session with the download before the
+rest arrives, the rest is lost. That takes a rest that needs more than 200 ms:
+a slow uplink, a full buffer, a long RTT. Xray's own client behaves the same,
+without the head start: it closes the download at once.
+
+The other way out is a goroutine that reads the body into its own buffer: `Read` is
+released at once and the download waits for the rest. It was built, measured
+and removed. On a NanoPi, `packet-up` without TLS, one 1 GiB download, five runs:
+
+| Read path | Speed | CPU per GB |
+|---|---:|---:|
+| right into the caller's buffer | 83.2 MB/s | 11.98 s |
+| through a goroutine | 72.2 MB/s (−13.2 %) | 18.03 s (+50.4 %) |
+
+Every download would pay for a rare "wrote and closed". So `Read` reads the
+body itself, and `TestPacketUpReadIsDirect` guards that.
 
 **Pool release.** The teardown of `Close` and `fail` cancels the conn context and waits for
 the loop and all POST goroutines to exit (`releaseWhenIdle`), then hand the
@@ -132,14 +148,19 @@ independence from the dial context ([SPEC 072](../072-WG_DETOUR_LIFECYCLE_FREEZE
   until one of the held responses is released.
 - `TestPacketUpFailedPostFailsStream` — 502 on `seq` 1: `Write` and `Read`
   return `unexpected upload status`.
-- `TestPacketUpCloseWithHeldResponses` — neither `Close` nor a
-  blocked `Read` waits for a held response, `Write` and `Read` after it —
-  `net.ErrClosed`; when the bound runs out, `openUsage` = 0, and neither the
-  failure counter nor the backoff of [SPEC 076](../076-XHTTP_XMUX_BREAKER/SPEC.md) has moved.
-- `packetup_close_test.go` — a blocked `Read` is released while the tail is
-  still on its way; bytes written right before `Close` arrive, also
-  from the pause between POSTs; on live h2c the download outlives them; an idle
-  conn closes at once; a refused POST ends the wait.
+- `TestPacketUpCloseWithHeldResponses` — `Close` does not wait for a held
+  response, a blocked `Read` waits for the head start at most, `Write` and
+  `Read` after it — `net.ErrClosed`; when the bound runs out, `openUsage` = 0,
+  and neither the failure counter nor the backoff of
+  [SPEC 076](../076-XHTTP_XMUX_BREAKER/SPEC.md) has moved.
+- `packetup_close_test.go` — bytes written right before `Close` arrive, also
+  from the pause between POSTs, and the download outlives them when the server
+  answers promptly (a stub and live h2c); past the head start `Read` is released
+  and the rest goes on, with the download bound or still pending; no head start
+  on a dead connection; an idle conn closes at once; a refused POST ends the
+  delivery.
+- `TestPacketUpReadIsDirect` — the body is read in the caller's goroutine into
+  the caller's buffer.
 - `TestPacketUpLiveH2Pipelined` — the issue fixture over x/net h2c, without a stub:
   16 × 32 KiB with a 50 ms response delay — faster than half of 16 × 50 ms,
   the set of `seq` without holes and duplicates.

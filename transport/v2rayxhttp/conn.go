@@ -272,9 +272,11 @@ func (c *Client) dialPacketUp(ctx context.Context, sessionID string, xmuxClient 
 	_ = ctx
 	connCtx, connCancel := context.WithCancel(sniffGuardRequestContext(ctx, trace.requestContext(c.transportContext()))) // lx: SPEC 139, 060 — the trace and the sniff guard attempt, not the dial's cancellation
 	// Download stream: GET with the session id but no seq (downlink).
-	downReq := c.newRequest(connCtx, http.MethodGet, sessionID, "", nil)
+	downCtx, downCancel := context.WithCancel(connCtx)
+	downReq := c.newRequest(downCtx, http.MethodGet, sessionID, "", nil)
 	conn := newPacketConn(connCtx, c, sessionID, c.serverAddr, release)
 	conn.cancel = connCancel
+	conn.cancelDownload = downCancel
 	go func() {
 		downResp, err := xmuxClient.roundTrip(downReq)
 		trace.response(downResp, err) // lx: SPEC 139

@@ -135,8 +135,9 @@ wire (`httptrace.WroteRequest`), without waiting for the response. Responses are
 background, no more than 16 unfinished per stream.
 
 On HTTP/1.1 the POSTs go one at a time, because net/http cannot do pipelining; coalescing still
-applies. A failure of any POST (an error, non-200, a timeout) kills the stream: `Write` and `Read` return the cause. Closing does not lose what was written: the rest is
-delivered in the background, for 15 s at most, and the downlink closes after it.
+applies. A failure of any POST (an error, non-200, a timeout) kills the stream: `Write` and `Read` return the cause. What was written right before closing is
+delivered in the background, for 15 s at most. The downlink closes after it, but no later than
+200 ms after the close; a rest that arrives later than that may be lost, as with the Xray client.
 
 ### Connection reuse (`xmux`)
 
