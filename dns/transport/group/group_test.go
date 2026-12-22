@@ -428,6 +428,31 @@ func TestExchangeBeforeStartReturnsError(t *testing.T) {
 	}
 }
 
+// An early query resolves through the group from another goroutine while Start
+// fills it: "not started" until Start is done, an answer after it, and no data
+// race in between (the check needs -race).
+func TestExchangeDuringStart(t *testing.T) {
+	manager, ctx := newTestManager(t, "g1")
+	require.NoError(t, manager.Create(ctx, testLogger(), "u1", "fakeudp", &fakeTransportOptions{}))
+	require.NoError(t, manager.Create(ctx, testLogger(), "u2", "fakeudp", &fakeTransportOptions{}))
+	require.NoError(t, manager.Create(ctx, testLogger(), "g1", C.DNSTypeGroup, &option.GroupDNSServerOptions{Servers: []string{"u1", "u2"}}))
+	group, loaded := manager.Transport("g1")
+	require.True(t, loaded)
+	early := make(chan error, 1)
+	answered := make(chan error, 1)
+	go func() {
+		_, err := group.Exchange(context.Background(), testQuery())
+		early <- err
+		for deadline := time.Now().Add(5 * time.Second); err != nil && time.Now().Before(deadline); {
+			_, err = group.Exchange(context.Background(), testQuery())
+		}
+		answered <- err
+	}()
+	require.ErrorContains(t, <-early, "not started")
+	require.NoError(t, startTestManager(manager))
+	require.NoError(t, <-answered)
+}
+
 func TestConstructorValidation(t *testing.T) {
 	logger := testLogger()
 	ctx := context.Background()
