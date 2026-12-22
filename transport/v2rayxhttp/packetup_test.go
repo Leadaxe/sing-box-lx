@@ -356,9 +356,10 @@ func TestPacketUpFailedPostFailsStream(t *testing.T) {
 	}
 }
 
-// TestPacketUpCloseWithHeldResponses: Close must not wait for the server — it
-// returns at once, reads and writes are refused, and a response that never
-// comes is given up after the close bound: the pooled connection is released.
+// TestPacketUpCloseWithHeldResponses: neither Close nor a blocked Read waits for
+// the server, later reads and writes are refused, and a response that never
+// comes is given up after the close bound: the pooled connection is released,
+// and giving up is our own teardown, not a failure of that connection (SPEC 094).
 func TestPacketUpCloseWithHeldResponses(t *testing.T) {
 	// NOT parallel: overrides packetUpCloseTimeout.
 	restore := packetUpCloseTimeout
@@ -377,11 +378,7 @@ func TestPacketUpCloseWithHeldResponses(t *testing.T) {
 	}
 	transport.waitArrival(t, "held post")
 
-	pendingRead := make(chan error, 1)
-	go func() {
-		_, err := conn.Read(make([]byte, 1))
-		pendingRead <- err
-	}()
+	pendingRead := blockedRead(conn)
 	started := time.Now()
 	conn.Close()
 	if elapsed := time.Since(started); elapsed >= packetUpCloseTimeout {
@@ -393,15 +390,31 @@ func TestPacketUpCloseWithHeldResponses(t *testing.T) {
 	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("Read after Close = %v, want net.ErrClosed", err)
 	}
-	waitOpenUsage(t, client, 0)
-	select {
-	case err := <-pendingRead:
-		if !errors.Is(err, net.ErrClosed) {
-			t.Fatalf("Read pending at Close = %v, want net.ErrClosed", err)
-		}
-	case <-time.After(writeFreeBudget):
-		t.Fatal("Read pending at Close is still blocked after the teardown")
+	if err := <-pendingRead; !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("Read pending at Close = %v, want net.ErrClosed", err)
 	}
+	if elapsed := time.Since(started); elapsed >= packetUpCloseTimeout {
+		t.Fatalf("Read pending at Close was held for %v", elapsed)
+	}
+	waitOpenUsage(t, client, 0)
+	pooled := client.xmux.clients[0]
+	if fails := pooled.consecFails.Load(); fails != 0 {
+		t.Fatalf("giving up the drain counted as %d failures of the connection", fails)
+	}
+	if client.xmux.backoffArmed.Load() {
+		t.Fatal("giving up the drain armed the new-transport backoff")
+	}
+}
+
+// blockedRead starts a Read and gives it time to block.
+func blockedRead(conn net.Conn) <-chan error {
+	result := make(chan error, 1)
+	go func() {
+		_, err := conn.Read(make([]byte, 1))
+		result <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	return result
 }
 
 // TestPacketUpLiveH2Pipelined is issue #58's fixture over a real HTTP/2

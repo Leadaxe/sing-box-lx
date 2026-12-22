@@ -75,7 +75,7 @@ Bounds:
 |-----|----------|-------|
 | `packetUpMaxInflight` | 16 | ceiling of POSTs with an unfinished response: that many retained payloads (for `GetBody`) and headroom up to the server window of 30 |
 | HTTP/1.1 | 1 slot, the loop waits for the response | net/http cannot pipeline — a second parallel POST would open a second connection, while [SPEC 104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.md) keeps upload POSTs on one keep-alive; coalescing still works |
-| POST timeout | `packetUpPostTimeout` (5 s) + `len / packetUpMinRate` (16 KiB/s) | a coalesced POST is up to `sc_max_each_post_bytes`; a flat 5-second bound would kill a healthy slow uplink on a full POST. A stuck connection costs one bounded POST, proportional to what is loaded into it |
+| POST timeout | `packetUpPostTimeout` (15 s) + `len / packetUpMinRate` (16 KiB/s) | a coalesced POST is up to `sc_max_each_post_bytes`; a flat bound would kill a healthy slow uplink on a full POST. A stuck connection costs one bounded POST, proportional to what is loaded into it |
 
 **POST failure** (transport error, non-200, timeout) — `abort`: a lost
 packet leaves a hole in the server queue, nothing further is delivered, so
@@ -83,20 +83,27 @@ the stream dies at once. The error is sticky: the next `Write` returns it;
 the downlink is closed under the local-close gate (the breaker counts one
 failure, which `roundTrip` has already recorded, not a second one for a body
 we closed ourselves), and `Read` returns the same cause (`uploadCause`)
-instead of `context canceled` from the closed downlink. After our `Close`
-everything is neutral ([SPEC 094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md)).
+instead of `context canceled` from the closed downlink. After our `Close` a cancelled POST is
+neutral ([SPEC 094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md)), a refused one ends the delivery of the rest.
 
 **Close.** `Write` answers success for bytes that are still in the buffer, so
-`Close` owes them to the server. It refuses new writes and reads and returns
-at once. If anything is undelivered (the buffer or a POST without a response),
+`Close` owes them to the server. It returns at once, and
+so does a `Read` blocked at that moment: it and every later `Read` and `Write`
+answer `net.ErrClosed`. If anything is undelivered (the buffer or a POST without a response),
 the rest goes on in the background: the loop drains the buffer, the POSTs get
 their responses, and only then is the downlink closed — an Xray server drops
 the session together with the queued packets as soon as the download GET ends
 (`hub.go`). The wait is bounded by 3 s plus the undelivered bytes at 128 KiB/s,
 at most 15 s (`packetUpCloseTimeout`, `packetUpCloseRate`,
-`packetUpCloseLimit`); a refused POST or a dead transport ends it at once. A
-`Read` blocked at the moment of `Close` returns together with the teardown.
-With nothing undelivered the teardown is immediate.
+`packetUpCloseLimit`); a refused POST or a dead transport ends it at once. With
+nothing undelivered the teardown is immediate. The background part holds only
+what it needs: the download body, the conn context and the pool slot.
+
+An HTTP/2 body can be interrupted only by closing it, and that ends the
+session. So the download is read by a goroutine of its own (`readLoop`) into
+two 16 KiB buffers, and `Read` waits for a buffer, the close or the read
+deadline. When both buffers are full the loop stops reading, and flow control
+holds the server. After `Close` nothing more is read.
 
 **Pool release.** The teardown of `Close` and `fail` cancels the conn context and waits for
 the loop and all POST goroutines to exit (`releaseWhenIdle`), then hand the
@@ -125,8 +132,14 @@ independence from the dial context ([SPEC 072](../072-WG_DETOUR_LIFECYCLE_FREEZE
   until one of the held responses is released.
 - `TestPacketUpFailedPostFailsStream` — 502 on `seq` 1: `Write` and `Read`
   return `unexpected upload status`.
-- `TestPacketUpCloseWithHeldResponses` — `Close` with a held response does
-  not block, `openUsage` = 0, `Write` after it — `net.ErrClosed`.
+- `TestPacketUpCloseWithHeldResponses` — neither `Close` nor a
+  blocked `Read` waits for a held response, `Write` and `Read` after it —
+  `net.ErrClosed`; when the bound runs out, `openUsage` = 0, and neither the
+  failure counter nor the backoff of [SPEC 076](../076-XHTTP_XMUX_BREAKER/SPEC.md) has moved.
+- `packetup_close_test.go` — a blocked `Read` is released while the tail is
+  still on its way; bytes written right before `Close` arrive, also
+  from the pause between POSTs; on live h2c the download outlives them; an idle
+  conn closes at once; a refused POST ends the wait.
 - `TestPacketUpLiveH2Pipelined` — the issue fixture over x/net h2c, without a stub:
   16 × 32 KiB with a 50 ms response delay — faster than half of 16 × 50 ms,
   the set of `seq` without holes and duplicates.

@@ -3,13 +3,17 @@ package v2rayxhttp
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	M "github.com/sagernet/sing/common/metadata"
 )
 
 // SPECS/TASKS/141-XHTTP_PACKET_UP_PIPELINE, "Close"
@@ -156,5 +160,83 @@ func TestPacketUpCloseFailedPostEndsDrain(t *testing.T) {
 	waitOpenUsage(t, client, 0)
 	if elapsed := time.Since(started); elapsed >= packetUpCloseTimeout {
 		t.Fatalf("drain held the connection for %v after a refused POST", elapsed)
+	}
+}
+
+// TestPacketUpCloseReleasesReadBeforeTail: a Read blocked at the moment of Close
+// returns at once although the server has not answered yet; the uploads keep the
+// pooled connection and the download body until they are delivered.
+func TestPacketUpCloseReleasesReadBeforeTail(t *testing.T) {
+	t.Parallel()
+	transport := newPipelineTransport()
+	transport.hold(0)
+	client := packetUpStubClient(t, transport, metaOptions{ScMinPostsIntervalMs: "300", ScMaxEachPostBytes: "8"})
+	conn, err := client.DialContext(context.Background())
+	if err != nil {
+		t.Fatalf("DialContext: %v", err)
+	}
+	if _, err := conn.Write([]byte("12345678")); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	transport.waitArrival(t, "held post")
+	if _, err := conn.Write([]byte("tail")); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	pending := blockedRead(conn)
+	body := conn.(*packetConn).reader.(*blockingBody)
+
+	conn.Close()
+	select {
+	case err := <-pending:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("Read pending at Close = %v, want net.ErrClosed", err)
+		}
+	case <-time.After(200 * time.Millisecond): // the tail itself is due 300 ms after post 0
+		t.Fatal("Read pending at Close is held by the undelivered tail")
+	}
+	if got := openUsageOf(client); got != 1 {
+		t.Fatalf("openUsage = %d with the tail undelivered, want 1", got)
+	}
+	select {
+	case <-body.release:
+		t.Fatal("download closed before the tail was delivered")
+	default:
+	}
+	if seq := transport.waitArrival(t, "tail"); seq != 1 {
+		t.Fatalf("tail has seq %d, want 1", seq)
+	}
+	transport.release(0)
+	waitOpenUsage(t, client, 0)
+	if posts := transport.seen(); string(posts[1].body) != "tail" {
+		t.Fatalf("tail = %q", posts[1].body)
+	}
+}
+
+// TestPacketUpReadStream: the download reaches Read complete and in order
+// through the read-ahead buffers, whatever the sizes on both sides, and ends
+// with io.EOF.
+func TestPacketUpReadStream(t *testing.T) {
+	t.Parallel()
+	payload := make([]byte, 5*packetUpReadBufferSize+123)
+	for i := range payload {
+		payload[i] = byte(i * 31 >> 3)
+	}
+	for _, size := range []int{1000, packetUpReadBufferSize, 64 * 1024} {
+		conn := newPacketConn(context.Background(), &Client{}, "session", M.ParseSocksaddr("example.com:443"), nil)
+		conn.setupReader(io.NopCloser(bytes.NewReader(payload)), nil)
+		var (
+			got    []byte
+			buffer = make([]byte, size)
+			err    error
+			n      int
+		)
+		for err == nil {
+			n, err = conn.Read(buffer)
+			got = append(got, buffer[:n]...)
+		}
+		if err != io.EOF || !bytes.Equal(got, payload) {
+			t.Fatalf("read by %d: %d of %d bytes, err %v", size, len(got), len(payload), err)
+		}
+		conn.Close()
 	}
 }
