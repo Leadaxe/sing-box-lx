@@ -139,6 +139,14 @@ result).
 the previous code. The data race is fixed from reading the code: the race
 detector did not catch it.
 
+**The same day: the network quality test through the router.** It holds two
+slots, its own and a common one, and sent its progress on the bare stream:
+`Send` blocked at the first message, before the time limit of the test
+started. It now runs on the same guarded stream. The guard also lets one
+`Send` through at a time: the parallel mode of the test reported both
+directions at once, which gRPC does not allow. Checked by the `network
+quality` case of the same test.
+
 ## The `route` stage names the rule of a refusal and its place (2026-12-22)
 
 **Before.** The router returns a `reject` before the route decision is
