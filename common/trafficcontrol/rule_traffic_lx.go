@@ -4,6 +4,7 @@ package trafficcontrol
 
 import (
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/lxtrace"
 
 	"github.com/gofrs/uuid/v5"
 )
@@ -11,7 +12,8 @@ import (
 // lx: SPEC 167 — traffic per routing rule (П8). Every tracked connection already
 // counts its bytes and records the rule that chose its route (nil for the final
 // outbound); a closing connection adds its bytes to its rule's sum, and a snapshot
-// adds the open connections on top. Nothing runs per packet.
+// adds the open connections on top. Nothing runs per packet. The connections of the
+// core's own tests (SPEC 139) are left out, as they are of the match counters (П5).
 
 type ruleTrafficLx struct {
 	closed map[adapter.Rule]*[2]int64
@@ -19,6 +21,9 @@ type ruleTrafficLx struct {
 
 // add runs in leave under closedConnectionsAccess, once per connection.
 func (t *ruleTrafficLx) add(metadata *TrackerMetadata) {
+	if lxtrace.IsProbeInbound(metadata.Metadata.InboundType) {
+		return
+	}
 	if t.closed == nil {
 		t.closed = make(map[adapter.Rule]*[2]int64)
 	}
@@ -53,6 +58,9 @@ func (m *Manager) RuleTrafficLx(rules []adapter.Rule) (upload []int64, download 
 	}
 	m.connections.Range(func(_ uuid.UUID, tracker Tracker) bool {
 		metadata := tracker.Metadata()
+		if lxtrace.IsProbeInbound(metadata.Metadata.InboundType) {
+			return true
+		}
 		if i, ok := index[metadata.Rule]; ok {
 			upload[i] += metadata.Upload.Load()
 			download[i] += metadata.Download.Load()

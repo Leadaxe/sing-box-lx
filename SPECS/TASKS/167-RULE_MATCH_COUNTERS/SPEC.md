@@ -72,8 +72,9 @@ The counting rules are numbered, and the tests carry their numbers.
   two queries and two hits. In the legacy DNS rules mode a rule is counted when
   the query conditions match, before the response addresses are checked: a rule with an address filter (`ip_cidr`,
   `ip_is_private` on the response) whose response is rejected every time will not show zero.
-- **П5. The connection check is not counted.** Connections and DNS queries of `StartConnectionTest`
-  ([SPEC 139](../139-CONNECTION_TEST/SPEC.md)) do not touch the counters: the check does not change the core's state, and a single check of a dead rule
+- **П5. The core's own checks are not counted.** Connections and DNS queries of `StartConnectionTest`, of the
+  STUN test and of the network quality test through the router ([SPEC 139](../139-CONNECTION_TEST/SPEC.md)) touch neither the match counters nor
+  the traffic of a rule (П8): the check does not change the core's state, and a single check of a dead rule
   would otherwise make it "alive".
 - **П6. Reset.** The counters live in the routers of the running core and are zeroed at every core start,
   including a config reload (a new core means new routers). Between starts the count is monotonic.
@@ -184,7 +185,8 @@ with the libbox `command_types`.
 2. The verdict of TUN early matching is counted once for the deciding rule; a flow without a verdict
    is counted only by the main matching (П3).
 3. A DNS rule is counted in the rules pass and in legacy mode (П4).
-4. A connection and a DNS query with a connection-check trace are not counted (П5).
+4. A connection and a DNS query with a connection-check trace are not counted, neither as a match nor as
+   traffic of the rule (П5).
 5. `GetRules` returns `index`, `matchCount`, `upload`, `download` for route and DNS records, zeros
    included, and a final record at the end of each list.
 6. A build without `with_lx_command`: the routers do not count, `GetRules` — `Unimplemented`.
