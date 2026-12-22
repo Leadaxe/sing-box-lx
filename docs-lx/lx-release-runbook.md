@@ -504,6 +504,11 @@ Changelog and release notes link to the entry:
 - `gh release view v<tag>`: assets in place, the prerelease flag matches the tag suffix, notes
   correct. For a stable tag additionally:
   `gh api repos/Leadaxe/sing-box-lx/releases/latest -q .tag_name` must return this tag.
+- "Latest" belongs to the newest line. `lxd update` installs the release GitHub marks as latest.
+  After the first stable 1.15, a stable release of the 1.14 line must not take the mark: a host
+  on 1.15 would be refused with "installed … is newer than …". For such a release the command
+  above must still return the 1.15 tag; if it does not, give the mark back:
+  `gh release edit v<tag of 1.15> --latest`.
 - Links in the notes point at branch `lx`: `/blob/lx/...` is hardcoded in `lx-release.yml`. If
   `lx` lags behind the released commit, links to new files return 404. At `v1.14.0-lx.16` the
   branch was 28 commits behind, and the links to `SPECS/FEATURES/013-DNS_GROUP` would have been
