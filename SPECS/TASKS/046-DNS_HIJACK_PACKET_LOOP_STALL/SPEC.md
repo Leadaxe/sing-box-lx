@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — upstream fragility (the sing-box DNS async path + sing-tun flow dispatch), fixed on our side |
-| Status | D (done) — the fix is in the tree (`1ea1eec13`), emulator verification passed, cut in `v1.14.0-lx.20-rc.2`; not run on the incident config, in the field without complaints, closed by the owner 2026-09-24 |
+| Status | D (done) — the fix is in the tree (`1ea1eec13`), emulator verification passed, cut in `v1.14.0-lx.20-rc.2`; not run on the incident config, in the field without complaints, closed by the owner 2026-09-24. **The patch was removed 2026-12-22:** upstream `04b42a812` submits the exchange without blocking the caller; the guard `route/dns_hijack_async_lx_test.go` stays ([HISTORY.md](HISTORY.md)). "Mechanics" below describes the code before `04b42a812` |
 | Branch | `lx` |
 | Base | `84ce10f09` (v1.14.0-lx.19-rc.3 + the lx.20-rc.1 docs) |
 | Related | The LxBox incident of 2026-08-02 (CPH2411, the Liberty subscription): "the first page loads, then everything hangs / the network changed / 0 connections in the profiler" |
