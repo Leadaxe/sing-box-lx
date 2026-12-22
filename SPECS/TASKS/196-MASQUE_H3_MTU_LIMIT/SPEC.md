@@ -270,6 +270,20 @@ path. On the board, HTTP/3, first packet 1250, through TUN with the default MTU 
 1500: 12/12 with `mtu` 1300 and 12/12 with 1298. quic-go with its 1328 bytes needs a
 larger `mtu` set by hand.
 
+On a narrow path 1300 is no worse than 1280. The board, live WARP, IPv4 server, HTTP/3, no
+path probe, 1 MB 6 times; IPv4 passes 6/6 in every cell:
+
+| Path | IPv6, `mtu` 1280 | IPv6, `mtu` 1300 |
+|---|---|---|
+| 1280, 1340, 1359, 1360 | 0/6 | 0/6 |
+| 1361, 1370, 1379, 1380, 1381, 1400, 1500 | 6/6 | 6/6 |
+
+The threshold is the same because WARP lowers TCP segments to fit the path, but not below
+1280 bytes over IPv6 ([197](../197-MASQUE_PATH_PROBE/SPEC.md)). The difference shows when
+the network loses fragments of the outer packets: on paths of 1359 and 1370 the node with
+1300 goes over to HTTP/2 in 6.9 s and everything passes; the node with 1280 stays on
+HTTP/3, where everything passes on 1370 and IPv6 hangs on 1359.
+
 ## Behaviour
 
 | Before | Now |
