@@ -38,8 +38,9 @@ var defaultPacketSniffers = []sniff.PacketSniffer{
 	sniff.QUICClientHello,
 	sniff.STUNMessage,
 	// lx:begin sniff-lx
-	// Before UTP: a WireGuard handshake initiation (01 00 00 00 …, 148 B)
-	// satisfies the uTP ST_DATA check and was reported as bittorrent (SPEC 078).
+	// Before UTP: a WireGuard handshake initiation satisfies the uTP ST_DATA
+	// check and was reported as bittorrent (SPEC 078). Upstream's UTP refuses it
+	// only with zero reserved bytes; WARP writes a client id there.
 	// The 079 sniffers sit here too: each has a stricter shape than uTP.
 	sniff.WireGuard,
 	sniff.OpenVPN,

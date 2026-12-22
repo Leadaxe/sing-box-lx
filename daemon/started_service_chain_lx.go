@@ -11,9 +11,9 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// GetChainStatus — SPEC 073 / 165: состояние одной цепочки по тегу (позиции,
-// выбранный узел, выключение, счётчики ошибок), унарно, как статусы
-// endpoint'ов. Чистый мост к adapter.ChainStatusProvider.
+// GetChainStatus is the state of one chain by tag (SPEC 073 / 165): positions,
+// picked node, switched-off flag, error counters. Unary, like the endpoint
+// statuses; a plain bridge to adapter.ChainStatusProvider.
 func (s *StartedService) GetChainStatus(ctx context.Context, request *GetChainStatusRequest) (*ChainState, error) {
 	detour, err := s.chainOutbound(request.Tag)
 	if err != nil {

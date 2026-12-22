@@ -7,7 +7,7 @@ import (
 	"github.com/sagernet/sing-box/protocol/chain"
 )
 
-// lx: SPEC 073 — outbound `chain` (виртуальная цепочка хопов из групп и узлов).
+// lx: SPEC 073 — the `chain` outbound: a multi-hop path of nodes and groups.
 func registerChainOutbound(registry *outbound.Registry) {
 	chain.RegisterOutbound(registry)
 }

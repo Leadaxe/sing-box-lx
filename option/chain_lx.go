@@ -8,18 +8,20 @@ import (
 	"github.com/sagernet/sing/common/json"
 )
 
-// ChainOutboundOptions — конфиг outbound'а типа `chain` (lx: SPEC 073 / 165,
+// ChainOutboundOptions is the config of a `chain` outbound (lx: SPEC 073 / 165,
 // FEATURE 015).
 //
-// Outbounds — позиции цепочки В ПОРЯДКЕ ПРОХОЖДЕНИЯ ПАКЕТА: [0] — первый хоп от
-// клиента (касается реальной сети и используется как есть), последний — узел,
-// чей адрес видит цель. Любая позиция — узел, endpoint или группа любой
-// вложенности. При загрузке конфига каждый узел позиции ≥ 1 (члены групп
-// тоже) получает `detour` на хоп позиции ниже (SPEC 165).
+// Outbounds are the positions of the chain IN PACKET ORDER: [0] is the first hop
+// from the client (it touches the real network and is used as is), the last one
+// is the node whose address the target sees. A position is a node, an endpoint
+// or a group of any nesting. At config load every node of a position >= 1
+// (group members too) gets a `detour` onto the hop of the position below
+// (SPEC 165).
 type ChainOutboundOptions struct {
 	Outbounds []string `json:"outbounds" reference:"outbound"`
-	// Rewrite — JSON merge-patch (RFC 7396) поверх опций узла данного типа;
-	// применяется к перехваченным узлам (позиции ≥ 1) до выравнивания MTU.
+	// Rewrite is a JSON merge-patch (RFC 7396) over the options of nodes of a
+	// type, applied to the taken-over nodes (positions >= 1) before the MTU
+	// alignment.
 	Rewrite ChainRewrite `json:"rewrite,omitempty"`
 	// InterruptExistConnections — SPEC 075: selector semantics for the runtime
 	// position toggle. Internal connections are always interrupted on a toggle;
@@ -50,9 +52,10 @@ func (o *ChainOutboundOptions) UnmarshalJSON(content []byte) error {
 
 type chainOutboundOptionsPlain ChainOutboundOptions
 
-// ChainRewrite — карта «тип узла → JSON merge-patch» (см. ChainOutboundOptions.Rewrite).
-// Именованный тип нужен генератору `sing-box schema`: значение-патч — произвольный
-// объект, а `map[string]any` он описать не умеет.
+// ChainRewrite maps a node type to a JSON merge-patch (see
+// ChainOutboundOptions.Rewrite). The `sing-box schema` generator needs a named
+// type: a patch is an arbitrary object, which it cannot describe from a bare
+// `map[string]any`.
 type ChainRewrite map[string]any
 
 func (r ChainRewrite) DescribeSchema(builder schema.Builder) (*schema.Node, error) {

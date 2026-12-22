@@ -1,12 +1,13 @@
 package adapter
 
-// lx: SPEC 073 / 165 — швы outbound'а `chain`, общие для ядра и наблюдаемости.
+// lx: SPEC 073 / 165 — the seams of the `chain` outbound shared by the core and
+// observability.
 //
-// Цепочка — перезапись `detour` при загрузке конфига (SPEC 165): узлы позиций
-// ≥ 1 сами ходят через хоп позиции ниже. Здесь остаётся одна контекстная
-// привязка — «выбранный группой `direct` = хоп ниже» (ALGORITHM Х8) — и
-// интерфейсы, по которым трекер, RPC и Clash API разговаривают с цепочкой, не
-// импортируя её пакет.
+// A chain is a rewrite of `detour` at config load (SPEC 165): the nodes of
+// positions >= 1 go through the hop of the position below by themselves. What
+// stays here is one context binding, "a `direct` picked by a group is the hop
+// below" (ALGORITHM Х8), and the interfaces the tracker, the RPC and the Clash
+// API talk to a chain through without importing its package.
 
 import "context"
 
@@ -22,13 +23,13 @@ func ContextWithChainDirect(ctx context.Context, below Outbound) context.Context
 	return context.WithValue(ctx, chainDirectKey{}, below)
 }
 
-// ResolveChainLeaf — хук в точках, где группа дозванивается до выбранного
-// участника; дозвон идёт возвращённым контекстом. Записывает носителя
-// соединения (SPEC 060, ALGORITHM Х7) и, если дозвон идёт через хоп позиции
-// ≥ 1, подменяет выбранный `direct` хопом ниже (Х8). Других подмен нет:
-// выбранный узел идёт сам, своим detour, и без метки — его собственные
-// дозвоны (DNS своего сервера) к цепочке не относятся. Метка остаётся только
-// для вложенной группы.
+// ResolveChainLeaf is the hook where a group dials the member it picked; the
+// dial goes with the returned context. It records the carrier of the connection
+// (SPEC 060, ALGORITHM Х7) and, when the dial goes through a hop of a position
+// >= 1, replaces a picked `direct` with the hop below (Х8). Nothing else is
+// replaced: a picked node dials as itself, through its own detour and without
+// the mark, for its own dials (DNS of its server) are not the chain's. The mark
+// stays only for a nested group.
 func ResolveChainLeaf(ctx context.Context, picked Outbound) (context.Context, Outbound, error) {
 	if picked == nil {
 		return ctx, picked, nil
@@ -52,8 +53,9 @@ const (
 	chainTypeHop    = "chain-hop"
 )
 
-// ChainPathProvider отдаёт разрешённый путь цепочки — по одному тегу узла на
-// НЕпрозрачную позицию, в порядке пакета (вход первым). Снимок на момент вызова.
+// ChainPathProvider gives the resolved path of a chain: one node tag per
+// position that carries traffic, in packet order (entry first). A snapshot of
+// the moment of the call.
 type ChainPathProvider interface {
 	ChainPath() []string
 }
@@ -67,7 +69,7 @@ type ChainHopRouter interface {
 	ChainHopRoute() (next Outbound, below Outbound)
 }
 
-// ChainStatusProvider — состояние цепочки для RPC / Clash API.
+// ChainStatusProvider is the state of a chain for the RPC and the Clash API.
 type ChainStatusProvider interface {
 	ChainStatus() ChainStatus
 }
@@ -88,8 +90,8 @@ type ChainDisabledStore interface {
 	StoreChainDisabled(chainTag string, disabledTags []string) error
 }
 
-// ChainStatus — позиции цепочки, выбранный узел на каждой, выключение и
-// счётчики ошибок (SPEC 165: полей звеньев больше нет).
+// ChainStatus is the positions of a chain, the node picked on each, the
+// switched-off ones and the error counters.
 type ChainStatus struct {
 	Tag       string                `json:"tag"`
 	Positions []ChainPositionStatus `json:"positions"`

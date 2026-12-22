@@ -546,8 +546,8 @@ func mapToOptions(ctx context.Context, typeName string, m map[string]any, isEndp
 	return options, nil
 }
 
-// mergePatch — RFC 7396: null удаляет ключ, объект сливается рекурсивно,
-// остальное заменяет.
+// mergePatch is RFC 7396: null deletes the key, an object merges recursively,
+// anything else replaces.
 func mergePatch(target map[string]any, patch map[string]any) {
 	for key, value := range patch {
 		if value == nil {
