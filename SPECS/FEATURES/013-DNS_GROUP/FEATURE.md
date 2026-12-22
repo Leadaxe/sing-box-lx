@@ -169,7 +169,10 @@ would turn it into constant fan-outs.
 - **A win is competitive only.** A regular success of the current one does not count —
   otherwise it reinforces itself and is never re-elected.
 - **Anti-storm.** No clean ones → one attempt to the least dirty one, fan-outs
-  are forbidden. "Never refuse" is kept at the price of one attempt.
+  are forbidden. "Never refuse" is kept at the price of one attempt. The mode
+  starts from recorded errors, so in `parallel` and in a `fastest` election, where
+  servers that stay silent to the end of the query budget get no record, queries
+  keep going out as a fan-out.
 - **A fan-out goes over the clean ones only** and only under the query budget; the target gets
   half of the remaining budget, the fan-out a guaranteed remainder; when the
   budget is exhausted, errors are not written to the fan-out members.
