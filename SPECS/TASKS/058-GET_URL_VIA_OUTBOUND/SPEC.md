@@ -124,15 +124,15 @@ func (r *GetURLResult) Truncated() bool
 func (r *GetURLResult) ContentType() string
 func (r *GetURLResult) RemoteAddr() string
 func (r *GetURLResult) ElapsedMs() int32
-func (r *GetURLResult) Headers() HTTPHeaderIterator  // §2.4
+func (r *GetURLResult) Headers() []HTTPHeader  // §2.4
 func (r *GetURLResult) HeadersTruncated() bool
-func (r *GetURLResult) Redirects() GetURLRedirectIterator  // §2.4; a step has —
+func (r *GetURLResult) Redirects() []GetURLRedirect  // §2.4; a step has —
                                             // Link, Status, Location, RemoteAddr, Headers
 ```
 
-- **The optionality of `headers`** is expressed by a nullable object — gomobile
-  has neither overloads nor variadics; `nil` is a legal call. The bridge cannot do collections
-  except `[]byte`, hence a builder, not a map/slice of pairs.
+- **The optionality of `headers`** is expressed by a nullable object: `nil` is a legal call.
+  The builder is the shape of the 1.14 line, where the gomobile bridge has neither variadics nor
+  collections except `[]byte`; the 1.15 line (sing-ffi) keeps it, and returns lists as slices.
 - **The return is an object with getters**, not a bare string: a binding
   requirement ([[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]]), the same shape
   as `RunningConfig`.
@@ -167,7 +167,7 @@ a provider's stub page, a CDN, or the site itself (`Server`, `Cf-Ray`, `Via`,
   The 16 KiB limit is shared by the headers of the whole chain and of the final response;
   when there is not enough room, the headers of the intermediate
   steps are dropped first, the status, `Location` and the address of the step always stay.
-- **The shape in libbox** — an iterator of pairs, like the stage attributes in the connection
+- **The shape in libbox** — a list of pairs, like the stage attributes in the connection
   test. The existing fields and the call signature do not change; an old
   client does not read the new field.
 - **They are not written to the core log**, like the body (§4): `Set-Cookie` and the rest
@@ -267,7 +267,7 @@ The same rules apply to the connection test response ([SPEC 139](../139-CONNECTI
   HTTPS works on Android without custom roots — was not carried out; in the field since `v1.14.0-lx.25-rc.1` without complaints, dropped by the owner 2026-09-24
 - [x] Response headers (§2.4): the order of names and repeats, truncation by whole
   pairs at 16 KiB with `headersTruncated`, on a redirect — the headers of the
-  final response; the libbox iterator returns the same pairs.
+  final response; the libbox list returns the same pairs.
 - [x] Redirects as a stack: a chain of several 3xx returns the steps in
   order with status, `Location` and headers; when the limit is short,
   the headers of intermediate steps are dropped, not the steps themselves.

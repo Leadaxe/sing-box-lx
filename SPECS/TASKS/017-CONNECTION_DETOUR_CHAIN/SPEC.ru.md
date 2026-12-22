@@ -126,8 +126,8 @@ Detour = ["WARP"]                        // транспортный хвост 
 3. **`daemon/started_service.go`** — `DetourList: metadata.Detour` в `connectionToProto`
    (рядом с `ChainList: metadata.Chain`, ~`:964`).
 
-4. **`experimental/libbox/command_types.go`** — поле `detourList []string` в `Connection`,
-   геттер `Detour() StringIterator`, маппинг из gRPC `conn.DetourList`.
+4. **`experimental/libbox/command_types.go`** — поле `Detour []string` в `Connection`
+   (на линии 1.14 геттер `Detour() StringIterator`), маппинг из gRPC `conn.DetourList`.
 
 5. **LxBox** — читать `connection.Detour()` (отдельно от `Chain()`). Клиент ничего не
    склеивает.

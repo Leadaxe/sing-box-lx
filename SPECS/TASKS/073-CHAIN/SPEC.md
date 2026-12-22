@@ -82,7 +82,7 @@ A filter does not let a node apply a mechanism when there is no real core socket
 
 | Filter | What is not applied without a core socket | The price in the tunnel |
 |--------|-------------------------------------------|-------------------------|
-| `tls.fragment` | the ClientHello split from the node config (`fragment`, `fragment_fallback_delay`); `record_fragment` is not touched | a 500 ms pause between pieces, 0.5–1.5 s per handshake |
+| `tls.fragment` | the ClientHello split into TCP segments from the node config (`fragment: "segment"` or `"disorder"`, `fragment_fallback_delay`); `fragment: "record"` is not touched | a 500 ms pause between pieces, 0.5–1.5 s per handshake |
 | `tls.spoof` | a fake ClientHello by a raw TCP packet | through ws, grpc, xhttp, httpupgrade, mux, QUIC, WireGuard it fails the handshake; through vless/trojan over TLS it throws a decoy into the relay's stream |
 | `tls.kernel` | kTLS (`kernel_tx`, `kernel_rx`) | fails the handshake |
 | `tls.engine` | the `apple` engine is replaced by `go`, the fingerprint by the Go fingerprint | the system TLS of macOS/iOS needs a socket and fails the handshake |
@@ -178,7 +178,7 @@ The list for config generators and UI ([165 §5](HISTORY.md#task-165)); it is al
 
 - **Unit tests of `protocol/chain`** (in lx-ci, `-race`): the rewrite П1–П7, conflicts К1 (two chains, an entry and a position, a common entry, rings before the upstream check, a ring through the node's own `detour`), К3, К4, К5 (a type without a dial, local ports), the hop Х1–Х8 (including the choice of `direct` on every connection and a mark that does not reach the node's dials), the UDP path, a switch with a break and keeping the set through the switched-off positions store, an error with positions, a dial before the chain starts.
 - **Preprocessing** (`box_lx_detour_test.go`): Н1, Н2, И4 per node; Т1; Т14 (`rewrite`, then alignment — also М4: two entries for `mtu`); Р8 (an unknown tag in `except_outbounds`), Р9; М3; Д1, Д3; И5; Л3 (a Warn line with nested groups).
-- **`option`** (in lx-ci): Р1–Р7, the Р8 errors. **`common/tls`** (in lx-ci, `-run Lx`): С1, С2 (the split is removed in the tunnel, `record_fragment` stays), С2/С5 for spoof, kTLS and `engine`, С3 (the guard is stronger, an explicit `record_fragment`), С4. **`common/lxmtu`**: М2 for a hop. **`daemon`** (in lx-ci): Н3–Н5 and the snapshot with comments ([the entry of 2026-11-30](HISTORY.md#task-165-history)).
+- **`option`** (in lx-ci): Р1–Р7, the Р8 errors. **`common/tls`** (in lx-ci, `-run Lx`): С1, С2 (the split is removed in the tunnel, `fragment: "record"` stays), С2/С5 for spoof, kTLS and `engine`, С3 (the guard is stronger, an explicit `record` or `record_fragment: false`), С4. **`common/lxmtu`**: М2 for a hop. **`daemon`** (in lx-ci): Н3–Н5 and the snapshot with comments ([the entry of 2026-11-30](HISTORY.md#task-165-history)).
 - **The `lx-test/chain` stand** (local): three shadowsocks hops with end-to-end traffic; a position switch on live traffic; a failure on one position; a ring is caught by the upstream check; С2 on a live trojan over TLS with fragmentation behind shadowsocks — 300 ms of pauses with `"detour": false`, not one by default; WireGuard on a position (Т1) and criterion 1 from [165 §4](HISTORY.md#task-165) — a group on position 1 measures the path through position 0, a live WireGuard.
 
 ## 9. Open

@@ -95,7 +95,7 @@ enum TailscalePeerPath {
 
 ### 2.6 libbox
 
-`CommandClient.GetTailscaleStatus(endpointTag) (*TailscaleEndpointStatus, error)`. У `TailscalePeer` — `Path` строкой (`"direct"` / `"peer_relay"` / `"derp"` / `""`), `Endpoint`, `PeerRelay`, `DERPRegionCode`, `LastHandshake`; у `TailscaleEndpointStatus` — `Health() StringIterator`. Те же поля заполняются и в объектах потока.
+`CommandClient.GetTailscaleStatus(endpointTag) (TailscaleEndpointStatus, error)`. У `TailscalePeer` — `Path` строкой (`"direct"` / `"peer_relay"` / `"derp"` / `""`), `Endpoint`, `PeerRelay`, `DERPRegionCode`, `LastHandshake`; у `TailscaleEndpointStatus` — `Health []string` (на линии 1.14 `Health() StringIterator`). Те же поля заполняются и в объектах потока.
 
 ## 3. Реализация
 

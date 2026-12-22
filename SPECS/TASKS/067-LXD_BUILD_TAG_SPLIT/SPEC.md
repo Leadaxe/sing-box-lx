@@ -53,11 +53,11 @@ lx extensions — those answer client requests and are not called by the daemon.
 
 ### The AAR loses nothing
 
-`gomobile` builds `experimental/libbox`, which `lxd/` does not import —
+sing-ffi builds `experimental/libbox` (`make -f Makefile.lx lx-libbox`), which `lxd/` does not import —
 the daemon was not in the AAR before either. Checked:
 `go list -deps ./experimental/libbox | grep sing-box/lxd` gives zero. The tag
-`with_lx_command` in `sharedTags`
-([cmd/internal/build_libbox/main.go:88](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go))
+`with_lx_command` in `LX_FFI_TAGS_ADD`
+([Makefile.lx](../../../Makefile.lx))
 is there for the RPCs and stays untouched.
 
 ### Win7: minus the daemon, plus the same RPCs
@@ -103,4 +103,4 @@ The comment in it explains why there are two tags, so the next reader does not
 - [x] Unit tests green under `-race` with the new tag set; `go vet` clean;
   `gofmt` clean.
 - [x] AAR: `experimental/libbox` does not pull in `lxd/` (was 0 and stays 0), the tag
-  set of the gomobile build is unchanged.
+  set of the libbox build is unchanged.

@@ -32,14 +32,14 @@ LxBox переходит на CommandClient как единственный ка
 
 LxBox (Android) управляет ядром **только** через CommandClient; `with_clash_api` не входит в **AAR-сборку**. Конфиг, ссылающийся на `experimental.clash_api`, fail-fast с понятной ошибкой (а не молчаливо деградирует). Функциональный паритет с Clash API по нужным UI возможностям достигается доработками CommandClient — см. [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md).
 
-> **Важно (исправлено):** дроп `with_clash_api` относится **только к Android AAR**. Десктоп/CLI-бинари (mac/windows/linux) управляются внешними дашбордами (yacd/MetaCubeXD) **именно через Clash REST API** — нативного CommandClient-канала вне gomobile/libbox у них нет. Поэтому `with_clash_api` **остаётся** в десктоп `LX_TAGS`. Изначально (rc.1) тег был ошибочно убран и из десктоп-набора тоже — см. §3.4.
+> **Важно (исправлено):** дроп `with_clash_api` относится **только к Android AAR**. Десктоп/CLI-бинари (mac/windows/linux) управляются внешними дашбордами (yacd/MetaCubeXD) **именно через Clash REST API** — нативного CommandClient-канала вне libbox у них нет. Поэтому `with_clash_api` **остаётся** в десктоп `LX_TAGS`. Изначально (rc.1) тег был ошибочно убран и из десктоп-набора тоже — см. §3.4.
 
 ---
 
 ## 3. Требования
 
 ### 3.1 Дроп `with_clash_api` — **только Android AAR**
-- Убрать `with_clash_api` из `sharedTags` ([cmd/internal/build_libbox/main.go](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go), `// lx:`-блок). **Десктоп `LX_TAGS` (`Makefile.lx`) тег сохраняет** — см. §3.4.
+- `with_clash_api` убран из набора тегов AAR: список `LX_FFI_TAGS_REMOVE` в [`Makefile.lx`](../../../Makefile.lx), который `lx-libbox` накладывает на копию апстримного `experimental/libbox/ffi.json`. **Десктоп `LX_TAGS` (`Makefile.lx`) тег сохраняет** — см. §3.4.
 - Без тега (в AAR) подключается `include/clashapi_stub.go` — конфиг с `experimental.clash_api` получает `clash api is not included in this build, rebuild with -tags with_clash_api` (fail-fast, **не** молчаливый отказ).
 - lx-конфиги на Android `clash_api` не используют — управление идёт через CommandClient.
 - Сделано в `v1.14.0-lx.1-rc.1` (commit `57b5b5e5`) — но изначально ошибочно срезано и с десктопа, исправлено в §3.4.
@@ -80,12 +80,12 @@ log factory + traffic/connection-tracker; **только** явный `experimen
 
 ### 3.4 Фикс — `with_clash_api` ошибочно срезан и с десктопа (rc.17)
 
-§3.1 в rc.1 убрал `with_clash_api` из **обоих** наборов тегов: и из `sharedTags`
+§3.1 в rc.1 убрал `with_clash_api` из **обоих** наборов тегов: и из набора
 AAR, и из десктоп `LX_TAGS` (`Makefile.lx`). Для AAR это верно (LxBox ходит по
 CommandClient). **Для десктопа — ошибка:** mac/windows/linux-бинарь запускается как
 CLI и управляется внешними дашбордами (yacd, MetaCubeXD, clash-dashboard)
 **исключительно через Clash REST API** — нативного CommandClient-канала вне
-gomobile/libbox у CLI нет. Без `with_clash_api` десктоп-юзер остался **без способа
+libbox у CLI нет. Без `with_clash_api` десктоп-юзер остался **без способа
 управлять ядром**: конфиг с `experimental.clash_api` падает fail-fast.
 
 Все релизные desktop/linux-musl сборки берут теги из
@@ -95,7 +95,7 @@ gomobile/libbox у CLI нет. Без `with_clash_api` десктоп-юзер �
 не виден в CI, только в релизном артефакте).
 
 **Фикс:** вернуть `with_clash_api` в десктоп `LX_TAGS` (`Makefile.lx`). AAR-набор
-(`build_libbox`) **не трогаем** — там дроп остаётся в силе. Так два набора тегов
+(`LX_FFI_TAGS_REMOVE`) **не трогаем** — там дроп остаётся в силе. Так два набора тегов
 расходятся **по дизайну**: desktop = с Clash API, AAR = без. Десктоп-сборки снова
 управляются через Clash REST API из коробки.
 
@@ -106,7 +106,7 @@ gomobile/libbox у CLI нет. Без `with_clash_api` десктоп-юзер �
 1. (✅ rc.1) Сборка без `with_clash_api`: компилируется; конфиг с `experimental.clash_api` → fail-fast с понятной ошибкой; lx-конфиги стартуют.
 2. (✅ rc.3) Android стартует на сборке без `with_clash_api` (`PlatformLogWriter` не форсит Clash-сервер); десктоп не затронут; device-verified.
 3. Функциональный паритет с Clash по нужным UI возможностям — критерии в [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md).
-4. Тронутые файлы переезда: `cmd/internal/build_libbox/main.go` (`// lx:`, дроп тега), `Makefile.lx` (LX_TAGS), `box.go` (`// lx:` шов §3.3).
+4. Тронутые файлы переезда: `Makefile.lx` (`LX_TAGS`; дроп тега для AAR — `LX_FFI_TAGS_REMOVE`), `box.go` (`// lx:` шов §3.3).
 
 ---
 

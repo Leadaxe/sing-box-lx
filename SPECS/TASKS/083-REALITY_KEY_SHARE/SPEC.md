@@ -73,7 +73,7 @@ Upstream removed the hybrid filter in the commit "Stop removing X25519MLKEM768 f
 
 Our delta in `common/tls/reality_client.go`:
 
-- `// lx: SPEC 083` — a comment in the place of the removed filter and the `MlkemEcdhe` fallback path for `AuthKey`;
+- `// lx: SPEC 083` — the `MlkemEcdhe` fallback path for `AuthKey`;
 - `// lx: SPEC 089` — the field `keyShare` in `RealityClientConfig`, the value check in `newRealityClient`, a `switch` on the policy in `prepareClientHello`, `realityHelloCarriesHybridShare`.
 
 To watch on every merge:
@@ -114,5 +114,5 @@ The sizes of two independently built hellos are not compared with each other: th
 ## 8. Open
 
 - **A stand for `classical`** ([089 criterion 3](HISTORY.md#task-089)): against Xray < v26.9.8 — 204, against ≥ v26.9.8 — `reality verification failed`. Covered only by the unit guards.
-- **There is no field case where `classical` saves a node.** A comparison of `classical` and `record_fragment` on one node in a network that loses the hybrid hello has not been done ([088](../088-REALITY_FRAGMENT_BYPASS/SPEC.md)).
-- **The removal condition of 083 is stale.** In [083 §6](HISTORY.md#task-083), in the 083 row of the [HOTFIXES](../../FEATURES/004-HOTFIXES/FEATURE.md) register and in FEATURE 017 it says "upstream will remove the filter itself (#4520)" — upstream did this in `v1.14.5`, and the sync records in [051](../051-UPSTREAM_MERGES/SPEC.md) do not note it. One part of the hotfix is left — the `MlkemEcdhe` fallback path, which none of our presets uses now. The decision is the owner's: keep it as insurance for future presets and rewrite the removal condition to "upstream adds the fallback path", or remove the 083 marker and leave only `key_share` in the task.
+- **There is no field case where `classical` saves a node.** A comparison of `classical` and `fragment: "record"` on one node in a network that loses the hybrid hello has not been done ([088](../088-REALITY_FRAGMENT_BYPASS/SPEC.md)).
+- **The removal condition of 083.** The filter part of the hotfix is over: upstream removed the filter itself in `v1.14.5`, and `upstream/testing`, the base of the 1.15 line, has no filter either. One part is left — the `MlkemEcdhe` fallback path for `AuthKey`; neither upstream branch has it (an absent `Ecdhe` is an error there). It is removed when upstream adds its own fallback path. None of our presets uses the path now: they all carry a separate X25519 share. Whether to drop it earlier is the owner's decision; `key_share` stays in the task either way.

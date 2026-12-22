@@ -10,13 +10,13 @@
 | Статус | D (done) — выпущена в v1.14.1-lx.13 (2026-09-24); алиасы `route.lx_idle_*` удалены 2026-11-02 (решение владельца), старые ключи — ошибка загрузки как неизвестные (LxBox — при перепине на lx.13); порядок был 098 → 097 → релиз; 096 добавит `naive` после замера. PLAN.md / TASKS.md / IMPLEMENTATION_REPORT.md; закрыта владельцем 2026-11-14. Раскладка `lx.wg` переделана 2026-11-23 (§2.1, §3): ключи усыпления переехали в `lx.wg.idle`, реализовано, выходит в `v1.14.4-lx.36`; прежняя раскладка — в [HISTORY.md](HISTORY.md). Осталось вне ядра: генератор LxBox и реестр переменных (§4) |
 | Ветка | `lx` |
 | Build-tag | нет для самого блока; подблок `wg.idle` действует под `with_lx_idle_suspend`, остальное в `wg` — в любой сборке |
-| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) (семантика ключей сна), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md), [096](../096-NAIVE_ENGINE_POOL/SPEC.ru.md), [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) (`idle_timeout` узла masque), [062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) (образец миграции с алиасами), [037](../037-RUNNING_CONFIG_RPC/SPEC.ru.md) (running-config отдаёт блок как есть), [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) §9 (`wg.buffers`), [160](../160-WG_DIRECT_SEND_COST/SPEC.ru.md) (`wg.connected_socket`) |
+| Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) (семантика ключей сна), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md), [096](../096-NAIVE_ENGINE_POOL/SPEC.ru.md), [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) (`idle_timeout` outbound'а `masque`, линия 1.14), [062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) (образец миграции с алиасами), [037](../037-RUNNING_CONFIG_RPC/SPEC.ru.md) (running-config отдаёт блок как есть), [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) §9 (`wg.buffers`), [160](../160-WG_DIRECT_SEND_COST/SPEC.ru.md) (`wg.connected_socket`) |
 
 ## 1. Зачем
 
 Глобальные ручки форка сегодня лежат в `route` (`lx_idle_suspend`, `lx_idle_suspend_reachable`, `lx_idle_teardown`) только потому, что тик усыпления живёт в роутере. Впереди новые семьи: ленивая сборка и потолок WG-устройств (097), глобальный дефолт простоя MASQUE, движки naive (096). Складывать их в `route` значит копить в блоке маршрутизации ручки ресурсов с префиксом в имени вместо структуры. Клиенты (LxBox, лаунчер) наши, поэтому переезд стоит один релиз алиасов, а не годы совместимости.
 
-Что в блок **не** идёт: всё, что описывает конкретный узел, остаётся в его объекте, как в апстриме — поля AWG в endpoint'е, `xhttp`/`xmux` в transport, типы `masque`/`chain`/dns-`group`, `tls.reality.key_share`, `idle_timeout` узла masque.
+Что в блок **не** идёт: всё, что описывает конкретный узел, остаётся в его объекте, как в апстриме — поля AWG в endpoint'е, `xhttp`/`xmux` в transport, типы `chain`/dns-`group`, `tls.reality.key_share`, `path_probe` узла `masque-client`.
 
 ## 2. Схема
 
@@ -79,13 +79,14 @@
 
 Имена ключей внутри `idle` предложены при реализации 2026-11-23; владелец задал имя блока, имена внутри него отдельно не утверждал.
 
-### 2.2 `lx.masque` — MASQUE-outbound'ы
+### 2.2 `lx.masque` — endpoint'ы `masque-client`
 
 | Ключ | Тип | Дефолт | Значение |
 |---|---|---|---|
-| `idle_timeout` | длительность | выкл (как сегодня) | Глобальный дефолт окна простоя для всех masque-узлов: после него сессия (netstack, насосы, QUIC keepalive) разбирается, следующий дайл собирает заново (SPEC 021 B1). `outbounds[].idle_timeout` узла сильнее; явный `"0"` в узле выключает усыпление даже при глобальном значении |
+| `idle_timeout` | длительность | выкл | Окно простоя каждого endpoint'а `masque-client`: после него туннель ставится на паузу, следующий дайл или пакет его будит ([110, ALGORITHM](../110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.ru.md)). Своего ключа у узла нет |
+| `path_probe` | объект `{enabled, targets}` | нет списка = нет пробы | Общий список адресов для пробы пути; узел перекрывает его своим `path_probe` ([197](../197-MASQUE_PATH_PROBE/SPEC.ru.md)) |
 
-Сборка сессии у MASQUE и так ленивая, потолок не нужен: узлов WARP в конфиге единицы.
+На линии 1.14 блок относится к outbound'у `masque`: `idle_timeout` — дефолт для узлов без своего ключа, `path_probe` там нет.
 
 ### 2.3 `lx.naive` — зарезервировано (096)
 
@@ -96,7 +97,7 @@
 - **Валидация на загрузке**, тексты ошибок называют полный путь ключа (`lx.wg.idle.suspend_reachable must be >= lx.wg.idle.suspend`). Опечатка в имени ключа — ошибка, не тихий дефолт (принцип 089/091).
 - **Гейт сборки** относится только к подблоку `idle`: действующий ключ в `lx.wg.idle` в сборке без `with_lx_idle_suspend` пропускается с одним `WARN` на старте: `lx.wg.idle.* is ignored: this build lacks idle-suspend support (mobile-only feature), WireGuard endpoints stay up`. Endpoint'ы собираются на старте и не усыпляются: `lazy_build` и `build_max` тоже не действуют, ленивой сборки и лимита туннелей нет (`protocol/wireguard/lazy_build_stub_lx.go`). `build_overflow: "wait"` (значение по умолчанию) не считается. `lx.wg.buffers` и `lx.wg.connected_socket` действуют в любой сборке и в гейте не участвуют. До 2026-12-13 гейт был ошибкой старта (`lx.wg.idle.* is set but this build lacks idle-suspend support; …`): конфиг с телефона, куда L×Box по умолчанию пишет `lx.wg.idle`, не стартовал на десктопном ядре; решение владельца 2026-12-13 — предупреждение вместо отказа.
 - **Прежние плоские имена** (`lx.wg.idle_suspend`, `idle_suspend_reachable`, `idle_teardown`, `lazy_build`, `build_max`, `build_overflow`) не принимаются: конфиг с любым из них не загружается, ошибка называет новое имя (`lx.wg.idle_suspend is moved to lx.wg.idle.suspend`). Периода, когда действуют оба написания, нет.
-- **Приоритет** для masque: ключ узла > `lx.masque.idle_timeout` > дефолт ядра (выкл).
+- **Приоритет** для masque: `path_probe` узла сильнее `lx.masque.path_probe`; у `lx.masque.idle_timeout` ключа в узле нет.
 - **Алиасы `route.lx_idle_*` удалены** (владелец 2026-11-02). Они принимались с v1.14.1-lx.13 с предупреждением на каждый ключ; теперь поля сняты из `option/route.go` (файл вернулся к апстримному виду), конфиг с ними не загружается с ошибкой неизвестного поля, `ResolveLX` больше не возвращает предупреждений.
 - **Running-config** (SPEC 037) отдаёт блок `lx` в канонической форме (пустые подблоки отброшены, в том числе пустой `wg.idle`); `FormatConfig` даёт ту же форму (с 2026-11-28).
 - **Провод, дефолты и поведение** ни одного узла не меняются: 098 только переносит и группирует ключи. Разобранные значения, которыми пользуются роутер и endpoint'ы, при переезде в `idle` не переименовываются.
@@ -104,7 +105,7 @@
 ## 4. Реализация (границы для PLAN)
 
 - Новый lx-файл `option/lx.go`: `LXOptions{WG *LXWGOptions; MASQUE *LXMASQUEOptions}` с валидацией; в апстримном `option/options.go` одна строка `LX *LXOptions json:"lx,omitempty"` под маркером; алиасы жили в `option/route.go` до снятия 2026-11-02; файл вернулся к апстримному виду.
-- Точки чтения: `route/router.go` (поля idle-suspend) переходят на разрешённые значения `lx.wg`; `protocol/masque.NewOutbound` получает глобальный дефолт из контекста, а не через сигнатуру. В контексте лежит `*option.LXResolved` (`service.ContextWithPtr` в `box.New`, чтение — `service.PtrFromContext[option.LXResolved]`; пара `FromContext[*T]` ключуется по `**T` и молча отдаёт nil).
+- Точки чтения: `route/router.go` (поля idle-suspend) переходят на разрешённые значения `lx.wg`; endpoint `masque-client` (`protocol/masque/idle_lx.go`) получает глобальное значение из контекста, а не через сигнатуру. В контексте лежит `*option.LXResolved` (`service.ContextWithPtr` в `box.New`, чтение — `service.PtrFromContext[option.LXResolved]`; пара `FromContext[*T]` ключуется по `**T` и молча отдаёт nil).
 - Тесты: парсинг блока, валидация каждого правила, алиасы (оба места, конфликт, совпадение), приоритет masque, гейт сборки; `sing-box check` на всех `lx-test/config/*.json` плюс новый `lx_block.json`; running-config отдаёт канонический блок.
 - Доки: `docs-lx/lx-config.md`/`.ru.md` (раздел «Блок `lx`» + таблица снятых имён), `docs-lx/lx-energy.md`/`.ru.md` (пути ключей), changelog; контракт LxBox/лаунчера — по их регламенту, синхронно.
 
@@ -120,7 +121,7 @@
 ## 5. Критерии приёмки
 
 1. Конфиг с блоком `lx` даёт роутеру окна тика из `lx.wg` (юнит на резолв + `check`); старые `route.lx_idle_*` — ошибка загрузки (после удаления алиасов 2026-11-02).
-2. `lx.masque.idle_timeout` действует на узел без своего ключа и не действует на узел с явным `"0"`.
+2. `lx.masque.idle_timeout` действует на каждый endpoint `masque-client`; `0` или отсутствие ключа оставляет усыпление выключенным.
 3. Новые ключи `wg.idle.lazy_build`/`build_max`/`build_overflow` (до 2026-11-23 — плоские в `wg`) принимаются и валидируются; до 097 они инертны и об этом сказано в доке.
 4. `option/` меняется только этой задачей и по её списку; `go build` без тегов и с полным `LX_TAGS`; стенды `lx-test`.
 5. LxBox и лаунчер пишут `lx.*` до релиза, снимающего алиасы.

@@ -111,7 +111,7 @@ to "not evaluated".
 | Stage | Where | How |
 |-------|-------|-----|
 
-| `group` for urltest / `round_robin` / failover | lx files `protocol/group/urltest_*_lx.go` | the choice and slot go to the trace; with `IsProbe` — no penalties, history, degradation or stickiness |
+| `group` for urltest / `balancer` / failover | lx files `protocol/group/urltest_*_lx.go` | the choice and slot go to the trace; with `IsProbe` — no penalties, history, degradation or stickiness |
 | `chain` | `protocol/chain` (our package) | positions and links |
 | `transport` XHTTP | `transport/v2rayxhttp` (our package) | method, path, mode, status |
 | `auth` / `quic` for MASQUE, TrustTunnel | `protocol/masque`, `protocol/trusttunnel` (our packages) | CONNECT status |

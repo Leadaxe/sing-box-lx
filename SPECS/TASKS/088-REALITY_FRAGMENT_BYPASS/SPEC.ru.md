@@ -11,6 +11,8 @@
 | Ветка | `lx` |
 | Связанные | [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) — авто-`record_fragment` под `detour`, чей дефолт до 088 до REALITY не доходил; [083](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) — гибридный key share, из-за которого ClientHello вырос до двух TCP-сегментов; [089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089) — вторая половина ответа на ту же жалобу (`reality.key_share`); LxBox [#142](https://github.com/Leadaxe/LxBox/issues/142) (репортёр нашёл обход сам, по коду) |
 
+> **Линия 1.15:** разрез TLS у узла задаёт один ключ, `fragment: "segment" | "disorder" | "record"`; `fragment: true` и `record_fragment: true` ещё читаются как `segment` и `record`, с предупреждением об устаревании (`option/tls.go`). Апстрим там сам оборачивает ClientHello у REALITY (`clientHello.wrapConn`); наша обёртка `wrapClientConn` остаётся на его месте, потому что применяет ещё `lx.sniff_guard` и `lx.detour` (`common/tls/sniff_guard_utls_lx.go`, `client_hello_lx.go`). Ниже — имена ключей линии 1.14.
+
 **Touches:** `common/tls/utls_client.go` (helper `wrapClientConn`, `Client()` через него), `common/tls/reality_client.go` (`prepareClientHello` — обёртка перед `utls.UClient`; `ClientHandshake` = prepare + handshake), `common/tls/reality_client_lx_test.go` (стражи, общий файл с 089), реестр HOTFIXES, `SPECS/README.md`, [060 §3](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) (примечание), `docs-lx/lx-config.{ru.,}md` §9, `docs-lx/lx-changelog.md`.
 
 ## Why

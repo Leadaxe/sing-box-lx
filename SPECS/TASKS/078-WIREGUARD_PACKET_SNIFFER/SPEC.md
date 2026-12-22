@@ -12,9 +12,10 @@
 | Base | `3f1e8d710` (v1.14.0-lx.31) |
 | Related | [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) (found while checking `ip=quic` through the router 2026-09-05) |
 
-**Touches:** `constant/protocol.go`, `route/route.go` (default order),
-`route/rule/rule_action.go` (branch by name) — three markers `lx:begin sniff-wireguard`;
-new `common/sniff/wireguard_lx.go` + test; a row in `docs/configuration/route/sniff{,.zh}.md`.
+**Touches:** `route/route.go` (default order, marker `lx:begin sniff-lx`),
+`route/rule/rule_action.go` (one marked line in the `wireguard` branch);
+`common/sniff/wireguard_lx.go` + test. The constant, the branch by name and the row in
+`docs/configuration/route/sniff{,.zh}.md` are upstream's on the 1.15 line.
 Promises of other features are not affected.
 
 ## Why
@@ -37,7 +38,11 @@ only the standard port and loses to the bittorrent rule placed above it.
 
 ## What was done
 
-`sniff.WireGuard` — a packet sniffer by datagram type and size:
+Upstream has had its own WireGuard sniffer since `986559c54` (`sniff.WireGuard`, `common/sniff/wireguard.go`):
+the handshake shapes, the hybrid ones included, with the first four bytes equal to the type. Ours,
+`sniff.WireGuardLx`, stands after it and names the shapes upstream's does not take: types 1–3 with
+non-zero reserved bytes (Cloudflare WARP) and transport data. It judges by datagram type and size
+(the replacement — [155 §5a](../155-UPSTREAM_MIGRATION_1_15/SPEC.md), 2026-12-19):
 
 | type | message | condition |
 |------|---------|-----------|
@@ -53,13 +58,13 @@ still gets a name. The reserved bytes after the type are **not** checked:
 Cloudflare WARP writes a client id into them, and the shape is unambiguous
 without them.
 
-- Constant `C.ProtocolWireGuard = "wireguard"`.
-- Default order: `DomainNameQuery, QUICClientHello, STUNMessage,
-  WireGuard, UTP, …` — earlier than uTP, later than QUIC/STUN (their checks are
-  stronger). The order is the default and has no option: with `sniff` without
-  `sniffer: [...]`, a WireGuard handshake initiation gets `wireguard`, not
-  `bittorrent` as with upstream (FEATURE 016, "Difference from upstream by default").
-- `sniffer: ["wireguard"]` in the `sniff` action; `protocol: wireguard` in rules.
+- Both sniffers set the protocol `wireguard` (`C.ProtocolWireGuard`).
+- Default order: `DomainNameQuery, QUICClientHello, STUNMessage, WireGuard,
+  TailscaleDisco, WireGuardLx, OpenVPN, IKE, SIP, UTP, …` — earlier than uTP,
+  later than QUIC/STUN (their checks are stronger). The order is the default and has no option: with `sniff` without
+  `sniffer: [...]`, a WireGuard handshake initiation gets `wireguard`, not `bittorrent`;
+  the difference from upstream is the WARP and transport shapes.
+- `sniffer: ["wireguard"]` in the `sniff` action turns on both sniffers; `protocol: wireguard` in rules.
 - AmneziaWG with non-default H1–H4 or S1–S4 is deliberately not recognised.
   With junk/decoy the sniffer will see them first: junk will not match
   anything, `ip=quic` will match as `quic` with the SNI from `id` — as it should.

@@ -118,7 +118,7 @@ before the `sniff_guard` assembly.
   as now; removing the node substitution does not touch this mark. A hop is never a carrier:
   the mark skips `chain-hop`, a hop with a node on the position marks this node.
 - **Х8. How a hop performs Х3 for a group.** A group's choice is made on every connection
-  (round_robin, sticky, a failover retry), so checking the choice in the hop before the dial
+  (`balancer`, sticky, a failover retry), so checking the choice in the hop before the dial
   is wrong. The hop of position `i ≥ 1` puts "`direct` = hop `i−1`" into the dial context, the
   choice points in groups where the carrier mark stands today replace the chosen `direct`
   with this hop. Hop 0 erases the mark, a higher hop overwrites it with its own. There are no other substitutions:
@@ -149,8 +149,8 @@ relay and the network from the relay to the server, and they have no price that 
   core socket (the check is the same as in SPEC 150/151/153, including a group with `direct`
   chosen) — the node's mechanisms work as in the config. A stream inside a tunnel — the enabled
   filters act:
-  - `tls.fragment` — the split from the node's config is not done (`fragment`,
-    `fragment_fallback_delay`); `record_fragment` is not touched;
+  - `tls.fragment` — the split into TCP segments from the node's config is not done (`fragment: "segment"`
+    or `"disorder"`, `fragment_fallback_delay`); `fragment: "record"` is not touched;
   - `tls.spoof` — neither a wrapper nor a raw packet;
   - `tls.kernel` — kTLS is not enabled, TLS stays in user space;
   - `tls.engine` — `apple` is replaced by `go` for this handshake; the fingerprint changes
@@ -159,7 +159,7 @@ relay and the network from the relay to the server, and they have no price that 
   handshake (suspects a sniffing relay on the path), its shape is applied. A filter
   removes only the split that came from the node's config and does not cancel the protection that
   the guard added. A split removed by a filter at this handshake is, for the guard, not the node's
-  choice: if the node did not set `record_fragment` explicitly, the guard may shape the ClientHello
+  choice: if the node did not choose the record split explicitly (`fragment: "record"` or `record_fragment`), the guard may shape the ClientHello
   itself. Otherwise the removal would leave the ClientHello bare on a sniffing relay.
 - **С4.** The node's options do not change, filters do not get into `changes`. What was removed is visible in the
   connection's observability and in one line in the log: the node, the filter, the reason.

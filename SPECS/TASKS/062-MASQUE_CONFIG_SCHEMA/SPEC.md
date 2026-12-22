@@ -12,6 +12,8 @@
 | Related | [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md); [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) — the outbound itself; [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — `vhttp: auto`; [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — automatic fragmentation; [091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md) — order of the `uri`/`vhttp` checks; [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — the 1.15 line |
 | Consolidated from | [062](HISTORY.md#task-062) (2026-08), [131](HISTORY.md#task-131) (2026-10) |
 
+> **The 1.15 line:** the `masque` outbound is removed there since 2026-12-21, a config with `type: masque` does not load; WARP is set on the upstream endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §13). This spec describes the 1.14 line.
+
 The task collects everything done to the `masque` config schema: the move to the common sing-box convention (nested `tls`, the HTTP version in `vhttp`) and the removal of old keys. New edits in this area go here too: new behavior by editing SPEC.md and adding an entry to [HISTORY.md](HISTORY.md), not under a new number (the owner's decision 2026-12-08).
 
 ## 1. What the core does now

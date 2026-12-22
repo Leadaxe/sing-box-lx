@@ -11,6 +11,8 @@
 | Source | [LxBox#215](https://github.com/Leadaxe/LxBox/issues/215): MASQUE `h2` through `detour` → a group with a single `direct` hangs with `context deadline exceeded`; without a detour and on `h3` it works. Owner's decision 2026-11-12: a `*bool` on `record_fragment` itself ("more native for users"), not a separate lx field |
 | Build tag | — (the shared TLS layer) |
 
+> **The 1.15 line:** the TLS split of a node is one key, `fragment: "segment" | "disorder" | "record"`; `fragment: true` and `record_fragment: true` are still read as `segment` and `record`, with a deprecation warning (`option/tls.go`). An explicit `record_fragment: false` is kept as the node's choice: the flag `RecordFragmentSetLx` instead of a `*bool`, written back on a round trip (`option/tls_lx.go`). The default under `detour` this task argued with is gone on both lines ([060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) §1); the explicit `false` now holds back `lx.sniff_guard`. The spec below describes the 1.14 line at the time of the task.
+
 ## 1. Problem
 
 SPEC 060 turns `record_fragment` on by default when a TLS outbound dials through `detour`.
@@ -67,7 +69,6 @@ Together with SPEC 060, or if upstream makes the field three-valued itself.
 
 ## 6. Out of scope
 
-- The `lx-1.15` line — carried over separately at the next sync of that line.
 - The LxBox UI (a "no fragmentation under detour" switch) — on the app side.
 - A "whole ↔ cut" retry — not done: a failure is indistinguishable from a dead node, a retry is possible
   only after a timeout of 12–17 s (discussion with the owner 2026-11-12).

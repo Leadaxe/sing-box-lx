@@ -61,7 +61,7 @@ Capacity is how many bytes of an IP packet a node will carry for the node above 
 
 | Node below | Capacity |
 |---|---|
-| `wireguard` endpoint, `masque`, `openvpn-client`, `openconnect` | the effective `mtu` — after its own alignment, recursively downward. For `openvpn-client` and `openconnect` without `mtu` — no limit: what value they negotiate is unknown. A `masque-client` that may use HTTP/3 (`version` not set or 3) carries at most 1408 ([196 R7](../196-MASQUE_H3_MTU_LIMIT/SPEC.md)) |
+| the endpoints `wireguard`, `masque-client`, `openvpn-client`, `openconnect` | the effective `mtu` — after its own alignment, recursively downward. For `openvpn-client` and `openconnect` without `mtu` — no limit: what value they negotiate is unknown. A `masque-client` that may use HTTP/3 (`version` not set or 3) carries at most 1408 ([196 R7](../196-MASQUE_H3_MTU_LIMIT/SPEC.md)) |
 | `tailscale` endpoint | `system_interface_mtu`, otherwise 1280 |
 | `selector`, `urltest` | the minimum over all members, recursively (§5) |
 | chain hop `<chain>#<i>` | the minimum of its own position and the hop below: a position may be disabled or select `direct`, and the node above must fit in any state; hop 0 — its position |
@@ -79,13 +79,13 @@ An unknown tag and a `detour` loop give "no limit": the regular dependency check
 | Node above | Field | Limit | Overhead v4 / v6 |
 |---|---|---|---|
 | `wireguard` endpoint | `mtu` | `capacity − 32 − s4 − ipudp` | 60 / 80, plus `s4` |
-| `masque` | `mtu` | `capacity − 51 − ipudp` | 79 / 99 |
+| `masque-client` | `mtu` | `capacity − 51 − ipudp` | 79 / 99 |
 | `hysteria2`, `tuic`, `hysteria` | `initial_packet_size` and `disable_path_mtu_discovery: true` | `capacity − ipudp`, clamp [1200, 1452] | — |
 | `openvpn-client`, `openconnect` | — | not derived; Warn if there is capacity under the node | unknown |
 
 - **`s4`.** In AmneziaWG 2.0 the transport padding `s4` goes before every data packet and is part of the overhead; `h1`–`h4`, `jc`/`jmin`/`jmax`, `s1`–`s3`, I1–I5 do not change the size of data packets ([144 §1.3, §2.3](HISTORY.md#task-144)).
-- **51 for masque** — the QUIC header, the AEAD tag, the DATAGRAM frame and the context-id; the upstream masque-client counts the same way ([120 §2.2](HISTORY.md#task-120)).
-- **The IPv6 floor.** A tunnel that carries IPv6 inside is not aligned below 1280: gvisor silently does not bring up an IPv6 endpoint on a link with a smaller MTU, and dead IPv6 inside a tunnel is worse than fragments ([144 §2.2](HISTORY.md#task-144)). A WG endpoint with an IPv6 prefix in `address` carries IPv6, and `masque` always does. If the path leaves less than 1280, the tunnel gets 1280 and a Warn: the outer packets will be cut. A tunnel with only IPv4 inside is aligned below 1280 too. An explicit `mtu` below 1280 is never raised.
+- **51 for masque** — the QUIC header, the AEAD tag, the DATAGRAM frame and the context-id; upstream has the same number (`QUICPacketOverhead` in `transport/masque/session.go`) ([120 §2.2](HISTORY.md#task-120)).
+- **The IPv6 floor.** A tunnel that carries IPv6 inside is not aligned below 1280: gvisor silently does not bring up an IPv6 endpoint on a link with a smaller MTU, and dead IPv6 inside a tunnel is worse than fragments ([144 §2.2](HISTORY.md#task-144)). A WG endpoint with an IPv6 prefix in `address` carries IPv6, and `masque-client` always does. If the path leaves less than 1280, the tunnel gets 1280 and a Warn: the outer packets will be cut. A tunnel with only IPv4 inside is aligned below 1280 too. An explicit `mtu` below 1280 is never raised.
 - **The QUIC minimum.** If the limit of a QUIC node is below 1200 (a tunnel with `mtu` < 1248 under an IPv6 server), 1200 is set and a Warn is logged: the packet will not fit, but QUIC cannot go below the minimum.
 - **PMTUD.** quic-go can only do the starting size and a search upward to 1452. Under a tunnel over IPv6 the probes are lost, over IPv4 they "pass" through fragmentation, and every packet travels as two. So PMTUD is turned off together with the written `initial_packet_size`. An explicit `initial_packet_size` that fits is not touched, nor is PMTUD; one that does not fit is lowered in `clamp` and PMTUD is turned off ([120 §2.4, §6.2](HISTORY.md#task-120)).
 - If the capacity is less than the overhead, the node is not aligned and a Warn goes to the log.
@@ -98,9 +98,11 @@ Under a group the minimum over all members is taken at start; when a `selector` 
 
 ## 6. masque below
 
-The outer QUIC of masque starts with `InitialPacketSize` = `mtu + 51`, clamp [1200, 1452], computed from the already aligned `mtu` (`lxmtu.MASQUEOuterInitialPacketSize`). With the earlier constant 1242 the quic-go datagram budget (1205) did not hold an inner packet of 1280 with a context-id, and for the first ≈ 6 RTT after the tunnel came up such packets were silently lost ([120 §1.3, §2.6](HISTORY.md#task-120)).
+The outer QUIC of masque starts with `InitialPacketSize` = `mtu + 51`, computed from the already aligned `mtu` (`protocol/masque/client.go`); `initial_packet_size` in the node wins. With the earlier constant 1242 the quic-go datagram budget (1205) did not hold an inner packet of 1280 with a context-id, and for the first ≈ 6 RTT after the tunnel came up such packets were silently lost ([120 §1.3, §2.6](HISTORY.md#task-120)).
 
-ICMP Packet Too Big names the actual datagram budget minus the context-id, not below 1280 (`icmpAdvertisedMTU` in `transport/masque/connectip`): the IPv6 stack will not go below the minimum, and a smaller number would only loop the retry.
+ICMP Packet Too Big names the actual datagram budget minus the context-id (`writePackets` in `transport/masque/session.go`), and over HTTP/3 a packet above 1408 gets 1408 ([196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md)). A budget below 1280 ends the session with an error: the IPv6 stack will not go below the minimum.
+
+This is `masque-client` of the 1.15 line; the `masque` outbound of 1.14 clamps the initial size to [1200, 1452] and never names less than 1280.
 
 ## 7. Observability
 
@@ -130,7 +132,7 @@ Every changed field is an entry in `changes` of `GetOutboundConfig(tag)` with `b
 
 - Units of `common/lxmtu`: formulas and families (`TestTable`), modes (`TestParseMode`, `TestApply`, `TestResolverExplicitModes`), log lines (`TestDecisionString`), QUIC over a tunnel, tunnel over a tunnel, groups, the proxy boundary with the field case [144 §1](HISTORY.md#task-144) (`TestResolverProxyBoundary`), the floor (`TestResolverFloor`), `s4` (`TestResolverAWGPadding`), a loop, warnings, chain hops (`TestResolverМ2ChainHop`).
 - The pre-pass: `box_lx_mtu_test.go` — the config of #37 (IPv6 server → 1232 with PMTUD off and the exact log line, IPv4 → 1252, explicit 1300 in `clamp`/`fill`), the graph, WG over masque; `box_lx_detour_test.go` — rewrite by a chain, then alignment, `except_outbounds`, an unknown tag.
-- masque: `outer_packet_size_lx_test.go` (1280 → 1331, 1420 → 1452), `icmp_mtu_lx_test.go`.
+- masque: on the 1.15 line `common/lxmtu/masque_h3_test.go` and `client_mtu_lx_test.go` ([196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md)); on 1.14 `outer_packet_size_lx_test.go` (1280 → 1331, 1420 → 1452), `icmp_mtu_lx_test.go`.
 - The GL stand (Amsterdam) 2026-10-09: hysteria2 through WARP got 1252, traffic flows; the first 1280-byte packet right after the tunnel came up — 0/5 with 1242, 5/6 with `mtu + 51` ([report 120](HISTORY.md#task-120-implementation-report)). There was no end-to-end hysteria2 over IPv6 through masque — no IPv6 server.
 - A measurement on 2026-11-02 through WARP with `mtu` 1280: a downstream IPv6 packet of 1367 bytes arrives ([120 §9](HISTORY.md#task-120)).
 

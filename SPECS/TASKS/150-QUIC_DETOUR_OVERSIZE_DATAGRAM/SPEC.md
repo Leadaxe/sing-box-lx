@@ -231,6 +231,10 @@ receives a dialer and dials inside a library (`sing-quic`).
 
 ### 2.2 `masque`
 
+On the 1.15 line the client is upstream's `masque-client`: its UDP dialer is wrapped as
+`ReadDeadlineDialer(Dialer(…))` in `protocol/masque/client.go`, in the same order ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §12).
+Below is the outbound of the 1.14 line.
+
 `connectH3WithBudget` (`protocol/masque/outbound.go`, `// lx: SPEC 150`): the conn from
 `o.dialer.DialContext` goes through `TruncateReads` first and the SPEC 146 deadline check runs on
 the result, so the chain towards quic-go is `UnbindPacketConn → deadline.Conn → truncating conn →

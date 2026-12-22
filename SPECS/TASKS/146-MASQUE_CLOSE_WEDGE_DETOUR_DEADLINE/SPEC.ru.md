@@ -13,6 +13,8 @@
 | Источник | Два пака поддержки LxBox 2026-11-01 (ядро `v1.14.4-lx.26`, Android): дамп горутин сторожа остановки §668, один и тот же стек в обоих |
 | Связано | [#61](https://github.com/Leadaxe/sing-box-lx/issues/61) (следствие: `initialize cache-file: timeout` на следующем старте — второй слой [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.ru.md)), [#50](https://github.com/Leadaxe/sing-box-lx/issues/50) (тот же класс отказа, репортёр называл WARP-endpoint'ы — по решению владельца считается этим же случаем), [074](../074-MASQUE_VHTTP_AUTO/SPEC.ru.md) (в `auto` h3-нога отвязана от вызывающего ровно по этой причине — фиксированный `vhttp: h3` оставался синхронным), [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) (соседние ожидания без предела), [136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.ru.md) (та же семья: мьютекс поверх сетевого вызова на пути жизненного цикла) |
 
+> **Линия 1.15:** outbound `masque` там удалён с 2026-12-21, конфиг с `type: masque` не загружается; WARP задаётся на апстримном endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) §13). Дедлайн чтения из этой задачи перенесён на него: `lxdatagram.ReadDeadlineDialer` оборачивает UDP-conn'ы его диалера (`protocol/masque/client.go`). Остальное в спеке описывает линию 1.14.
+
 Остановка ядра не завершается: `Box.Close` стоит на `runMu` masque-outbound'а, который держит
 dial, а dial не вернётся никогда. Приложение по потолку бросает остановку, старый Box остаётся
 в процессе, `cache.db` под его блокировкой, и следующий старт падает (#61).

@@ -12,6 +12,8 @@
 | Источник | Находки N3, N5, N6 исследования [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md) |
 | Связано | [074](../074-MASQUE_VHTTP_AUTO/SPEC.ru.md) (`vhttp: auto`), [022](../022-LX_DEEP_AUDIT/SPEC.ru.md) (тот же класс: CONNECT на h2 без контекста) |
 
+> **Линия 1.15:** outbound `masque` там удалён с 2026-12-21, конфиг с `type: masque` не загружается; WARP задаётся на апстримном endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) §13). Эта спека описывает линию 1.14.
+
 ## 1. Поведение
 
 | Ситуация | Поведение |
@@ -82,7 +84,7 @@ CONNECT на h2) идёт под сроком 15 с — это значение 
 удовлетворяет `errors.Is(err, context.DeadlineExceeded)`, на h2 причина — таймаут сокета. Для
 lx.sniff_guard и то, и другое — таймаут, а не быстрый отказ: попытка не повторяется.
 
-На линии 1.15 тот же срок у outbound `masque`. Endpoint апстрима `masque-client` ограничивает
+На линии 1.15 endpoint апстрима `masque-client` ограничивает
 открытие туннеля своим общим сроком 15 с (`C.TCPTimeout` в `transport/masque/client.go`).
 
 ## 3. Зона касания

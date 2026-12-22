@@ -626,6 +626,9 @@ switch for the part 1 change, for diagnostics.
 
 ### 9.1 Settings
 
+On the 1.15 line the keys work differently: `read_datagram_count` does nothing, `send_by_mtu` is
+`false` by default, `receive_copy` is added (§10).
+
 The `lx.wg.buffers` block is global: it applies to all WireGuard and AmneziaWG endpoints of the
 config.
 

@@ -20,8 +20,8 @@
 paths in the core without a timeout.** On the 1.15 line every such stack is the
 sing-tun `tun.Go` stack (upstream removed gVisor). The paths: the WG/AWG endpoint
 (`transport/wireguard/device_stack.go`), the shared stack device of
-`transport/device/stack.go` (openvpn, openconnect, the upstream MASQUE
-endpoints and our `masque` outbound through `protocol/masque/device_lx.go`),
+`transport/device/stack.go` (openvpn, openconnect, the MASQUE
+endpoints),
 tailscale (`protocol/tailscale/endpoint.go`) and the tailcat outbound
 (`protocol/tailscale/tailcat_outbound.go`); all of them end in `DialTCP` of the
 stack.

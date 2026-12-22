@@ -2,6 +2,8 @@
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
+> План первой реализации. На линии 1.15 у апстрима свой `sniff.WireGuard`; в нашем файле `WireGuardLx` для форм, которые он не берёт ([SPEC.ru.md](SPEC.ru.md)).
+
 ## Решение
 
 Не трогать апстримный `bittorrent.go` (P2 фичи SNIFF): поставить впереди

@@ -2,6 +2,8 @@
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
+> План первой реализации. На линии 1.15 сниффер Tailscale disco апстримный, `tailscale-disco`; `tailscale_lx.go` и `ProtocolTailscale` сняты ([SPEC.ru.md](SPEC.ru.md)).
+
 ## Файлы
 
 | Файл | Содержимое |

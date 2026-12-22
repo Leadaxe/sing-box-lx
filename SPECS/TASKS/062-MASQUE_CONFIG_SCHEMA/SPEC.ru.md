@@ -12,6 +12,8 @@
 | Связано | [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md); [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) — сам outbound; [074](../074-MASQUE_VHTTP_AUTO/SPEC.ru.md) — `vhttp: auto`; [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) — авто-фрагментация; [091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.ru.md) — порядок проверок `uri`/`vhttp`; [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) — линия 1.15 |
 | Собрана из | [062](HISTORY.md#task-062) (2026-08), [131](HISTORY.md#task-131) (2026-10) |
 
+> **Линия 1.15:** outbound `masque` там удалён с 2026-12-21, конфиг с `type: masque` не загружается; WARP задаётся на апстримном endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) §13). Эта спека описывает линию 1.14.
+
 Задача собирает всё, что делалось со схемой конфига `masque`: переход к общей конвенции sing-box (вложенный `tls`, версия HTTP в `vhttp`) и снятие старых ключей. Новые правки этой области идут сюда же: новое поведение — правкой SPEC.md и записью в [HISTORY.md](HISTORY.md), а не новым номером (решение владельца 2026-12-08).
 
 ## 1. Что делает ядро сейчас

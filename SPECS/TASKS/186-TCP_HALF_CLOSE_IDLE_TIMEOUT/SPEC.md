@@ -159,5 +159,5 @@ branch of `spliceReadPeer` and `spliceDetach`.
 
 - [012](../012-TCP_DOWNLINK_STALL_ZOMBIE_CONNS/SPEC.md) — "zombie" connections
   with no download, a different symptom, closed.
-- [SPEC 138](../019-URLTEST/HISTORY.md#task-138) — the round_robin watch with its
+- [SPEC 138](../019-URLTEST/HISTORY.md#task-138) — the `balancer` watch with its
   own line at the same place of `finishConnectionCopy` (`conn_halfclose_lx.go`).

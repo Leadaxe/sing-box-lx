@@ -72,7 +72,7 @@ message SetEndpointEnabledResponse {
 | `daemon/started_service_endpoint_lx.go` / `_stub.go` | обработчик и близнец `Unimplemented` |
 | `experimental/libbox/command_client_endpoint_lx.go` | `CommandClient.SetEndpointEnabled(tag, enabled)` → `*EndpointToggleResult{State}` для LxBox; без тега, как `command_client_chain_lx.go` |
 
-Апстримные файлы: `protocol/wireguard/endpoint.go` (строки в наших `// lx:` зонах), `daemon/started_service.proto` (блок `lx_command`), регенерируемые `daemon/*.pb.go`. `cmd/internal/build_libbox/main.go` не тронут: `with_lx_command` уже в `sharedTags`.
+Апстримные файлы: `protocol/wireguard/endpoint.go` (строки в наших `// lx:` зонах), `daemon/started_service.proto` (блок `lx_command`), регенерируемые `daemon/*.pb.go`. Набор тегов AAR не меняется: `with_lx_command` уже в `LX_FFI_TAGS_ADD` (`Makefile.lx`).
 
 ## 5. Границы
 

@@ -11,6 +11,8 @@
 | Branch | `lx` |
 | Related | [[SPECS/TASKS/037-RUNNING_CONFIG_RPC]] (introduced the defect) · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] (the model of returns) |
 
+> **The 1.15 line:** libbox is built by sing-ffi, not gomobile ([155 §5a](../155-UPSTREAM_MIGRATION_1_15/SPEC.md), 2026-12-19). The shape of `GetRunningConfig` and the guard over `CommandClient` are kept; the mechanism below is about the gomobile binding of the 1.14 line.
+
 An exported `CommandClient` method that returns a **bare `string`** kills the
 core process on android/arm64 on every call: `fatal error: bulkBarrierPreWrite:
 unaligned arguments`. This is not a panic — it is a `throw`, the tunnel goes down with no chance of

@@ -47,7 +47,7 @@ By CONSTITUTION §3.1(a) the feature is legal: (a1) LxBox needs it; (a2) it is u
 ### 2.1 Build tag `with_lx_command` (§3.6 item 3)
 - The real handlers are behind `//go:build with_lx_command`; the twin file `*_stub.go` behind `//go:build !with_lx_command` returns `codes.Unimplemented` (the pattern: `daemon/started_service_usbip{,_stub}.go`).
 - Without the tag the build is behaviorally equivalent to upstream (the new RPCs are not served). The registration of the RPCs themselves in `service` is always generated from `.proto` — only the handwritten handler is gated.
-- The tag in `sharedTags` ([cmd/internal/build_libbox/main.go](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go), the `// lx:` block) — otherwise the RPC will not get into `libbox.aar`. For desktop — in `LX_TAGS` (`Makefile.lx`).
+- The tag in `LX_FFI_TAGS_ADD` ([`Makefile.lx`](../../../Makefile.lx), the target `lx-libbox`) — otherwise the RPC will not get into `libbox.aar`. For desktop — in `LX_TAGS` (`Makefile.lx`).
 
 ### 2.2 Deterministic proto regeneration (§3.6 item 5)
 The generation was not reproducible: `make proto` ([Makefile](../../../Makefile)) shells out to the system `protoc` from PATH, `proto_install` installs `protoc-gen-go@latest` / `protoc-gen-go-grpc@latest`.
@@ -98,13 +98,13 @@ The handler — `daemon/started_service_command_lx.go` (+ `_stub.go`):
 
 The client method — `experimental/libbox/command_client_command_lx.go`:
 ```go
-func (c *CommandClient) URLTestOutbound(outboundTag, link string, timeout int32) (*URLTestOutboundResult, error)
+func (c *CommandClient) URLTestOutbound(outboundTag, link string, timeout int32) (URLTestOutboundResult, error)
 type URLTestOutboundResult struct {
 	Delay int32  // ms, valid ⟺ Error == ""
 	Error string // "" = ok; otherwise the reason
 }
 ```
-**Why not `(uint16, string, error)`:** gomobile binds neither three return values nor `uint16`/`uint32`. The return is a struct wrapper (like `*SystemProxyStatus`, getters `getDelay()`/`getError()`); the parameter is `timeout` (not `timeoutMs`); the types are `int32`. The returned Go `error` is **a transport failure only**; the application outcome is in `Result.Error` (Variant B). `timeout` in ms (`0` → default).
+**The shape:** the return is a struct by value with the fields `Delay` and `Error` (the libbox of the 1.15 line is built by sing-ffi; on the 1.14 line gomobile hands over an object with getters); the parameter is `timeout` (not `timeoutMs`); the types are `int32`. The returned Go `error` is **a transport failure only**; the application outcome is in `Result.Error` (Variant B). `timeout` in ms (`0` → default).
 
 The worker pool (mass ping of N nodes, concurrency=10) is **in the client/LxBox**, not in the core: the core measures one node synchronously and statelessly. Cancel — see **§3.6**: after the ctx fix the test is bound to the gRPC per-call `ctx`, cancelling one call breaks one test (per-node, like Clash); a mass cancel = cancelling N pooled calls on the client. (Earlier here it said "cancel = closing the conn" — this was a consequence of the bug of binding to `boxService.ctx`, fixed in §3.6.)
 
@@ -134,7 +134,7 @@ The handler (`started_service_command_lx.go`): a snapshot, unary (rules are stat
 
 Clash did not return DNS rules — there is no reference, we exceed Clash.
 
-The client: `func (c *CommandClient) GetRules() (RuleIterator, error)`.
+The client: `func (c *CommandClient) GetRules() ([]Rule, error)`.
 
 ### 3.3 `GetGroups` ✅ rc.4 — closing the pull vs push gap
 
@@ -148,7 +148,7 @@ rpc GetGroups(google.protobuf.Empty) returns (Groups) {}
 ```
 The handler (`started_service_command_lx.go`): under `serviceAccess.RLock` check `serviceStatus == STARTED` (as `GetRules`; for a unary call it is more correct to return an error at once than to have `waitForStarted` wait for a phase change — the client learns the reason immediately), then call `s.readGroups()` and return. The body is a copy of the preparation from `SubscribeGroups`, but a single `readGroups()` + `return` instead of a loop with `Send`. The error when not `STARTED` — `status.Error(codes.FailedPrecondition, ...)` (the unary read convention, as `GetRules`; NOT Variant B).
 
-The client: `func (c *CommandClient) GetGroups() (OutboundGroupIterator, error)` — reuses the same iterator and the `outboundGroupIteratorFromGRPC` converter as `SubscribeGroups`.
+The client: `func (c *CommandClient) GetGroups() ([]OutboundGroup, error)` — the same items as in `SubscribeGroups`.
 
 ### 3.3a The group fields `mode` and `selected_udp`
 
@@ -174,7 +174,7 @@ rpc GetOutbounds(google.protobuf.Empty) returns (OutboundList) {}
 ```
 The handler: there is **no** `readOutbounds` as a separate function (`SubscribeOutbounds` builds `OutboundList` inline: a walk over `outboundManager.Outbounds()` + `endpointManager.Endpoints()` + `LoadURLTestHistory`). To **not touch the upstream `started_service.go`** with an extra refactor — **duplicate the builder in `_lx.go`** and return `OutboundList` (reusing the existing message). `RLock` + the `STARTED` check + `status.Error`, as `GetGroups`.
 
-The client: `func (c *CommandClient) GetOutbounds() (OutboundGroupItemIterator, error)`.
+The client: `func (c *CommandClient) GetOutbounds() ([]OutboundGroupItem, error)`.
 
 ### 3.5 The `len<2` fix in `readGroups()` ✅ rc.4 — an upstream bug
 
@@ -212,7 +212,7 @@ if request.Timeout > 0 { testCtx, cancel = context.WithTimeout(testCtx, …); de
 The values come from the core ([issue #96](https://github.com/Leadaxe/sing-box-lx/issues/96), 2026-12-21): the call `ctx` alone carries neither the certificate store nor the NTP clock, and an HTTPS test refused a root from the `certificate` section.
 This is a **word-for-word analogue** of Clash (`r.Context()` → `testCtx`): cancelling one call breaks one test at its dial/handshake, **without touching** the other streams. `boxService` below is still needed (resolving the tag, history) — there are no extra variables. The price is 2 lines, zero risk. Only `daemon/started_service_command_lx.go` (the handler) + a comment in `experimental/libbox/command_client_command_lx.go` are touched.
 
-**Cancelling a mass ping (layer 2, on the client) — through a separate ping client.** Clarified by the LxBox feedback: the gomobile binding **does not expose a per-call cancel** — `urlTestOutbound(tag, link, timeoutMs)` has no cancel parameter/handle, and the Go `CommandClient` keeps **one** `c.ctx` for all calls of the instance (`getClientForCall` → the shared `c.ctx`, one `c.cancel`). Therefore a "per-call `call.cancel()`" is **not implementable** on the current binding — the caller's only lever is `Disconnect()`.
+**Cancelling a mass ping (layer 2, on the client) — through a separate ping client.** Clarified by the LxBox feedback: the libbox binding **does not expose a per-call cancel** — `urlTestOutbound(tag, link, timeoutMs)` has no cancel parameter/handle, and the Go `CommandClient` keeps **one** `c.ctx` for all calls of the instance (`getClientForCall` → the shared `c.ctx`, one `c.cancel`). Therefore a "per-call `call.cancel()`" is **not implementable** on the current binding — the caller's only lever is `Disconnect()`.
 
 A solution **without binding changes**: keep a **separate `CommandClient` instance for mass ping** (`pingClient ≠ statusClient/screenClient`). Each `NewCommandClient` brings up its own `c.ctx`/`c.cancel`/`grpcConn`, so `pingClient.Disconnect()` (`c.cancel()` + `grpcConn.Close()`) cancels **only** the per-call ctx of the ping tests, without touching other streams. The chain is checked: disconnect → gRPC breaks the server stream ctx of this conn → `testCtx` (layer 1) is cancelled → `urltest.URLTest` breaks `DialContext`/`client.Do` **before** `C.TCPTimeout` (both are ctx-aware). This closes the "zombie" tests (up to ~concurrency in-flight dials) that the epoch gate alone did not suppress (it suppresses applying the result in the UI, not the server dial). On cancel: an epoch bump (UI) + `pingClient.disconnect()` (core) + a fresh pingClient for the next run.
 
@@ -245,9 +245,9 @@ A difference from upstream for any client: one that did not set an interval gets
 6. A build **without** `with_lx_command`: compiles, all RPCs → `codes.Unimplemented`, behavior = upstream.
 7. The `Makefile.lx` proto target regenerates `*.pb.go` reproducibly; the generated code is gofmt-clean, without `// lx:` markers.
 8. CI is green on both builds (§2.3).
-9. `with_lx_command` in `sharedTags` (AAR) and `LX_TAGS` (desktop).
+9. `with_lx_command` in `LX_FFI_TAGS_ADD` (AAR) and `LX_TAGS` (desktop).
 10. The list of touched shared files matches the actual diff:
-    - **Seams under `// lx:`:** `daemon/started_service.proto`, `adapter/dns.go`, `dns/router.go`, `cmd/internal/build_libbox/main.go`. The §3.5 fix is a change to `daemon/started_service.go` (under `// lx:` or as an upstream bugfix, see §7).
+    - **Seams under `// lx:`:** `daemon/started_service.proto`, `adapter/dns.go`, `dns/router.go`. The §3.5 fix is a change to `daemon/started_service.go` (under `// lx:` or as an upstream bugfix, see §7).
     - **Build/CI:** `Makefile.lx`, `.github/workflows/lx-ci.yml`.
     - **Regeneration of the SPEC proto:** `daemon/started_service.{pb,_grpc.pb}.go`.
     - **Cosmetic regeneration under the pin (one-time, §2.2):** `daemon/managed_service.*`, `experimental/v2rayapi/stats.*`, `transport/v2raygrpc/stream.*`.

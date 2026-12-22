@@ -96,7 +96,7 @@ message PeerStatus {
 
 ### 3.6. libbox
 
-`CommandClient.GetWireGuardStatus(tag) (*WireGuardEndpointStatus, error)`. У объекта `EndpointTag`, `EndpointState`, `IdleSinceSeconds` и `Peers() PeerStatusIterator` (gomobile не передаёт срезы структур). `PeerStatus` несёт те же семь полей: `PublicKey`, `Endpoint`, `LastHandshakeUnix`, `RxBytes`, `TxBytes`, `SessionRxBytes`, `SessionTxBytes`.
+`CommandClient.GetWireGuardStatus(tag) (WireGuardEndpointStatus, error)`. У структуры `EndpointTag`, `EndpointState`, `IdleSinceSeconds` и `Peers []PeerStatus` (на линии 1.14, где libbox собирает gomobile, — объект с итератором `Peers()`). `PeerStatus` несёт те же семь полей: `PublicKey`, `Endpoint`, `LastHandshakeUnix`, `RxBytes`, `TxBytes`, `SessionRxBytes`, `SessionTxBytes`.
 
 ### 3.7. CLI
 
@@ -147,8 +147,8 @@ message PeerStatus {
 ## 7. Чем проверено
 
 - Юниты `transport/wireguard/peer_status_lx_test.go`: разбор дампа (base64-ключ, порядок по конфигу, нули у пира без хендшейка, ни `private_key`, ни `preshared_key` в результате); `applySession` (без снимка, после `Resume`, хендшейк до начала сессии → `0`, вычитание по ключу); `markSession*` (`Up` без `Down` сессию не начинает, `resetSession` всё забывает) ([114 §5](HISTORY.md#task-114), [145 §4](HISTORY.md#task-145)).
-- Живой юнит `TestPeerStatuses_serverLearnsEndpoint` (`with_gvisor`) на паре endpoint'ов через loopback: серверный пир без `address` выучивает адрес `127.0.0.1:*`, время хендшейка и rx; `Suspend` оставляет прошлую сессию, `Resume` даёт хендшейк `0` и `sessionRxBytes == 0`, после трафика новый хендшейк не раньше `Resume`; закрытый endpoint отдаёт nil. На линии 1.15 ещё `TestPeerStatuses_networkWakeStartsSession` (`peer_status_pause_lx_test.go`): та же пара через настоящий менеджер паузы — пока сеть на паузе, видна прошлая сессия, после пробуждения хендшейк `0` и `sessionRxBytes == 0`, после трафика хендшейк новый; без вызовов в `updateNetworkPause` красный.
-- `daemon/started_service_wireguard_lx_test.go`: состояние и пиры, пустой список у endpoint'а без устройства, коды `NotFound` / `InvalidArgument` / `FailedPrecondition`. libbox `command_types_wireguard_lx_test.go`: проброс тега, итератор, ошибка.
+- Живой юнит `TestPeerStatuses_serverLearnsEndpoint` (на линии 1.14 под `with_gvisor`) на паре endpoint'ов через loopback: серверный пир без `address` выучивает адрес `127.0.0.1:*`, время хендшейка и rx; `Suspend` оставляет прошлую сессию, `Resume` даёт хендшейк `0` и `sessionRxBytes == 0`, после трафика новый хендшейк не раньше `Resume`; закрытый endpoint отдаёт nil. На линии 1.15 ещё `TestPeerStatuses_networkWakeStartsSession` (`peer_status_pause_lx_test.go`): та же пара через настоящий менеджер паузы — пока сеть на паузе, видна прошлая сессия, после пробуждения хендшейк `0` и `sessionRxBytes == 0`, после трафика хендшейк новый; без вызовов в `updateNetworkPause` красный.
+- `daemon/started_service_wireguard_lx_test.go`: состояние и пиры, пустой список у endpoint'а без устройства, коды `NotFound` / `InvalidArgument` / `FailedPrecondition`. libbox `command_types_wireguard_lx_test.go`: проброс тега, список пиров, ошибка.
 - Пакеты `transport/wireguard`, `protocol/wireguard`, `daemon`, `experimental/libbox` идут в lx-ci.
 - Живой стенд на двух бинарях (сервер с пиром без `address`, клиент; AWG-конфиг владельца в rc.1, пара WG в rc.2): `api peers` до клиента, после трафика с обеих сторон и после остановки клиента — адрес остаётся, возраст хендшейка растёт ([114, отчёт](HISTORY.md#task-114-implementation-report)).
 

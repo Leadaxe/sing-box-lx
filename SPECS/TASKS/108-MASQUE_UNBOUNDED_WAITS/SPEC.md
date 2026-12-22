@@ -12,6 +12,8 @@
 | Source | Findings N3, N5, N6 of research [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) |
 | Related | [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) (`vhttp: auto`), [022](../022-LX_DEEP_AUDIT/SPEC.md) (the same class: CONNECT on h2 without a context) |
 
+> **The 1.15 line:** the `masque` outbound is removed there since 2026-12-21, a config with `type: masque` does not load; WARP is set on the upstream endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §13). This spec describes the 1.14 line.
+
 ## 1. Behavior
 
 | Situation | Behavior |
@@ -84,7 +86,7 @@ bound fired; a cancellation or an earlier deadline of the caller keeps its own e
 chain still satisfies `errors.Is(err, context.DeadlineExceeded)`; on h2 the cause is the socket
 timeout. To lx.sniff_guard either is a timeout, not a fast failure: the attempt is not redone.
 
-On the 1.15 line the outbound `masque` has the same bound. Upstream's endpoint `masque-client`
+On the 1.15 line upstream's endpoint `masque-client`
 bounds the opening of its tunnel by its own overall 15 s deadline (`C.TCPTimeout` in
 `transport/masque/client.go`).
 

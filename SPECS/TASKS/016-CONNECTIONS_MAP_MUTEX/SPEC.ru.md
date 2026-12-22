@@ -12,6 +12,8 @@
 | Файл | `experimental/libbox/command_types.go` |
 | Связанные | [[SPECS/TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION]] · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] |
 
+> **Линия 1.15:** с переходом libbox на sing-ffi ([155 §5a](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md), 2026-12-19) `Connections` — другой тип (`experimental/libbox/command_connections.go`: `ApplyEvents`, `Get`, `Query`), и мьютекса в нём нет: каждому подписчику там нужен свой `*Connections`. Эта спека описывает линию 1.14.
+
 Клиентский обход LxBox §170 (per-client аккумуляторы) остаётся штатной схемой для
 потребителей разной скорости/фильтра; мьютекс — страховка корректности класса и защита
 от третьего потребителя, не повод откатывать клиентскую схему.

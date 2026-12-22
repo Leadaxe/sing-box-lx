@@ -126,8 +126,8 @@ a group with its active node. In practice 1, rarely 2 hops.
 3. **`daemon/started_service.go`** — `DetourList: metadata.Detour` in `connectionToProto`
    (next to `ChainList: metadata.Chain`, ~`:964`).
 
-4. **`experimental/libbox/command_types.go`** — the field `detourList []string` in `Connection`,
-   the getter `Detour() StringIterator`, the mapping from gRPC `conn.DetourList`.
+4. **`experimental/libbox/command_types.go`** — the field `Detour []string` in `Connection`
+   (on the 1.14 line the getter `Detour() StringIterator`), the mapping from gRPC `conn.DetourList`.
 
 5. **LxBox** — read `connection.Detour()` (separately from `Chain()`). The client glues
    nothing.

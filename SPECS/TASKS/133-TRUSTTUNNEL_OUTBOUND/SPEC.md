@@ -228,7 +228,7 @@ of this task) plus `idle_timeout`. mihomo's keys (`health-check`, `udp`, `sni`, 
   the rest of the core is upstream byte for byte.
 - **R9. Builds.** The tag is in `LX_TAGS` — desktop binaries and static router builds
   (owner's decision 2026-10-15, §7 Q4; enabled 2026-10-16): the `trusttunnel` type is in
-  the release binaries. The AAR (`sharedTags`) does not carry it. The build without the tag
+  the release binaries. The AAR carries it since 2026-11-05 (owner's decision; `LX_FFI_TAGS_ADD` in `Makefile.lx`). The build without the tag
   and `go vet` under both tag sets are green.
 - **R10. Identity headers.** `user-agent` per §2.3: platform from `GOOS`
   (`darwin` → `Mac`, `windows` → `Windows`, `linux` → `Linux`, `android` → `Android`,

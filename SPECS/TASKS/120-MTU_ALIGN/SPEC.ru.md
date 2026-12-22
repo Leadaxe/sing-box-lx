@@ -61,7 +61,7 @@
 
 | Узел снизу | Ёмкость |
 |---|---|
-| `wireguard` endpoint, `masque`, `openvpn-client`, `openconnect` | эффективный `mtu` — после собственного выравнивания, рекурсивно вниз. У `openvpn-client` и `openconnect` без `mtu` — без предела: какое значение они согласуют, неизвестно. `masque-client`, которому доступен HTTP/3 (`version` не задан или 3), несёт не больше 1408 ([196 R7](../196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md)) |
+| endpoint'ы `wireguard`, `masque-client`, `openvpn-client`, `openconnect` | эффективный `mtu` — после собственного выравнивания, рекурсивно вниз. У `openvpn-client` и `openconnect` без `mtu` — без предела: какое значение они согласуют, неизвестно. `masque-client`, которому доступен HTTP/3 (`version` не задан или 3), несёт не больше 1408 ([196 R7](../196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md)) |
 | `tailscale` endpoint | `system_interface_mtu`, иначе 1280 |
 | `selector`, `urltest` | минимум по всем членам, рекурсивно (§5) |
 | хоп цепочки `<chain>#<i>` | минимум из своей позиции и хопа ниже: позиция может быть выключена или выбрать `direct`, и узел сверху должен влезать в любом состоянии; хоп 0 — его позиция |
@@ -79,13 +79,13 @@
 | Узел сверху | Поле | Предел | Накладные v4 / v6 |
 |---|---|---|---|
 | `wireguard` endpoint | `mtu` | `ёмкость − 32 − s4 − ipudp` | 60 / 80, плюс `s4` |
-| `masque` | `mtu` | `ёмкость − 51 − ipudp` | 79 / 99 |
+| `masque-client` | `mtu` | `ёмкость − 51 − ipudp` | 79 / 99 |
 | `hysteria2`, `tuic`, `hysteria` | `initial_packet_size` и `disable_path_mtu_discovery: true` | `ёмкость − ipudp`, кламп [1200, 1452] | — |
 | `openvpn-client`, `openconnect` | — | не выводится; Warn, если под узлом есть ёмкость | неизвестны |
 
 - **`s4`.** У AmneziaWG 2.0 транспортный паддинг `s4` идёт перед каждым пакетом данных и входит в накладные; `h1`–`h4`, `jc`/`jmin`/`jmax`, `s1`–`s3`, I1–I5 размер пакетов данных не меняют ([144 §1.3, §2.3](HISTORY.md#task-144)).
-- **51 у masque** — заголовок QUIC, тег AEAD, кадр DATAGRAM и context-id; апстримный masque-client считает так же ([120 §2.2](HISTORY.md#task-120)).
-- **Пол IPv6.** Туннель, который несёт IPv6 внутри, не выравнивается ниже 1280: gvisor молча не поднимает IPv6-endpoint на канале с меньшим MTU, а мёртвый IPv6 внутри туннеля хуже фрагментов ([144 §2.2](HISTORY.md#task-144)). Несёт IPv6 WG-endpoint с IPv6-префиксом в `address` и `masque` всегда. Если путь оставляет меньше 1280, туннель получает 1280 и Warn: внешние пакеты будут резаться. Туннель только с IPv4 внутри выравнивается и ниже 1280. Явный `mtu` ниже 1280 никогда не повышается.
+- **51 у masque** — заголовок QUIC, тег AEAD, кадр DATAGRAM и context-id; у апстрима то же число (`QUICPacketOverhead` в `transport/masque/session.go`) ([120 §2.2](HISTORY.md#task-120)).
+- **Пол IPv6.** Туннель, который несёт IPv6 внутри, не выравнивается ниже 1280: gvisor молча не поднимает IPv6-endpoint на канале с меньшим MTU, а мёртвый IPv6 внутри туннеля хуже фрагментов ([144 §2.2](HISTORY.md#task-144)). Несёт IPv6 WG-endpoint с IPv6-префиксом в `address` и `masque-client` всегда. Если путь оставляет меньше 1280, туннель получает 1280 и Warn: внешние пакеты будут резаться. Туннель только с IPv4 внутри выравнивается и ниже 1280. Явный `mtu` ниже 1280 никогда не повышается.
 - **QUIC-минимум.** Если предел QUIC-узла ниже 1200 (туннель с `mtu` < 1248 под IPv6-сервером), ставится 1200 и Warn: пакет не влезет, ниже минимума QUIC нельзя.
 - **PMTUD.** quic-go умеет только стартовый размер и поиск вверх до 1452. Под туннелем по IPv6 пробы теряются, по IPv4 «проходят» фрагментацией, и каждый пакет едет двумя. Поэтому PMTUD выключается вместе с записанным `initial_packet_size`. Явный `initial_packet_size`, который влезает, не трогается вместе с PMTUD; не влезающий в `clamp` понижается и PMTUD выключается ([120 §2.4, §6.2](HISTORY.md#task-120)).
 - Если ёмкость меньше накладных, узел не выравнивается, в лог идёт Warn.
@@ -98,9 +98,11 @@
 
 ## 6. masque снизу
 
-Внешний QUIC masque стартует с `InitialPacketSize` = `mtu + 51`, кламп [1200, 1452], от уже выровненного `mtu` (`lxmtu.MASQUEOuterInitialPacketSize`). При прежней константе 1242 бюджет датаграммы quic-go (1205) не вмещал внутренний пакет 1280 с context-id, и первые ≈ 6 RTT после подъёма туннеля такие пакеты молча терялись ([120 §1.3, §2.6](HISTORY.md#task-120)).
+Внешний QUIC masque стартует с `InitialPacketSize` = `mtu + 51` от уже выровненного `mtu` (`protocol/masque/client.go`); `initial_packet_size` в узле сильнее. При прежней константе 1242 бюджет датаграммы quic-go (1205) не вмещал внутренний пакет 1280 с context-id, и первые ≈ 6 RTT после подъёма туннеля такие пакеты молча терялись ([120 §1.3, §2.6](HISTORY.md#task-120)).
 
-ICMP Packet Too Big называет фактический бюджет датаграммы минус context-id, не ниже 1280 (`icmpAdvertisedMTU` в `transport/masque/connectip`): ниже минимума IPv6 стек не опустится, а меньшее число только зациклит повтор.
+ICMP Packet Too Big называет фактический бюджет датаграммы минус context-id (`writePackets` в `transport/masque/session.go`), а по HTTP/3 на пакет больше 1408 — 1408 ([196](../196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md)). Бюджет ниже 1280 завершает сессию ошибкой: ниже минимума IPv6 стек не опустится.
+
+Так у `masque-client` линии 1.15; outbound `masque` линии 1.14 зажимает стартовый размер в [1200, 1452] и меньше 1280 не называет.
 
 ## 7. Наблюдаемость
 
@@ -130,7 +132,7 @@ mtu_align: wg-exit mtu 1280 is above the path: detour wg-in[wireguard] mtu 1280 
 
 - Юниты `common/lxmtu`: формулы и семейства (`TestTable`), режимы (`TestParseMode`, `TestApply`, `TestResolverExplicitModes`), строки лога (`TestDecisionString`), QUIC над туннелем, туннель над туннелем, группы, граница прокси с полевым случаем [144 §1](HISTORY.md#task-144) (`TestResolverProxyBoundary`), пол (`TestResolverFloor`), `s4` (`TestResolverAWGPadding`), цикл, предупреждения, хопы цепочки (`TestResolverМ2ChainHop`).
 - Пре-пасс: `box_lx_mtu_test.go` — конфиг #37 (IPv6-сервер → 1232 с PMTUD off и точной строкой лога, IPv4 → 1252, явный 1300 в `clamp`/`fill`), граф, WG над masque; `box_lx_detour_test.go` — перезапись цепочкой, потом выравнивание, `except_outbounds`, неизвестный тег.
-- masque: `outer_packet_size_lx_test.go` (1280 → 1331, 1420 → 1452), `icmp_mtu_lx_test.go`.
+- masque: на линии 1.15 `common/lxmtu/masque_h3_test.go` и `client_mtu_lx_test.go` ([196](../196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md)); на 1.14 `outer_packet_size_lx_test.go` (1280 → 1331, 1420 → 1452), `icmp_mtu_lx_test.go`.
 - Стенд GL (Амстердам) 2026-10-09: hysteria2 через WARP получил 1252, трафик идёт; первый пакет 1280 байт сразу после подъёма туннеля — 0/5 при 1242, 5/6 при `mtu + 51` ([отчёт 120](HISTORY.md#task-120-implementation-report)). Сквозного hysteria2 по IPv6 через masque не было — нет IPv6-сервера.
 - Замер 2026-11-02 через WARP при `mtu` 1280: нисходящий IPv6-пакет 1367 байт доходит ([120 §9](HISTORY.md#task-120)).
 

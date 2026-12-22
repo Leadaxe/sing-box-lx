@@ -15,7 +15,7 @@ silently or unclearly to a wrong config. The general principle (as in SPEC 089 f
 `reality.key_share`): a typo is rejected **at load time**, with text the
 user can read and fix; there are no quiet "just in case" defaults.
 
-Build tag: none. Scope: client (the `tuic` and `masque` outbounds).
+Build tag: none. Scope: client (the `tuic` and `masque` outbounds). On the 1.15 line the `masque` outbound is removed ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md)), so §2 applies to the 1.14 line only.
 
 ---
 

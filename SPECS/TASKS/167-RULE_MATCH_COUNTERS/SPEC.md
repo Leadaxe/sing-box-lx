@@ -86,7 +86,7 @@ The counting rules are numbered, and the tests carry their numbers.
 
 ### 3.1 The call
 
-`CommandClient.GetRules()` → an iterator of `Rule`. First all rules of `route.rules` in order
+`CommandClient.GetRules()` → a list of `Rule`. First all rules of `route.rules` in order
 (`IsDNS = false`) and the `route` final record, then all `dns.rules` (`IsDNS = true`) and the DNS final
 record. New fields:
 

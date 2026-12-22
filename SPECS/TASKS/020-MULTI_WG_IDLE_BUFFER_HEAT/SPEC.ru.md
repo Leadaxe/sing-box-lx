@@ -22,7 +22,7 @@
 На Android ядро греется и пинит CPU: **каждый** живой WG/AWG-эндпоинт работает 24/7 независимо от трафика. При N эндпоинтах все N держат:
 - **recv-воркеры** со своими `bufsArrs` (`make([]*[65535]byte, BatchSize)`) — при `BatchSize=128` это ~8 МБ/воркер, 2 воркера/устройство. **Главный держатель GC-scan нагрева** (доказано heap A/B, [RESEARCH.md](RESEARCH.ru.md)).
 - **per-peer таймеры** (keepalive, handshake-retransmit) + для AWG junk-machinery — будят радио, жгут CPU/батарею на простое.
-- **gvisor `stack.Stack`** netstack на каждый эндпоинт.
+- **сетевой стек** в userspace на каждый эндпоинт (`tun.Go` из sing-tun на линии 1.15, gVisor `stack.Stack` на 1.14; размеры ниже измерены на gVisor).
 
 До фичи не было понятия «этот эндпоинт сейчас недостижим из активного маршрута» — только глобальная пауза (экран off, гасит ВСЕ), полный `Close()` и AWG-detour-guard. Выборочного засыпания простаивающих нод не было.
 
@@ -44,7 +44,7 @@ connection management»). Своего обхода у нас больше не�
 - **Endpoint без `on_demand`**: сам себе сид — он работает независимо от ссылок.
 
 **Обход вниз:** у группы — `References()` (selector: текущий выбор; urltest: выбранные TCP/UDP и
-весь пул `round_robin`, SPEC 109), у остальных — `Dependencies()` (цепочка `detour`, позиции chain).
+весь пул `balancer`, SPEC 109), у остальных — `Dependencies()` (цепочка `detour`, позиции chain).
 
 **Наш шов — три строки в `update()`:**
 
@@ -79,7 +79,7 @@ clash-режима, паузу и пробуждение устройства; �
 |---|---|
 | `Selector.SelectOutbound` | апстрим: `history.NotifyUpdated` сразу после атомарного `Swap`, только при реальной смене выбора |
 | выбор urltest, включая первый | апстрим |
-| перестроение пула `round_robin` | `balancer.onChange` → `history.NotifyUpdated` (наш код SPEC 019) |
+| перестроение пула `balancer` | `balancer.onChange` → `history.NotifyUpdated` (наш код SPEC 019) |
 | перенос выбора штрафом SPEC 054 | `history.NotifyUpdated` (наш код) |
 | перезагрузка конфига | новый Box, новый менеджер |
 
@@ -225,7 +225,7 @@ flowchart TD
 
 ### Ночной таймлайн (канонический сценарий)
 
-Конфиг: round_robin pool=3, `interval=15m`, `idle_timeout=30m`, `lx_idle_suspend=30s`, `lx_idle_suspend_reachable=30m`.
+Конфиг: balancer pool=3, `interval=15m`, `idle_timeout=30m`, `lx_idle_suspend=30s`, `lx_idle_suspend_reachable=30m`.
 
 ```
 T=0        последний пользовательский дайл (Touch обновил lastActive группы)
@@ -262,7 +262,7 @@ T~60m      IdleSince членов пула (от последней пробы T
 
 `Up()` синхронный, не-сетевой (поднимает bind + *инициирует* handshake). Цену платит **первый пакет** — ждёт ~1 RTT, пока WG доделает handshake (плюс на AWG вся I1-обфускация + junk). Идентично холодному дайлу.
 
-**Что переживает цикл** (это `changeState`, не `Close`): объекты Device/Peer, ClientBind, буферные пулы, очереди шифрования + воркеры, порт. **`Down()` НЕ освобождает gvisor netstack** (~5.9 МБ/устройство) — Tier B, не реализовано (см. § «Отложено»).
+**Что переживает цикл** (это `changeState`, не `Close`): объекты Device/Peer, ClientBind, буферные пулы, очереди шифрования + воркеры, порт. **`Down()` НЕ освобождает сетевой стек** (~5.9 МБ/устройство) — Tier B, не реализовано (см. § «Отложено»).
 
 Компромисс: спящая нода держит **ноль** recv-памяти ценой одного handshake на пробуждении. На близком сервере это +14–21 мс (≈ 1 handshake, ≈ 3 RTT); на межконтинентальном (RTT ~150 мс) — разовый ~+450 мс на первый пакет (только латентность, throughput не страдает). Keys-safe путь без handshake (`BindUpdate`) отложен.
 
@@ -290,8 +290,8 @@ Idle-suspend опирается на стабильный device-API вендо�
 
 - Поля `option.LXWGIdleOptions.Suspend` / `SuspendReachable badoption.Duration` / `Teardown *badoption.Duration` в [`option/lx.go`](../../../option/lx.go) (SPEC 098).
 - **`lx_idle_teardown`** — третий уровень (снос netstack), см. §«Третий уровень». Отсчёт от засыпания; дефолт = `lx_idle_suspend_reachable`; требует включённого `lx_idle_suspend`. Поле — указатель (`*badoption.Duration`), потому что явный `"0"` (сноса нет) обязан отличаться от отсутствия (наследовать окно достижимых): у значимого типа оба схлопываются в один ноль, и kill-switch перестаёт существовать. Предусловия (`требует lx_idle_suspend`, отказ в сборке без тега) проверяются по факту присутствия поля, а не по величине окна, — иначе явный `"0"` проскакивал бы мимо них.
-- **`lx_idle_suspend_reachable`** — ответ на «пул round_robin жив 24/7 при нулевом трафике»: достижимый эндпоинт (член пула, выбранный узел, final), простоявший дольше этого окна, тоже гасится и лениво будится следующим дайлом (~1 handshake RTT на первый пакет — потому окно ДОЛЖНО быть заметно больше основного порога: цена wake платится на каждом «холодном» заходе). Валидация: требует `lx_idle_suspend`; должен быть `>= lx_idle_suspend`; **рекомендация** — `>= idle_timeout` всех urltest-групп над эндпоинтами (пробы уже заглохли к моменту сна, иначе probe-флап; с `passive_check` у группы, SPEC 019, требование мягче — пробы при живом трафике и так не ходят). Live-traffic-гейты защищают живые соединения через достижимый эндпоинт от гашения.
-- **Build-тег `with_lx_idle_suspend` (mobile-only).** Тик компилируется только с тегом; добавлен в mobile AAR ([`cmd/internal/build_libbox`](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go)), НЕ в desktop `LX_TAGS` (фича рассчитана на телефон с десятком простаивающих узлов; постоянные буферы работающего туннеля на любой платформе уменьшает `lx.wg.buffers.read_datagram_count`, [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) §9). Бинарь без тега, получивший конфиг с действующим ключом `lx.wg.idle`, **стартует и один раз пишет предупреждение**, что блок пропущен ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) §3) — никакого молчаливого no-op. Гейт — `startIdleSuspend` ([`route/reachability_lx.go`](../../../route/reachability_lx.go) / stub [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go)). Hot-path дайла (`resumeOnDial`) НЕ расщепляется (без тега `idleAsleep` никогда не true).
+- **`lx_idle_suspend_reachable`** — ответ на «пул balancer жив 24/7 при нулевом трафике»: достижимый эндпоинт (член пула, выбранный узел, final), простоявший дольше этого окна, тоже гасится и лениво будится следующим дайлом (~1 handshake RTT на первый пакет — потому окно ДОЛЖНО быть заметно больше основного порога: цена wake платится на каждом «холодном» заходе). Валидация: требует `lx_idle_suspend`; должен быть `>= lx_idle_suspend`; **рекомендация** — `>= idle_timeout` всех urltest-групп над эндпоинтами (пробы уже заглохли к моменту сна, иначе probe-флап; с `passive_check` у группы, SPEC 019, требование мягче — пробы при живом трафике и так не ходят). Live-traffic-гейты защищают живые соединения через достижимый эндпоинт от гашения.
+- **Build-тег `with_lx_idle_suspend` (mobile-only).** Тик компилируется только с тегом; добавлен в mobile AAR (`LX_FFI_TAGS_ADD` в [`Makefile.lx`](../../../Makefile.lx)), НЕ в desktop `LX_TAGS` (фича рассчитана на телефон с десятком простаивающих узлов; буферами работающего туннеля занимается `lx.wg.buffers`, [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) §9–10). Бинарь без тега, получивший конфиг с действующим ключом `lx.wg.idle`, **стартует и один раз пишет предупреждение**, что блок пропущен ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) §3) — никакого молчаливого no-op. Гейт — `startIdleSuspend` ([`route/reachability_lx.go`](../../../route/reachability_lx.go) / stub [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go)). Hot-path дайла (`resumeOnDial`) НЕ расщепляется (без тега `idleAsleep` никогда не true).
 - **По умолчанию (отсутствует/`0`) — выключено** (kill-switch): тик не запускается, нулевой оверхед. Ортогонально build-тегу.
 - Период тика: `max(порог / idleTickDivisor, idleTickFloor)` = `max(XX/2, 5s)` (константы в [`route/reachability_lx.go`](../../../route/reachability_lx.go)). Период считается от **основного** порога; reachable-порог ловится с тем же шагом (опоздание пол-тика на многоминутном окне несущественно).
 - **Тик pause-aware**: тикер регистрируется в `pause.Manager` (`pause.RegisterTicker`, как тикер urltest) — при паузе устройства (screen off / нет сети) тик молчит; pause-callbacks и так гасят все WG-устройства, тикать сквозь паузу нечего. Стоп-канал передаётся в горутину тика **параметром** (Close закрывает и nil-ит поле; перечитывание поля из лупа было гонкой: nil-канал блокирует навсегда — утечка горутины и тикера).
@@ -332,11 +332,11 @@ AWG-detour-guard ([awg-detour-guard-must-be-at-start]) гасит `device.Down()
 - [`option/lx.go`](../../../option/lx.go) — `LXWGIdleOptions` (`Suspend`, `SuspendReachable`, `Teardown`; перенесены из `option/route.go` задачей [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md)).
 - [`route/router.go`](../../../route/router.go) — состояние тика (+pause-callback), `endpoint adapter.EndpointManager` (из ctx), PostStart→`startIdleSuspend()`, стоп в Close.
 - [`box.go`](../../../box.go) — регистрация Router как `ReachabilityReporter`.
-- [`cmd/internal/build_libbox/main.go`](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go) — тег в `sharedTags` (mobile).
+- [`Makefile.lx`](../../../Makefile.lx) — тег в `LX_FFI_TAGS_ADD` (mobile).
 - [`adapter/outbound.go`](../../../adapter/outbound.go) — интерфейсы `IdleSuspendable` (3-арг `SuspendIfIdle`), `ReachabilityReporter` (сейчас в `adapter/idle_suspend_lx.go`).
 - [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) — состояние (+`listenMode`, `lastTransferSum`) + `SuspendIfIdle`/`resumeOnDial`, DNS-lookup до wake, `Close` под `resumeMu`, вставка `resumeOnDial` в гейты дайла (без тега — дёшево).
 - [`transport/wireguard/endpoint.go`](../../../transport/wireguard/endpoint.go) — `suspended`-флаг (pause-wake гейт), `TransferTotals()`, `ActiveTCPFlows()`.
-- [`transport/wireguard/device_stack.go`](../../../transport/wireguard/device_stack.go) — поле `flows` устройства со стеком; [`device_stack_flows_lx.go`](../../../transport/wireguard/device_stack_flows_lx.go) — `CurrentEstablished()` (на 1.14 gauge gVisor, на 1.15 счёт открытых соединений).
+- [`transport/wireguard/device_stack.go`](../../../transport/wireguard/device_stack.go) — поле `flows` устройства со стеком; [`device_stack_flows_lx.go`](../../../transport/wireguard/device_stack_flows_lx.go) — `CurrentEstablished()` (на 1.14 gauge gVisor, на 1.15 счёт TCP-соединений, которые кончаются в стеке).
 - `protocol/group/urltest.go` — probe-гейт по `ReachabilityReporter`, `balancer.onChange` → `history.NotifyUpdated`. В `selector.go` шва SPEC 020 больше нет.
 
 ## Проверено
@@ -352,7 +352,7 @@ AWG-detour-guard ([awg-detour-guard-must-be-at-start]) гасит `device.Down()
 
 ## Третий уровень — `lx_idle_teardown` (снос netstack, Tier B)
 
-`Down()` — заморозка: recv-воркеры и их буферы освобождены, таймеры молчат, но **gvisor `stack.Stack` (~5.9 МБ/устройство) остаётся жить** вместе с объектами Device/Peer. Третий порог добивает и его.
+`Down()` — заморозка: recv-воркеры и их буферы освобождены, таймеры молчат, но **сетевой стек (~5.9 МБ/устройство, измерено на gVisor) остаётся жить** вместе с объектами Device/Peer. Третий порог добивает и его.
 
 ### Отсчёт и дефолт
 
@@ -486,6 +486,6 @@ UID u0a574: 74.8 mAh  fg: 4.82  bg: 0.00749  fgs: 17.2  cached: 0.00403
 
 ## Известные согласованные издержки (документировано, не баги)
 
-- **Legacy least_test probe-флап.** Активная least_test-группа пробует ВСЕХ членов каждый `interval` (апстрим-семантика, не трогаем); каждый probe будит усыплённого недостижимого члена (handshake), тик усыпляет обратно через ~порог. При N членах = N handshake'ов за interval, пока группа активна. Экономия recv-буферов между пробами остаётся; радио-цена растёт с N и частотой. Смягчения конфигом: **`passive_check: true`** (SPEC 019 — пока выбранный узел пассивно жив, циклы проб пропускаются целиком: probe-флап при здоровом трафике исчезает), `interval` 15m вместо дефолтных 3m для WG-групп на mobile (см. ТЗ LxBox), либо пул-режим (`round_robin`, пробует только пул).
+- **Legacy least_test probe-флап.** Активная least_test-группа пробует ВСЕХ членов каждый `interval` (апстрим-семантика, не трогаем); каждый probe будит усыплённого недостижимого члена (handshake), тик усыпляет обратно через ~порог. При N членах = N handshake'ов за interval, пока группа активна. Экономия recv-буферов между пробами остаётся; радио-цена растёт с N и частотой. Смягчения конфигом: **`passive_check: true`** (SPEC 019 — пока выбранный узел пассивно жив, циклы проб пропускаются целиком: probe-флап при здоровом трафике исчезает), `interval` 15m вместо дефолтных 3m для WG-групп на mobile (см. ТЗ LxBox), либо пул-режим (`balancer`, пробует только пул).
 - **`pool_tolerance > 0` пробует всех.** Отбор «лучших по delay» обязан мерить всех кандидатов каждый interval → будит всех спящих вне пула. Это цена самого режима; на mobile предпочитать `pool_tolerance: 0` (first-live) или длинный `interval`.
-- **MASQUE + пробы.** MASQUE-outbound самоуправляет своим idle (stateless idle 5m, SPEC 021) и не участвует в тике SPEC 020; urltest-проба каждые `interval < 5m` не даёт его туннелю уснуть. На mobile ставить `interval` группы > masque idle_timeout.
+- **MASQUE + пробы.** Endpoint `masque-client` засыпает по своему таймеру `lx.masque.idle_timeout` (по умолчанию выключен, [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.ru.md)) и не участвует в тике SPEC 020; urltest-проба чаще этого окна не даёт его туннелю уснуть. На mobile ставить `interval` группы > `lx.masque.idle_timeout`.

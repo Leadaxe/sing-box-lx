@@ -25,7 +25,7 @@ present in release builds and does nothing without `type: impair` in the config.
 
 ## 1. Problem
 
-The logic of selecting and switching nodes (`urltest` in the `round_robin` and `failover` modes, the `least_test` penalties,
+The logic of selecting and switching nodes (`urltest` in the `balancer` and `failover` modes, the `fastest` penalties,
 self-healing of the pool), chains and transports has to be tested under a bad line. The real road to
 the test servers is usually faster and smoother than needed, and netem requires root and a kernel module: a phone
 does not have it, and a consumer router does not always. Repeating the same degradation scenario (jumps,
@@ -142,12 +142,11 @@ outbound has only the `direct` dial keys (`detour`, `connect_timeout`, …), `se
 | Upstream file | Edit | Marker |
 |---|---|---|
 | `include/registry.go` | 3 lines: a call to `registerImpairOutbound(registry)` in `OutboundRegistry()` next to the `chain` insertion | `lx:begin impair` |
-| `cmd/internal/build_libbox/main.go` | 1 line: `with_lx_impair` in the AAR's `sharedTags` | `lx:begin impair` |
 | `daemon/started_service.proto` (+ `*.pb.go`) | 3 RPCs and 4 messages inside the existing block | `lx:begin lx_command` |
 
 Everything else is new files: the package `protocol/impair/`, `option/impair_lx.go`, `constant/impair_lx.go`,
 `include/lx_impair.go`, `include/lx_impair_stub.go`, `daemon/started_service_impair_lx{,_stub}.go`,
-`cmd/sing-box/cmd_api_impair_lx.go`, plus the `impair_profiles` field in the lx file `option/lx.go`. `go.mod` does not change: there are no new dependencies.
+`cmd/sing-box/cmd_api_impair_lx.go`, plus the `impair_profiles` field in the lx file `option/lx.go` and the tag in `LX_TAGS` and `LX_FFI_TAGS_ADD` (the AAR) of `Makefile.lx`. `go.mod` does not change: there are no new dependencies.
 `constant/proxy.go` (`ProxyDisplayName`) is not touched: the Clash API shows `impair` as "Unknown",
 which is enough for a testing outbound.
 
@@ -167,5 +166,5 @@ which is enough for a testing outbound.
 ## 6. Removal condition
 
 Upstream gets an outbound with the same purpose, or the feature is no longer needed by the stands. Then the package,
-the `*_lx.go` files, the `include` pair, the insertions into `include/registry.go` and `cmd/internal/build_libbox/main.go` and the tag in
-`LX_TAGS` are removed entirely.
+the `*_lx.go` files, the `include` pair, the insertion into `include/registry.go` and the tag in
+`LX_TAGS` and `LX_FFI_TAGS_ADD` are removed entirely.

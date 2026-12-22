@@ -95,7 +95,7 @@ The response is a **full** `TailscaleEndpointStatus` with `self`, `exitNode`, `u
 
 ### 2.6 libbox
 
-`CommandClient.GetTailscaleStatus(endpointTag) (*TailscaleEndpointStatus, error)`. `TailscalePeer` has `Path` as a string (`"direct"` / `"peer_relay"` / `"derp"` / `""`), `Endpoint`, `PeerRelay`, `DERPRegionCode`, `LastHandshake`; `TailscaleEndpointStatus` has `Health() StringIterator`. The same fields are filled in the stream objects too.
+`CommandClient.GetTailscaleStatus(endpointTag) (TailscaleEndpointStatus, error)`. `TailscalePeer` has `Path` as a string (`"direct"` / `"peer_relay"` / `"derp"` / `""`), `Endpoint`, `PeerRelay`, `DERPRegionCode`, `LastHandshake`; `TailscaleEndpointStatus` has `Health []string` (on the 1.14 line `Health() StringIterator`). The same fields are filled in the stream objects too.
 
 ## 3. Implementation
 

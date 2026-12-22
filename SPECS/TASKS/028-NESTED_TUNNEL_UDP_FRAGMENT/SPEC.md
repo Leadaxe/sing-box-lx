@@ -8,7 +8,7 @@
 |------|----------|
 | Type | B (bug) — nested tunnels (AWG/WG/MASQUE through `detour`) do not work on the device; direct nodes through the same detour work |
 | Status | C — the fix is implemented, the stand is green (a unit test of the DF flag + e2e AWG-over-AWG); the field test on the device was dropped by the owner on 2026-09-24 (in the field since `v1.14.0-lx.13` with no complaints) |
-| Configuration owner | The **default** behavior of `udp_fragment` for the `wireguard` endpoint and the `masque` outbound (a protocol default, the field itself is upstream). The interaction "nested tunnel ↔ detour ↔ MTU" is this spec |
+| Configuration owner | The **default** behavior of `udp_fragment` for the `wireguard` endpoint and the MASQUE client: the `masque-client` endpoint on the 1.15 line, the `masque` outbound on 1.14 (a protocol default, the field itself is upstream). The interaction "nested tunnel ↔ detour ↔ MTU" is this spec |
 | Related | The start of the line "packet size on send against the tunnel below": → [073](../073-CHAIN/HISTORY.md#task-073) §3.5 (MTU of `chain` hops) → [120](../120-MTU_ALIGN/HISTORY.md#task-120) (`lx.mtu_align` under a plain `detour`, issue #37) → [144](../120-MTU_ALIGN/HISTORY.md#task-144) (capacity bounds, the 1280 floor, `s4`). Not that line: [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) — receive, a single oversize packet through a stream `detour` closed the QUIC transport; here and below the readers (the OS kernel, netstack) truncate silently |
 
 ## 0. TL;DR
@@ -30,7 +30,7 @@ With DF such a datagram **dies silently** (a local `EMSGSIZE: message too
 long` or a DF drop on a route with ICMP cut off) — the inner tunnel
 "does not come up", or comes up and carries no data.
 
-**The fix:** the `wireguard` endpoint and the `masque` outbound set
+**The fix:** the `wireguard` endpoint and the MASQUE client (`masque-client` on 1.15, the `masque` outbound on 1.14) set
 `UDPFragmentDefault = true` — the outer socket stays able to fragment
 (the behavior of wireguard-go itself, which never forced DF). An explicit
 `"udp_fragment": false` in the config still restores DF. The other

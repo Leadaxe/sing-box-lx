@@ -61,7 +61,7 @@ WG», allocs-профилем **не подтверждён**: живая куч
 
 | Где | Имя | Семантика |
 |-----|-----|-----------|
-| `SetupOptions` (libbox, gomobile) | `OomMemoryLimitHeap bool` | дефолт `false` — поведение апстрима; LxBox ставит `true` на Android |
+| `SetupOptions` (libbox) | `OomMemoryLimitHeap bool` | дефолт `false` — поведение апстрима; LxBox ставит `true` на Android |
 | Опции сервиса `oom-killer` | внутреннее поле `MemoryLimitHeap`, в JSON не сериализуется (как `MemoryLimitOverride`) | наполняется из `SetupOptions` тем же путём, что лимит |
 
 Ключа конфига **нет**: у фичи OBSERVABILITY конфиг-ключей нет, схему апстрима не трогаем;
@@ -89,7 +89,7 @@ WG», allocs-профилем **не подтверждён**: живая куч
 ### 2.3 Память рантайма в `Status`
 
 Поле `MemoryRuntime` (uint64, байты) рядом с `Memory` в потоке `SubscribeStatus`, тот же тик.
-`Memory` остаётся RSS процесса. daemon-proto: `memoryRuntime = 10` в `Status`. Через gomobile —
+`Memory` остаётся RSS процесса. daemon-proto: `memoryRuntime = 10` в `Status`. В libbox —
 новое поле `StatusMessage.MemoryRuntime`, javap-дельта: один аддитивный геттер. Отдаётся всегда,
 независимо от флага и от того, включён ли oom-killer. UI LxBox: строка «Core runtime: X / limit»
 рядом с RSS процесса.

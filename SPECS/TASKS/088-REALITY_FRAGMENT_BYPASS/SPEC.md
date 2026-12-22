@@ -11,6 +11,8 @@
 | Branch | `lx` |
 | Related | [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) — auto-`record_fragment` under `detour`, whose default did not reach REALITY before 088; [083](../083-REALITY_KEY_SHARE/HISTORY.md#task-083) — the hybrid key share, which grew the ClientHello to two TCP segments; [089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089) — the second half of the answer to the same complaint (`reality.key_share`); LxBox [#142](https://github.com/Leadaxe/LxBox/issues/142) (the reporter found the workaround himself, from the code) |
 
+> **The 1.15 line:** the TLS split of a node is one key, `fragment: "segment" | "disorder" | "record"`; `fragment: true` and `record_fragment: true` are still read as `segment` and `record`, with a deprecation warning (`option/tls.go`). There upstream itself wraps the REALITY ClientHello (`clientHello.wrapConn`); our wrapper `wrapClientConn` stays in its place because it also applies `lx.sniff_guard` and `lx.detour` (`common/tls/sniff_guard_utls_lx.go`, `client_hello_lx.go`). The spec below uses the key names of 1.14.
+
 **Touches:** `common/tls/utls_client.go` (helper `wrapClientConn`, `Client()` goes through it), `common/tls/reality_client.go` (`prepareClientHello` — the wrapper before `utls.UClient`; `ClientHandshake` = prepare + handshake), `common/tls/reality_client_lx_test.go` (guard tests, a file shared with 089), the HOTFIXES register, `SPECS/README.md`, [060 §3](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (a note), `docs-lx/lx-config.{ru.,}md` §9, `docs-lx/lx-changelog.md`.
 
 ## Why

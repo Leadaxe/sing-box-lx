@@ -12,6 +12,8 @@
 | File | `experimental/libbox/command_types.go` |
 | Related | [[SPECS/TASKS/014-CLASH_API_TO_COMMANDCLIENT_MIGRATION]] · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] |
 
+> **The 1.15 line:** with upstream's move of libbox to sing-ffi ([155 §5a](../155-UPSTREAM_MIGRATION_1_15/SPEC.md), 2026-12-19) `Connections` is a different type (`experimental/libbox/command_connections.go`: `ApplyEvents`, `Get`, `Query`) and has no mutex: a separate `*Connections` per subscriber is required there. This spec describes the 1.14 line.
+
 The LxBox §170 client workaround (per-client accumulators) stays the standard scheme for
 consumers of different speed/filter; the mutex is a safety net for the correctness of the whole
 class and a guard against a third consumer, not a reason to roll back the client scheme.

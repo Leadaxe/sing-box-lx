@@ -227,6 +227,10 @@ connection», `masque` сносит туннель. С `vhttp: auto` (SPEC 074) 
 
 ### 2.2 `masque`
 
+На линии 1.15 клиент — апстримный `masque-client`: его UDP-диалер обёрнут как
+`ReadDeadlineDialer(Dialer(…))` в `protocol/masque/client.go`, порядок тот же ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) §12).
+Ниже — outbound линии 1.14.
+
 `connectH3WithBudget` (`protocol/masque/outbound.go`, `// lx: SPEC 150`): conn от
 `o.dialer.DialContext` сначала проходит через `TruncateReads`, проверка дедлайна SPEC 146 идёт по
 результату, так что цепочка к quic-go — `UnbindPacketConn → deadline.Conn → усекающий conn →

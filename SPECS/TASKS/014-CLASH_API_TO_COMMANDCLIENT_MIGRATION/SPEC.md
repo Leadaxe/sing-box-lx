@@ -32,14 +32,14 @@ LxBox moves to CommandClient as the only control channel, because:
 
 LxBox (Android) controls the core **only** through CommandClient; `with_clash_api` is not part of the **AAR build**. A config that refers to `experimental.clash_api` fails fast with a clear error (rather than silently degrading). Functional parity with the Clash API for the needed UI capabilities is reached by extending CommandClient — see [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md).
 
-> **Important (corrected):** dropping `with_clash_api` applies **only to the Android AAR**. Desktop/CLI binaries (mac/windows/linux) are controlled by external dashboards (yacd/MetaCubeXD) **precisely through the Clash REST API** — they have no native CommandClient channel outside gomobile/libbox. Therefore `with_clash_api` **stays** in the desktop `LX_TAGS`. Originally (rc.1) the tag was mistakenly removed from the desktop set too — see §3.4.
+> **Important (corrected):** dropping `with_clash_api` applies **only to the Android AAR**. Desktop/CLI binaries (mac/windows/linux) are controlled by external dashboards (yacd/MetaCubeXD) **precisely through the Clash REST API** — they have no native CommandClient channel outside libbox. Therefore `with_clash_api` **stays** in the desktop `LX_TAGS`. Originally (rc.1) the tag was mistakenly removed from the desktop set too — see §3.4.
 
 ---
 
 ## 3. Requirements
 
 ### 3.1 Dropping `with_clash_api` — **Android AAR only**
-- Remove `with_clash_api` from `sharedTags` ([cmd/internal/build_libbox/main.go](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go), the `// lx:` block). **The desktop `LX_TAGS` (`Makefile.lx`) keeps the tag** — see §3.4.
+- `with_clash_api` is removed from the AAR tag set: the list `LX_FFI_TAGS_REMOVE` in [`Makefile.lx`](../../../Makefile.lx), which `lx-libbox` applies to a copy of upstream's `experimental/libbox/ffi.json`. **The desktop `LX_TAGS` (`Makefile.lx`) keeps the tag** — see §3.4.
 - Without the tag (in the AAR) `include/clashapi_stub.go` is linked in — a config with `experimental.clash_api` gets `clash api is not included in this build, rebuild with -tags with_clash_api` (fail-fast, **not** a silent refusal).
 - lx configs on Android do not use `clash_api` — control goes through CommandClient.
 - Done in `v1.14.0-lx.1-rc.1` (commit `57b5b5e5`) — but originally it was mistakenly cut from desktop too, fixed in §3.4.
@@ -80,12 +80,12 @@ the absence of `clashServer` → Clash mode degrades softly. Checked: it starts 
 
 ### 3.4 Fix — `with_clash_api` was mistakenly cut from desktop too (rc.17)
 
-§3.1 in rc.1 removed `with_clash_api` from **both** tag sets: from the AAR `sharedTags`
+§3.1 in rc.1 removed `with_clash_api` from **both** tag sets: from the AAR set
 and from the desktop `LX_TAGS` (`Makefile.lx`). For the AAR this is correct (LxBox uses
 CommandClient). **For desktop it is a mistake:** a mac/windows/linux binary runs as
 a CLI and is controlled by external dashboards (yacd, MetaCubeXD, clash-dashboard)
 **exclusively through the Clash REST API** — the CLI has no native CommandClient channel outside
-gomobile/libbox. Without `with_clash_api` the desktop user was left **with no way to
+libbox. Without `with_clash_api` the desktop user was left **with no way to
 control the core**: a config with `experimental.clash_api` fails fast.
 
 All release desktop/linux-musl builds take their tags from
@@ -95,7 +95,7 @@ so the bug went silently into all desktop artifacts rc.1…rc.16 (the CI check
 is not visible in CI, only in the release artifact).
 
 **The fix:** return `with_clash_api` to the desktop `LX_TAGS` (`Makefile.lx`). The AAR set
-(`build_libbox`) **we do not touch** — the drop stays in force there. So the two tag sets
+(`LX_FFI_TAGS_REMOVE`) **we do not touch** — the drop stays in force there. So the two tag sets
 diverge **by design**: desktop = with the Clash API, AAR = without. Desktop builds are again
 controlled through the Clash REST API out of the box.
 
@@ -106,7 +106,7 @@ controlled through the Clash REST API out of the box.
 1. (✅ rc.1) A build without `with_clash_api`: compiles; a config with `experimental.clash_api` → fail-fast with a clear error; lx configs start.
 2. (✅ rc.3) Android starts on a build without `with_clash_api` (`PlatformLogWriter` does not force the Clash server); desktop is not affected; device-verified.
 3. Functional parity with Clash for the needed UI capabilities — the criteria are in [SPEC 015](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md).
-4. Files touched by the move: `cmd/internal/build_libbox/main.go` (`// lx:`, the tag drop), `Makefile.lx` (LX_TAGS), `box.go` (the `// lx:` seam §3.3).
+4. Files touched by the move: `Makefile.lx` (`LX_TAGS`; the tag drop for the AAR — `LX_FFI_TAGS_REMOVE`), `box.go` (the `// lx:` seam §3.3).
 
 ---
 

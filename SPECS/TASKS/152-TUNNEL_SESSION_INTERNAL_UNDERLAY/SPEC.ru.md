@@ -59,7 +59,7 @@ trusttunnel повторили апстримный паттерн. WireGuard/AW
 | Файл | Шов |
 |---|---|
 | `common/lxdatagram/truncate.go` | `Dialer(...)` оборачивает входной дайлер помощником — hysteria2 и tuic получают фикс через свою строку SPEC 150, новых правок в апстримных `outbound.go` нет |
-| `protocol/masque/outbound.go` | `dialer: dialer.NewSessionDialerLx(outboundDialer)` в конструкторе |
+| `protocol/masque/outbound.go` | `dialer: dialer.NewSessionDialerLx(outboundDialer)` в конструкторе (линия 1.14; на 1.15 `masque-client` получает фикс через `lxdatagram.Dialer`, первая строка) |
 | `protocol/trusttunnel/outbound.go` | `Dialer: dialer.NewSessionDialerLx(outboundDialer)` в опциях клиента |
 
 Остальные дайлы этих outbound'ов (DNS-резолв назначения через `dnsRouter`, стримы

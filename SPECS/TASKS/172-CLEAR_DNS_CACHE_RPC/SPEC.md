@@ -52,7 +52,7 @@ Upstream files: one line in the proto and generated code.
 1. The call reaches `ClearCache()` of the instance's DNS router exactly once: a test with a fake router. The clearing itself is upstream code and is not tested separately.
 2. Without a running service — `FailedPrecondition`.
 3. A build without `with_lx_command`: the call answers `Unimplemented`, a stub test.
-4. The libbox method passes on the call and the error; the method is visible to gomobile (the signature `() error`, in the AAR — `clearDNSCache` on `CommandClient`).
+4. The libbox method passes on the call and the error; the method is visible in the binding (the signature `() error`, in the AAR — `clearDNSCache` on `CommandClient`).
 5. `sing-box api dns clear-cache` against a live daemon finishes with code 0.
 
 ## 6. What is not included

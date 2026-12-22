@@ -2,6 +2,8 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
+> The plan of the first implementation. On the 1.15 line upstream has its own `sniff.WireGuard`; our file holds `WireGuardLx` for the shapes it does not take ([SPEC.md](SPEC.md)).
+
 ## Decision
 
 Do not touch upstream `bittorrent.go` (P2 of the SNIFF feature): put our own

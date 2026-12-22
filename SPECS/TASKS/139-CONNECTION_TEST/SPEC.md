@@ -198,11 +198,11 @@ func (c *CommandClient) StartConnectionTest(request *ConnectionTestRequest, hand
 func (s *ConnectionTestSession) Cancel()
 ```
 
-- The request is an object with setters: there are many parameters, and
-  gomobile supports neither optional arguments nor nested structs.
+- The request is an object with setters: there are many parameters,
+  most of them optional.
   `HTTPHeaders` is the builder from `GetURLViaOutbound`.
-- Stage, result and finding are objects with getters; attributes and lists
-  go through iterators. No `CommandClient` method returns a bare string (038).
+- Stage, result and finding are structures with fields; attributes and lists
+  are slices (on the 1.14 line, built by gomobile, — getters and iterators). No `CommandClient` method returns a bare string (038).
 - The handler and session shape follows upstream `StartNetworkQualityTest`
   and `StartSTUNTest`.
 - `OnError` fires only on a transport failure of the stream. An error of
@@ -471,7 +471,7 @@ actual path, not the expected one.
    TrustTunnel), the
    stage carries `reuse=uncontrolled` under `fresh`.
 7. **The test does not change group state:** selector choice, urltest
-   history, failover penalties and degradation, `round_robin` stickiness.
+   history, failover penalties and degradation, `balancer` stickiness.
 8. **Through the router the test connection is visible** in the connection
    list and is told apart from production ones by its inbound type.
    Through a node (`outboundTag`) it is not tracked, as with

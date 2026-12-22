@@ -11,6 +11,8 @@
 | Ветка | `lx` |
 | Связанные | [[SPECS/TASKS/037-RUNNING_CONFIG_RPC]] (внёс дефект) · [[SPECS/TASKS/015-COMMAND_PROTOCOL_RPC_EXTENSIONS]] (образец возвратов) |
 
+> **Линия 1.15:** libbox собирает sing-ffi, а не gomobile ([155 §5a](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md), 2026-12-19). Форма `GetRunningConfig` и страж по `CommandClient` сохранены; механизм ниже — про биндинг gomobile линии 1.14.
+
 Экспортированный метод `CommandClient`, возвращающий **голый `string`**, убивает
 процесс ядра на android/arm64 при каждом вызове: `fatal error: bulkBarrierPreWrite:
 unaligned arguments`. Это не паника — это `throw`, туннель падает без шанса

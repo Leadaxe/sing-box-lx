@@ -7,13 +7,14 @@
 | Field | Value |
 |------|----------|
 | Type | R (sync) — moving the fork base from the 1.14 line (`upstream/stable`) to the 1.15 line (`upstream/testing`) |
-| Status | I (implemented) — 2026-11-05: `lx-1.15` contains `upstream/testing` (alpha.13 + 2), from then on the branch is synced slice by slice (the current one — in the row below, the progress — §5a); build and tests are green, live run on the NanoPi, prerelease `v1.15.0-lx.1-rc.1`; not merged into `lx` until the upstream beta (§5); the tails of §5a and a run on Android remain |
+| Status | I (implemented) — 2026-11-05: `lx-1.15` contains `upstream/testing` (alpha.13 + 2), from then on the branch is synced slice by slice (the current one — in the row below, the progress — §5a); build and tests are green, live run on the NanoPi, prereleases `v1.15.0-lx.1-rc.N`, the first one 2026-11-05; not merged into `lx` (§5); the tails of §5a and a run on Android remain |
 | Branch | `lx-1.15` from `lx` = `ec4b85566` (v1.14.4-lx.31), worktree `../sing-box-lx-1.15` with its own copies of the four fork submodules (no symlinks) |
-| Upstream slice | `upstream/testing` = `cabe4b238` (2026-12-19, `v1.15.0-beta.3` + 7), the ninth sync; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
+| Upstream slice | `upstream/testing` = `cabe4b238` (2026-12-19, the tag `v1.15.0-beta.4`), the ninth sync; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
 | Related | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (MASQUE), [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) (gvisor patch), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) (is removed), [117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117) (scope is already ours), memory: the 1.14 migration went in the `lx-1.14` branch |
 
-Owner's decision, 2026-11-05: "let's make a 1.15 branch and start preparing in it". Upstream is at alpha.13,
-there is no beta; the work goes in a separate branch and is not merged into `lx` until a decision on the release line.
+Owner's decision, 2026-11-05: "let's make a 1.15 branch and start preparing in it". At that moment upstream
+was at alpha.13; since 2026-12-12 it is in beta. The line lives in its own branch `lx-1.15`, is released
+as prereleases `v1.15.0-lx.1-rc.N` and is not merged into `lx` (§5).
 
 ## 1. What 1.15 brings
 
@@ -98,13 +99,12 @@ The build after resolving the conflicts **will not pass** without the work of §
    to `Selected(network)`/`RealTag(detour, network)`.
 6. **MASQUE**: the WARP layer per [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) on top of upstream's
    `masque-client`; our `masque` outbound (`protocol/masque/outbound.go`, `transport/masque/{masque,client_h2,profile,request}.go`,
-   `connectip/`) lives next to it in the same packages (decision 5.4). On 1.15 the outbound runs on
-   upstream's universal stack device `transport/device` through the adapter
-   `protocol/masque/device_lx.go`: the WireGuard 1.15 stack device hands packets only to its own peers.
+   `connectip/`) lived next to it in the same packages from 2026-11-26 and was removed on 2026-12-21
+   (decision 5.4).
 7. **LxBox/launcher tags**: the `kCoreBuildTagsPin` pin without `with_gvisor` — a task in their repositories.
 8. Build without tags, with `LX_TAGS`, tests of the affected packages, `lx-test` stands, `lx-check`; cross-build for
    android/linux/windows; a dry run of `lx-release.yml`.
-9. While upstream is in alpha — prereleases `-alpha.N`/`-rc.N` from the `lx-1.15` branch; promotion to `lx` — decision §5.3.
+9. Prereleases `v1.15.0-lx.1-rc.N` from the `lx-1.15` branch; promotion to `lx` — decision §5.3.
 
 ## 5. Owner's decisions (2026-11-05)
 
@@ -112,8 +112,8 @@ The build after resolving the conflicts **will not pass** without the work of §
 |---|---|---|
 | 5.1 | The `gvisor` fork submodule (patch 048) | **Remove together with `with_gvisor`** — follow upstream. Check defect 048 (`handleConnecting` on a zeroed `h`) in `tun.Go` **by the code**, without a stand; the result goes as a line in 048 |
 | 5.2 | Release line | **Only prereleases from `lx-1.15`; do not merge into `lx`.** `lx` stays on stable 1.14.x |
-| 5.3 | Promotion moment | **Not earlier than the 1.15 beta** |
-| 5.4 | MASQUE | **Upstream's `masque-client` with our thin layer — [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md), and next to it our `masque` outbound** (2026-11-26: "add our masque so that it sits next to masque-client"; both types are available, `lx.masque.idle_timeout` applies to `masque` again). Before the seams, recheck whether upstream has gained its own WARP support (at `9f1cd1ef7` — no: the token is a constant, `ADDRESS_REQUEST` is unconditional, no profiles) |
+| 5.3 | Promotion moment | **Not earlier than the 1.15 beta.** The beta is out (`v1.15.0-beta.1`, 2026-12-12), the promotion is not done: `lx` stays on the stable line, 1.15 ships from its own branch until upstream moves 1.15 to `stable` ([runbook §6.1](../../../docs-lx/lx-release-runbook.md)) |
+| 5.4 | MASQUE | **Upstream's `masque-client` with our thin layer — [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md), and next to it our `masque` outbound** (2026-11-26: "add our masque so that it sits next to masque-client"; both types are available, `lx.masque.idle_timeout` applies to `masque` again). Before the seams, recheck whether upstream has gained its own WARP support (at `9f1cd1ef7` — no: the token is a constant, `ADDRESS_REQUEST` is unconditional, no profiles). **Since 2026-12-21 only `masque-client`:** the `masque` outbound is removed from the line, `lx.masque.idle_timeout` acts on `masque-client` ([110 §12–13](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md)) |
 | 5.5 | New upstream tags `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`, `with_usbip` | **Take into `LX_TAGS`** |
 | 5.6 | `go.mod` `go` directive | **The fresh one (our 1.26.0)**, not 1.25.5 from `testing` |
 | 5.7 | Order | First the drop of gVisor (§4.3), then the rest — otherwise the build does not pass |
@@ -130,15 +130,15 @@ The build after resolving the conflicts **will not pass** without the work of §
   is gone; the `tun.Go` check by code is in SPEC 048). Hotfix 064 was not removed by this migration: its call site in `selector.go`
   was gone already with the v1.14.4 sync (the router expands groups), and the unused
   `SingPacketConn` wrapper was deleted on 2026-11-12 in both lines. Open tails of the first pass:
-  - `Endpoint.ActiveTCPFlows()` returns 0 — `tun.Go` has no counter of established flows;
-    the SPEC 020 idle tick works on the byte delta. Option: an lx file in the sing-tun fork with a counter
-    per engine.
+  - ~~`Endpoint.ActiveTCPFlows()` returns 0 — `tun.Go` has no counter of established flows~~ — closed
+    2026-12-11: the stack device counts the TCP connections that end in it
+    (`transport/wireguard/device_stack_flows_lx.go`, [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)).
   - ~~`on_demand` and `lx.wg.idle_suspend` — two suspend mechanisms on one device~~ — closed
     2026-11-12: SPEC 020 reachability is taken from upstream's `ReferenceManager`, our own walk and the invalidation
     points in the groups are deleted; upstream's `on_demand` and the wake-up from the transport go through
     our state accounting, the keys combine (SPEC 020, layers 1–2). Not checked on a device.
   - `lx.masque.idle_timeout`: from 2026-11-13 it was a load error, since 2026-11-26 it applies again —
-    for the returned `masque` outbound; `masque-client` has no idle timer (SPEC 110 §12).
+    for the returned `masque` outbound, since 2026-12-19 for `masque-client` too, now for it alone ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md)).
   - In `TestDevicePauseLeavesSocketOpen` the first port bind in a loaded run exceeded 2 s —
     the wait window was widened to 10 s; the cause was not investigated.
   - AAR: `with_usbip` is still not enabled (decision 5.5 concerned `LX_TAGS`).

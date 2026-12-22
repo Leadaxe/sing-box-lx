@@ -12,9 +12,10 @@
 | Base | `3f1e8d710` (v1.14.0-lx.31) |
 | Связанные | [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) (найдено при проверке `ip=quic` через роутер 2026-09-05) |
 
-**Touches:** `constant/protocol.go`, `route/route.go` (дефолтный порядок),
-`route/rule/rule_action.go` (ветка по имени) — три маркера `lx:begin sniff-wireguard`;
-новые `common/sniff/wireguard_lx.go` + тест; строка в `docs/configuration/route/sniff{,.zh}.md`.
+**Touches:** `route/route.go` (дефолтный порядок, маркер `lx:begin sniff-lx`),
+`route/rule/rule_action.go` (одна помеченная строка в ветке `wireguard`);
+`common/sniff/wireguard_lx.go` + тест. Константа, ветка по имени и строка в
+`docs/configuration/route/sniff{,.zh}.md` на линии 1.15 апстримные.
 Промисы других фич не затронуты.
 
 ## Why
@@ -37,7 +38,11 @@ plain-WireGuard handshake initiation к Proton и записал в лог
 
 ## Что сделано
 
-`sniff.WireGuard` — packet-sniffer по типу и размеру датаграммы:
+У апстрима с `986559c54` есть свой сниффер WireGuard (`sniff.WireGuard`, `common/sniff/wireguard.go`):
+формы рукопожатия, включая гибридные, у которых первые четыре байта равны типу. Наш
+`sniff.WireGuardLx` стоит после него и называет формы, которые апстримный не берёт: типы 1–3 с
+ненулевыми резервными байтами (Cloudflare WARP) и transport data. Он судит по типу и размеру
+датаграммы (замена — [155 §5a](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md), 2026-12-19):
 
 | тип | сообщение | условие |
 |-----|-----------|---------|
@@ -52,13 +57,14 @@ plain-WireGuard handshake initiation к Proton и записал в лог
 получил имя. Резервные байты после типа **не** проверяются: Cloudflare WARP
 пишет в них client id, форма однозначна и без них.
 
-- Константа `C.ProtocolWireGuard = "wireguard"`.
-- Дефолтный порядок: `DomainNameQuery, QUICClientHello, STUNMessage,
-  WireGuard, UTP, …` — раньше uTP, позже QUIC/STUN (у тех сильнее проверки).
+- Оба сниффера ставят протокол `wireguard` (`C.ProtocolWireGuard`).
+- Дефолтный порядок: `DomainNameQuery, QUICClientHello, STUNMessage, WireGuard,
+  TailscaleDisco, WireGuardLx, OpenVPN, IKE, SIP, UTP, …` — раньше uTP, позже
+  QUIC/STUN (у тех сильнее проверки).
   Порядок дефолтный и без опции: у `sniff` без `sniffer: [...]` handshake
-  initiation WireGuard получает `wireguard`, а не `bittorrent`, как у апстрима
-  (FEATURE 016, «Отличие от апстрима по умолчанию»).
-- `sniffer: ["wireguard"]` в `sniff`-действии; `protocol: wireguard` в правилах.
+  initiation WireGuard получает `wireguard`, а не `bittorrent`; отличие от
+  апстрима — формы WARP и transport.
+- `sniffer: ["wireguard"]` в `sniff`-действии включает оба сниффера; `protocol: wireguard` в правилах.
 - AmneziaWG с не-дефолтными H1–H4 или S1–S4 не распознаётся намеренно.
   С junk/decoy сниффер увидит их первыми: junk не совпадёт ни с чем,
   `ip=quic` совпадёт как `quic` с SNI из `id` — так и должно быть.

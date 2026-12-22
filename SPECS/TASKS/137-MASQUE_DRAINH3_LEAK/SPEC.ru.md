@@ -13,6 +13,8 @@
 | Источник | [issue #52](https://github.com/Leadaxe/sing-box-lx/issues/52): роутер владельца (Routerich AX3000, arm64, 2 ядра, 486 МБ), `lxd` 1.14.3-lx.20, аптайм демона 6,2 дня — CPU 94 % на обоих ядрах при нулевом трафике |
 | Связано | [074](../074-MASQUE_VHTTP_AUTO/SPEC.ru.md) (откуда код), [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) (тот же `connect`), [121](../121-MASQUE_AUTO_MEMORY_TTL/SPEC.ru.md) (почему h3 падает часто), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) (что именно удерживается), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.ru.md) (apply внутри процесса — условие проявления) |
 
+> **Линия 1.15:** outbound `masque` там удалён с 2026-12-21, конфиг с `type: masque` не загружается; WARP задаётся на апстримном endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) §13). Эта спека описывает линию 1.14.
+
 ## 1. Симптом
 
 Демон `lxd` на роутере через несколько дней работы съедает оба ядра при нулевом

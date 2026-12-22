@@ -13,6 +13,8 @@
 | Source | An observation on the stand of [120](../120-MTU_ALIGN/HISTORY.md#task-120-implementation-report): ~25 % of h3 tunnel bring-ups to WARP fail at once with `PROTOCOL_VIOLATION (remote)`, a retry passes |
 | Related | [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) (mode memory), [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) (memory reset on an h2 failure) |
 
+> **The 1.15 line:** the `masque` outbound is removed there since 2026-12-21, a config with `type: masque` does not load; WARP is set on the upstream endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §13). This spec describes the 1.14 line.
+
 The h2 memory in `auto` is a window by a ladder: the first h2 win is remembered for 1 s (in effect — "the
 next bring-up tries h3 again"), every following h2 win takes the next rung — 10 s, 30 s, 5 min,
 10 min (the top one repeats), an h3 win returns to the first. A fast h3 failure and silence follow one rule.

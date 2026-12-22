@@ -20,8 +20,7 @@
 дайла в ядре без таймаута.** На линии 1.15 такой стек везде один — `tun.Go` из
 sing-tun (апстрим убрал gVisor). Пути: WG/AWG-эндпоинт
 (`transport/wireguard/device_stack.go`), общий стековый девайс
-`transport/device/stack.go` (openvpn, openconnect, апстримные MASQUE-эндпоинты
-и наш аутбаунд `masque` через `protocol/masque/device_lx.go`), tailscale
+`transport/device/stack.go` (openvpn, openconnect, MASQUE-эндпоинты), tailscale
 (`protocol/tailscale/endpoint.go`) и аутбаунд tailcat
 (`protocol/tailscale/tailcat_outbound.go`); все кончаются вызовом `DialTCP`
 стека. `C.TCPConnectTimeout` (5s) живёт ровно в

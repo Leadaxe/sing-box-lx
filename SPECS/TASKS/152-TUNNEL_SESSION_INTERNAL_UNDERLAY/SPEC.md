@@ -66,7 +66,7 @@ reset, `InboundContext` is new with a single `Outbound`). Four seams:
 | File | Seam |
 |---|---|
 | `common/lxdatagram/truncate.go` | `Dialer(...)` wraps the input dialer with the helper — hysteria2 and tuic get the fix through their SPEC 150 line, there are no new edits in the upstream `outbound.go` |
-| `protocol/masque/outbound.go` | `dialer: dialer.NewSessionDialerLx(outboundDialer)` in the constructor |
+| `protocol/masque/outbound.go` | `dialer: dialer.NewSessionDialerLx(outboundDialer)` in the constructor (the 1.14 line; on 1.15 `masque-client` gets the fix through `lxdatagram.Dialer`, the first row) |
 | `protocol/trusttunnel/outbound.go` | `Dialer: dialer.NewSessionDialerLx(outboundDialer)` in the client options |
 
 The other dials of these outbounds (the DNS resolution of the destination

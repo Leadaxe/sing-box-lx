@@ -2,6 +2,8 @@
 
 > 🌐 Русская версия: **[PLAN.ru.md](PLAN.ru.md)**.
 
+> The plan of the first implementation. On the 1.15 line the Tailscale disco sniffer is upstream's, `tailscale-disco`; `tailscale_lx.go` and `ProtocolTailscale` are gone ([SPEC.md](SPEC.md)).
+
 ## Files
 
 | File | Contents |

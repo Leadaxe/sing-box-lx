@@ -13,6 +13,8 @@
 | Source | Two LxBox support packs of 2026-11-01 (core `v1.14.4-lx.26`, Android): the goroutine dump of the stop watchdog §668, the same stack in both |
 | Related | [#61](https://github.com/Leadaxe/sing-box-lx/issues/61) (consequence: `initialize cache-file: timeout` at the next start — the second layer [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md)), [#50](https://github.com/Leadaxe/sing-box-lx/issues/50) (the same class of failure, the reporter named WARP endpoints — by the owner's decision counted as the same case), [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) (in `auto` the h3 leg is detached from the caller for exactly this reason — a fixed `vhttp: h3` stayed synchronous), [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) (neighboring waits without a limit), [136](../136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md) (the same family: a mutex over a network call on the lifecycle path) |
 
+> **The 1.15 line:** the `masque` outbound is removed there since 2026-12-21, a config with `type: masque` does not load; WARP is set on the upstream endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §13). The read deadline from this task is carried over to it: `lxdatagram.ReadDeadlineDialer` wraps the UDP conns of its dialer (`protocol/masque/client.go`). The rest of the spec describes the 1.14 line.
+
 The core stop does not finish: `Box.Close` stands on the `runMu` of the
 masque outbound, which is held by a dial, and the dial will never return. By
 its ceiling the app abandons the stop, the old Box stays in the process,

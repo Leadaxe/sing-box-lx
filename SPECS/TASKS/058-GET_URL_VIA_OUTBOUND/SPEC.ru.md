@@ -124,15 +124,15 @@ func (r *GetURLResult) Truncated() bool
 func (r *GetURLResult) ContentType() string
 func (r *GetURLResult) RemoteAddr() string
 func (r *GetURLResult) ElapsedMs() int32
-func (r *GetURLResult) Headers() HTTPHeaderIterator  // §2.4
+func (r *GetURLResult) Headers() []HTTPHeader  // §2.4
 func (r *GetURLResult) HeadersTruncated() bool
-func (r *GetURLResult) Redirects() GetURLRedirectIterator  // §2.4; у шага —
+func (r *GetURLResult) Redirects() []GetURLRedirect  // §2.4; у шага —
                                             // Link, Status, Location, RemoteAddr, Headers
 ```
 
-- **Опциональность `headers`** выражается nullable-объектом — в gomobile
-  нет ни overload'ов, ни variadic; `nil` — легальный вызов. Коллекции
-  кроме `[]byte` мост не умеет, поэтому билдер, не map/slice пар.
+- **Опциональность `headers`** выражается nullable-объектом: `nil` — легальный вызов.
+  Билдер — форма линии 1.14, где мост gomobile не умеет ни variadic, ни коллекций
+  кроме `[]byte`; линия 1.15 (sing-ffi) её сохраняет, а списки отдаёт срезами.
 - **Возврат — объект с геттерами**, не голая строка: требование биндинга
   ([[SPECS/TASKS/038-GOMOBILE_STRING_RETURN_FRAME_KILL]]), та же форма,
   что `RunningConfig`.
@@ -167,7 +167,7 @@ func (r *GetURLResult) Redirects() GetURLRedirectIterator  // §2.4; у шага
   Лимит 16 KiB — общий на заголовки всей цепочки и конечного ответа;
   не хватает места — первыми отбрасываются заголовки промежуточных
   шагов, статус, `Location` и адрес шага остаются всегда.
-- **Форма в libbox** — итератор пар, как атрибуты стадий в тесте
+- **Форма в libbox** — список пар, как атрибуты стадий в тесте
   соединения. Существующие поля и сигнатура вызова не меняются; старый
   клиент новое поле не читает.
 - **В лог ядра не пишутся**, как и тело (§4): `Set-Cookie` и прочее
@@ -267,7 +267,7 @@ func (r *GetURLResult) Redirects() GetURLRedirectIterator  // §2.4; у шага
   HTTPS работает на Android без кастомных корней — не проводилась; в поле с `v1.14.0-lx.25-rc.1` без жалоб, снята владельцем 2026-09-24
 - [x] Заголовки ответа (§2.4): порядок имён и повторов, обрезка целыми
   парами по 16 KiB с `headersTruncated`, при редиректе — заголовки
-  конечного ответа; libbox-итератор отдаёт те же пары.
+  конечного ответа; libbox-список отдаёт те же пары.
 - [x] Редиректы стопкой: цепочка из нескольких 3xx отдаёт шаги по
   порядку со статусом, `Location` и заголовками; при нехватке лимита
   отбрасываются заголовки промежуточных шагов, а не сами шаги.

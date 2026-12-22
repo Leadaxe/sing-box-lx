@@ -13,6 +13,8 @@
 | Source | [issue #52](https://github.com/Leadaxe/sing-box-lx/issues/52): the owner's router (Routerich AX3000, arm64, 2 cores, 486 MB), `lxd` 1.14.3-lx.20, daemon uptime 6.2 days — CPU 94 % on both cores at zero traffic |
 | Related | [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) (where the code comes from), [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) (the same `connect`), [121](../121-MASQUE_AUTO_MEMORY_TTL/SPEC.md) (why h3 fails often), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (what exactly is retained), [FEATURE 014](../../FEATURES/014-LXD_DAEMON/FEATURE.md) (apply inside the process — the condition for it to show up) |
 
+> **The 1.15 line:** the `masque` outbound is removed there since 2026-12-21, a config with `type: masque` does not load; WARP is set on the upstream endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §13). This spec describes the 1.14 line.
+
 ## 1. Symptom
 
 After a few days of work the `lxd` daemon on the router eats both cores at zero

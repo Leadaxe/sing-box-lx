@@ -25,7 +25,7 @@
 
 ## 1. Проблема
 
-Логику выбора и смены узлов (`urltest` в режимах `round_robin` и `failover`, штрафы `least_test`,
+Логику выбора и смены узлов (`urltest` в режимах `balancer` и `failover`, штрафы `fastest`,
 самовосстановление пула), цепочки и транспорты нужно проверять под плохой линией. Настоящая дорога до
 тестовых серверов обычно быстрее и ровнее нужного, а netem требует root и модуля ядра: на телефоне
 его нет, на роутере потребителя — не всегда. Повторить один и тот же сценарий ухудшения (скачки,
@@ -142,12 +142,11 @@ outbound'а только ключи дозвона `direct` (`detour`, `connect_
 | Апстримный файл | Правка | Маркер |
 |---|---|---|
 | `include/registry.go` | 3 строки: вызов `registerImpairOutbound(registry)` в `OutboundRegistry()` рядом со вставкой `chain` | `lx:begin impair` |
-| `cmd/internal/build_libbox/main.go` | 1 строка: `with_lx_impair` в `sharedTags` AAR | `lx:begin impair` |
 | `daemon/started_service.proto` (+ `*.pb.go`) | 3 RPC и 4 сообщения внутри существующего блока | `lx:begin lx_command` |
 
 Остальное — новые файлы: пакет `protocol/impair/`, `option/impair_lx.go`, `constant/impair_lx.go`,
 `include/lx_impair.go`, `include/lx_impair_stub.go`, `daemon/started_service_impair_lx{,_stub}.go`,
-`cmd/sing-box/cmd_api_impair_lx.go`, плюс поле `impair_profiles` в lx-файле `option/lx.go`. `go.mod` не меняется: новых зависимостей нет.
+`cmd/sing-box/cmd_api_impair_lx.go`, плюс поле `impair_profiles` в lx-файле `option/lx.go` и тег в `LX_TAGS` и `LX_FFI_TAGS_ADD` (AAR) в `Makefile.lx`. `go.mod` не меняется: новых зависимостей нет.
 `constant/proxy.go` (`ProxyDisplayName`) не трогается: Clash API показывает `impair` как «Unknown»,
 для испытательного outbound этого достаточно.
 
@@ -167,5 +166,5 @@ outbound'а только ключи дозвона `direct` (`detour`, `connect_
 ## 6. Условие снятия
 
 Апстрим получает outbound с тем же назначением, или фича перестаёт быть нужна стендам. Тогда пакет,
-файлы `*_lx.go`, пара `include`, вставки в `include/registry.go` и `cmd/internal/build_libbox/main.go` и тег в
-`LX_TAGS` удаляются целиком.
+файлы `*_lx.go`, пара `include`, вставка в `include/registry.go` и тег в
+`LX_TAGS` и `LX_FFI_TAGS_ADD` удаляются целиком.

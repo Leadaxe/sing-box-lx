@@ -12,6 +12,8 @@
 | Build-tag | — (внутри `masque`, гейта не требует) |
 | Связанные | [[SPECS/TASKS/021-MASQUE_CONNECT_IP]] (базовый outbound, h2/h3) · [[SPECS/TASKS/062-MASQUE_CONFIG_SCHEMA]] (поле `vhttp`) · [[SPECS/TASKS/073-CHAIN]] (полевой случай: MASQUE третьим хопом цепочки) |
 
+> **Линия 1.15:** outbound `masque` там удалён с 2026-12-21, конфиг с `type: masque` не загружается; WARP задаётся на апстримном endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) §13). Версию там выбирает апстрим: `version` и откат h3 → h2. Эта спека описывает линию 1.14.
+
 ## 0. TL;DR
 
 `vhttp` принимает третье значение — `auto`: h3-нога стартует в своей горутине, и

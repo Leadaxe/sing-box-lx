@@ -598,6 +598,9 @@ windows/amd64, windows/386, freebsd/amd64, ios/arm64.
 
 ### 9.1 Настройки
 
+На линии 1.15 ключи работают иначе: `read_datagram_count` ничего не делает, `send_by_mtu` по
+умолчанию `false`, добавлен `receive_copy` (§10).
+
 Блок `lx.wg.buffers`, глобальный: действует на все WireGuard- и AmneziaWG-endpoint'ы конфига.
 
 | Ключ | Тип | По умолчанию | Смысл |

@@ -12,6 +12,8 @@
 | Build tag | — (inside `masque`, needs no gate) |
 | Related | [[SPECS/TASKS/021-MASQUE_CONNECT_IP]] (the base outbound, h2/h3) · [[SPECS/TASKS/062-MASQUE_CONFIG_SCHEMA]] (the `vhttp` field) · [[SPECS/TASKS/073-CHAIN]] (the field case: MASQUE as the third hop of a chain) |
 
+> **The 1.15 line:** the `masque` outbound is removed there since 2026-12-21, a config with `type: masque` does not load; WARP is set on the upstream endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §13). There the version choice is upstream's: `version` and the fallback h3 → h2. This spec describes the 1.14 line.
+
 ## 0. TL;DR
 
 `vhttp` accepts a third value — `auto`: the h3 leg starts in its own goroutine,

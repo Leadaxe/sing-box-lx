@@ -60,7 +60,7 @@ two the process is separate, RSS ≈ core. Automation by GOOS would be an invisi
 
 | Where | Name | Semantics |
 |-----|-----|-----------|
-| `SetupOptions` (libbox, gomobile) | `OomMemoryLimitHeap bool` | the default `false` — upstream behavior; LxBox sets `true` on Android |
+| `SetupOptions` (libbox) | `OomMemoryLimitHeap bool` | the default `false` — upstream behavior; LxBox sets `true` on Android |
 | Options of the `oom-killer` service | the internal field `MemoryLimitHeap`, not serialized to JSON (like `MemoryLimitOverride`) | filled from `SetupOptions` by the same path as the limit |
 
 There is **no** config key: the OBSERVABILITY feature has no config keys, we do not touch the upstream schema;
@@ -88,7 +88,7 @@ Behavior with the flag and a limit > 0 (the new policy mode `runtime_limit`):
 ### 2.3 Runtime memory in `Status`
 
 The field `MemoryRuntime` (uint64, bytes) next to `Memory` in the `SubscribeStatus` stream, the same tick.
-`Memory` stays the process RSS. daemon proto: `memoryRuntime = 10` in `Status`. Through gomobile —
+`Memory` stays the process RSS. daemon proto: `memoryRuntime = 10` in `Status`. In libbox —
 the new field `StatusMessage.MemoryRuntime`, the javap delta: one additive getter. It is always given,
 regardless of the flag and of whether oom-killer is on. The LxBox UI: a line "Core runtime: X / limit"
 next to the process RSS.

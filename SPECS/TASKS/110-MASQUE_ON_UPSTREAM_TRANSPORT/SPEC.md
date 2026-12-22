@@ -8,13 +8,16 @@
 |------|----------|
 | Type | R (refactor) — moving MASQUE from our own implementation to the upstream one with a thin layer for Cloudflare WARP |
 | Status | I (implemented) — 2026-11-05, branch `lx-1.15`. WARP is set on `masque-client` with the short form `profile: cloudflare` or with upstream keys in full (§13); the short form expands into the upstream keys at load. The `lx.sniff_guard` and SPEC 161 seams stay in the code. Not verified live: the short form, `on_demand` against the idle timer, battery, the config generator in LxBox and the launcher |
-| Resumption condition | Upstream released 1.15.0 (or a beta with a frozen `transport/masque`, `transport/http` API), or the owner decided to go earlier |
 | Upstream snapshot | `upstream/testing` = `e85872e91` (`v1.15.0-alpha.9` + 2, 2026-09-28). The branch is re-pushed with force-push: the line numbers below are valid for this commit |
 | Our code snapshot | `lx` = `1f08c056c` (`v1.14.2-lx.8`) |
 | Sources | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — the comparison and the defect register; [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — three fixed hangs; [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md), [062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062), [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — our implementation |
 
-This document is a design record. There is no code behind it. Everything about how WARP behaves against
-the upstream client was not checked on the wire and is marked as an assumption.
+What is in force: §13 (a WARP node) and [ALGORITHM.md](ALGORITHM.md) (sleep by idle time,
+`lx.masque.idle_timeout`). The code is in `lx-1.15`: `option/masque_client_lx.go`, `protocol/masque/`
+and `transport/masque/` (`*_lx.go`), `transport/http/*_lx.go`. §2–§11 are the design record of
+2026-09-28, made before the code: "ours" there is the `masque` outbound of the 1.14 line, removed on
+1.15, and the statements about WARP are assumptions of that date. §12 is the result of the first
+pass, it closes most of them.
 
 ## 1. State of decisions
 
@@ -25,7 +28,7 @@ the upstream client was not checked on the wire and is marked as an assumption.
 | Keep our own `masque` type and our own config keys | Not required. The owner's decision 2026-09-28: the config mapping in LxBox and the launcher changes easily, key compatibility is not a constraint |
 | What stays ours | For WARP, the short form only: three keys that expand into upstream `masque-client` keys before the start, with no seams in the transport (§13). The seams of §6 and §12 describe the state before 2026-12-13 |
 | How many keys we add | Three: `profile`, `private_key`, `public_key` (§13). `address` is an upstream key |
-| When | After 1.15 stabilizes. The seams lie in files that upstream edits every week |
+| When | Done on `lx-1.15` from 2026-11-05; the 1.14 line keeps the `masque` outbound |
 
 ## 2. Upstream logic
 
@@ -581,7 +584,8 @@ go stale from a re-push of `testing` as long as upstream has not changed the cap
 > This section is the record of the first pass. The seams of the `cloudflare` profile it lists
 > (among them S8, the HTTP/1.1 ban at run time with `ErrTunnelHTTP1Refused`) left the code when
 > upstream `v1.15.0-beta.1` brought keys for everything WARP needs. The current state is §13: of S8
-> only the load error of the short form with `version: 1` remains.
+> only the load error of the short form with `version: 1` remains. The idle timer, absent in this
+> pass, is there since 2026-12-19 ([ALGORITHM.md](ALGORITHM.md)).
 
 Stand: NanoPi (OpenWrt 25.12, arm64), core `lx-1.15`, a new WARP registration (MASQUE), check
 `curl -x socks5h://… https://www.cloudflare.com/cdn-cgi/trace`.
@@ -646,11 +650,11 @@ at the start of `NewClientEndpoint`):
 the WARP `:path` does not matter (§12, question 6). The profile does not enable `on_demand`: the key is a boolean, an explicit `false`
 cannot be told apart from its absence.
 
-**`masque-client` has no idle timer (the owner's decision 2026-11-13).** In the apps it was
+**`masque-client` had no idle timer from 2026-11-13 to 2026-12-19 (the owner's decision).** In the apps it was
 off by default, there is no measurement of a gain, hysteria2 and tuic behave the same; the case "many
 nodes, one works" is covered by `on_demand`. `lx.masque.idle_timeout` was accepted again on 2026-11-26
-for the `masque` outbound, which is removed since (below).
-Bring the timer back as a layer over `Suspend`/`Resume` — if a battery measurement shows a loss (§7.3).
+for the `masque` outbound, which is removed since (below). Now the timer is back as a layer over
+`Suspend`/`Resume`, and the key acts on every `masque-client` ([ALGORITHM.md](ALGORITHM.md)); the battery is not measured (§7.3).
 
 **The read deadline for quic-go (SPEC 146) is carried over.** The upstream h3 path hands the conn from the dialer to
 `qtls.DialEarly`; when a one-shot transport fails, quic-go sets a read deadline and waits for the read

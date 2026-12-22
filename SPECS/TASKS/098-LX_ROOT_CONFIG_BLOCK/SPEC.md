@@ -10,13 +10,13 @@
 | Status | D (done) — released in v1.14.1-lx.13 (2026-09-24); the `route.lx_idle_*` aliases were removed on 2026-11-02 (owner's decision), the old keys are a load error as unknown keys (LxBox — when it re-pins to lx.13); the order was 098 → 097 → release; 096 will add `naive` after measurement. PLAN.md / TASKS.md / IMPLEMENTATION_REPORT.md; closed by the owner 2026-11-14. The `lx.wg` layout was reworked on 2026-11-23 (§2.1, §3): the idle suspend keys moved to `lx.wg.idle`, implemented, ships in `v1.14.4-lx.36`; the previous layout is in [HISTORY.md](HISTORY.md). Still outside the core: the LxBox generator and the variable registry (§4) |
 | Branch | `lx` |
 | Build tag | none for the block itself; the `wg.idle` sub-block works under `with_lx_idle_suspend`, the rest of `wg` — in any build |
-| Related | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (semantics of the sleep keys), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md), [096](../096-NAIVE_ENGINE_POOL/SPEC.md), [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (`idle_timeout` of a masque node), [062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) (migration-with-aliases template), [037](../037-RUNNING_CONFIG_RPC/SPEC.md) (running-config returns the block as is), [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9 (`wg.buffers`), [160](../160-WG_DIRECT_SEND_COST/SPEC.md) (`wg.connected_socket`) |
+| Related | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (semantics of the sleep keys), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md), [096](../096-NAIVE_ENGINE_POOL/SPEC.md), [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) (`idle_timeout` of the `masque` outbound, the 1.14 line), [062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062) (migration-with-aliases template), [037](../037-RUNNING_CONFIG_RPC/SPEC.md) (running-config returns the block as is), [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9 (`wg.buffers`), [160](../160-WG_DIRECT_SEND_COST/SPEC.md) (`wg.connected_socket`) |
 
 ## 1. Why
 
 The global knobs of the fork currently live in `route` (`lx_idle_suspend`, `lx_idle_suspend_reachable`, `lx_idle_teardown`) only because the idle-suspend tick lives in the router. New families are coming: lazy build and a cap on WG devices (097), a global MASQUE idle default, naive engines (096). Putting them into `route` means piling resource knobs with a prefix in the name into the routing block instead of a structure. The clients (LxBox, the launcher) are ours, so the move costs one release of aliases, not years of compatibility.
 
-What does **not** go into the block: everything that describes a specific node stays in its object, as upstream does — AWG fields in the endpoint, `xhttp`/`xmux` in the transport, the `masque`/`chain`/dns-`group` types, `tls.reality.key_share`, the `idle_timeout` of a masque node.
+What does **not** go into the block: everything that describes a specific node stays in its object, as upstream does — AWG fields in the endpoint, `xhttp`/`xmux` in the transport, the `chain`/dns-`group` types, `tls.reality.key_share`, the `path_probe` of a `masque-client` node.
 
 ## 2. Schema
 
@@ -79,13 +79,14 @@ flat name.
 
 The key names inside `idle` were proposed during implementation on 2026-11-23; the owner set the name of the block and did not separately approve the names inside it.
 
-### 2.2 `lx.masque` — MASQUE outbounds
+### 2.2 `lx.masque` — `masque-client` endpoints
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `idle_timeout` | duration | off (as today) | The global default of the idle window for all masque nodes: after it the session (netstack, pumps, QUIC keepalive) is torn down, the next dial builds it again (SPEC 021 B1). `outbounds[].idle_timeout` of a node is stronger; an explicit `"0"` in a node turns the sleep off even with a global value |
+| `idle_timeout` | duration | off | The idle window of every `masque-client` endpoint: after it the tunnel is paused, the next dial or packet wakes it ([110, ALGORITHM](../110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md)). A node has no key of its own |
+| `path_probe` | object `{enabled, targets}` | no list = no probe | The shared list of addresses for the path probe; a node overrides it with its own `path_probe` ([197](../197-MASQUE_PATH_PROBE/SPEC.md)) |
 
-MASQUE session building is lazy anyway, no cap is needed: there are only a few WARP nodes in a config.
+On the 1.14 line the block belongs to the `masque` outbound: `idle_timeout` is the default for nodes without a key of their own, there is no `path_probe`.
 
 ### 2.3 `lx.naive` — reserved (096)
 
@@ -96,7 +97,7 @@ MASQUE session building is lazy anyway, no cap is needed: there are only a few W
 - **Validation on load**, error texts name the full key path (`lx.wg.idle.suspend_reachable must be >= lx.wg.idle.suspend`). A typo in a key name is an error, not a silent default (principle of 089/091).
 - **The build gate** applies only to the `idle` sub-block: an effective key in `lx.wg.idle` in a build without `with_lx_idle_suspend` is ignored with one `WARN` at start: `lx.wg.idle.* is ignored: this build lacks idle-suspend support (mobile-only feature), WireGuard endpoints stay up`. The endpoints are built at start and never suspended: `lazy_build` and `build_max` do not act either, there is no lazy build and no build budget (`protocol/wireguard/lazy_build_stub_lx.go`). `build_overflow: "wait"` (the default value) does not count. `lx.wg.buffers` and `lx.wg.connected_socket` act in every build and do not take part in the gate. Until 2026-12-13 the gate was a start error (`lx.wg.idle.* is set but this build lacks idle-suspend support; …`): a phone config, where L×Box writes `lx.wg.idle` by default, did not start on a desktop core; owner's decision 2026-12-13 — a warning instead.
 - **The previous flat names** (`lx.wg.idle_suspend`, `idle_suspend_reachable`, `idle_teardown`, `lazy_build`, `build_max`, `build_overflow`) are not accepted: a config with any of them does not load, the error names the new name (`lx.wg.idle_suspend is moved to lx.wg.idle.suspend`). There is no period when both spellings work.
-- **Priority** for masque: node key > `lx.masque.idle_timeout` > core default (off).
+- **Priority** for masque: `path_probe` of a node is stronger than `lx.masque.path_probe`; `lx.masque.idle_timeout` has no node key.
 - **The `route.lx_idle_*` aliases are removed** (owner 2026-11-02). They were accepted since v1.14.1-lx.13 with a warning per key; now the fields are removed from `option/route.go` (the file is back to its upstream form), a config with them does not load, with an unknown-field error, and `ResolveLX` no longer returns warnings.
 - **Running-config** (SPEC 037) returns the `lx` block in canonical form (empty sub-blocks dropped, including an empty `wg.idle`); `FormatConfig` gives the same form (since 2026-11-28).
 - **The wire, defaults and behaviour** of no node change: 098 only moves and groups keys. The parsed values used by the router and the endpoints are not renamed when moving into `idle`.
@@ -104,7 +105,7 @@ MASQUE session building is lazy anyway, no cap is needed: there are only a few W
 ## 4. Implementation (boundaries for PLAN)
 
 - A new lx file `option/lx.go`: `LXOptions{WG *LXWGOptions; MASQUE *LXMASQUEOptions}` with validation; in the upstream `option/options.go` one line `LX *LXOptions json:"lx,omitempty"` under a marker; the aliases lived in `option/route.go` until they were removed on 2026-11-02; the file is back to its upstream form.
-- Read points: `route/router.go` (the idle-suspend fields) moves to the resolved values of `lx.wg`; `protocol/masque.NewOutbound` gets the global default from the context, not through the signature. The context holds `*option.LXResolved` (`service.ContextWithPtr` in `box.New`, read via `service.PtrFromContext[option.LXResolved]`; the `FromContext[*T]` pair is keyed by `**T` and silently returns nil).
+- Read points: `route/router.go` (the idle-suspend fields) moves to the resolved values of `lx.wg`; the `masque-client` endpoint (`protocol/masque/idle_lx.go`) gets the global value from the context, not through the signature. The context holds `*option.LXResolved` (`service.ContextWithPtr` in `box.New`, read via `service.PtrFromContext[option.LXResolved]`; the `FromContext[*T]` pair is keyed by `**T` and silently returns nil).
 - Tests: block parsing, validation of every rule, aliases (both places, conflict, match), masque priority, build gate; `sing-box check` on all `lx-test/config/*.json` plus the new `lx_block.json`; running-config returns the canonical block.
 - Docs: `docs-lx/lx-config.md`/`.ru.md` (section "The `lx` block" + a table of removed names), `docs-lx/lx-energy.md`/`.ru.md` (key paths), changelog; the LxBox/launcher contract — per their rules, in sync.
 
@@ -120,7 +121,7 @@ MASQUE session building is lazy anyway, no cap is needed: there are only a few W
 ## 5. Acceptance criteria
 
 1. A config with an `lx` block gives the router the tick windows from `lx.wg` (a unit test on resolve + `check`); the old `route.lx_idle_*` — a load error (after the aliases were removed on 2026-11-02).
-2. `lx.masque.idle_timeout` applies to a node without its own key and does not apply to a node with an explicit `"0"`.
+2. `lx.masque.idle_timeout` applies to every `masque-client` endpoint; `0` or an absent key leaves the sleep off.
 3. The new keys `wg.idle.lazy_build`/`build_max`/`build_overflow` (flat in `wg` until 2026-11-23) are accepted and validated; until 097 they are inert and the doc says so.
 4. `option/` is changed only by this task and per its list; `go build` without tags and with the full `LX_TAGS`; `lx-test` stands.
 5. LxBox and the launcher write `lx.*` before the release that removes the aliases.

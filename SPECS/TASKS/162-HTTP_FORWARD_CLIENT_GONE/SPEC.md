@@ -23,7 +23,7 @@ see this: while it waits for the site, nobody reads the application's socket, an
 by anything. The connection through the node hangs until the site answers or the network
 cuts it.
 
-Together with a hung node such connections pile up. In `round_robin` they are removed by the
+Together with a hung node such connections pile up. In `balancer` they are removed by the
 "node is dead" verdict (SPEC 138), in the other modes they stay.
 
 `https://` goes through CONNECT, SOCKS — its own way: in both cases the connection

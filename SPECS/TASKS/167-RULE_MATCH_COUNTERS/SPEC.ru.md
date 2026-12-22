@@ -86,7 +86,7 @@
 
 ### 3.1 Вызов
 
-`CommandClient.GetRules()` → итератор `Rule`. Сначала все правила `route.rules` по порядку
+`CommandClient.GetRules()` → список `Rule`. Сначала все правила `route.rules` по порядку
 (`IsDNS = false`) и запись финала `route`, затем все `dns.rules` (`IsDNS = true`) и запись финала
 DNS. Новые поля:
 

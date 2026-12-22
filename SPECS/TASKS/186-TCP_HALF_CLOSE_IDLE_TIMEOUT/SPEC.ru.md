@@ -159,5 +159,5 @@ sing-tun смотреть `spliceCheckUpload`, ветку EOF в `spliceReadPeer
 
 - [012](../012-TCP_DOWNLINK_STALL_ZOMBIE_CONNS/SPEC.ru.md) — «зомби»-соединения
   без download, другой симптом, закрыта.
-- [SPEC 138](../019-URLTEST/HISTORY.md#task-138) — наблюдатель round_robin со своей
+- [SPEC 138](../019-URLTEST/HISTORY.md#task-138) — наблюдатель `balancer` со своей
   строкой в том же месте `finishConnectionCopy` (`conn_halfclose_lx.go`).

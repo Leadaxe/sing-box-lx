@@ -169,7 +169,7 @@ Cost, stated plainly:
   is counted in bytes of this connection; service frames of the layers below do
   not extend the limit. The close by the limit is a close of the stream (`Close`
   down the chain), as with `CloseAll`.
-- T14 (round_robin, [SPEC 138](../019-URLTEST/HISTORY.md#task-138)): its watch lies below our wrapper on the
+- T14 (`balancer`, [SPEC 138](../019-URLTEST/HISTORY.md#task-138)): its watch lies below our wrapper on the
   write path; `lxClientFinished` passes our wrapper as an `N.WriteCounter`. Our
   close is a `Close` from above, which `rrFirstByteConn` takes as a cancel, not a
   node failure. The `fastest` penalty reacts only to errors of opening a

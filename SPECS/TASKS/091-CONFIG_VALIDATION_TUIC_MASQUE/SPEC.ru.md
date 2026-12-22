@@ -15,7 +15,7 @@
 `reality.key_share`): опечатка отвергается **при загрузке**, текстом, который
 пользователь может прочитать и исправить; тихих дефолтов «на всякий случай» нет.
 
-Build-tag: нет. Scope: клиент (outbound'ы `tuic` и `masque`).
+Build-tag: нет. Scope: клиент (outbound'ы `tuic` и `masque`). На линии 1.15 outbound `masque` удалён ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md)), поэтому §2 относится только к линии 1.14.
 
 ---
 

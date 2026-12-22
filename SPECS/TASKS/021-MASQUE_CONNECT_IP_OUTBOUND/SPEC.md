@@ -12,6 +12,8 @@
 | Type tag | `masque` (`C.TypeMASQUE`) |
 | Build tag | `with_quic` (the userspace stack needs no tag of its own on the 1.15 line) |
 
+> **The 1.15 line:** the `masque` outbound is removed there since 2026-12-21, a config with `type: masque` does not load; WARP is set on the upstream endpoint `masque-client` ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §13). This spec describes the 1.14 line; its passages about the 1.15 line are about the outbound as it lived there from 2026-11-26 until the removal.
+
 An audit pass was done (24 findings): correctness bugs fixed (reconnect, blackhole
 on a broken packet, ICMP snapshot, h2 ceilings), idle-suspend with tunnel self-recovery
 added (stateless idle), per-packet allocations removed from the hot path.

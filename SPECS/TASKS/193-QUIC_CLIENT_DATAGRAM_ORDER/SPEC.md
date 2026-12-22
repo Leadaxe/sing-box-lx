@@ -45,7 +45,7 @@ carry no fix, so a bump does not help.
   sessions of the same connection.
 - Error handling is the same: a datagram that does not decode closes the connection, as before.
 
-The fix lives in the fifth fork submodule `submodules/sing-quic` =
+The fix lives in the fork submodule `submodules/sing-quic` (the fifth on `lx`, the fourth on `lx-1.15`) =
 [Leadaxe/sing-quic-lx](https://github.com/Leadaxe/sing-quic-lx), connected by `replace` in
 `go.mod` (block `lx:begin sing-quic-order`). The fork's `lx` branch is the pin of `lx`, its
 `lx-1.15` branch is the pin of `lx-1.15`; each carries two commits on top:

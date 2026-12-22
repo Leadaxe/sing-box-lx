@@ -96,7 +96,7 @@ Config order, stable between polls. The UAPI dump goes through a map, and the co
 
 ### 3.6. libbox
 
-`CommandClient.GetWireGuardStatus(tag) (*WireGuardEndpointStatus, error)`. The object has `EndpointTag`, `EndpointState`, `IdleSinceSeconds` and `Peers() PeerStatusIterator` (gomobile does not pass slices of structs). `PeerStatus` carries the same seven fields: `PublicKey`, `Endpoint`, `LastHandshakeUnix`, `RxBytes`, `TxBytes`, `SessionRxBytes`, `SessionTxBytes`.
+`CommandClient.GetWireGuardStatus(tag) (WireGuardEndpointStatus, error)`. The structure has `EndpointTag`, `EndpointState`, `IdleSinceSeconds` and `Peers []PeerStatus` (on the 1.14 line, built by gomobile, — an object with the iterator `Peers()`). `PeerStatus` carries the same seven fields: `PublicKey`, `Endpoint`, `LastHandshakeUnix`, `RxBytes`, `TxBytes`, `SessionRxBytes`, `SessionTxBytes`.
 
 ### 3.7. CLI
 
@@ -147,8 +147,8 @@ Who consumes it: LxBox (libbox), the launcher and any `lxd` client (gRPC), the s
 ## 7. How it was verified
 
 - Units in `transport/wireguard/peer_status_lx_test.go`: dump parsing (base64 key, config order, zeros for a peer without a handshake, neither `private_key` nor `preshared_key` in the result); `applySession` (no snapshot, after `Resume`, handshake before the session start → `0`, subtraction by key); `markSession*` (`Up` without `Down` does not start a session, `resetSession` forgets everything) ([114 §5](HISTORY.md#task-114), [145 §4](HISTORY.md#task-145)).
-- The live unit `TestPeerStatuses_serverLearnsEndpoint` (`with_gvisor`) on a pair of endpoints over loopback: a server peer without `address` learns the address `127.0.0.1:*`, the handshake time and rx; `Suspend` keeps the previous session, `Resume` gives handshake `0` and `sessionRxBytes == 0`, after traffic the new handshake is not earlier than `Resume`; a closed endpoint returns nil. On the 1.15 line also `TestPeerStatuses_networkWakeStartsSession` (`peer_status_pause_lx_test.go`): the same pair through the real pause manager — while the network is paused the previous session is reported, after the wake the handshake is `0` and `sessionRxBytes == 0`, after traffic the handshake is new; red without the calls in `updateNetworkPause`.
-- `daemon/started_service_wireguard_lx_test.go`: state and peers, an empty list for an endpoint without a device, the codes `NotFound` / `InvalidArgument` / `FailedPrecondition`. libbox `command_types_wireguard_lx_test.go`: tag passing, the iterator, an error.
+- The live unit `TestPeerStatuses_serverLearnsEndpoint` (on the 1.14 line under `with_gvisor`) on a pair of endpoints over loopback: a server peer without `address` learns the address `127.0.0.1:*`, the handshake time and rx; `Suspend` keeps the previous session, `Resume` gives handshake `0` and `sessionRxBytes == 0`, after traffic the new handshake is not earlier than `Resume`; a closed endpoint returns nil. On the 1.15 line also `TestPeerStatuses_networkWakeStartsSession` (`peer_status_pause_lx_test.go`): the same pair through the real pause manager — while the network is paused the previous session is reported, after the wake the handshake is `0` and `sessionRxBytes == 0`, after traffic the handshake is new; red without the calls in `updateNetworkPause`.
+- `daemon/started_service_wireguard_lx_test.go`: state and peers, an empty list for an endpoint without a device, the codes `NotFound` / `InvalidArgument` / `FailedPrecondition`. libbox `command_types_wireguard_lx_test.go`: tag passing, the peer list, an error.
 - The packages `transport/wireguard`, `protocol/wireguard`, `daemon`, `experimental/libbox` run in lx-ci.
 - A live stand on two binaries (a server with a peer without `address`, a client; the owner's AWG config in rc.1, a WG pair in rc.2): `api peers` before the client, after traffic on both sides and after the client stops — the address stays, the handshake age grows ([114, report](HISTORY.md#task-114-implementation-report)).
 

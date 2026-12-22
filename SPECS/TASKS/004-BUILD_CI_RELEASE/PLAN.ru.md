@@ -2,7 +2,7 @@
 
 > 🌐 English version: **[PLAN.md](PLAN.md)**.
 
-> **Устарело.** `with_tailscale` входит в desktop-`LX_TAGS` с 2026-09-04 (lx.31), поэтому «минус `tailscale`» ниже уже неверно. Актуальное состояние — [SPEC.ru.md](SPEC.ru.md) §2.1. Синк с upstream — ручной `git merge upstream/stable`; авто-ребейз `lx-rebase.yml`, описанный ниже, удалён 2026-12-10, дрейф меряется по ранбуку ([SPEC.ru.md](SPEC.ru.md) §2.3).
+> **Устарело.** `with_tailscale` входит в desktop-`LX_TAGS` с 2026-09-04 (lx.31), поэтому «минус `tailscale`» ниже уже неверно. Актуальное состояние — [SPEC.ru.md](SPEC.ru.md) §2.1. Синк с upstream — ручной `git merge upstream/stable`; авто-ребейз `lx-rebase.yml`, описанный ниже, удалён 2026-12-10, дрейф меряется по ранбуку ([SPEC.ru.md](SPEC.ru.md) §2.3). На линии 1.15 AAR собирает `make -f Makefile.lx lx-libbox` (sing-ffi) вместо `build_libbox`/gomobile, тега `with_gvisor` нет.
 
 ## 1. Файлы
 

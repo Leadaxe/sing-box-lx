@@ -86,7 +86,7 @@ with `with_quic`.
 The same class of defect exists in every outbound that, after establishing TCP with the node's server,
 conducts an exchange synchronously inside `DialContext`: the router dials without a deadline, the client leaving
 does not cancel the dial, and a server that accepted the socket and went silent holds the dial forever. For
-the self-healing of `round_robin` (SPEC 138) this is also a lost signal: the open ends neither in
+the self-healing of `balancer` (SPEC 138) this is also a lost signal: the open ends neither in
 success nor in an error.
 
 The shared package is `common/lxhandshake`, a wrapper around the library client without a copy of its code, for

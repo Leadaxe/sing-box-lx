@@ -53,11 +53,11 @@ lx-расширениями — те отвечают на запросы кли
 
 ### AAR ничего не теряет
 
-`gomobile` собирает `experimental/libbox`, который `lxd/` не импортирует —
+sing-ffi собирает `experimental/libbox` (`make -f Makefile.lx lx-libbox`), который `lxd/` не импортирует —
 демона в AAR не было и раньше. Проверено:
 `go list -deps ./experimental/libbox | grep sing-box/lxd` даёт ноль. Тег
-`with_lx_command` в `sharedTags`
-([cmd/internal/build_libbox/main.go:88](https://github.com/Leadaxe/sing-box-lx/blob/lx/cmd/internal/build_libbox/main.go))
+`with_lx_command` в `LX_FFI_TAGS_ADD`
+([Makefile.lx](../../../Makefile.lx))
 стоит ради RPC и остаётся нетронутым.
 
 ### Win7: минус демон, плюс прежние RPC
@@ -103,4 +103,4 @@ lx-расширениями — те отвечают на запросы кли
 - [x] Юниты зелёные под `-race` с новым набором тегов; `go vet` чист;
   `gofmt` чист.
 - [x] AAR: `experimental/libbox` не тянет `lxd/` (было и осталось 0), набор
-  тегов гомобильной сборки не изменён.
+  тегов сборки libbox не изменён.

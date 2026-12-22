@@ -72,7 +72,7 @@ message SetEndpointEnabledResponse {
 | `daemon/started_service_endpoint_lx.go` / `_stub.go` | the handler and the `Unimplemented` twin |
 | `experimental/libbox/command_client_endpoint_lx.go` | `CommandClient.SetEndpointEnabled(tag, enabled)` → `*EndpointToggleResult{State}` for LxBox; no tag, like `command_client_chain_lx.go` |
 
-Upstream files: `protocol/wireguard/endpoint.go` (lines inside our `// lx:` zones), `daemon/started_service.proto` (the `lx_command` block), the regenerated `daemon/*.pb.go`. `cmd/internal/build_libbox/main.go` is untouched: `with_lx_command` is already in `sharedTags`.
+Upstream files: `protocol/wireguard/endpoint.go` (lines inside our `// lx:` zones), `daemon/started_service.proto` (the `lx_command` block), the regenerated `daemon/*.pb.go`. The AAR tag set does not change: `with_lx_command` is already in `LX_FFI_TAGS_ADD` (`Makefile.lx`).
 
 ## 5. Boundaries
 
