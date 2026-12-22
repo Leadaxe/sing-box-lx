@@ -22,7 +22,8 @@ import (
 	"github.com/sagernet/sing/common/ntp"
 )
 
-const quicIncluded = true
+// QUICIncluded reports whether the build carries the HTTP/3 half (with_quic).
+const QUICIncluded = true
 
 // maxClientIdleTimeout is the QUIC idle timeout of the client: the official
 // endpoint closes a session after client_listener_timeout_secs (600) anyway.
