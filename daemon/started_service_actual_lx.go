@@ -4,7 +4,7 @@ import "github.com/sagernet/sing-box/common/trafficcontrol"
 
 // refreshActualLx re-announces a live connection once its SPEC 138 view
 // changes: the NEW event went out when the router created the entry, before a
-// per-connection group (round_robin) picked the node, and UPDATE events carry
+// per-connection group (balancer) picked the node, and UPDATE events carry
 // only traffic deltas. A repeated NEW replaces the client's entry as a whole
 // (libbox Connections.ApplyEvents), totals included, and stands in for this
 // tick's UPDATE: it carries the tick's delta both as the rate of the entry

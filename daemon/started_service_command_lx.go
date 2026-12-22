@@ -561,21 +561,21 @@ func (s *StartedService) GetOutbounds(ctx context.Context, empty *emptypb.Empty)
 
 // poolProvider is any outbound exposing a rotation pool (SPEC 019 v2). Every urltest
 // group implements it — Pool() is an unconditional method on *group.URLTest — but a
-// least_test group returns nil (no balancer), so a non-round_robin urltest and any
+// least_test group returns nil (no balancer), so a non-balancer urltest and any
 // non-urltest outbound both fall through to an empty PoolList, not an error.
 type poolProvider interface {
 	Pool() []group.PoolSlot
 }
 
-// poolHealProvider is the group-wide self-heal state of a round_robin group (SPEC 138);
+// poolHealProvider is the group-wide self-heal state of a balancer group (SPEC 138);
 // zero for least_test and failover.
 type poolHealProvider interface {
 	PoolHeal() group.PoolHeal
 }
 
-// GetPool returns the current round_robin rotation pool of a urltest group (SPEC 019 v2).
+// GetPool returns the current balancer rotation pool of a urltest group (SPEC 019 v2).
 // delay is clamped 0->1 for live nodes inside Pool(), so 0 in the response unambiguously
-// means dead/not-measured. A non-round_robin group (or unknown tag) returns empty slots.
+// means dead/not-measured. A non-balancer group (or unknown tag) returns empty slots.
 func (s *StartedService) GetPool(ctx context.Context, request *GetPoolRequest) (*PoolList, error) {
 	s.serviceAccess.RLock()
 	if s.serviceStatus.Status != ServiceStatus_STARTED {
