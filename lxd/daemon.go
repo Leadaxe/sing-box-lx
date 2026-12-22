@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sagernet/sing-box/common/lxtailscale"
 	"github.com/sagernet/sing-box/daemon"
 	"github.com/sagernet/sing-box/log"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -406,6 +407,8 @@ func Run(ctx context.Context, options Options) error {
 	// starts.
 	installTaildropOwner(options.taildrop.owner)
 	defer installTaildropOwner(taildropOwner{})
+	lxtailscale.SetCheckStateDirectory(control.foreignStateDirMissing)
+	defer lxtailscale.SetCheckStateDirectory(nil)
 	control.taildropStartPass()
 	bootstrap(ctx, control, stateStore, options)
 	// The first collection pass sees the core as boot left it (SPEC 176 §6).

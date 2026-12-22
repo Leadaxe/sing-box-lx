@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/lxtailscale"
 	"github.com/sagernet/sing-box/log"
 	F "github.com/sagernet/sing/common/format"
 	M "github.com/sagernet/sing/common/metadata"
@@ -283,5 +284,34 @@ func TestStartFailureFailsEndpointOnly_LX(t *testing.T) {
 	}
 	if err := endpoint.SetEnabled(false); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("toggle: %v", err)
+	}
+}
+
+// TestStateDirectoryCheckFailsEndpointOnly_LX: the daemon's check of the state
+// directory (SPEC 183 §4.3) runs before the endpoint creates it; its error is
+// the endpoint's, not the box's.
+func TestStateDirectoryCheckFailsEndpointOnly_LX(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "missing", "ts")
+	lxtailscale.SetCheckStateDirectory(func(checked string) error {
+		if checked != directory {
+			t.Errorf("checked %s", checked)
+		}
+		return errors.New("does not exist, create it")
+	})
+	defer lxtailscale.SetCheckStateDirectory(nil)
+	endpoint := newStartTestEndpointLx(t, directory)
+	scope := adapter.NewScope(context.Background(), endpoint.logger)
+	defer scope.Close()
+	for _, stage := range adapter.ListStartStages {
+		if err := endpoint.Start(stage, scope); err != nil {
+			t.Fatalf("stage %s returned %v", stage, err)
+		}
+	}
+	status, err := endpoint.TailscaleStatus()
+	if err != nil || status.BackendState != backendStateFailedLx || len(status.Health) != 1 || status.Health[0] != "does not exist, create it" {
+		t.Fatalf("status %+v %v", status, err)
+	}
+	if _, err := os.Stat(filepath.Dir(directory)); !os.IsNotExist(err) {
+		t.Fatal("the directory was created:", err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -86,4 +87,44 @@ func TestCoreLogLeavesFIFO(t *testing.T) {
 	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeNamedPipe == 0 {
 		t.Fatalf("%v %v", info, err)
 	}
+}
+
+// An explicit state_directory outside the daemon's folders: root neither
+// creates it nor changes its mode, and a missing one fails the node with its
+// reason (SPEC 183 §4.3). A daemon of a user creates it as before.
+func TestTailscaleForeignStateDir(t *testing.T) {
+	root := rootDaemon
+	t.Cleanup(func() { rootDaemon = root })
+	g := newGCTest(t)
+	parent := filepath.Join(t.TempDir(), "home")
+	missing := filepath.Join(parent, "a", "ts")
+	existing := filepath.Join(t.TempDir(), "ts")
+	if err := os.Mkdir(existing, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	node := func(path string) map[string]any {
+		return map[string]any{"type": "tailscale", "tag": "a", "state_directory": path}
+	}
+	rootDaemon = func() bool { return true }
+	g.apply(node(missing))
+	if fileExists(parent) {
+		t.Fatal("root created a folder outside its own")
+	}
+	if err := g.control.foreignStateDirMissing(missing); err == nil || !strings.Contains(err.Error(), missing+" does not exist") {
+		t.Fatal(err)
+	}
+	g.apply(node(existing))
+	assertMode(t, existing, 0o755)
+	if err := g.control.foreignStateDirMissing(existing); err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(g.root, "group", "ts")
+	g.apply(node(own))
+	assertMode(t, own, 0o700)
+	if err := g.control.foreignStateDirMissing(filepath.Join(g.root, "none")); err != nil {
+		t.Fatal("the daemon's own folder:", err)
+	}
+	rootDaemon = func() bool { return false }
+	g.apply(node(missing))
+	assertMode(t, missing, 0o700)
 }

@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/lxtailscale"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/tailscale/ipn"
 )
@@ -54,7 +55,15 @@ func (t *Endpoint) startStageLx(stage adapter.StartStage, scope *adapter.Scope) 
 	if t.startFailure.Load() != nil {
 		return nil
 	}
-	err := t.startStage(stage, scope)
+	var err error
+	if stage == adapter.StartStateInitialize {
+		// SPEC 183 §4.3: the daemon does not let root create a state
+		// directory the config puts outside the daemon's own folders.
+		err = lxtailscale.CheckStateDirectory(t.server.Dir)
+	}
+	if err == nil {
+		err = t.startStage(stage, scope)
+	}
 	if err == nil && stage == adapter.StartStateInitialize {
 		err = setAsideCorruptStateLx(t.server.Dir, time.Now(), t.logger.Warn)
 	}
