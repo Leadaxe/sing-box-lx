@@ -10,13 +10,14 @@ name: lx-ci
 #     code lives. Doc-only commits are skipped anyway (paths-ignore below).
 #   * Doc-only commits (md/docs/SPECS/LICENSE) skip CI entirely (paths-ignore).
 #   * push / pull_request → only the cheap jobs:
-#       - `lint`        : go vet and tests (lx packages) + gofmt
-#       - `build-check` : one native build (with_xhttp,with_awg) + sing-box check,
+#       - `lint`        : go vet and tests (lx packages) + gofmt over the whole tree
+#       - `build-check` : one native build (full LX_TAGS) + sing-box check of every
+#                         config in lx-test/config,
 #                         plus a tagless baseline build for the negative check.
-#   * `cross` (6 platforms) and `android` (gomobile AAR) are HEAVY → they run only
+#   * `cross` (6 platforms and the two reduced tag sets of the release) and `android` (gomobile AAR) are HEAVY → they run only
 #     on a manual `workflow_dispatch` (Actions → lx-ci → Run workflow, or
 #     `gh workflow run lx-ci.yml --ref lx`). They are NEVER on push.
-#   * A release tag `v*-lx.*` builds all 6 desktop targets + both AARs and publishes
+#   * A release tag `v*-lx.*` builds every release target + both AARs and publishes
 #     them via lx-release.yml — so the full cross/AAR proof always runs before shipping.
 #   * Rapid successive pushes cancel superseded runs (concurrency).
 
@@ -480,7 +481,7 @@ jobs:
 
   # ---- Heavy (manual workflow_dispatch only — never on push) ----------------
   # Cross-platform: prove the merged AWG fork + XHTTP compile everywhere.
-  # On a release tag this is covered by lx-release.yml (all 6 desktop targets).
+  # On a release tag this is covered by lx-release.yml.
   cross:
     if: github.event_name == 'workflow_dispatch'
     name: cross ${{ matrix.goos }}/${{ matrix.goarch }}

@@ -36,7 +36,7 @@ jobs:
 
       # Toolchain pin lives in go.version (SPEC 049) — same source of truth as
       # lx-release.yml build_linux_musl, so the mirrored tree matches the job
-      # that restores it. go.mod's 1.24 is the language floor (SPEC 044).
+      # that restores it. The `go` line of go.mod is the language floor (SPEC 044).
       - name: Go toolchain pin
         id: go_pin
         run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"
