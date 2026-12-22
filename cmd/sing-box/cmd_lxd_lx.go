@@ -112,6 +112,11 @@ service started — the VPN is down for 10-20 s, and the device must stay
 powered while the flash is written. A new service that does not come up is
 replaced by the old binary from its copy.
 
+The config and the core are checked through the daemon's state directory:
+--state-dir, else LXD_STATE_DIR (set for the daemon's named commands), else the
+installed service's default. When it is not found, the update refuses before it
+changes anything; --no-restart replaces the binary without these checks.
+
 Exit codes: 0 updated or already up to date, 1 nothing changed, 2 rolled back,
 3 low-space rollback failed (the copies stay in the temp directory, the log
 says how to restore).
@@ -127,12 +132,7 @@ Expose it to the launcher as a named command in daemon.json:
 See docs-lx/lxd-daemon.md §8.5-8.6.`,
 	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
-		stateDir := ""
-		if cmd.Flags().Changed("state-dir") {
-			stateDir = lxdStateDir
-		} else if dir, found := lxd.FindServiceStateDir(); found {
-			stateDir = dir
-		}
+		stateDir := lxd.UpdateStateDir(lxdStateDir, cmd.Flags().Changed("state-dir"))
 		var code int
 		var err error
 		if lxdUpdateFinishLowSpace != "" {
