@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/sagernet/quic-go"
@@ -172,17 +173,44 @@ func (s *http3Session) roundTrip(ctx context.Context, authority string, header h
 		abort()
 		return nil, qtls.WrapError(err)
 	}
+	writer := &http3Writer{stream: stream}
 	return &rawStream{
 		response: response,
 		reader:   stream,
-		writer:   stream,
+		writer:   writer,
 		closeFunc: func() {
-			stream.Close()
+			writer.close()
 			stream.CancelRead(quic.StreamErrorCode(http3.ErrCodeNoError))
 		},
 		deadline:  stream,
 		wrapError: qtls.WrapError,
 	}, nil
+}
+
+// http3Writer is the send side of a request stream. net.Conn allows Close next
+// to a Write, quic-go does not.
+type http3Writer struct {
+	stream *http3.RequestStream
+	// access is held for the length of a Write.
+	access sync.Mutex
+}
+
+func (w *http3Writer) Write(p []byte) (int, error) {
+	w.access.Lock()
+	defer w.access.Unlock()
+	return w.stream.Write(p)
+}
+
+// close ends the send side: with a FIN, or, when a Write is in progress, with a
+// reset. The reset is allowed next to a Write and makes it return, so close
+// never waits for the server to read.
+func (w *http3Writer) close() {
+	if !w.access.TryLock() {
+		w.stream.CancelWrite(quic.StreamErrorCode(http3.ErrCodeRequestCanceled))
+		return
+	}
+	defer w.access.Unlock()
+	w.stream.Close()
 }
 
 func (s *http3Session) alive() bool {
