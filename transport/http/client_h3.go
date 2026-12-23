@@ -235,6 +235,7 @@ func (c *http3ClientImpl) openStream(ctx context.Context, request *http.Request,
 	var cancel context.CancelFunc
 	if c.allowFallback {
 		timeout := C.TCPConnectTimeout
+		timeout = http3FallbackTimeoutLx(ctx, c, timeout) // lx: SPEC 110 — the caller may set its own
 		if deadline, ok := ctx.Deadline(); ok {
 			timeout = min(timeout, time.Until(deadline)/2)
 		}

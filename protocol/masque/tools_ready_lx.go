@@ -1,9 +1,9 @@
 package masque
 
 // lx: SPEC 198 — the tunnel of masque-client comes up in the background after
-// post-start, and a dial before that is refused as "endpoint is not ready
-// yet". The `tools` commands start the endpoint of -o themselves and wait for
-// the tunnel here before they dial.
+// post-start. The `tools` commands start the endpoint of -o themselves and
+// wait for the tunnel here before they dial: their deadline is their own, and
+// their delay measurement is not held by the endpoint (SPEC 110 §15, G6).
 
 import (
 	"context"
@@ -29,9 +29,11 @@ func (c *ClientEndpoint) WaitEndpointReady(ctx context.Context) error {
 
 var _ adapter.EndpointNotReadyReporter = (*ClientEndpoint)(nil)
 
-// EndpointNotReady mirrors the refusal of waitReady (SPEC 019, K1): without
-// on_demand a dial is refused while the tunnel is down. A tunnel asleep by
-// lx.masque.idle_timeout is woken and waited for by the dial, not refused.
+// EndpointNotReady reports a tunnel that is down or coming up (SPEC 019, K1):
+// without on_demand a delay measurement is refused at once then (SPEC 110
+// §15, G6), while a user connection waits for a tunnel that is coming up. A
+// tunnel asleep by lx.masque.idle_timeout is woken and waited for by every
+// dial, not refused.
 func (c *ClientEndpoint) EndpointNotReady() bool {
 	return !c.onDemand && !c.idleLx.isPending() && !c.client.Ready()
 }

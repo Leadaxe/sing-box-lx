@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"time"
 
 	C "github.com/sagernet/sing-box/constant"
 )
@@ -38,4 +39,36 @@ func handshakeContextH3Lx(ctx context.Context, extendedConnect bool) (context.Co
 		return ctx, func() {}
 	}
 	return handshakeContextLx(ctx)
+}
+
+// lx: SPEC 110 §15, G9 — how long the opening of a stream waits for HTTP/3
+// before the client falls back to a lower version. Upstream's value is
+// C.TCPConnectTimeout; a caller that has its own puts it into the context of
+// the opening. The value names its client: the same context reaches the
+// dialer of that client, and through a detour another HTTP client, which
+// keeps upstream's wait.
+
+type http3FallbackTimeoutKeyLx struct{}
+
+type http3FallbackTimeoutValueLx struct {
+	owner   http3Client
+	timeout time.Duration
+}
+
+// WithHTTP3FallbackTimeoutLx sets the wait for HTTP/3 of the openings this
+// client makes with ctx.
+func (c *Client) WithHTTP3FallbackTimeoutLx(ctx context.Context, timeout time.Duration) context.Context {
+	if c.http3 == nil || timeout <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, http3FallbackTimeoutKeyLx{}, http3FallbackTimeoutValueLx{c.http3, timeout})
+}
+
+// http3FallbackTimeoutLx is the wait of owner for ctx: the one set for it, or
+// upstream's.
+func http3FallbackTimeoutLx(ctx context.Context, owner http3Client, upstream time.Duration) time.Duration {
+	if value, isSet := ctx.Value(http3FallbackTimeoutKeyLx{}).(http3FallbackTimeoutValueLx); isSet && value.owner == owner {
+		return value.timeout
+	}
+	return upstream
 }

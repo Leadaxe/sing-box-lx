@@ -370,3 +370,9 @@ func testIPv6SYN(mss uint16) []byte {
 	copy(segment[header.TCPMinimumSize:], []byte{header.TCPOptionMSS, header.TCPOptionMSSLength, byte(mss >> 8), byte(mss)})
 	return packet
 }
+
+// lx: SPEC 110 §15, G9 — the tunnel opening waits for HTTP/3 as the fork's
+// masque outbound did.
+func TestHTTP3FallbackTimeoutLx(t *testing.T) {
+	require.Equal(t, 3*time.Second, http3FallbackTimeoutLx)
+}

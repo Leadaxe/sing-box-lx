@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/urltest"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -25,6 +26,13 @@ import (
 // fake one of testing/synctest.
 
 func runToolsReady(t *testing.T, onDemand bool, delay time.Duration, test func(t *testing.T, endpoint *ClientEndpoint)) {
+	t.Helper()
+	runToolsReadyStage(t, onDemand, delay, true, test)
+}
+
+// runToolsReadyStage is runToolsReady with the post-start stage left out when
+// started is unset.
+func runToolsReadyStage(t *testing.T, onDemand bool, delay time.Duration, started bool, test func(t *testing.T, endpoint *ClientEndpoint)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		server := &idleServer{}
@@ -56,23 +64,26 @@ func runToolsReady(t *testing.T, onDemand bool, delay time.Duration, test func(t
 		endpoint.idleLx = newIdleLx(ctx, endpoint.logger, endpoint.client, onDemand)
 		scope := adapter.NewScope(ctx, endpoint.logger)
 		scope.Add(endpoint.client.Close)
-		require.NoError(t, endpoint.Start(adapter.StartStatePostStart, scope))
+		if started {
+			require.NoError(t, endpoint.Start(adapter.StartStatePostStart, scope))
+		}
 		test(t, endpoint)
 		require.NoError(t, scope.Close())
 		synctest.Wait()
 	})
 }
 
-// Right after post-start a dial is refused; the wait returns once the tunnel
-// is up, and a dial then passes.
+// Right after post-start a delay measurement is refused (SPEC 110 §15, G6);
+// the wait returns once the tunnel is up, and the measurement then passes.
 func TestToolsWaitEndpointReady(t *testing.T) {
 	t.Parallel()
 	runToolsReady(t, false, 400*time.Millisecond, func(t *testing.T, endpoint *ClientEndpoint) {
-		require.EqualError(t, endpoint.waitReadyTracedLx(t.Context()), "endpoint is not ready yet")
+		measure := urltest.WithMeasureLx(t.Context())
+		require.EqualError(t, endpoint.waitReadyTracedLx(measure), "endpoint is not ready yet")
 		start := time.Now()
 		require.NoError(t, endpoint.WaitEndpointReady(t.Context()))
 		require.Equal(t, 400*time.Millisecond, time.Since(start))
-		require.NoError(t, endpoint.waitReadyTracedLx(t.Context()))
+		require.NoError(t, endpoint.waitReadyTracedLx(measure))
 	})
 }
 

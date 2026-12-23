@@ -37,6 +37,7 @@ type ClientLXOptions struct {
 // endpoint is covered. The carrier record lets the TLS hook tell which
 // outbound carries the attempt.
 func (c *Client) openTunnelLx(ctx context.Context) (io.ReadWriteCloser, error) {
+	ctx = c.httpClient.WithHTTP3FallbackTimeoutLx(ctx, http3FallbackTimeoutLx) // lx: SPEC 110 §15, G9
 	stream, err := c.openGuardedLx(ctx)
 	if err != nil {
 		c.openFailedLx() // lx: SPEC 203

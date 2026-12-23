@@ -19,6 +19,7 @@ type tunnelOpenLx struct {
 
 type tunnelStateLx struct {
 	current atomic.Pointer[tunnelOpenLx]
+	started atomic.Bool // lx: SPEC 110 §15 — the loop is started, see MarkStartedLx
 }
 
 func (s *tunnelStateLx) opened(vhttp string) {

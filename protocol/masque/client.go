@@ -180,7 +180,7 @@ func (c *ClientEndpoint) Start(stage adapter.StartStage, scope *adapter.Scope) e
 		c.deviceOptions = nil
 		scope.Add(c.client.Close)
 	case adapter.StartStatePostStart:
-		c.idleLx.start(scope) // lx: SPEC 110
+		c.postStartLx(scope) // lx: SPEC 110
 		c.client.Start()
 	}
 	return nil

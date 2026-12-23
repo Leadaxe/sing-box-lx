@@ -1,0 +1,78 @@
+package masque
+
+// lx: SPEC 110 §15 — what the wait of the masque-client endpoint for a tunnel
+// that is coming up (protocol/masque/ready_wait_lx.go) needs from the tunnel
+// client.
+
+import (
+	"context"
+	"time"
+)
+
+// http3FallbackTimeoutLx is how long the opening of a tunnel waits for HTTP/3
+// before it falls back to HTTP/2 (G9): the value of the fork's masque
+// outbound, removed in 1.15.0-lx.1-rc.9. Upstream's is C.TCPConnectTimeout,
+// 5 s; a user connection waits for the tunnel all that time.
+const http3FallbackTimeoutLx = 3 * time.Second
+
+// MarkStartedLx tells the client that its loop is about to be started. A wait
+// before that would wait for attempts nobody makes.
+func (c *Client) MarkStartedLx() {
+	c.lxTunnel.started.Store(true)
+}
+
+// UpLx reports a session that is ready and not being torn down. Upstream's
+// Ready still reports a session that a network change has just cancelled.
+func (c *Client) UpLx() bool {
+	current := c.activeSession()
+	if current == nil {
+		return false
+	}
+	current.access.Lock()
+	defer current.access.Unlock()
+	return current.ready && current.session.ctx.Err() == nil
+}
+
+// WaitUpLx waits while the tunnel is coming up: an attempt to connect is
+// running, or a session is open and not ready yet, or a session that a network
+// change has cancelled is being replaced. It returns nil once a session is
+// ready and not being torn down.
+//
+// down is set, with a nil err, when nothing is coming up: the loop is not
+// started, the tunnel is suspended, or the last attempt has failed and the
+// next one has not begun — cause is the error of that attempt. An attempt that
+// fails during the wait ends it the same way. err is the end of ctx or of the
+// client.
+func (c *Client) WaitUpLx(ctx context.Context) (down bool, cause error, err error) {
+	if !c.lxTunnel.started.Load() {
+		return true, nil, nil
+	}
+	for {
+		c.access.Lock()
+		current := c.current
+		suspended := c.suspended
+		lastError := c.lastError
+		stateUpdated := c.stateUpdated
+		c.access.Unlock()
+		switch {
+		case current != nil:
+			current.access.Lock()
+			ready := current.ready
+			current.access.Unlock()
+			if ready && current.session.ctx.Err() == nil {
+				return false, nil, nil
+			}
+		case suspended:
+			return true, nil, nil
+		case lastError != nil:
+			return true, lastError, nil
+		}
+		select {
+		case <-stateUpdated:
+		case <-ctx.Done():
+			return false, nil, ctx.Err()
+		case <-c.ctx.Done():
+			return false, nil, c.ctx.Err()
+		}
+	}
+}
