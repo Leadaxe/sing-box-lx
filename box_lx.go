@@ -155,17 +155,17 @@ func expandLXDetour(options *option.Options, detour option.LXDetourResolved) {
 }
 
 // alignPathMTU is the `detour` side of SPEC 120 §3: one Info line per
-// changed field, one Warn line per warning, nothing at all in mode off. Each
+// changed field, one Warn line per warning; mode off changes nothing and only
+// warns of a Chrome-parroting hysteria2 whose packet does not fit. Each
 // changed field is also a config change (SPEC 165 М4).
 func alignPathMTU(options *option.Options, detour option.LXDetourResolved, changes map[string][]option.LXConfigChange, logger log.Logger) error {
 	policy, err := lxmtu.NewPolicy(detour.MTUAlign, detour.ExceptOutbounds)
 	if err != nil {
 		return E.Cause(err, "lx.detour.mtu_align")
 	}
-	if policy.Mode == lxmtu.ModeOff {
-		return nil
+	if policy.Mode != lxmtu.ModeOff {
+		copyAlignable(options)
 	}
-	copyAlignable(options)
 	decisions, err := lxmtu.NewResolver(options.Outbounds, options.Endpoints, policy).Align()
 	if err != nil {
 		return err
@@ -183,19 +183,26 @@ func alignPathMTU(options *option.Options, detour option.LXDetourResolved, chang
 }
 
 // mtuAlignChanges turns a changed decision into its config changes: the field
-// itself and, for QUIC, disable_path_mtu_discovery turned on.
+// itself and, for QUIC, disable_path_mtu_discovery and disable_chrome_parrot
+// turned on.
 func mtuAlignChanges(decision lxmtu.Decision, mode string) []option.LXConfigChange {
 	by := option.LXConfigChangeBy{
 		Type: option.LXChangeByMTUAlign, Mode: mode,
 		Below: decision.Below, Overhead: decision.Overhead, Reason: decision.String(),
 	}
-	change := option.LXConfigChange{Field: decision.Field, To: decision.Effective, By: by}
-	if decision.Explicit {
-		change.From = decision.Configured
+	var result []option.LXConfigChange
+	if decision.FieldChanged() {
+		change := option.LXConfigChange{Field: decision.Field, To: decision.Effective, By: by}
+		if decision.Explicit {
+			change.From = decision.Configured
+		}
+		result = append(result, change)
 	}
-	result := []option.LXConfigChange{change}
 	if decision.PMTUDDisabled {
 		result = append(result, option.LXConfigChange{Field: "disable_path_mtu_discovery", To: true, By: by})
+	}
+	if decision.ParrotDisabled {
+		result = append(result, option.LXConfigChange{Field: "disable_chrome_parrot", To: true, By: by})
 	}
 	return result
 }

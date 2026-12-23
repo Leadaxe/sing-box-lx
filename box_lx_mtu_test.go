@@ -135,16 +135,16 @@ func endpointOptions[T any](t *testing.T, options option.Options, tag string) *T
 }
 
 func TestMTUAlignIssue37(t *testing.T) {
-	t.Run("ipv6 server → 1232, pmtud off", func(t *testing.T) {
+	t.Run("ipv6 server → the 1230 of the Chrome profile, pmtud off", func(t *testing.T) {
 		options, logger, err := applyMTU(t, issue37("2606:4700:104::1", "", ""))
 		if err != nil {
 			t.Fatal(err)
 		}
 		hy2 := outboundOptions[option.Hysteria2OutboundOptions](t, options, "hy2")
-		if hy2.InitialPacketSize != 1232 || !hy2.DisablePathMTUDiscovery {
-			t.Fatalf("%+v", hy2.QUICOptions)
+		if hy2.InitialPacketSize != 1230 || !hy2.DisablePathMTUDiscovery || hy2.DisableChromeParrot {
+			t.Fatalf("%+v", hy2)
 		}
-		if len(logger.info) != 1 || !strings.HasPrefix(logger.info[0], "mtu_align: hy2 initial_packet_size → 1232 (detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)") {
+		if len(logger.info) != 1 || logger.info[0] != "mtu_align: hy2 initial_packet_size → 1230 (chrome parrot; detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)" {
 			t.Fatalf("info %v", logger.info)
 		}
 		if len(logger.warn) != 0 {
@@ -155,8 +155,21 @@ func TestMTUAlignIssue37(t *testing.T) {
 			t.Fatalf("%d", warp.MTU)
 		}
 	})
-	t.Run("ipv4 server → 1252", func(t *testing.T) {
-		options, _, err := applyMTU(t, issue37("1.2.3.4", "", ""))
+	t.Run("ipv6 server, parrot off → 1232", func(t *testing.T) {
+		options, logger, err := applyMTU(t, issue37("2606:4700:104::1", `, "disable_chrome_parrot": true`, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		hy2 := outboundOptions[option.Hysteria2OutboundOptions](t, options, "hy2")
+		if hy2.InitialPacketSize != 1232 || !hy2.DisablePathMTUDiscovery {
+			t.Fatalf("%+v", hy2.QUICOptions)
+		}
+		if len(logger.info) != 1 || logger.info[0] != "mtu_align: hy2 initial_packet_size → 1232 (detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)" {
+			t.Fatalf("info %v", logger.info)
+		}
+	})
+	t.Run("ipv4 server, parrot off → 1252", func(t *testing.T) {
+		options, _, err := applyMTU(t, issue37("1.2.3.4", `, "disable_chrome_parrot": true`, ""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +179,7 @@ func TestMTUAlignIssue37(t *testing.T) {
 		}
 	})
 	t.Run("explicit 1300 in clamp → 1232", func(t *testing.T) {
-		options, logger, err := applyMTU(t, issue37("2606:4700:104::1", `, "initial_packet_size": 1300`, `, "lx": {"detour": {"mtu_align": "clamp"}}`))
+		options, logger, err := applyMTU(t, issue37("2606:4700:104::1", `, "disable_chrome_parrot": true, "initial_packet_size": 1300`, `, "lx": {"detour": {"mtu_align": "clamp"}}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -179,7 +192,7 @@ func TestMTUAlignIssue37(t *testing.T) {
 		}
 	})
 	t.Run("explicit 1300 in fill → kept + warning", func(t *testing.T) {
-		options, logger, err := applyMTU(t, issue37("2606:4700:104::1", `, "initial_packet_size": 1300`, `, "lx": {"detour": {"mtu_align": "fill"}}`))
+		options, logger, err := applyMTU(t, issue37("2606:4700:104::1", `, "disable_chrome_parrot": true, "initial_packet_size": 1300`, `, "lx": {"detour": {"mtu_align": "fill"}}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -219,10 +232,57 @@ func TestMTUAlignIssue37(t *testing.T) {
 	})
 }
 
+// lx: SPEC 120 §4 — the 1250-byte packet of the Chrome profile does not fit a
+// tunnel of 1270: the parrot goes off, with a Warn, and every field written is
+// a change of the effective config. Off only warns.
+func TestMTUAlignChromeParrotDoesNotFit(t *testing.T) {
+	config := func(rootExtra string) string {
+		return `{
+  "outbounds": [
+    {"type": "hysteria2", "tag": "hy2", "server": "1.2.3.4", "server_port": 443, "password": "x",
+     "tls": {"enabled": true, "server_name": "hy2.example.com"}, "detour": "wg"},
+    {"type": "direct", "tag": "direct"}
+  ],
+  "endpoints": [
+    {"type": "wireguard", "tag": "wg", "address": ["10.0.0.2/32"], "private_key": "AA==", "mtu": 1270,
+     "peers": [{"address": "1.2.3.4", "port": 51820, "public_key": "AA==", "allowed_ips": ["0.0.0.0/0"]}]}
+  ]` + rootExtra + `}`
+	}
+	t.Run("clamp", func(t *testing.T) {
+		run := runPrePass(t, config(""))
+		hy2 := outboundOptions[option.Hysteria2OutboundOptions](t, run.options, "hy2")
+		if !hy2.DisableChromeParrot || hy2.InitialPacketSize != 1242 || !hy2.DisablePathMTUDiscovery {
+			t.Fatalf("%+v", hy2)
+		}
+		if len(run.logger.warn) != 1 || run.logger.warn[0] != "mtu_align: hy2 chrome parrot turned off: its packet of 1250 bytes does not fit (detour wg[wireguard] mtu 1270 − 28 ipv4; limit 1242); initial_packet_size 1242" {
+			t.Fatalf("warn %v", run.logger.warn)
+		}
+		fields := map[string]string{}
+		for _, change := range run.effective.Changes("hy2") {
+			fields[change.Field] = normalizeNumber(change.To)
+		}
+		if len(fields) != 3 || fields["initial_packet_size"] != "1242" || fields["disable_path_mtu_discovery"] != "true" || fields["disable_chrome_parrot"] != "true" {
+			t.Fatalf("changes %v", fields)
+		}
+		checkИ4(t, run)
+	})
+	t.Run("off", func(t *testing.T) {
+		run := runPrePass(t, config(`, "lx": {"detour": {"mtu_align": "off"}}`))
+		hy2 := outboundOptions[option.Hysteria2OutboundOptions](t, run.options, "hy2")
+		if hy2.DisableChromeParrot || hy2.InitialPacketSize != 0 || hy2.DisablePathMTUDiscovery || len(run.effective.Changes("hy2")) != 0 {
+			t.Fatalf("%+v", hy2)
+		}
+		if len(run.logger.info) != 0 || len(run.logger.warn) != 1 || !strings.Contains(run.logger.warn[0], "hy2 chrome parrot packet of 1250 bytes does not fit") {
+			t.Fatalf("info %v warn %v", run.logger.info, run.logger.warn)
+		}
+		checkИ4(t, run)
+	})
+}
+
 const groupConfig = `{
   "outbounds": [
     {"type": "hysteria2", "tag": "hy2", "server": "2606:4700:104::1", "server_port": 443, "password": "x",
-     "tls": {"enabled": true, "server_name": "hy2.example.com"}, "detour": "{{detour}}"},
+     "tls": {"enabled": true, "server_name": "hy2.example.com"}, "disable_chrome_parrot": true, "detour": "{{detour}}"},
     {"type": "selector", "tag": "sel", "outbounds": ["direct", "warp", "vless-via-wg"]},
     {"type": "urltest", "tag": "auto", "outbounds": ["sel"]},
     {"type": "vless", "tag": "vless-via-wg", "server": "1.2.3.4", "server_port": 443,
@@ -243,7 +303,7 @@ func groupGraph(detour, wgExtra string) string {
 
 func TestMTUAlignGraph(t *testing.T) {
 	t.Run("selector under detour takes the minimum", func(t *testing.T) {
-		// members: direct ∞, warp 1340, vless → wg 1408: min 1340 → hy2 1340 − 48 = 1292
+		// members: direct ∞, warp 1340, vless → wg 1408: min 1340 → the limit is 1340 − 48 = 1292
 		options, logger, err := applyMTU(t, groupGraph("sel", ""))
 		if err != nil {
 			t.Fatal(err)
