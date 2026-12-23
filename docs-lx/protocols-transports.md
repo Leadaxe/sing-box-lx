@@ -931,7 +931,7 @@ so: [masque-explained §2.1](masque-explained.md#21-sni-is-a-neutral-popular-hos
 
 ## 3.7 HTTP version
 
-- no key or `version: 3`: h3 first; if the tunnel did not open over it in 5 s, fall back to h2.
+- no key or `version: 3`: h3 first; if the tunnel did not open over it in 3 s, fall back to h2.
   The client remembers an h3 failure for 5 s to 5 minutes
   ([masque-explained §3](masque-explained.md#3-http3-or-http2));
 - `version: 3` and `disable_version_fallback: true`: h3 only;

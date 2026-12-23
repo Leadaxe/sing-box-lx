@@ -101,7 +101,7 @@ HTTP/3 is faster, and without the `version` key it is tried first. But on some p
 - `detour` contains a hop that carries only TCP: HTTP CONNECT, or a VLESS or Trojan position lower in the chain;
 - the network drops incoming UDP:443.
 
-So fallback is allowed by default: if HTTP/3 has not opened the tunnel in 5 s, the client brings it up over HTTP/2 through TCP:443. The log names the version of each session: `tunnel established over h3` or `tunnel established over h2 (h3 failed: <error>)`.
+So fallback is allowed by default: if HTTP/3 has not opened the tunnel in 3 s, the client brings it up over HTTP/2 through TCP:443. The 3 s cover the server's answer to the tunnel request too: on a path where QUIC completes the handshake and then goes silent, the client also moves to HTTP/2. The log names the version of each session: `tunnel established over h3` or `tunnel established over h2 (h3 failed: <error>)`.
 
 Upstream has a longer fallback chain: HTTP/3 → HTTP/2 → HTTP/1.1. WARP has no tunnel over HTTP/1.1, so with the `cloudflare` profile the descent stops at HTTP/2, and `version: 1` is a load error.
 
