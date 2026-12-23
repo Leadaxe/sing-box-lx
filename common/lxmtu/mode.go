@@ -187,7 +187,10 @@ func (d Decision) String() string {
 	b.WriteString(" → ")
 	b.WriteString(strconv.Itoa(int(d.Effective)))
 	if d.Explicit {
-		if !d.ChromeParrot {
+		switch {
+		case d.ParrotDisabled: // in fill too: the value was not in force
+			b.WriteString(" replaced")
+		case !d.ChromeParrot:
 			b.WriteString(" clamped")
 		}
 	} else if d.Configured != 0 {
