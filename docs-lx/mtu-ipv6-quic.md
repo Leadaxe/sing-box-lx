@@ -113,8 +113,8 @@ A proxy delivers the UDP of a program whole: as a stream or cut into pieces of i
 | WARP MASQUE over HTTP/2 | no limit | the same | carries a packet of any size | nothing |
 | `openvpn-client`, `openconnect` | depend on the server | — | — | `mtu` |
 | `tailscale` | — | 1280 | — | `system_interface_mtu` |
-| `hysteria2` | 28 / 48 | no `mtu`; the QUIC packet starts at the size Chrome has, 1250 / 1230 | the search for a larger size | in a narrow network `disable_chrome_parrot: true` and `initial_packet_size` |
-| `tuic`, `hysteria` | 28 / 48 | no `mtu`; the QUIC packet size is searched for | the search for the size | `initial_packet_size` in a narrow network |
+| `hysteria2` | 28 / 48, with `obfs` 36 / 56 | no `mtu`; the QUIC packet starts at the size Chrome has, 1250 / 1230 | the search for a larger size | in a narrow network `disable_chrome_parrot: true` and `initial_packet_size` |
+| `tuic`, `hysteria` | 28 / 48; `hysteria` with `obfs` 44 / 64 | no `mtu`; the QUIC packet size is searched for | the search for the size | `initial_packet_size` in a narrow network |
 | a proxy over TCP | — | no `mtu` | — | nothing |
 
 ### 4.1 WireGuard and AmneziaWG
@@ -208,6 +208,8 @@ initial_packet_size = width of the network − 28      IPv4 server address
 initial_packet_size = width of the network − 48      IPv6 server address
 ```
 
+With `obfs` subtract its bytes too: 8 for Hysteria2 (`salamander`, `gecko`), 16 for Hysteria.
+
 It cannot be set below 1200: that is the floor of QUIC.
 
 ### 4.5 Proxies over TCP
@@ -233,7 +235,7 @@ What to know:
 
 - **The IPv6 floor applies here too.** The core does not lower a tunnel with IPv6 inside below 1280: it sets 1280 and
   logs a warning that the outer packets will be fragmented.
-- **Hysteria2 keeps the size of Chrome** while the lower node carries 1278 bytes. In a narrower one the core turns the
+- **Hysteria2 keeps the size of Chrome** while the lower node carries 1278 bytes, 1286 with `obfs`. In a narrower one the core turns the
   imitation off for this node and logs a warning: with it the node would be silent.
 - **Under a group** the smallest value over all its nodes is taken. It is not recalculated when the group switches.
 - **By hand** `mtu` is set for `openvpn-client` and `openconnect` nodes and for a tunnel over `shadowsocks` or `socks`
