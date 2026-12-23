@@ -305,7 +305,7 @@ func tunnelFields(n *node) (mtu uint32, server string, explicit bool) {
 	}
 	explicit = mtu != 0
 	if !explicit {
-		mtu = TunnelDefaultMTU(n.typeName)
+		mtu = TunnelDefaultMTU(n.typeName, tunnelPadding(n))
 	}
 	if masque, isMASQUE := n.options.(*option.MASQUEClientEndpointOptions); isMASQUE && masque.MTUByProfile { // lx: SPEC 196
 		explicit = false

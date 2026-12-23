@@ -1,6 +1,10 @@
 package wireguard
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/sagernet/sing-box/common/lxmtu"
+)
 
 // awgMTU returns the configured MTU of the endpoint adjusted for AmneziaWG's
 // s4: an unset one becomes 1280, a set one is kept and warned about when it is
@@ -21,7 +25,7 @@ func awgMTU(options EndpointOptions) uint32 {
 		// path, so fall back to the recommended AWG client MTU instead of shipping
 		// (and then warning about) a value we picked ourselves.
 		if awgJunk > 0 {
-			options.MTU = 1280
+			options.MTU = lxmtu.DefaultAWGMTU // lx: SPEC 120 — the alignment counts from the same number
 		}
 	}
 	// Warn when an explicitly-set MTU is still too high for the junk overhead: the
