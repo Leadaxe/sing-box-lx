@@ -20,6 +20,9 @@ type tunnelOpenLx struct {
 type tunnelStateLx struct {
 	current atomic.Pointer[tunnelOpenLx]
 	started atomic.Bool // lx: SPEC 110 §15 — the loop is started, see MarkStartedLx
+	// dropped is set while the loop pauses after a working session ended with
+	// an error (lx: SPEC 110 §15, G10); guarded by Client.access.
+	dropped bool
 }
 
 func (s *tunnelStateLx) opened(vhttp string) {

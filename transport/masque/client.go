@@ -158,7 +158,7 @@ func (c *Client) loop() {
 		interrupted := c.suspended || c.restarting
 		if !interrupted {
 			c.lastError = err
-			c.lxFailures.attemptFailed(err) // lx: SPEC 203
+			c.attemptEndedLx(established, err) // lx: SPEC 203, 110
 		}
 		c.notifyStateLocked()
 		stateUpdated = c.stateUpdated

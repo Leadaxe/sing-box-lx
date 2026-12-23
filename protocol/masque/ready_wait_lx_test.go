@@ -203,3 +203,51 @@ func TestReadyWaitOnDemandUnchanged(t *testing.T) {
 		require.False(t, endpoint.EndpointNotReady())
 	})
 }
+
+// drop closes the current tunnel from the server side.
+func (s *idleServer) drop() {
+	s.access.Lock()
+	tunnel := s.tunnels[len(s.tunnels)-1]
+	s.access.Unlock()
+	tunnel.Close()
+}
+
+// G10: after a working session dropped, a connection waits through the pause
+// before the retry — the first pause only: once the retry has failed, the
+// refusal is back (G4).
+func TestReadyWaitAfterDrop(t *testing.T) {
+	t.Parallel()
+	runIdle(t, 0, false, func(t *testing.T, s *idleStand) {
+		s.server.set(400*time.Millisecond, false)
+		s.server.drop()
+		synctest.Wait()
+		require.False(t, s.client.UpLx())
+		start := time.Now()
+		require.NoError(t, s.waitReadyTracedLx(t.Context()))
+		require.Equal(t, 1400*time.Millisecond, time.Since(start)) // the pause of 1 s and the attempt
+
+		// The retry succeeded; a second drop is waited through again.
+		synctest.Wait() // the server has recorded the new tunnel
+		s.server.drop()
+		synctest.Wait()
+		start = time.Now()
+		require.NoError(t, s.waitReadyTracedLx(t.Context()))
+		require.Equal(t, 1400*time.Millisecond, time.Since(start))
+
+		synctest.Wait()
+		s.server.set(0, true)
+		s.server.drop()
+		synctest.Wait()
+		start = time.Now()
+		err := s.waitReadyTracedLx(t.Context())
+		require.EqualError(t, err, "endpoint is not ready yet: server unreachable")
+		require.Equal(t, time.Second, time.Since(start))
+		synctest.Wait()
+		start = time.Now()
+		require.EqualError(t, s.waitReadyTracedLx(t.Context()), "endpoint is not ready yet: server unreachable")
+		require.Zero(t, time.Since(start))
+		s.server.set(0, false)
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+	})
+}

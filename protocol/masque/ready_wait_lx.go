@@ -2,7 +2,7 @@ package masque
 
 // lx: SPEC 110 §15 — a connection through a masque-client endpoint without
 // on_demand waits for a tunnel that is coming up instead of being refused at
-// once. The rules G1–G9 are in §15 of
+// once. The rules G1–G10 are in §15 of
 // SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md; the numbers below
 // refer to them.
 
