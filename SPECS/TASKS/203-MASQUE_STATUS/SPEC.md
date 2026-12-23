@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — the state of the tunnel of one `masque-client` endpoint by the unary call `GetMasqueStatus(tag)` |
-| Status | I (implemented) — the 1.15 line only, not released |
+| Status | I (implemented) — the 1.15 line only, not released; checked against a live WARP on a NanoPi board, not checked in the app |
 | Build tag | the RPC and the CLI command — `with_lx_command`; the core part has no tag and does nothing without a call |
 | Source | The owner's decision of 2026-12-23: «Да, добавляй» ("Yes, add it") to the question whether the next 1.15 build should show the state of a WARP node over MASQUE |
 | Related | [114](../114-WG_PEER_STATUS/SPEC.md) (the same call for WireGuard), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (idle sleep, the tunnel log line), [139](../139-CONNECTION_TEST/SPEC.md) (the record of the opened tunnel) |
@@ -88,7 +88,7 @@ Errors are not cleared by a successful attempt: `lastErrorUnix` before
 `rxBytes` and `txBytes` are left out. QUIC counts bytes by itself, but only for HTTP/3 and
 together with its own overhead and retransmissions; an HTTP/2 tunnel has no counter. Equal
 numbers for both need an atomic addition for every packet of the tunnel in each direction,
-on the packet path. The traffic of connections through the node is already in the
+on the packet path: 40 ns each on a NanoPi board. The traffic of connections through the node is already in the
 connection stream.
 
 ## 6. How it is built
@@ -110,6 +110,6 @@ Everything runs once per attempt or per call, nothing on the packet path.
 2. A core that has just started: `connecting`, no errors. — loopback test; live WARP.
 3. An unreachable server: `down` with the error and its time. — loopback test; board.
 4. HTTP/3 blocked: `up` over `h2`, `lastError` empty, `http3Error` filled. — loopback test;
-   live WARP.
+   live WARP. The first answer takes 5 seconds: that long the core waits for HTTP/3.
 5. A pause and a network change leave no error; a break of the tunnel does. — loopback test.
 6. The error codes of §2. — daemon test.
