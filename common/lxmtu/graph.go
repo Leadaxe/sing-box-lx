@@ -304,7 +304,7 @@ func tunnelFields(n *node) (mtu uint32, server string, explicit bool) {
 	}
 	explicit = mtu != 0
 	if !explicit {
-		mtu = TunnelDefaultMTU(n.typeName)
+		mtu = TunnelDefaultMTU(n.typeName, tunnelPadding(n))
 	}
 	return mtu, server, explicit
 }

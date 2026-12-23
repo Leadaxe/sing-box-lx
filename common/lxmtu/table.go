@@ -32,7 +32,11 @@ const (
 	QUICMaxPacketSize = 1452
 
 	// Tunnel defaults when `mtu` is absent.
-	DefaultWGMTU        = 1408
+	DefaultWGMTU = 1408
+	// DefaultAWGMTU is the default of a wireguard endpoint with AmneziaWG `s4`:
+	// with the padding 1408 overflows the path. transport/wireguard takes its
+	// default from here.
+	DefaultAWGMTU       = 1280
 	DefaultMASQUEMTU    = 1280
 	DefaultTailscaleMTU = 1280
 
@@ -91,10 +95,14 @@ func IsQUICType(typeName string) bool {
 }
 
 // TunnelDefaultMTU is the mtu a tunnel type uses when the key is absent;
-// 0 when the default is not known to us (openvpn, openconnect).
-func TunnelDefaultMTU(typeName string) uint32 {
+// 0 when the default is not known to us (openvpn, openconnect). padding is the
+// AmneziaWG `s4` of a WireGuard node.
+func TunnelDefaultMTU(typeName string, padding uint32) uint32 {
 	switch typeName {
 	case C.TypeWireGuard:
+		if padding > 0 {
+			return DefaultAWGMTU
+		}
 		return DefaultWGMTU
 	case C.TypeMASQUE:
 		return DefaultMASQUEMTU
