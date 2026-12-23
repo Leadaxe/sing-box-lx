@@ -200,6 +200,9 @@ func (c *ClientEndpoint) SetKeepIdleConnections(keep bool) {
 }
 
 func (c *ClientEndpoint) waitForTunnel(ctx context.Context) error {
+	if err := c.waitUpLx(ctx); err != nil { // lx: SPEC 110 — a connection waits within the bring-up window of the tunnel
+		return err
+	}
 	if c.client.Ready() {
 		return nil
 	}

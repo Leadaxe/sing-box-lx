@@ -1,9 +1,9 @@
 package openvpn
 
 // lx: SPEC 198 — the OpenVPN tunnel comes up in the background after
-// post-start, and a dial before that is refused as "endpoint is not ready
-// yet". The `tools` commands start the endpoint of -o themselves and wait for
-// the tunnel here before they dial.
+// post-start. The `tools` commands start the endpoint of -o themselves and
+// wait for the tunnel here before they dial: their deadline is their own, and
+// their delay measurement is not held by the endpoint (SPEC 110 §15).
 
 import (
 	"context"
@@ -47,8 +47,9 @@ func (c *ClientEndpoint) WaitEndpointReady(ctx context.Context) error {
 
 var _ adapter.EndpointNotReadyReporter = (*ClientEndpoint)(nil)
 
-// EndpointNotReady mirrors the refusal of waitReady (SPEC 019, K1): without
-// on_demand a dial is refused while the tunnel is down. A terminal error, such
+// EndpointNotReady reports a tunnel that is down or coming up (SPEC 019, K1):
+// without on_demand a delay measurement is refused at once then, while a user
+// connection waits for it within the bring-up window (SPEC 110 §15). A terminal error, such
 // as rejected credentials, is not a tunnel that is coming up.
 func (c *ClientEndpoint) EndpointNotReady() bool {
 	if c.onDemand {

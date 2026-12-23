@@ -12,6 +12,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/tls"
+	"github.com/sagernet/sing-box/common/urltest"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -205,12 +206,13 @@ func runToolsReady(t *testing.T, onDemand bool, delay time.Duration, test func(t
 	})
 }
 
-// Right after post-start a dial is refused; the wait returns once the tunnel
+// Right after post-start a delay measurement is refused (SPEC 110 §15); the
+// wait returns once the tunnel
 // is up and the endpoint accepts dials.
 func TestToolsWaitEndpointReady(t *testing.T) {
 	t.Parallel()
 	runToolsReady(t, false, 400*time.Millisecond, func(t *testing.T, endpoint *ClientEndpoint) {
-		require.EqualError(t, endpoint.waitForTunnel(t.Context()), "endpoint is not ready yet")
+		require.EqualError(t, endpoint.waitForTunnel(urltest.WithMeasureLx(t.Context())), "endpoint is not ready yet")
 		start := time.Now()
 		require.NoError(t, endpoint.WaitEndpointReady(t.Context()))
 		require.Equal(t, 400*time.Millisecond, time.Since(start))

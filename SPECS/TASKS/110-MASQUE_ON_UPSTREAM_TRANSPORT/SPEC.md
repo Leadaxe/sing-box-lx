@@ -931,8 +931,8 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
   (`C.TCPTimeout`, the bound of `on_demand` and of the wake from sleep). Ready — it goes on. The bound has passed —
   `endpoint is not ready yet`. The deadline of the connection itself came first — its error.
 - **G4.** An attempt has failed and the next one has not begun: a refusal at once, `endpoint is not ready yet:
-  <error of the attempt>`. A connection that waited for that attempt gets the same refusal when it fails. The same after a working session drops: until the next attempt, 1 s, a refusal with the error of the drop. The
-  pauses between attempts are upstream's, 1 s … 1 min.
+  <error of the attempt>`. A connection that waited for that attempt gets the same refusal when it fails. The pauses
+  between attempts are upstream's, 1 s … 1 min. The exception is G10.
 - **G5.** A refusal at once, as upstream's: before the PostStart stage (the connect loop is not started, and the
   start of the core would wait for itself) and for a tunnel paused by an order of the reference manager.
 - **G6.** A delay measurement (`urltest.URLTest`: the automatic group, a manual measurement, the `tools` commands)
@@ -949,12 +949,38 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
   clients of the core stay on 5 s. There is no key in the config. The price: with QUIC that answers later than 3 s
   the tunnel goes to HTTP/2 earlier and stays on it until the next opening.
 
+- **G10.** A working session dropped with an error: the first pause before the retry (1 s) is waited through, as by
+  G3. The first one only: once the retry has failed, the refusal at once of G4 is back.
+
 The packets of a forwarded flow (the `tun` inbound, no connection inside the device) are not touched by the rules:
 while the tunnel is not ready they are dropped, as upstream's, and the sender repeats them itself.
 
-Code: `protocol/masque/ready_wait_lx.go` (G1–G8), `transport/masque/client_ready_lx.go` (the wait and the bound of
+Code: `protocol/masque/ready_wait_lx.go` (G1–G8), `transport/masque/client_ready_lx.go` (the wait, the sign of a drop of G10 and the bound of
 G9), `transport/http/handshake_lx.go` and one `// lx:` line in `transport/http/client_h3.go` (the HTTP/3 wait from
 the context of the opening, in force for its own client only: the HTTP client of a `detour` node stays on 5 s); in `protocol/masque/client.go` one marked line of the PostStart stage is changed. Tests:
 `protocol/masque/ready_wait_lx_test.go`, `TestToolsWaitEndpointReady`, `TestLXHTTP3FallbackTimeout`.
 
-The same refusals of `openvpn`, `openconnect`, `sstp` and `ikev2` without `on_demand` are not closed by these rules.
+**The other client endpoints of upstream.** `openvpn-client`, `openconnect`, `sstp-client` and `ikev2-client`
+without `on_demand` refused in the same way. Their tunnel clients are external libraries of upstream: outwards they
+give one wait for readiness, which runs through failed attempts, and do not tell whether an attempt is running now. So
+their rules are simpler, and G4, G7, G9 and G10 do not apply to them:
+
+- **H1.** A connection or a packet connection through such an endpoint without `on_demand`, whose tunnel is not ready,
+  waits for it, at most 15 s, through failed attempts too — as these endpoints wait with `on_demand`. The bound has
+  passed — `endpoint is not ready yet` (in `sstp-client` and `ikev2-client` upstream's text with the last error of
+  the client); the deadline of the connection itself came first — its error.
+- **H2.** A terminal error of the client (rejected credentials) ends the wait at once and is returned as it is.
+- **H3.** A delay measurement does not wait (as G6); the state method of the node answers "not ready" for as long as
+  the tunnel is not ready.
+- **H4.** Before the PostStart stage — a refusal at once. `sstp-client` keeps no sign of its start: a connection
+  before PostStart waits, for the bound of H1 at most.
+- **H5.** Closing the endpoint ends the wait. An endpoint with `on_demand` behaves as upstream's. The reference
+  manager orders a pause for endpoints with `on_demand` only, so there is no rule about a pause; `ikev2-client`,
+  which reports its pause itself, refuses at once while paused.
+
+The price against `masque-client`: with a dead server every connection through such a node hangs for up to 15 s
+instead of being refused at once.
+
+Code: the shared wait is `common/lxready`; in each node `ready_wait_lx.go` and one marked insert in `client.go`
+(`waitReady`, in `sstp-client` — `waitForTunnel`). Tests: `ready_wait_lx_test.go` in `protocol/openvpn`,
+`protocol/openconnect`, `protocol/sstp`, `protocol/ikev2`.

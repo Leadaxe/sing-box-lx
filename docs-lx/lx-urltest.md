@@ -559,8 +559,8 @@ These rules hold in every mode.
 - **A tunnel node that is not ready yet is checked again.** The nodes `masque-client` (WARP),
   `openvpn`, `openconnect`, `sstp` and `ikev2` without `on_demand` bring their tunnel up in the
   background — after the core starts, the network changes, the device wakes up — and refuse a
-  delay measurement at once until then (`masque-client` holds a user connection until the tunnel
-  is ready meanwhile, the others refuse it as well). A check of the group in those fractions of a second does not wait
+  delay measurement at once until then (a user connection is held until the tunnel is ready
+  meanwhile, for up to 15 seconds). A check of the group in those fractions of a second does not wait
   for them and ends as usual, and such a node, and only it, is checked again 5, 15 and 30 seconds
   after it. The first answer cancels the remaining rechecks; a node not ready at the third one
   waits for the next scheduled check. An answer to a recheck is an ordinary check result: `fastest`

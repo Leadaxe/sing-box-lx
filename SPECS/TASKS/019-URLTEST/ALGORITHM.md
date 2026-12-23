@@ -247,8 +247,8 @@ Applies in `fastest` and `failover`. The balancer keeps its behaviour
 
 A tunnel node brings its tunnel up in the background after the start, after a network change and
 after the device wakes up. Until the tunnel is up the node refuses a connection at once, without
-sending anything to the network (`masque-client` refuses the measurement only: it holds a user
-connection until the tunnel is ready, [SPEC 110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md), §15). A run that fell into this window (0.3–0.8 s for `masque-client`
+sending anything to the network (the measurement; a user connection is held by such a node
+until the tunnel is ready, [SPEC 110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md), §15). A run that fell into this window (0.3–0.8 s for `masque-client`
 on a start) left the member without a record until the next scheduled run, `interval` later.
 
 - **K1. Not ready.** A probe of member `m` ended with a refusal — not with silence for `T` — and

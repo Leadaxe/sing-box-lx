@@ -697,6 +697,9 @@ func (c *ClientEndpoint) SetKeepIdleConnections(keep bool) {
 }
 
 func (c *ClientEndpoint) waitReady(ctx context.Context) error {
+	if err := c.waitUpLx(ctx); err != nil { // lx: SPEC 110 — a connection waits within the bring-up window of the tunnel
+		return err
+	}
 	if !c.onDemand {
 		if !c.ready() || !c.client.Ready() {
 			return E.New("endpoint is not ready yet")

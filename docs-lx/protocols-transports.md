@@ -1077,7 +1077,7 @@ keep_alive_period=30s: all defaults.)
 3. **`address` is required with the profile.** WARP does not send addresses; without the key the config does not load.
 4. **The exit IP changes** after sleep and reconnect: WARP anycast hands out different
    edge addresses on every new connection. The addresses in `address` are stable.
-5. **A connection waits for a tunnel that is coming up**, up to 15 s: after the start or a network change. `endpoint is not ready yet` at once is what a connection between two failed attempts and a delay
+5. **A connection waits for a tunnel that is coming up**, up to 15 s: after the start, a network change or a drop of a working tunnel. `endpoint is not ready yet` at once is what a connection between two failed attempts and a delay
    measurement get.
 6. **The connection test shows a single `auth` stage**: the age and HTTP version of a live tunnel, or
    waiting for it to come up. The endpoint's loop opens the tunnel, not the connection, so there are no separate
