@@ -104,15 +104,21 @@ func TestWindowIsShared(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tunnel, window := newFakeTunnel(), &Window{}
 		start := time.Now()
-		late := make(chan time.Duration, 1)
+		type lateDial struct {
+			err     error
+			elapsed time.Duration
+		}
+		late := make(chan lateDial, 1)
 		time.AfterFunc(10*time.Second, func() {
 			begin := time.Now()
-			require.EqualError(t, tunnel.dial(context.Background(), window), "endpoint is not ready yet")
-			late <- time.Since(begin)
+			err := tunnel.dial(context.Background(), window)
+			late <- lateDial{err, time.Since(begin)}
 		})
 		require.EqualError(t, tunnel.dial(t.Context(), window), "endpoint is not ready yet")
 		require.Equal(t, Timeout, time.Since(start))
-		require.Equal(t, 5*time.Second, <-late)
+		lateResult := <-late
+		require.EqualError(t, lateResult.err, "endpoint is not ready yet")
+		require.Equal(t, 5*time.Second, lateResult.elapsed)
 
 		for range 3 {
 			time.Sleep(time.Minute)

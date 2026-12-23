@@ -962,25 +962,34 @@ the context of the opening, in force for its own client only: the HTTP client of
 
 **The other client endpoints of upstream.** `openvpn-client`, `openconnect`, `sstp-client` and `ikev2-client`
 without `on_demand` refused in the same way. Their tunnel clients are external libraries of upstream: outwards they
-give one wait for readiness, which runs through failed attempts, and do not tell whether an attempt is running now. So
-their rules are simpler, and G4, G7, G9 and G10 do not apply to them:
+give one wait for readiness, which runs through failed attempts, and do not tell whether an attempt is running now. A
+bound per connection does not suit them: with a dead server every connection would hang for 15 s. So such a node has
+one **bring-up window**, shared by all connections; G4, G7, G9 and G10 do not apply to these nodes.
 
-- **H1.** A connection or a packet connection through such an endpoint without `on_demand`, whose tunnel is not ready,
-  waits for it, at most 15 s, through failed attempts too — as these endpoints wait with `on_demand`. The bound has
-  passed — `endpoint is not ready yet` (in `sstp-client` and `ikev2-client` upstream's text with the last error of
-  the client); the deadline of the connection itself came first — its error.
-- **H2.** A terminal error of the client (rejected credentials) ends the wait at once and is returned as it is.
-- **H3.** A delay measurement does not wait (as G6); the state method of the node answers "not ready" for as long as
-  the tunnel is not ready.
-- **H4.** Before the PostStart stage — a refusal at once. `sstp-client` keeps no sign of its start: a connection
-  before PostStart waits, for the bound of H1 at most.
-- **H5.** Closing the endpoint ends the wait. An endpoint with `on_demand` behaves as upstream's. The reference
-  manager orders a pause for endpoints with `on_demand` only, so there is no rule about a pause; `ikev2-client`,
-  which reports its pause itself, refuses at once while paused.
+- **H1.** The window is opened by the first connection that finds the node not ready after the start, or after a
+  connection saw it ready. The window lasts 15 s (`C.TCPTimeout`). A connection or a packet connection that comes
+  inside the window waits for the tunnel until the window ends, not for 15 s of its own; ready — it goes on.
+- **H2.** The window is over and the node is not ready: a refusal at once, in upstream's words (`endpoint is not
+  ready yet`, in `sstp-client` and `ikev2-client` with the last error of the client), until the node is ready again.
+  A new window opens when a connection has seen the node ready and a later one finds it not ready. A node that came
+  up and went down with no connection in between opens no new window.
+- **H3.** A terminal error of the client (rejected credentials) ends the wait at once and closes the window; the
+  refusal is upstream's, as before the change.
+- **H4.** A delay measurement does not wait and opens no window (as G6); the state method of the node answers "not
+  ready" for as long as the tunnel is not ready.
+- **H5.** Before the PostStart stage — a refusal at once, no window opens. `sstp-client` keeps no sign of its start:
+  a connection before PostStart opens the window.
+- **H6.** Closing the endpoint ends the wait. The deadline of the connection itself ends it with its own error and
+  leaves the window as it is. An endpoint with `on_demand` behaves as upstream's. The reference manager orders a
+  pause for endpoints with `on_demand` only; `ikev2-client`, which reports its pause itself, does not wait while
+  paused.
 
-The price against `masque-client`: with a dead server every connection through such a node hangs for up to 15 s
-instead of being refused at once.
+The moment "became not ready" is taken from the dials, not from events of the library: the mark is set by the
+connection that first found the node not ready. Hence two reservations: the window is counted from that connection,
+not from the drop itself, and with a dead server the first connection after the start (and those that come in the
+15 s after it) wait until the window ends — once.
 
-Code: the shared wait is `common/lxready`; in each node `ready_wait_lx.go` and one marked insert in `client.go`
-(`waitReady`, in `sstp-client` — `waitForTunnel`). Tests: `ready_wait_lx_test.go` in `protocol/openvpn`,
-`protocol/openconnect`, `protocol/sstp`, `protocol/ikev2`.
+Code: the window is `common/lxready`; in each node `ready_wait_lx.go` and one marked insert at the top of `waitReady`
+(`client.go`; in `sstp-client` — `waitForTunnel`). The window is tied to the endpoint without a field in its struct.
+Tests: `common/lxready/wait_test.go` and `ready_wait_lx_test.go` in `protocol/openvpn`, `protocol/openconnect`,
+`protocol/sstp`, `protocol/ikev2`.
