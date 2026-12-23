@@ -254,7 +254,7 @@ func (c *http3ClientImpl) openStream(ctx context.Context, request *http.Request,
 		}
 		return nil, nil, err
 	}
-	ctx, cancelHandshake := handshakeContextH3Lx(ctx, extendedConnect) // lx: SPEC 161 — upstream dropped its bound of the CONNECT exchange
+	ctx, cancelHandshake := connectContextLx(ctx, openCtx, extendedConnect) // lx: SPEC 161, 110 — the bound of the CONNECT exchange
 	defer cancelHandshake()
 	stop := context.AfterFunc(ctx, func() {
 		stream.CancelRead(0)
@@ -272,6 +272,9 @@ func (c *http3ClientImpl) openStream(ctx context.Context, request *http.Request,
 		stream.CancelRead(0)
 		stream.Close()
 		c.release(conn, keepSession)
+		if silentErr := c.silentConnLx(ctx, conn); silentErr != nil { // lx: SPEC 110
+			return nil, nil, silentErr
+		}
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
