@@ -267,7 +267,7 @@ QUIC-прокси (`hysteria2`, `tuic`, `hysteria`). Без этого, напр
 |---|---|---|---|
 | `wireguard` | `mtu` | `ёмкость − 32 − s4 − ipudp` (`s4` — транспортный паддинг AmneziaWG, 0 у обычного WG) | 60 / 80 (+ `s4`) |
 | `masque` | `mtu` | `ёмкость − 51 − ipudp` | 79 / 99 |
-| `tuic`, `hysteria`, `hysteria2` с `disable_chrome_parrot: true` | `initial_packet_size` (+ `disable_path_mtu_discovery: true`) | `ёмкость − ipudp`, в пределах 1200…1452 | — |
+| `tuic`, `hysteria`, `hysteria2` с `disable_chrome_parrot: true` | `initial_packet_size` (+ `disable_path_mtu_discovery: true`) | `ёмкость − ipudp − obfs`, в пределах 1200…1452 (`obfs` = 8 у `salamander` и `gecko` hysteria2, 16 у `obfs` hysteria, иначе 0) | 28 / 48 (+ `obfs`) |
 | `hysteria2` по умолчанию | те же | 1250 / 1230, размер профиля Chrome (ниже) | — |
 | `openvpn-client`, `openconnect` | — | не выводится; одно предупреждение, если под узлом есть ёмкость | неизвестны |
 
@@ -286,10 +286,13 @@ path: … leaves 1220 bytes, below the IPv6 minimum 1280; outer packets will be 
 `clamp` понижается, и вместе с ним выключается PMTUD; в `fill` оно остаётся с предупреждением.
 
 **Hysteria2 маскируется под Chrome**, пока не задан `disable_chrome_parrot: true`, и размер пакета у неё тогда
-из профиля Chrome, что бы ни стояло в `initial_packet_size`: 1250 для IPv4-сервера, 1230 для IPv6, в сети 1278 байт.
+из профиля Chrome, что бы ни стояло в `initial_packet_size`: 1250 для IPv4-сервера, 1230 для IPv6, в сети 1278 байт, с `obfs` 1286.
 Если туннель столько несёт, в логе и в `GetOutboundConfig` стоит размер профиля с причиной `chrome parrot`. Если нет,
 `fill` и `clamp` выключают маскировку этого узла, ставят размер, который влезает, и пишут предупреждение; `off` ничего
 не меняет, только предупреждает. Явный `initial_packet_size` действует только вместе с `disable_chrome_parrot: true`.
+
+**Hysteria2 с `gecko`** режет пакеты рукопожатия на части до `max_packet_size` байт (по умолчанию 1200). Если задать его
+больше, чем несёт туннель, в логе будет предупреждение `obfs gecko max_packet_size … does not fit`: уменьшите его вручную.
 
 **Пример — WARP по умолчанию** (`masque` с `mtu` 1280) и TUIC с `detour` на него:
 

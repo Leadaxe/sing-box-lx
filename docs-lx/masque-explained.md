@@ -171,7 +171,8 @@ The tunnel splits an inner packet larger than `mtu` into fragments. WARP passes 
 and drops IPv6 fragments. So a node above `masque` — through a `detour`, in a group or on a `chain`
 position — whose packet does not fit `mtu` is silent over IPv6 and works over IPv4. The typical case
 is a QUIC proxy (TUIC) with a 1280-byte packet: over IPv6 that is 1328 bytes. Hysteria2 imitates
-Chrome by default, and its packet, 1278 bytes with the headers, passes.
+Chrome by default, and its packet, 1278 bytes with the headers, passes; with
+`obfs` it is 1286, and the core turns the imitation off.
 Measured on 2026-10-09 on a link without losses: with `mtu` 1280 up to 1232 bytes of UDP payload
 pass over IPv6, with `mtu` 1340 up to 1280.
 

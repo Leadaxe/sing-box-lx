@@ -266,7 +266,7 @@ unparsed address counts as IPv6; a WG endpoint takes its family from `peers[0].a
 |---|---|---|---|
 | `wireguard` | `mtu` | `capacity − 32 − s4 − ipudp` (`s4` = AmneziaWG transport padding, 0 for plain WG) | 60 / 80 (+ `s4`) |
 | `masque` | `mtu` | `capacity − 51 − ipudp` | 79 / 99 |
-| `tuic`, `hysteria`, `hysteria2` with `disable_chrome_parrot: true` | `initial_packet_size` (+ `disable_path_mtu_discovery: true`) | `capacity − ipudp`, clamped 1200…1452 | — |
+| `tuic`, `hysteria`, `hysteria2` with `disable_chrome_parrot: true` | `initial_packet_size` (+ `disable_path_mtu_discovery: true`) | `capacity − ipudp − obfs`, clamped 1200…1452 (`obfs` = 8 for `salamander` and `gecko` of hysteria2, 16 for `obfs` of hysteria, otherwise 0) | 28 / 48 (+ `obfs`) |
 | `hysteria2` by default | the same | 1250 / 1230, the size of the Chrome profile (below) | — |
 | `openvpn-client`, `openconnect` | — | not derived; one warning if there is capacity below the node | unknown |
 
@@ -287,10 +287,13 @@ lowered in `clamp`, and PMTUD is switched off with it; in `fill` it stays, with 
 
 **Hysteria2 imitates Chrome** unless `disable_chrome_parrot: true` is set, and then its packet size is the one of the
 Chrome profile whatever `initial_packet_size` says: 1250 for an IPv4 server, 1230 for IPv6, 1278 bytes on the
-wire. If the tunnel carries that, the log and `GetOutboundConfig` show the size of the profile with the reason
+wire, 1286 with `obfs`. If the tunnel carries that, the log and `GetOutboundConfig` show the size of the profile with the reason
 `chrome parrot`. If it does not, `fill` and `clamp` turn the imitation off for this node, set the size that fits and
 write a warning; `off` changes nothing and only warns. An explicit `initial_packet_size` works only with
 `disable_chrome_parrot: true`.
+
+**Hysteria2 with `gecko`** cuts handshake packets into pieces of up to `max_packet_size` bytes (1200 by default). If you
+set it above what the tunnel carries, the log has the warning `obfs gecko max_packet_size … does not fit`: lower it by hand.
 
 **Example — default WARP** (`masque` with `mtu` 1280) and TUIC with a `detour` to it:
 

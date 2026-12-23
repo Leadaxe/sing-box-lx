@@ -93,19 +93,22 @@ An unknown tag and a `detour` loop give "no limit": the regular dependency check
 |---|---|---|---|
 | `wireguard` endpoint | `mtu` | `capacity − 32 − s4 − ipudp` | 60 / 80, plus `s4` |
 | `masque` | `mtu` | `capacity − 51 − ipudp` | 79 / 99 |
-| `tuic`, `hysteria`, `hysteria2` with `disable_chrome_parrot: true` | `initial_packet_size` and `disable_path_mtu_discovery: true` | `capacity − ipudp`, clamp [1200, 1452] | — |
+| `tuic`, `hysteria`, `hysteria2` with `disable_chrome_parrot: true` | `initial_packet_size` and `disable_path_mtu_discovery: true` | `capacity − ipudp − obfs`, clamp [1200, 1452] | 28 / 48, plus `obfs` |
 | `hysteria2` with the Chrome imitation (the default) | the same | the size of the profile: 1250 for an IPv4 server, 1230 for IPv6 | — |
 | `openvpn-client`, `openconnect` | — | not derived; Warn if there is capacity under the node | unknown |
 
 - **`s4`.** In AmneziaWG 2.0 the transport padding `s4` goes before every data packet and is part of the overhead; `h1`–`h4`, `jc`/`jmin`/`jmax`, `s1`–`s3`, I1–I5 do not change the size of data packets ([144 §1.3, §2.3](HISTORY.md#task-144)). A WG endpoint with `s4` and without `mtu` runs at 1280, and the computation takes the same number: one constant, `lxmtu.DefaultAWGMTU`, serves the endpoint and the alignment.
+- **`obfs`.** An obfuscation puts its salt before every packet: `salamander` and `gecko` of hysteria2 8 bytes, `obfs` of hysteria 16; TUIC has none. The salt is part of the overhead, for the Chrome profile too. The numbers are unexported in sing-quic; `TestObfsOverheadMatchesLibrary` compares ours with what the library sends.
+  - `gecko` also cuts every handshake packet into 2–8 pieces and pads each up to `max_packet_size` (1200 by default). That is the whole size of a piece without the IP and UDP headers, not an addition, and `initial_packet_size` does not change it. If it is above `capacity − ipudp`, `fill` and `clamp` log a Warn; the value stays.
+  - The largest packet quic-go sends is 1452 bytes; the library of the 1.15 line takes the salt of `salamander` and of hysteria out of it (1444 and 1436), and the upper bound there is lowered the same way.
 - **51 for masque** — the QUIC header, the AEAD tag, the DATAGRAM frame and the context-id; the upstream masque-client counts the same way ([120 §2.2](HISTORY.md#task-120)).
 - **The IPv6 floor.** A tunnel that carries IPv6 inside is not aligned below 1280: gvisor silently does not bring up an IPv6 endpoint on a link with a smaller MTU, and dead IPv6 inside a tunnel is worse than fragments ([144 §2.2](HISTORY.md#task-144)). A WG endpoint with an IPv6 prefix in `address` carries IPv6, and `masque` always does. If the path leaves less than 1280, the tunnel gets 1280 and a Warn: the outer packets will be cut. A tunnel with only IPv4 inside is aligned below 1280 too. An explicit `mtu` below 1280 is never raised.
 - **The QUIC minimum.** If the limit of a QUIC node is below 1200 (a tunnel with `mtu` < 1248 under an IPv6 server), 1200 is set and a Warn is logged: the packet will not fit, but QUIC cannot go below the minimum.
 - **PMTUD.** quic-go can only do the starting size and a search upward to 1452. Under a tunnel over IPv6 the probes are lost, over IPv4 they "pass" through fragmentation, and every packet travels as two. So PMTUD is turned off together with the written `initial_packet_size`. An explicit `initial_packet_size` that fits is not touched, nor is PMTUD; one that does not fit is lowered in `clamp` and PMTUD is turned off ([120 §2.4, §6.2](HISTORY.md#task-120)).
-- **Hysteria2 and the Chrome imitation.** With `disable_chrome_parrot` not set, quic-go puts the size of the Chrome profile in place of `initial_packet_size`, whatever is configured: 1250 for an IPv4 server, 1230 for IPv6, 1278 bytes on the wire in both cases. An explicit `initial_packet_size` of such a node is not in force, so it counts as not set, in `fill` too.
-  - The profile fits the tunnel (capacity 1278 and more): the size of the profile is written as the effective one, with the reason `chrome parrot`. For a domain it is 1230, and the reason adds that it is 1250 if the domain resolves to IPv4.
+- **Hysteria2 and the Chrome imitation.** With `disable_chrome_parrot` not set, quic-go puts the size of the Chrome profile in place of `initial_packet_size`, whatever is configured: 1250 for an IPv4 server, 1230 for IPv6, 1278 bytes on the wire in both cases, 1286 with `salamander` or `gecko`. An explicit `initial_packet_size` of such a node is not in force, so it counts as not set, in `fill` too.
+  - The profile fits the tunnel (capacity 1278 and more, with `obfs` 1286): the size of the profile is written as the effective one, with the reason `chrome parrot`. For a domain it is 1230, and the reason adds that it is 1250 if the domain resolves to IPv4.
   - It does not fit: `fill` and `clamp` turn the imitation off (`disable_chrome_parrot: true`) and set the computed limit, or the explicit size if that is lower; a Warn goes to the log. `off` changes nothing and only warns. A node in `except_outbounds` is not touched, without a Warn.
-  - PMTUD is turned off for such a node for the same reason as above; it stays on only where the limit is 1452 or more, since the search cannot go past it.
+  - PMTUD is turned off for such a node for the same reason as above; it stays on only where the limit is not below the largest packet of quic-go (1452), since the search cannot go past it.
   - TUIC and Hysteria have no such imitation on either line. The numbers are unexported in quic-go; `TestChromeParrotPacketSizeMatchesLibrary` compares ours with the first packet the library sends.
 - If the capacity is less than the overhead, the node is not aligned and a Warn goes to the log.
 
@@ -123,12 +126,13 @@ ICMP Packet Too Big names the actual datagram budget minus the context-id, not b
 
 ## 7. Observability
 
-At start there is one Info line per changed field, warnings are Warn. The reason names the tunnel below, the group through which the minimum came, the overhead, `s4` and the floor:
+At start there is one Info line per changed field, warnings are Warn. The reason names the tunnel below, the group through which the minimum came, the overhead, `s4`, `obfs` and the floor:
 
 ```
 mtu_align: tuic initial_packet_size → 1232 (detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)
 mtu_align: hy2 initial_packet_size → 1230 (chrome parrot; detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)
 mtu_align: hy2 chrome parrot turned off: its packet of 1250 bytes does not fit (detour wg-in[wireguard] mtu 1270 − 28 ipv4; limit 1242); initial_packet_size 1242
+mtu_align: hy2-obfs initial_packet_size → 1244 (detour warp[masque] mtu 1280 − 36 ipv4 (obfs salamander 8); pmtud off)
 mtu_align: wg-exit mtu 1420 → 1328 clamped (detour wg-in[wireguard] mtu 1408 − 80 ipv4 (s4 20))
 mtu_align: wg-exit mtu 1408 → 1280 (default) (detour wg-in[wireguard] mtu 1280 − 60 ipv4; floor 1280)
 mtu_align: wg-exit mtu 1280 is above the path: detour wg-in[wireguard] mtu 1280 − 60 ipv4; floor 1280 leaves 1220 bytes, below the IPv6 minimum 1280; outer packets will be fragmented
@@ -149,7 +153,7 @@ Every changed field is an entry in `changes` of `GetOutboundConfig(tag)` with `b
 
 ## 9. How it was verified
 
-- Units of `common/lxmtu`: formulas and families (`TestTable`), modes (`TestParseMode`, `TestApply`, `TestResolverExplicitModes`), log lines (`TestDecisionString`), QUIC over a tunnel, tunnel over a tunnel, groups, the proxy boundary with the field case [144 §1](HISTORY.md#task-144) (`TestResolverProxyBoundary`), the floor (`TestResolverFloor`), `s4` (`TestResolverAWGPadding`, `TestResolverAWGDefaultMTU`), the Chrome imitation (`TestResolverChromeParrot…`, `TestChromeParrotPacketSizeMatchesLibrary`), a loop, warnings, chain hops (`TestResolverМ2ChainHop`).
+- Units of `common/lxmtu`: formulas and families (`TestTable`), modes (`TestParseMode`, `TestApply`, `TestResolverExplicitModes`), log lines (`TestDecisionString`), QUIC over a tunnel, tunnel over a tunnel, groups, the proxy boundary with the field case [144 §1](HISTORY.md#task-144) (`TestResolverProxyBoundary`), the floor (`TestResolverFloor`), `s4` (`TestResolverAWGPadding`, `TestResolverAWGDefaultMTU`), the Chrome imitation (`TestResolverChromeParrot…`, `TestChromeParrotPacketSizeMatchesLibrary`), `obfs` (`TestResolverObfs`, `TestResolverObfsCeiling`, `TestObfsOverheadMatchesLibrary`), a loop, warnings, chain hops (`TestResolverМ2ChainHop`).
 - The pre-pass: `box_lx_mtu_test.go` — the config of #37 (IPv6 server → 1230 of the profile with PMTUD off and the exact log line; without the imitation 1232, IPv4 → 1252, explicit 1300 in `clamp`/`fill`), the imitation turned off over a tunnel of 1270, the graph, WG over masque; `box_lx_detour_test.go` — rewrite by a chain, then alignment, `except_outbounds`, an unknown tag.
 - masque: `outer_packet_size_lx_test.go` (1280 → 1331, 1420 → 1452), `icmp_mtu_lx_test.go`.
 - The GL stand (Amsterdam) 2026-10-09: hysteria2 through WARP got 1252, traffic flows; the first 1280-byte packet right after the tunnel came up — 0/5 with 1242, 5/6 with `mtu + 51` ([report 120](HISTORY.md#task-120-implementation-report)). There was no end-to-end hysteria2 over IPv6 through masque — no IPv6 server.
@@ -159,6 +163,5 @@ Every changed field is an entry in `changes` of `GetOutboundConfig(tag)` with `b
 
 - **The tail of #37.** For the reporter on lx.14, hysteria2 with an IPv6 server does not work with `mtu: 1280` and the derived 1232, and works with `mtu: 1340`. The size of downstream packets cannot be the cause (measurement 2026-11-02); candidates are a `detour` to a masque group with switches, and port hopping. Waiting for a debug log on a current core ([120 §9](HISTORY.md#task-120)).
 - **The field case [144](HISTORY.md#task-144) on a device** (criterion 10): the config "Warp chain" through `Warp relay` without edits, URLTest over IPv4 and IPv6 — not run.
-- **`obfs` of hysteria2 is not counted.** `salamander` adds 8 bytes to every packet, `gecko` its own, and the limit does not subtract them: with `salamander` a packet of the profile takes 1286 bytes and does not fit a tunnel of 1280.
 - **Outer IPv6 fragments to WARP** under the 1280 floor on a narrow path were not checked; over IPv4 the fragments pass.
 - **`InitialPacketSize` 1331 on a mobile network** was not measured; question No. 8 from [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) is closed only for the GL link.

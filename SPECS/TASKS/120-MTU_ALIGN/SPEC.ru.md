@@ -93,19 +93,22 @@
 |---|---|---|---|
 | `wireguard` endpoint | `mtu` | `ёмкость − 32 − s4 − ipudp` | 60 / 80, плюс `s4` |
 | `masque` | `mtu` | `ёмкость − 51 − ipudp` | 79 / 99 |
-| `tuic`, `hysteria`, `hysteria2` с `disable_chrome_parrot: true` | `initial_packet_size` и `disable_path_mtu_discovery: true` | `ёмкость − ipudp`, кламп [1200, 1452] | — |
+| `tuic`, `hysteria`, `hysteria2` с `disable_chrome_parrot: true` | `initial_packet_size` и `disable_path_mtu_discovery: true` | `ёмкость − ipudp − obfs`, кламп [1200, 1452] | 28 / 48, плюс `obfs` |
 | `hysteria2` с маскировкой под Chrome (по умолчанию) | те же | размер профиля: 1250 для IPv4-сервера, 1230 для IPv6 | — |
 | `openvpn-client`, `openconnect` | — | не выводится; Warn, если под узлом есть ёмкость | неизвестны |
 
 - **`s4`.** У AmneziaWG 2.0 транспортный паддинг `s4` идёт перед каждым пакетом данных и входит в накладные; `h1`–`h4`, `jc`/`jmin`/`jmax`, `s1`–`s3`, I1–I5 размер пакетов данных не меняют ([144 §1.3, §2.3](HISTORY.md#task-144)). WG-endpoint с `s4` и без `mtu` работает с 1280, и расчёт берёт то же число: одна константа `lxmtu.DefaultAWGMTU` на узел и на выравнивание.
+- **`obfs`.** Обфускация ставит перед каждым пакетом свою соль: `salamander` и `gecko` у hysteria2 — 8 байт, `obfs` у hysteria — 16; у TUIC обфускации нет. Соль входит в накладные, и для профиля Chrome тоже. Числа в sing-quic неэкспортируемые; `TestObfsOverheadMatchesLibrary` сверяет наши с тем, что шлёт библиотека.
+  - `gecko` ещё режет каждый пакет рукопожатия на 2–8 частей и дополняет каждую до `max_packet_size` (по умолчанию 1200). Это полный размер части без заголовков IP и UDP, а не добавка, и `initial_packet_size` на него не влияет. Если он больше `ёмкость − ipudp`, `fill` и `clamp` пишут Warn; значение остаётся.
+  - Самый большой пакет quic-go — 1452 байта; библиотека линии 1.15 вычитает из него соль `salamander` и hysteria (1444 и 1436), и верхняя граница там понижена так же.
 - **51 у masque** — заголовок QUIC, тег AEAD, кадр DATAGRAM и context-id; апстримный masque-client считает так же ([120 §2.2](HISTORY.md#task-120)).
 - **Пол IPv6.** Туннель, который несёт IPv6 внутри, не выравнивается ниже 1280: gvisor молча не поднимает IPv6-endpoint на канале с меньшим MTU, а мёртвый IPv6 внутри туннеля хуже фрагментов ([144 §2.2](HISTORY.md#task-144)). Несёт IPv6 WG-endpoint с IPv6-префиксом в `address` и `masque` всегда. Если путь оставляет меньше 1280, туннель получает 1280 и Warn: внешние пакеты будут резаться. Туннель только с IPv4 внутри выравнивается и ниже 1280. Явный `mtu` ниже 1280 никогда не повышается.
 - **QUIC-минимум.** Если предел QUIC-узла ниже 1200 (туннель с `mtu` < 1248 под IPv6-сервером), ставится 1200 и Warn: пакет не влезет, ниже минимума QUIC нельзя.
 - **PMTUD.** quic-go умеет только стартовый размер и поиск вверх до 1452. Под туннелем по IPv6 пробы теряются, по IPv4 «проходят» фрагментацией, и каждый пакет едет двумя. Поэтому PMTUD выключается вместе с записанным `initial_packet_size`. Явный `initial_packet_size`, который влезает, не трогается вместе с PMTUD; не влезающий в `clamp` понижается и PMTUD выключается ([120 §2.4, §6.2](HISTORY.md#task-120)).
-- **Hysteria2 и маскировка под Chrome.** Пока `disable_chrome_parrot` не задан, quic-go ставит вместо `initial_packet_size` размер профиля Chrome, что бы ни было в конфиге: 1250 для IPv4-сервера, 1230 для IPv6, в обоих случаях 1278 байт в сети. Явный `initial_packet_size` такого узла не действует, поэтому считается незаданным, в `fill` тоже.
-  - Профиль влезает в туннель (ёмкость от 1278): действующим записывается размер профиля с причиной `chrome parrot`. Для домена это 1230, и причина добавляет, что будет 1250, если домен разрешится в IPv4.
+- **Hysteria2 и маскировка под Chrome.** Пока `disable_chrome_parrot` не задан, quic-go ставит вместо `initial_packet_size` размер профиля Chrome, что бы ни было в конфиге: 1250 для IPv4-сервера, 1230 для IPv6, в обоих случаях 1278 байт в сети, с `salamander` или `gecko` 1286. Явный `initial_packet_size` такого узла не действует, поэтому считается незаданным, в `fill` тоже.
+  - Профиль влезает в туннель (ёмкость от 1278, с `obfs` от 1286): действующим записывается размер профиля с причиной `chrome parrot`. Для домена это 1230, и причина добавляет, что будет 1250, если домен разрешится в IPv4.
   - Не влезает: `fill` и `clamp` выключают маскировку (`disable_chrome_parrot: true`) и ставят вычисленный предел или явный размер, если он меньше; в лог идёт Warn. `off` ничего не меняет, только предупреждает. Узел из `except_outbounds` не трогается, Warn по нему нет.
-  - PMTUD у такого узла выключается по той же причине, что выше; остаётся включённым, только если предел не меньше 1452: дальше поиск не идёт.
+  - PMTUD у такого узла выключается по той же причине, что выше; остаётся включённым, только если предел не меньше самого большого пакета quic-go (1452): дальше поиск не идёт.
   - У TUIC и Hysteria такой маскировки нет ни на одной линии. Числа в quic-go неэкспортируемые; `TestChromeParrotPacketSizeMatchesLibrary` сверяет наши с первым пакетом, который шлёт библиотека.
 - Если ёмкость меньше накладных, узел не выравнивается, в лог идёт Warn.
 
@@ -123,12 +126,13 @@ ICMP Packet Too Big называет фактический бюджет дат�
 
 ## 7. Наблюдаемость
 
-На старте — одна Info-строка на изменённое поле, предупреждения — Warn. Причина называет туннель снизу, группу, через которую пришёл минимум, накладные, `s4` и пол:
+На старте — одна Info-строка на изменённое поле, предупреждения — Warn. Причина называет туннель снизу, группу, через которую пришёл минимум, накладные, `s4`, `obfs` и пол:
 
 ```
 mtu_align: tuic initial_packet_size → 1232 (detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)
 mtu_align: hy2 initial_packet_size → 1230 (chrome parrot; detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)
 mtu_align: hy2 chrome parrot turned off: its packet of 1250 bytes does not fit (detour wg-in[wireguard] mtu 1270 − 28 ipv4; limit 1242); initial_packet_size 1242
+mtu_align: hy2-obfs initial_packet_size → 1244 (detour warp[masque] mtu 1280 − 36 ipv4 (obfs salamander 8); pmtud off)
 mtu_align: wg-exit mtu 1420 → 1328 clamped (detour wg-in[wireguard] mtu 1408 − 80 ipv4 (s4 20))
 mtu_align: wg-exit mtu 1408 → 1280 (default) (detour wg-in[wireguard] mtu 1280 − 60 ipv4; floor 1280)
 mtu_align: wg-exit mtu 1280 is above the path: detour wg-in[wireguard] mtu 1280 − 60 ipv4; floor 1280 leaves 1220 bytes, below the IPv6 minimum 1280; outer packets will be fragmented
@@ -149,7 +153,7 @@ mtu_align: wg-exit mtu 1280 is above the path: detour wg-in[wireguard] mtu 1280 
 
 ## 9. Чем проверено
 
-- Юниты `common/lxmtu`: формулы и семейства (`TestTable`), режимы (`TestParseMode`, `TestApply`, `TestResolverExplicitModes`), строки лога (`TestDecisionString`), QUIC над туннелем, туннель над туннелем, группы, граница прокси с полевым случаем [144 §1](HISTORY.md#task-144) (`TestResolverProxyBoundary`), пол (`TestResolverFloor`), `s4` (`TestResolverAWGPadding`, `TestResolverAWGDefaultMTU`), маскировка под Chrome (`TestResolverChromeParrot…`, `TestChromeParrotPacketSizeMatchesLibrary`), цикл, предупреждения, хопы цепочки (`TestResolverМ2ChainHop`).
+- Юниты `common/lxmtu`: формулы и семейства (`TestTable`), режимы (`TestParseMode`, `TestApply`, `TestResolverExplicitModes`), строки лога (`TestDecisionString`), QUIC над туннелем, туннель над туннелем, группы, граница прокси с полевым случаем [144 §1](HISTORY.md#task-144) (`TestResolverProxyBoundary`), пол (`TestResolverFloor`), `s4` (`TestResolverAWGPadding`, `TestResolverAWGDefaultMTU`), маскировка под Chrome (`TestResolverChromeParrot…`, `TestChromeParrotPacketSizeMatchesLibrary`), `obfs` (`TestResolverObfs`, `TestResolverObfsCeiling`, `TestObfsOverheadMatchesLibrary`), цикл, предупреждения, хопы цепочки (`TestResolverМ2ChainHop`).
 - Пре-пасс: `box_lx_mtu_test.go` — конфиг #37 (IPv6-сервер → 1230 профиля с PMTUD off и точной строкой лога; без маскировки 1232, IPv4 → 1252, явный 1300 в `clamp`/`fill`), выключение маскировки над туннелем 1270, граф, WG над masque; `box_lx_detour_test.go` — перезапись цепочкой, потом выравнивание, `except_outbounds`, неизвестный тег.
 - masque: `outer_packet_size_lx_test.go` (1280 → 1331, 1420 → 1452), `icmp_mtu_lx_test.go`.
 - Стенд GL (Амстердам) 2026-10-09: hysteria2 через WARP получил 1252, трафик идёт; первый пакет 1280 байт сразу после подъёма туннеля — 0/5 при 1242, 5/6 при `mtu + 51` ([отчёт 120](HISTORY.md#task-120-implementation-report)). Сквозного hysteria2 по IPv6 через masque не было — нет IPv6-сервера.
@@ -159,6 +163,5 @@ mtu_align: wg-exit mtu 1280 is above the path: detour wg-in[wireguard] mtu 1280 
 
 - **Хвост #37.** У репортёра на lx.14 hysteria2 с IPv6-сервером при `mtu: 1280` и выведенных 1232 не работает, при `mtu: 1340` работает. Размер нисходящих пакетов причиной быть не может (замер 2026-11-02); кандидаты — `detour` на группу masque с переключениями и port hopping. Ждём debug-лог на актуальном ядре ([120 §9](HISTORY.md#task-120)).
 - **Полевой случай [144](HISTORY.md#task-144) на устройстве** (критерий 10): конфиг «Warp chain» через `Warp relay` без правок, URLTest на IPv4 и IPv6 — не прогнан.
-- **`obfs` у hysteria2 не учитывается.** `salamander` добавляет к каждому пакету 8 байт, `gecko` — свои, и предел их не вычитает: с `salamander` пакет профиля занимает 1286 байт и не влезает в туннель 1280.
 - **Внешние IPv6-фрагменты к WARP** под полом 1280 на узком пути не проверялись; по IPv4 фрагменты проходят.
 - **`InitialPacketSize` 1331 на мобильной сети** не замерялся; вопрос №8 из [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) закрыт только для канала GL.
