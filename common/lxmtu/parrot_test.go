@@ -3,6 +3,7 @@ package lxmtu
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
 	"net"
 	"net/netip"
 	"testing"
@@ -78,7 +79,7 @@ func TestResolverChromeParrotDoesNotFit(t *testing.T) {
 		{"ipv6, one byte short", "2606:4700:104::2", 1277, 0, ModeFill, 1229, "hy2 chrome parrot turned off: its packet of 1230 bytes does not fit (detour wg-in[wireguard] mtu 1277 − 48 ipv6; limit 1229); initial_packet_size 1229"},
 		{"explicit above the limit", "1.2.3.4", 1260, 1300, ModeFill, 1232, "hy2 chrome parrot turned off: its packet of 1250 bytes does not fit (detour wg-in[wireguard] mtu 1260 − 28 ipv4; limit 1232); initial_packet_size 1232"},
 		{"explicit within the limit", "1.2.3.4", 1260, 1210, ModeClamp, 1210, "hy2 chrome parrot turned off: its packet of 1250 bytes does not fit (detour wg-in[wireguard] mtu 1260 − 28 ipv4; limit 1232); initial_packet_size 1210"},
-		{"below the QUIC minimum", "1.2.3.4", 1200, 0, ModeClamp, 1200, "hy2 chrome parrot turned off: its packet of 1250 bytes does not fit (detour wg-in[wireguard] mtu 1200 − 28 ipv4; limit 1172); initial_packet_size 1200; hy2 initial_packet_size 1200 will not fit: path limit 1172 is below the QUIC minimum 1200"},
+		{"exactly the QUIC minimum", "1.2.3.4", 1228, 0, ModeClamp, 1200, "hy2 chrome parrot turned off: its packet of 1250 bytes does not fit (detour wg-in[wireguard] mtu 1228 − 28 ipv4; limit 1200); initial_packet_size 1200"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			node := hy2Parrot(tc.server, "wg-in", tc.configured)
@@ -91,6 +92,22 @@ func TestResolverChromeParrotDoesNotFit(t *testing.T) {
 			require.True(t, d.Changed)
 			require.Equal(t, tc.warning, d.Warning)
 		})
+	}
+}
+
+// The explicit size was not in force with the parrot on, so it is replaced in
+// fill as well: not "clamped".
+func TestResolverChromeParrotReplacesExplicitSize(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []Mode{ModeClamp, ModeFill} {
+		for configured, line := range map[int]string{
+			1400: "hy2 initial_packet_size 1400 → 1242 replaced (detour wg-in[wireguard] mtu 1270 − 28 ipv4; chrome parrot off, 1400 was not in force with it; pmtud off)",
+			1210: "hy2 initial_packet_size 1210 (detour wg-in[wireguard] mtu 1270 − 28 ipv4; chrome parrot off; pmtud off)",
+		} {
+			node := hy2Parrot("1.2.3.4", "wg-in", configured)
+			decisions := (&graph{}).ep("wg-in", C.TypeWireGuard, wg("1.2.3.4", "", 1270)).out("hy2", C.TypeHysteria2, node).align(t, Policy{Mode: mode})
+			require.Equal(t, line, findDecision(decisions, "hy2", "initial_packet_size").String(), mode)
+		}
 	}
 }
 
@@ -110,6 +127,18 @@ func TestResolverChromeParrotUntouched(t *testing.T) {
 	t.Run("off is silent when the profile fits or the parrot is off", func(t *testing.T) {
 		require.Empty(t, narrow(hy2Parrot("1.2.3.4", "wg-in", 0), 1278).align(t, Policy{Mode: ModeOff}))
 		require.Empty(t, narrow(hy2("1.2.3.4", "wg-in", 0), 1277).align(t, Policy{Mode: ModeOff}))
+	})
+	t.Run("below the QUIC minimum turning it off would not help", func(t *testing.T) {
+		for _, mode := range []Mode{ModeClamp, ModeFill, ModeOff} {
+			for mtu, limit := range map[uint32]string{1220: "1192", 1227: "1199"} {
+				node := hy2Parrot("1.2.3.4", "wg-in", 0)
+				decisions := narrow(node, mtu).align(t, Policy{Mode: mode})
+				require.Equal(t, *hy2Parrot("1.2.3.4", "wg-in", 0), *node)
+				require.Len(t, decisions, 1)
+				require.False(t, decisions[0].Changed)
+				require.Equal(t, fmt.Sprintf("hy2 chrome parrot packet of 1250 bytes does not fit (detour wg-in[wireguard] mtu %d − 28 ipv4; limit %s)", mtu, limit), decisions[0].Warning)
+			}
+		}
 	})
 	t.Run("excepted", func(t *testing.T) {
 		for _, mode := range []Mode{ModeClamp, ModeFill, ModeOff} {

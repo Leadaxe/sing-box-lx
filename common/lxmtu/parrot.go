@@ -44,7 +44,8 @@ func chromeParrotOptions(n *node) *option.Hysteria2OutboundOptions {
 //
 // The profile's packet fits: its size is written down as the effective one.
 // It does not fit: the parrot is turned off and the limit applied, or the
-// explicit size if it is lower. PMTUD goes off as for any QUIC node, except
+// explicit size if it is lower. Below the QUIC minimum no packet fits, with
+// the parrot or without, so the node is left alone with a Warn. PMTUD goes off as for any QUIC node, except
 // where its search, which ends at quicSizeCeiling, cannot pass the limit.
 func (r *Resolver) alignChromeParrot(n *node, options *option.Hysteria2OutboundOptions, limit int, reason string, decision Decision) Decision {
 	if r.policy.Excepted(n.tag) {
@@ -54,18 +55,22 @@ func (r *Resolver) alignChromeParrot(n *node, options *option.Hysteria2OutboundO
 	profile := ChromeParrotPacketSize(options.Server)
 	size := profile
 	if limit < profile {
-		clamped, raised := QUICClamp(limit)
-		size = clamped
+		if limit < QUICMinPacketSize {
+			decision.Reason = "kept (below the QUIC minimum)"
+			decision.Warning = chromeParrotWarning(n.tag, profile, limit, reason)
+			return decision
+		}
+		size = limit
 		if decision.Explicit && int(decision.Configured) < size {
 			size = int(decision.Configured)
 		}
 		options.DisableChromeParrot = true
 		decision.ParrotDisabled = true
 		decision.Reason = reason + "; chrome parrot off"
-		decision.Warning = n.tag + " chrome parrot turned off: its packet of " + strconv.Itoa(profile) + " bytes does not fit (" + reason + "; limit " + strconv.Itoa(limit) + "); initial_packet_size " + strconv.Itoa(size)
-		if raised {
-			decision.Warning = joinWarning(decision.Warning, quicMinimumWarning(n.tag, size, limit))
+		if decision.Explicit && size != int(decision.Configured) {
+			decision.Reason += ", " + strconv.Itoa(int(decision.Configured)) + " was not in force with it"
 		}
+		decision.Warning = n.tag + " chrome parrot turned off: its packet of " + strconv.Itoa(profile) + " bytes does not fit (" + reason + "; limit " + strconv.Itoa(limit) + "); initial_packet_size " + strconv.Itoa(size)
 	} else {
 		decision.ChromeParrot = true
 		decision.Reason = "chrome parrot"
@@ -113,10 +118,15 @@ func (r *Resolver) chromeParrotWarnings() []Decision {
 		decisions = append(decisions, Decision{
 			Tag: tag, Field: "initial_packet_size", Configured: configured, Effective: configured, Explicit: configured != 0,
 			Below: detour, Overhead: overhead,
-			Warning: tag + " chrome parrot packet of " + strconv.Itoa(profile) + " bytes does not fit (" + quicReason(reason, options.Server, obfuscation) + "; limit " + strconv.Itoa(limit) + ")",
+			Warning: chromeParrotWarning(tag, profile, limit, quicReason(reason, options.Server, obfuscation)),
 		})
 	}
 	return decisions
+}
+
+// chromeParrotWarning is the Warn of a node left with a packet that does not fit.
+func chromeParrotWarning(tag string, profile, limit int, reason string) string {
+	return tag + " chrome parrot packet of " + strconv.Itoa(profile) + " bytes does not fit (" + reason + "; limit " + strconv.Itoa(limit) + ")"
 }
 
 // quicReason is the limit of a QUIC node in words: "detour warp[masque] mtu 1280
