@@ -170,7 +170,8 @@ The rule common to every node type and an index of symptoms are in
 The tunnel splits an inner packet larger than `mtu` into fragments. WARP passes IPv4 fragments
 and drops IPv6 fragments. So a node above `masque` — through a `detour`, in a group or on a `chain`
 position — whose packet does not fit `mtu` is silent over IPv6 and works over IPv4. The typical case
-is a QUIC proxy (Hysteria2, TUIC) with a 1280-byte packet: over IPv6 that is 1328 bytes.
+is a QUIC proxy (TUIC) with a 1280-byte packet: over IPv6 that is 1328 bytes. Hysteria2 imitates
+Chrome by default, and its packet, 1278 bytes with the headers, passes.
 Measured on 2026-10-09 on a link without losses: with `mtu` 1280 up to 1232 bytes of UDP payload
 pass over IPv6, with `mtu` 1340 up to 1280.
 
@@ -385,8 +386,9 @@ One sleep window for every `masque` node instead of a key on each:
 { "type": "hysteria2", "tag": "hy2", "server": "2001:db8::1", "detour": "warp", /* … */ }
 ```
 
-The core fits the packet size of `hy2` to the `mtu` of `warp` on its own (§4.1). If alignment is
-turned off (`"lx": { "detour": { "mtu_align": "off" } }`), set it by hand: `"initial_packet_size": 1232`.
+The packet of `hy2` has the size Chrome uses, 1278 bytes with the headers, and fits the `mtu` of
+`warp` (§4.1). For TUIC and for Hysteria2 with `disable_chrome_parrot: true` the core works the size
+out itself; if alignment is turned off (`"lx": { "detour": { "mtu_align": "off" } }`), set it by hand: `"initial_packet_size": 1232`.
 
 ### 7.6 Your own RFC 9484 server
 

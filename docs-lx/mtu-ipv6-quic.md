@@ -113,7 +113,8 @@ A proxy delivers the UDP of a program whole: as a stream or cut into pieces of i
 | WARP MASQUE over HTTP/2 | no limit | the same | carries a packet of any size | nothing |
 | `openvpn-client`, `openconnect` | depend on the server | — | — | `mtu` |
 | `tailscale` | — | 1280 | — | `system_interface_mtu` |
-| `hysteria2`, `tuic`, `hysteria` | 28 / 48 | no `mtu`; the QUIC packet size is searched for | the search for the size | `initial_packet_size` in a narrow network |
+| `hysteria2` | 28 / 48 | no `mtu`; the QUIC packet starts at the size Chrome has, 1250 / 1230 | the search for a larger size | in a narrow network `disable_chrome_parrot: true` and `initial_packet_size` |
+| `tuic`, `hysteria` | 28 / 48 | no `mtu`; the QUIC packet size is searched for | the search for the size | `initial_packet_size` in a narrow network |
 | a proxy over TCP | — | no `mtu` | — | nothing |
 
 ### 4.1 WireGuard and AmneziaWG
@@ -197,9 +198,10 @@ their `mtu`. Set it by hand by the rule from [§1](#1-three-numbers).
 
 ### 4.4 Hysteria2 and TUIC
 
-These are proxies over QUIC. They start their packet at 1280 bytes of data: in the network that is 1308 bytes over
-IPv4 and 1328 over IPv6. After that the size is searched for, but only upwards. If the network is narrower, set the
-size by hand:
+These are proxies over QUIC. TUIC starts its packet at 1280 bytes of data: in the network that is 1308 bytes over
+IPv4 and 1328 over IPv6. Hysteria2 imitates Chrome and takes its size: 1250 bytes of data over IPv4 and 1230 over
+IPv6, 1278 in the network. After that the size is searched for, but only upwards. If the network is narrower, set the
+size by hand; for Hysteria2 together with `disable_chrome_parrot: true`, otherwise the size of Chrome stays:
 
 ```
 initial_packet_size = width of the network − 28      IPv4 server address
@@ -223,13 +225,16 @@ proxy are lowered to what fits the lower node. Every change is in the log:
 
 ```
 mtu_align: wg-exit mtu 1420 → 1200 clamped (limited by warp[masque] mtu 1280 via sel −80 ipv6)
-mtu_align: hy2 initial_packet_size → 1232 (detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)
+mtu_align: tuic initial_packet_size → 1232 (detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)
+mtu_align: hy2 initial_packet_size → 1230 (chrome parrot; detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)
 ```
 
 What to know:
 
 - **The IPv6 floor applies here too.** The core does not lower a tunnel with IPv6 inside below 1280: it sets 1280 and
   logs a warning that the outer packets will be fragmented.
+- **Hysteria2 keeps the size of Chrome** while the lower node carries 1278 bytes. In a narrower one the core turns the
+  imitation off for this node and logs a warning: with it the node would be silent.
 - **Under a group** the smallest value over all its nodes is taken. It is not recalculated when the group switches.
 - **By hand** `mtu` is set for `openvpn-client` and `openconnect` nodes and for a tunnel over `shadowsocks` or `socks`
   UDP.
@@ -278,7 +283,7 @@ answer at 1000 either, this address does not answer pings; take another one.
 | Through WARP MASQUE over HTTP/3 only sites with IPv6 hang, the others open | WARP does not make IPv6 packets smaller than 1280 bytes | update the core ([§4.2](#42-warp-masque)); until then use HTTP/2 |
 | IPv6 disappeared after `mtu` was lowered | `mtu` is below 1280 | the IPv6 floor ([§2](#2-two-floors-ipv6-and-quic)); the choice is in [§4.1](#41-wireguard-and-amneziawg) |
 | Sites work, but the first connection to a site opens after a pause | the first packet of QUIC does not fit, the browser moves to TCP | the QUIC floor ([§2](#2-two-floors-ipv6-and-quic)) |
-| Hysteria2 or TUIC does not connect in a narrow network, and other nodes work | the QUIC packet of the node itself is larger than the width of the network | `initial_packet_size` ([§4.4](#44-hysteria2-and-tuic)) |
+| Hysteria2 or TUIC does not connect in a narrow network, and other nodes work | the QUIC packet of the node itself is larger than the width of the network | `initial_packet_size`, for Hysteria2 with `disable_chrome_parrot: true` ([§4.4](#44-hysteria2-and-tuic)) |
 | A node through another node works over IPv4 and is silent over IPv6 | the upper node does not fit the lower one | the start log, the `mtu_align` lines ([§5](#5-a-node-through-a-node)) |
 | Fine on Wi-Fi, bad on mobile data or behind another VPN | that network is narrower | [measure](#6-how-to-measure-the-network) in the network where it is bad |
 | The time differs every time, and pings are lost too | ordinary loss or a bad server, the packet size has nothing to do with it | change the node or the server address |
