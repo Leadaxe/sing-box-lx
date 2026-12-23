@@ -953,7 +953,10 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
   G3. The first one only: once the retry has failed, the refusal at once of G4 is back.
 - **G11.** The wait for HTTP/3 (G9) covers the whole opening of the tunnel: the QUIC handshake, SETTINGS and the
   answer to CONNECT. When it ends without an answer, it is an ordinary HTTP/3 failure: the client remembers it and
-  goes to HTTP/2, and the silent connection takes no new streams and closes with its last one. Upstream's wait ends
+  goes to HTTP/2, and the connection that did not make it within the wait takes no new streams and closes with its
+  last one. It need not be a silent one: when SETTINGS come at the very end of the wait, no time is left for the
+  answer, and a healthy connection is retired. An answer that has been read is accepted. A cancel by the caller does
+  not retire the connection. Upstream's wait ends
   once the stream is open, and the answer is waited for during the whole attempt, 15 s, with no fallback. The rule
   is in force where the fallback to HTTP/2 is allowed, for the other HTTP clients that open a tunnel too, with their
   wait of 5 s; without a fallback and for a plain CONNECT nothing changes. The price: when the answer takes longer
@@ -963,7 +966,7 @@ The packets of a forwarded flow (the `tun` inbound, no connection inside the dev
 while the tunnel is not ready they are dropped, as upstream's, and the sender repeats them itself.
 
 Code: `protocol/masque/ready_wait_lx.go` (G1–G8), `transport/masque/client_ready_lx.go` (the wait, the sign of a drop of G10 and the bound of
-G9), `transport/http/client_h3_connect_wait_lx.go` and two `// lx:` inserts in `transport/http/client_h3.go` (G11), `transport/http/handshake_lx.go` and one `// lx:` line in the same file (the HTTP/3 wait from
+G9), `transport/http/client_h3_connect_wait_lx.go` and four `// lx:` inserts in `transport/http/client_h3.go` (G11), `transport/http/handshake_lx.go` and one `// lx:` line in the same file (the HTTP/3 wait from
 the context of the opening, in force for its own client only: the HTTP client of a `detour` node stays on 5 s); in `protocol/masque/client.go` one marked line of the PostStart stage is changed. Tests:
 `protocol/masque/ready_wait_lx_test.go`, `TestToolsWaitEndpointReady`, `TestLXHTTP3FallbackTimeout`, `TestLXTunnelSilentAfterHandshakeFallsBack`.
 
