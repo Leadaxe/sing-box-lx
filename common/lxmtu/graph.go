@@ -91,13 +91,13 @@ func (r *Resolver) Validate() error {
 }
 
 // Align aligns every node and returns the decisions in config order. In
-// ModeOff nothing is touched and nothing is returned.
+// ModeOff nothing is touched and only chromeParrotWarnings are returned.
 func (r *Resolver) Align() ([]Decision, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err
 	}
 	if r.policy.Mode == ModeOff {
-		return nil, nil
+		return r.chromeParrotWarnings(), nil
 	}
 	for _, tag := range r.order {
 		r.alignNode(tag)
@@ -404,7 +404,8 @@ func (r *Resolver) alignOf(tag string) uint32 {
 // alignQUIC derives initial_packet_size = capacity − ip/udp, clamped to the
 // QUIC range, and turns PMTUD off with it (SPEC 120 §2.2, §2.4). An explicit
 // value is left alone in fill, lowered in clamp; PMTUD is only touched
-// together with the value.
+// together with the value. A Chrome-parroting node has a size of its own:
+// alignChromeParrot.
 func (r *Resolver) alignQUIC(n *node, quic *option.QUICOptions, server string) {
 	detour := detourOf(n.options)
 	if detour == "" {
@@ -419,10 +420,17 @@ func (r *Resolver) alignQUIC(n *node, quic *option.QUICOptions, server string) {
 	}
 	overhead := IPUDP(server)
 	limit := value - overhead
-	size, raised := QUICClamp(limit)
+	reason = quicReason(reason, overhead, server)
 	configured := uint32(quic.InitialPacketSize)
-	decision := r.policy.Apply(n.tag, "initial_packet_size", configured, configured != 0, uint32(size),
-		"detour "+reason+" − "+strconv.Itoa(overhead)+" "+Family(server))
+	if options := chromeParrotOptions(n); options != nil {
+		r.record(n.tag, r.alignChromeParrot(n, options, limit, reason, Decision{
+			Tag: n.tag, Field: "initial_packet_size", Configured: configured, Effective: configured, Explicit: configured != 0,
+			Below: detour, Overhead: overhead,
+		}))
+		return
+	}
+	size, raised := QUICClamp(limit)
+	decision := r.policy.Apply(n.tag, "initial_packet_size", configured, configured != 0, uint32(size), reason)
 	decision.Below, decision.Overhead = detour, overhead // lx: SPEC 165 М4
 	if decision.Changed {
 		quic.InitialPacketSize = int(decision.Effective)
@@ -431,7 +439,7 @@ func (r *Resolver) alignQUIC(n *node, quic *option.QUICOptions, server string) {
 		decision.Reason += "; pmtud off"
 	}
 	if raised && (decision.Changed || decision.Warning != "") {
-		decision.Warning = joinWarning(decision.Warning, n.tag+" initial_packet_size "+strconv.Itoa(size)+" will not fit: path limit "+strconv.Itoa(limit)+" is below the QUIC minimum "+strconv.Itoa(QUICMinPacketSize))
+		decision.Warning = joinWarning(decision.Warning, quicMinimumWarning(n.tag, size, limit))
 	}
 	r.record(n.tag, decision)
 }

@@ -188,6 +188,7 @@ func hy2(server, detour string, packetSize int) *option.Hysteria2OutboundOptions
 	options.ServerPort = 443
 	options.Detour = detour
 	options.InitialPacketSize = packetSize
+	options.DisableChromeParrot = true // the parrot has a size of its own: parrot_test.go
 	return options
 }
 

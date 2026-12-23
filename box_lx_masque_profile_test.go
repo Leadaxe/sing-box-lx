@@ -43,7 +43,7 @@ func TestApplyLXOptionsMASQUEProfile(t *testing.T) {
 	run := runPrePass(t, `{
 		"outbounds": [
 			{"type": "direct", "tag": "direct"},
-			{"type": "hysteria2", "tag": "hy2", "server": "1.2.3.4", "server_port": 443, "password": "x",
+			{"type": "hysteria2", "tag": "hy2", "server": "1.2.3.4", "server_port": 443, "password": "x", "disable_chrome_parrot": true,
 			 "tls": {"enabled": true, "server_name": "a.example"}, "detour": "warp"}
 		],
 		"endpoints": [
@@ -111,8 +111,8 @@ func TestApplyLXOptionsMASQUEProfileMTU(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			run := runPrePass(t, `{
 				"outbounds": [
-					{"type": "hysteria2", "tag": "hy4", "server": "1.2.3.4", "server_port": 443, "password": "x", "tls": {"enabled": true}, "detour": "warp"},
-					{"type": "hysteria2", "tag": "hy6", "server": "2001:db8::1", "server_port": 443, "password": "x", "tls": {"enabled": true}, "detour": "warp"}
+					{"type": "hysteria2", "tag": "hy4", "server": "1.2.3.4", "server_port": 443, "password": "x", "disable_chrome_parrot": true, "tls": {"enabled": true}, "detour": "warp"},
+					{"type": "hysteria2", "tag": "hy6", "server": "2001:db8::1", "server_port": 443, "password": "x", "disable_chrome_parrot": true, "tls": {"enabled": true}, "detour": "warp"}
 				],
 				"endpoints": [`+node(testCase.mtu, "")+`]
 			}`)
