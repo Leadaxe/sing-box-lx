@@ -262,7 +262,7 @@ TCP шлёт его снова. С `512` закачка 20 МБ через `tun`
 Узел может стоять прямо над IP-туннелем: через `detour`, через группу под `detour` или как узел на
 позиции [`chain`](lx-chain.ru.md). Такой узел получает размер пакета, который влезает в туннель: `mtu` у
 туннелей (`wireguard`, `masque-client`), `initial_packet_size` плюс `disable_path_mtu_discovery: true` у
-QUIC-прокси (`hysteria2`, `tuic`, `hysteria`). Без этого, например, hysteria2 через WARP работает
+QUIC-прокси (`hysteria2`, `tuic`, `hysteria`). Без этого, например, TUIC через WARP работает
 с IPv4-сервером и молчит с IPv6-сервером. Над `masque-client`, которому доступен HTTP/3 (`version` не
 задан или `3`), размер считается не больше чем от 1408: крупнее туннель не несёт. Размер считается один раз на старте по конфигу, до
 создания узлов. Значения только понижаются; каждое изменённое поле видно в логе старта вместе с
@@ -285,7 +285,7 @@ QUIC-прокси (`hysteria2`, `tuic`, `hysteria`). Без этого, напр
 
 | Узел снизу | Ёмкость |
 |---|---|
-| `masque-client`, `wireguard`, `openvpn-client`, `openconnect` | его эффективный `mtu` (после собственного выравнивания, рекурсивно вниз); `openvpn-client` и `openconnect` без `mtu` — без предела |
+| `masque-client`, `wireguard`, `openvpn-client`, `openconnect` | его эффективный `mtu` (после собственного выравнивания, рекурсивно вниз); `openvpn-client` и `openconnect` без `mtu` — без предела. `wireguard` без `mtu` считается как 1408, с `s4` AmneziaWG — как 1280 |
 | `tailscale` endpoint | `system_interface_mtu`, иначе 1280 |
 | `selector`, `urltest` | min по всем достижимым членам, рекурсивно |
 | `chain-hop` `<цепочка>#<i>` | min из своей позиции и хопа ниже: позиция может быть выключена или выбрать `direct`, и узел сверху должен влезать в любом состоянии; хоп 0 — его позиция |
@@ -303,7 +303,8 @@ QUIC-прокси (`hysteria2`, `tuic`, `hysteria`). Без этого, напр
 |---|---|---|---|
 | `wireguard` | `mtu` | `ёмкость − 32 − s4 − ipudp` (`s4` — транспортный паддинг AmneziaWG, 0 у обычного WG) | 60 / 80 (+ `s4`) |
 | `masque-client` | `mtu` | `ёмкость − 51 − ipudp` | 79 / 99 |
-| `hysteria2`, `tuic`, `hysteria` | `initial_packet_size` (+ `disable_path_mtu_discovery: true`) | `ёмкость − ipudp`, в пределах 1200…1452 | — |
+| `tuic`, `hysteria`, `hysteria2` с `disable_chrome_parrot: true` | `initial_packet_size` (+ `disable_path_mtu_discovery: true`) | `ёмкость − ipudp`, в пределах 1200…1452 | — |
+| `hysteria2` по умолчанию | те же | 1250 / 1230, размер профиля Chrome (ниже) | — |
 | `openvpn-client`, `openconnect` | — | не выводится; одно предупреждение, если под узлом есть ёмкость | неизвестны |
 
 **Нижняя граница для IPv6.** Туннель, который несёт IPv6 внутри, никогда не выравнивается ниже 1280:
@@ -320,14 +321,20 @@ path: … leaves 1220 bytes, below the IPv6 minimum 1280; outer packets will be 
 `initial_packet_size`, который влезает, не трогается, включая PMTUD; значение больше предела в
 `clamp` понижается, и вместе с ним выключается PMTUD, а в `fill` остаётся с предупреждением.
 
-**Пример — WARP по умолчанию** (`masque-client` с `profile: cloudflare`, `mtu` 1300) и hysteria2 с `detour` на него:
+**Hysteria2 маскируется под Chrome**, пока не задан `disable_chrome_parrot: true`, и размер пакета у неё тогда
+из профиля Chrome, что бы ни стояло в `initial_packet_size`: 1250 для IPv4-сервера, 1230 для IPv6, в сети 1278 байт.
+Если туннель столько несёт, в логе и в `GetOutboundConfig` стоит размер профиля с причиной `chrome parrot`. Если нет,
+`fill` и `clamp` выключают маскировку этого узла, ставят размер, который влезает, и пишут предупреждение; `off` ничего
+не меняет, только предупреждает. Явный `initial_packet_size` действует только вместе с `disable_chrome_parrot: true`.
+
+**Пример — WARP по умолчанию** (`masque-client` с `profile: cloudflare`, `mtu` 1300) и TUIC с `detour` на него:
 
 ```jsonc
 { "type": "masque-client", "tag": "warp", "profile": "cloudflare", /* … */ },   // в endpoints[]
-{ "type": "hysteria2", "tag": "hy2", "server": "2001:db8::1", "detour": "warp", /* … */ }
+{ "type": "tuic", "tag": "tuic", "server": "2001:db8::1", "detour": "warp", /* … */ }
 ```
 
-`hy2` получает `initial_packet_size: 1252` (1300 − 48) и `disable_path_mtu_discovery: true`; с
+`tuic` получает `initial_packet_size: 1252` (1300 − 48) и `disable_path_mtu_discovery: true`; с
 IPv4-сервером — 1272 (1300 − 28). Без выравнивания quic-go шлёт пакеты с payload 1280, по IPv6 это
 1328 байт. Туннель режет их на фрагменты, и WARP их теряет ([masque-explained.ru.md
 §4](masque-explained.ru.md#4-размер-пакета)).
@@ -341,13 +348,16 @@ WG-устройства — при создании устройства, и ж�
 **Лог старта** — одна Info-строка на изменённое поле, предупреждения — Warn:
 
 ```
-mtu_align: hy2 initial_packet_size → 1252 (detour warp[masque-client] mtu 1300 − 48 ipv6; pmtud off)
+mtu_align: tuic initial_packet_size → 1252 (detour warp[masque-client] mtu 1300 − 48 ipv6; pmtud off)
+mtu_align: hy2 initial_packet_size → 1230 (chrome parrot; detour warp[masque-client] mtu 1300 − 48 ipv6; pmtud off)
+mtu_align: hy2 chrome parrot turned off: its packet of 1250 bytes does not fit (detour wg-in[wireguard] mtu 1270 − 28 ipv4; limit 1242); initial_packet_size 1242
 mtu_align: wg-exit mtu 1420 → 1220 clamped (detour warp[masque-client] mtu 1300 via sel − 80 ipv6)
 ```
 
 Каждое изменённое поле — ещё и запись изменения в `GetOutboundConfig(tag)`: `by.type` —
 `mtu_align`, с режимом, узлом снизу, накладными и той же причиной, что в строке лога. У QUIC-узла
-две записи: `initial_packet_size` и `disable_path_mtu_discovery`
+две записи: `initial_packet_size` и `disable_path_mtu_discovery`, и третья, `disable_chrome_parrot`,
+если маскировка под Chrome выключена
 ([lx-observability.ru.md](lx-observability.ru.md)).
 
 **Не выравниваются:**

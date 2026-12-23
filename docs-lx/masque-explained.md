@@ -123,7 +123,7 @@ The rule common to every node type and an index of symptoms are in
 
 ### 4.1 WARP drops inner IPv6 fragments
 
-The tunnel splits an inner packet larger than `mtu` into fragments. WARP passes IPv4 fragments and drops IPv6 fragments. So a node on top of `masque-client` (through `detour`, in a group or at a `chain` position) whose packet does not fit in `mtu` is silent over IPv6 and works over IPv4. A typical case is a QUIC proxy (Hysteria2, TUIC) with a 1280-byte packet: over IPv6 that is 1328 bytes. Measurement on a clean channel, 2026-10-09: with `mtu` 1280, no more than 1232 bytes of UDP payload pass over IPv6; with `mtu` 1340, no more than 1280.
+The tunnel splits an inner packet larger than `mtu` into fragments. WARP passes IPv4 fragments and drops IPv6 fragments. So a node on top of `masque-client` (through `detour`, in a group or at a `chain` position) whose packet does not fit in `mtu` is silent over IPv6 and works over IPv4. A typical case is a QUIC proxy (TUIC) with a 1280-byte packet: over IPv6 that is 1328 bytes. Hysteria2 imitates Chrome by default, and its packet, 1278 bytes with the headers, passes. Measurement on a clean channel, 2026-10-09: with `mtu` 1280, no more than 1232 bytes of UDP payload pass over IPv6; with `mtu` 1340, no more than 1280.
 
 A node on top of `masque-client` gets a packet size that fits `mtu` automatically: [`lx.detour.mtu_align`](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment) does this. By hand: `initial_packet_size: 1252` on the QUIC node (for `mtu` 1300) or `mtu: 1340` on `masque-client`; the second needs an outer path of about 1440 bytes to WARP. The same happens to programs that send large packets themselves: [§4.6](#46-over-ipv6-a-packet-must-pass-through-warp-whole).
 
@@ -389,7 +389,7 @@ Everything else is the default: HTTP/3 with fallback to HTTP/2, SNI `www.cloudfl
 { "type": "hysteria2", "tag": "hy2", "server": "2001:db8::1", "detour": "warp", /* … */ }
 ```
 
-The core fits the packet size of `hy2` to the `mtu` of the `warp` node by itself (§4.1). If alignment is turned off (`"lx": { "detour": { "mtu_align": "off" } }`), set it by hand: `"initial_packet_size": 1252`.
+The packet of `hy2` has the size Chrome uses, 1278 bytes with the headers, and fits the `mtu` of the `warp` node (§4.1). For TUIC and for Hysteria2 with `disable_chrome_parrot: true` the core works the size out itself; if alignment is turned off (`"lx": { "detour": { "mtu_align": "off" } }`), set it by hand: `"initial_packet_size": 1252`.
 
 ### 7.6 Your own RFC 9484 server
 

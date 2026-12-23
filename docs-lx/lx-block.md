@@ -262,7 +262,7 @@ The block is `true` by default: no `detour` key is the same as `"detour": true`.
 A node can sit right above an IP tunnel: via `detour`, via a group under `detour`, or as a node on a
 [`chain`](lx-chain.md) position. Such a node gets a packet size that fits the tunnel: `mtu` on tunnels
 (`wireguard`, `masque-client`), `initial_packet_size` plus `disable_path_mtu_discovery: true` on QUIC
-proxies (`hysteria2`, `tuic`, `hysteria`). Without it, for example, hysteria2 over WARP works
+proxies (`hysteria2`, `tuic`, `hysteria`). Without it, for example, TUIC over WARP works
 against an IPv4 server and is silent against an IPv6 one. Over a `masque-client` that may use HTTP/3
 (`version` not set or `3`) the size is counted from no more than 1408, the most that tunnel carries. The size is computed once at start
 from the config, before the nodes are created. Values only go down; every changed field is
@@ -285,7 +285,7 @@ the key the mode is `clamp`, for chain positions and under a plain `detour` alik
 
 | Node below | Capacity |
 |---|---|
-| `masque-client`, `wireguard`, `openvpn-client`, `openconnect` | its effective `mtu` (after its own alignment, recursively downwards); `openvpn-client` and `openconnect` without `mtu` — unlimited |
+| `masque-client`, `wireguard`, `openvpn-client`, `openconnect` | its effective `mtu` (after its own alignment, recursively downwards); `openvpn-client` and `openconnect` without `mtu` — unlimited. A `wireguard` without `mtu` counts as 1408, with AmneziaWG `s4` as 1280 |
 | `tailscale` endpoint | `system_interface_mtu`, else 1280 |
 | `selector`, `urltest` | min over all reachable members, recursively |
 | `chain-hop` `<chain>#<i>` | min of its position and the hop below: the position may be off or pick `direct`, and the node above must fit in every state; hop 0 — its position |
@@ -303,7 +303,8 @@ unparsed address counts as IPv6; a WG endpoint takes its family from `peers[0].a
 |---|---|---|---|
 | `wireguard` | `mtu` | `capacity − 32 − s4 − ipudp` (`s4` = AmneziaWG transport padding, 0 for plain WG) | 60 / 80 (+ `s4`) |
 | `masque-client` | `mtu` | `capacity − 51 − ipudp` | 79 / 99 |
-| `hysteria2`, `tuic`, `hysteria` | `initial_packet_size` (+ `disable_path_mtu_discovery: true`) | `capacity − ipudp`, clamped 1200…1452 | — |
+| `tuic`, `hysteria`, `hysteria2` with `disable_chrome_parrot: true` | `initial_packet_size` (+ `disable_path_mtu_discovery: true`) | `capacity − ipudp`, clamped 1200…1452 | — |
+| `hysteria2` by default | the same | 1250 / 1230, the size of the Chrome profile (below) | — |
 | `openvpn-client`, `openconnect` | — | not derived; one warning if there is capacity below the node | unknown |
 
 **IPv6 floor.** A tunnel that carries IPv6 inside is never aligned below 1280: a `wireguard`
@@ -321,14 +322,21 @@ the fragments, over IPv4 they pass by fragmentation, and every packet then trave
 explicit `initial_packet_size` that fits is left alone, PMTUD included; one above the limit is
 lowered in `clamp`, and PMTUD is switched off with it, while in `fill` it stays with a warning.
 
-**Example — default WARP** (`masque-client` with `profile: cloudflare`, `mtu` 1300) and hysteria2 with a `detour` to it:
+**Hysteria2 imitates Chrome** unless `disable_chrome_parrot: true` is set, and then its packet size is the one of the
+Chrome profile whatever `initial_packet_size` says: 1250 for an IPv4 server, 1230 for IPv6, 1278 bytes on the
+wire. If the tunnel carries that, the log and `GetOutboundConfig` show the size of the profile with the reason
+`chrome parrot`. If it does not, `fill` and `clamp` turn the imitation off for this node, set the size that fits and
+write a warning; `off` changes nothing and only warns. An explicit `initial_packet_size` works only with
+`disable_chrome_parrot: true`.
+
+**Example — default WARP** (`masque-client` with `profile: cloudflare`, `mtu` 1300) and TUIC with a `detour` to it:
 
 ```jsonc
 { "type": "masque-client", "tag": "warp", "profile": "cloudflare", /* … */ },   // in endpoints[]
-{ "type": "hysteria2", "tag": "hy2", "server": "2001:db8::1", "detour": "warp", /* … */ }
+{ "type": "tuic", "tag": "tuic", "server": "2001:db8::1", "detour": "warp", /* … */ }
 ```
 
-`hy2` gets `initial_packet_size: 1252` (1300 − 48) and `disable_path_mtu_discovery: true`; with an
+`tuic` gets `initial_packet_size: 1252` (1300 − 48) and `disable_path_mtu_discovery: true`; with an
 IPv4 server — 1272 (1300 − 28). Without alignment quic-go sends 1280-byte payloads, 1328 bytes over
 IPv6. The tunnel splits them into fragments, and WARP drops those ([masque-explained.md
 §4](masque-explained.md#4-packet-size)).
@@ -343,13 +351,16 @@ cost matters, there are three ways out: an explicit value in `fill` mode, the ta
 **Start log** — one Info line per changed field, warnings at Warn:
 
 ```
-mtu_align: hy2 initial_packet_size → 1252 (detour warp[masque-client] mtu 1300 − 48 ipv6; pmtud off)
+mtu_align: tuic initial_packet_size → 1252 (detour warp[masque-client] mtu 1300 − 48 ipv6; pmtud off)
+mtu_align: hy2 initial_packet_size → 1230 (chrome parrot; detour warp[masque-client] mtu 1300 − 48 ipv6; pmtud off)
+mtu_align: hy2 chrome parrot turned off: its packet of 1250 bytes does not fit (detour wg-in[wireguard] mtu 1270 − 28 ipv4; limit 1242); initial_packet_size 1242
 mtu_align: wg-exit mtu 1420 → 1220 clamped (detour warp[masque-client] mtu 1300 via sel − 80 ipv6)
 ```
 
 Every changed field is also a change record in `GetOutboundConfig(tag)`: `by.type` is
 `mtu_align`, with the mode, the node below, the overhead and the same reason as the log line. A
-QUIC node gets two records, `initial_packet_size` and `disable_path_mtu_discovery`
+QUIC node gets two records, `initial_packet_size` and `disable_path_mtu_discovery`, and a third,
+`disable_chrome_parrot`, when the Chrome imitation was turned off
 ([lx-observability.md](lx-observability.md)).
 
 **Not aligned:**
