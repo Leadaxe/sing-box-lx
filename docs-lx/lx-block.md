@@ -278,7 +278,7 @@ above the path: … leaves 1220 bytes, below the IPv6 minimum 1280; outer packet
 fragmented`). A tunnel with only IPv4 inside can be aligned below 1280; an explicit `mtu` below 1280
 is never raised.
 
-If a QUIC node's limit is below 1200 (a tunnel with `mtu` < 1248 under an IPv6 server), 1200 is set
+If the limit of a QUIC node without the Chrome imitation is below 1200 (a tunnel with `mtu` < 1248 under an IPv6 server), 1200 is set
 with a warning: QUIC cannot go below its minimum. PMTUD is switched off together with the derived
 `initial_packet_size`: quic-go only searches upwards to 1452, over IPv6 the probes are lost with
 the fragments, over IPv4 they pass by fragmentation, and every packet then travels as two. An
@@ -289,7 +289,8 @@ lowered in `clamp`, and PMTUD is switched off with it; in `fill` it stays, with 
 Chrome profile whatever `initial_packet_size` says: 1250 for an IPv4 server, 1230 for IPv6, 1278 bytes on the
 wire, 1286 with `obfs`. If the tunnel carries that, the log and `GetOutboundConfig` show the size of the profile with the reason
 `chrome parrot`. If it does not, `fill` and `clamp` turn the imitation off for this node, set the size that fits and
-write a warning; `off` changes nothing and only warns. An explicit `initial_packet_size` works only with
+write a warning; `off` changes nothing and only warns, and so do the other
+modes when not even the 1200 bytes QUIC needs would fit. An explicit `initial_packet_size` works only with
 `disable_chrome_parrot: true`.
 
 **Hysteria2 with `gecko`** cuts handshake packets into pieces of up to `max_packet_size` bytes (1200 by default). If you
@@ -325,8 +326,8 @@ mtu_align: wg-exit mtu 1420 → 1200 clamped (detour warp[masque] mtu 1280 via s
 
 Every changed field is also a change record in `GetOutboundConfig(tag)`: `by.type` is
 `mtu_align`, with the mode, the node below, the overhead and the same reason as the log line. A
-QUIC node gets two records, `initial_packet_size` and `disable_path_mtu_discovery`, and a third,
-`disable_chrome_parrot`, when the Chrome imitation was turned off
+QUIC node gets up to three: `initial_packet_size`, `disable_path_mtu_discovery` and, when the Chrome
+imitation was turned off, `disable_chrome_parrot`
 ([lx-observability.md](lx-observability.md)).
 
 **Not aligned:**

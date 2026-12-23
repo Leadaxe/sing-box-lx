@@ -237,6 +237,7 @@ What to know:
   logs a warning that the outer packets will be fragmented.
 - **Hysteria2 keeps the size of Chrome** while the lower node carries 1278 bytes, 1286 with `obfs`. In a narrower one the core turns the
   imitation off for this node and logs a warning: with it the node would be silent.
+  If not even the 1200 bytes of the QUIC floor fit, there is only the warning, and the node stays silent.
 - **Under a group** the smallest value over all its nodes is taken. It is not recalculated when the group switches.
 - **By hand** `mtu` is set for `openvpn-client` and `openconnect` nodes and for a tunnel over `shadowsocks` or `socks`
   UDP.
