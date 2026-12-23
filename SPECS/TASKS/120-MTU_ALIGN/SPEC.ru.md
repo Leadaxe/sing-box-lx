@@ -103,11 +103,11 @@
   - Самый большой пакет quic-go — 1452 байта; библиотека линии 1.15 вычитает из него соль `salamander` и hysteria (1444 и 1436), и верхняя граница там понижена так же.
 - **51 у masque** — заголовок QUIC, тег AEAD, кадр DATAGRAM и context-id; у апстрима то же число (`QUICPacketOverhead` в `transport/masque/session.go`) ([120 §2.2](HISTORY.md#task-120)).
 - **Пол IPv6.** Туннель, который несёт IPv6 внутри, не выравнивается ниже 1280: gvisor молча не поднимает IPv6-endpoint на канале с меньшим MTU, а мёртвый IPv6 внутри туннеля хуже фрагментов ([144 §2.2](HISTORY.md#task-144)). Несёт IPv6 WG-endpoint с IPv6-префиксом в `address` и `masque-client` всегда. Если путь оставляет меньше 1280, туннель получает 1280 и Warn: внешние пакеты будут резаться. Туннель только с IPv4 внутри выравнивается и ниже 1280. Явный `mtu` ниже 1280 никогда не повышается.
-- **QUIC-минимум.** Если предел QUIC-узла ниже 1200 (туннель с `mtu` < 1248 под IPv6-сервером), ставится 1200 и Warn: пакет не влезет, ниже минимума QUIC нельзя.
+- **QUIC-минимум.** Если предел QUIC-узла без маскировки под Chrome ниже 1200 (туннель с `mtu` < 1248 под IPv6-сервером), ставится 1200 и Warn: пакет не влезет, ниже минимума QUIC нельзя.
 - **PMTUD.** quic-go умеет только стартовый размер и поиск вверх до 1452. Под туннелем по IPv6 пробы теряются, по IPv4 «проходят» фрагментацией, и каждый пакет едет двумя. Поэтому PMTUD выключается вместе с записанным `initial_packet_size`. Явный `initial_packet_size`, который влезает, не трогается вместе с PMTUD; не влезающий в `clamp` понижается и PMTUD выключается ([120 §2.4, §6.2](HISTORY.md#task-120)).
 - **Hysteria2 и маскировка под Chrome.** Пока `disable_chrome_parrot` не задан, quic-go ставит вместо `initial_packet_size` размер профиля Chrome, что бы ни было в конфиге: 1250 для IPv4-сервера, 1230 для IPv6, в обоих случаях 1278 байт в сети, с `salamander` или `gecko` 1286. Явный `initial_packet_size` такого узла не действует, поэтому считается незаданным, в `fill` тоже.
   - Профиль влезает в туннель (ёмкость от 1278, с `obfs` от 1286): действующим записывается размер профиля с причиной `chrome parrot`. Для домена это 1230, и причина добавляет, что будет 1250, если домен разрешится в IPv4.
-  - Не влезает: `fill` и `clamp` выключают маскировку (`disable_chrome_parrot: true`) и ставят вычисленный предел или явный размер, если он меньше; в лог идёт Warn. `off` ничего не меняет, только предупреждает. Узел из `except_outbounds` не трогается, Warn по нему нет.
+  - Не влезает: `fill` и `clamp` выключают маскировку (`disable_chrome_parrot: true`) и ставят вычисленный предел или явный размер, если он меньше; в лог идёт Warn. `off` ничего не меняет, только предупреждает. Если предел ниже минимума QUIC, 1200, пакет не влезет и без маскировки: `fill` и `clamp` тоже оставляют узел как есть, с тем же одним Warn. Узел из `except_outbounds` не трогается, Warn по нему нет.
   - PMTUD у такого узла выключается по той же причине, что выше; остаётся включённым, только если предел не меньше самого большого пакета quic-go (1452): дальше поиск не идёт.
   - У TUIC и Hysteria такой маскировки нет ни на одной линии. Числа в quic-go неэкспортируемые; `TestChromeParrotPacketSizeMatchesLibrary` сверяет наши с первым пакетом, который шлёт библиотека.
 - Если ёмкость меньше накладных, узел не выравнивается, в лог идёт Warn.
@@ -133,6 +133,7 @@ ICMP Packet Too Big называет фактический бюджет дат�
 ```
 mtu_align: tuic initial_packet_size → 1232 (detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)
 mtu_align: hy2 initial_packet_size → 1230 (chrome parrot; detour warp[masque] mtu 1280 − 48 ipv6; pmtud off)
+mtu_align: hy2 initial_packet_size 1400 → 1242 replaced (detour wg-in[wireguard] mtu 1270 − 28 ipv4; chrome parrot off, 1400 was not in force with it; pmtud off)
 mtu_align: hy2 chrome parrot turned off: its packet of 1250 bytes does not fit (detour wg-in[wireguard] mtu 1270 − 28 ipv4; limit 1242); initial_packet_size 1242
 mtu_align: hy2-obfs initial_packet_size → 1244 (detour warp[masque] mtu 1280 − 36 ipv4 (obfs salamander 8); pmtud off)
 mtu_align: wg-exit mtu 1420 → 1328 clamped (detour wg-in[wireguard] mtu 1408 − 80 ipv4 (s4 20))
@@ -140,9 +141,9 @@ mtu_align: wg-exit mtu 1408 → 1280 (default) (detour wg-in[wireguard] mtu 1280
 mtu_align: wg-exit mtu 1280 is above the path: detour wg-in[wireguard] mtu 1280 − 60 ipv4; floor 1280 leaves 1220 bytes, below the IPv6 minimum 1280; outer packets will be fragmented
 ```
 
-Явное значение, пониженное в `clamp`, помечается `clamped`; дописанный дефолт — `(default)`. Через границу (§3) решения нет, строки тоже. В `off` лог молчит, кроме одного Warn: пакет hysteria2 с маскировкой под Chrome не влезает в туннель (`… chrome parrot packet of 1250 bytes does not fit …`).
+Явное значение, пониженное в `clamp`, помечается `clamped`; значение, которое не действовало из-за маскировки под Chrome, при её выключении — `replaced`, в `fill` тоже; дописанный дефолт — `(default)`. Через границу (§3) решения нет, строки тоже. В `off` лог молчит, кроме одного Warn на узел: пакет hysteria2 с маскировкой под Chrome не влезает в туннель (`… chrome parrot packet of 1250 bytes does not fit …`).
 
-Каждое изменённое поле — запись в `changes` у `GetOutboundConfig(tag)` с `by.type: mtu_align`, режимом, узлом снизу (`below`), накладными и той же причиной, что в строке лога; у QUIC-узла две записи — `initial_packet_size` и `disable_path_mtu_discovery`, и третья, `disable_chrome_parrot`, если маскировка выключена ([165](../073-CHAIN/HISTORY.md#task-165)). Узел на позиции цепочки получает сначала запись перезаписи `chain_rewrite`, потом `mtu_align`.
+Каждое изменённое поле — запись в `changes` у `GetOutboundConfig(tag)` с `by.type: mtu_align`, режимом, узлом снизу (`below`), накладными и той же причиной, что в строке лога; у QUIC-узла до трёх записей, по одной на изменённое поле: `initial_packet_size`, `disable_path_mtu_discovery` и, если маскировка выключена, `disable_chrome_parrot`; при явном размере, равном размеру профиля, запись одна — `disable_path_mtu_discovery` ([165](../073-CHAIN/HISTORY.md#task-165)). Узел на позиции цепочки получает сначала запись перезаписи `chain_rewrite`, потом `mtu_align`.
 
 ## 8. Границы
 

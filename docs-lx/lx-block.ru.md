@@ -314,7 +314,7 @@ QUIC-прокси (`hysteria2`, `tuic`, `hysteria`). Без этого, напр
 path: … leaves 1220 bytes, below the IPv6 minimum 1280; outer packets will be fragmented`). Туннель
 только с IPv4 внутри выравнивается и ниже 1280; явный `mtu` ниже 1280 никогда не повышается.
 
-Если предел QUIC-узла ниже 1200 (туннель с `mtu` < 1248 под IPv6-сервером), ставится 1200 с
+Если предел QUIC-узла без маскировки под Chrome ниже 1200 (туннель с `mtu` < 1248 под IPv6-сервером), ставится 1200 с
 предупреждением: ниже минимума QUIC опуститься нельзя. PMTUD выключается вместе с выведенным
 `initial_packet_size`: quic-go ищет размер только вверх до 1452, по IPv6 пробы теряются вместе с
 фрагментами, по IPv4 проходят фрагментацией, и каждый пакет едет двумя. Явный
@@ -325,7 +325,7 @@ path: … leaves 1220 bytes, below the IPv6 minimum 1280; outer packets will be 
 из профиля Chrome, что бы ни стояло в `initial_packet_size`: 1250 для IPv4-сервера, 1230 для IPv6, в сети 1278 байт, с `obfs` 1286.
 Если туннель столько несёт, в логе и в `GetOutboundConfig` стоит размер профиля с причиной `chrome parrot`. Если нет,
 `fill` и `clamp` выключают маскировку этого узла, ставят размер, который влезает, и пишут предупреждение; `off` ничего
-не меняет, только предупреждает. Явный `initial_packet_size` действует только вместе с `disable_chrome_parrot: true`.
+не меняет, только предупреждает; так же поступают остальные режимы, когда не влезают даже 1200 байт, нужные QUIC. Явный `initial_packet_size` действует только вместе с `disable_chrome_parrot: true`.
 
 **Hysteria2 с `gecko`** режет пакеты рукопожатия на части до `max_packet_size` байт (по умолчанию 1200). Если задать его
 больше, чем несёт туннель, в логе будет предупреждение `obfs gecko max_packet_size … does not fit`: уменьшите его вручную.
@@ -359,8 +359,8 @@ mtu_align: wg-exit mtu 1420 → 1220 clamped (detour warp[masque-client] mtu 130
 
 Каждое изменённое поле — ещё и запись изменения в `GetOutboundConfig(tag)`: `by.type` —
 `mtu_align`, с режимом, узлом снизу, накладными и той же причиной, что в строке лога. У QUIC-узла
-две записи: `initial_packet_size` и `disable_path_mtu_discovery`, и третья, `disable_chrome_parrot`,
-если маскировка под Chrome выключена
+до трёх записей: `initial_packet_size`, `disable_path_mtu_discovery` и, если маскировка под Chrome выключена,
+`disable_chrome_parrot`
 ([lx-observability.ru.md](lx-observability.ru.md)).
 
 **Не выравниваются:**
