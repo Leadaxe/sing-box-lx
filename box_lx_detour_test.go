@@ -60,7 +60,7 @@ const rewriteOverTunnel = `{
   ],
   "outbounds": [
     {"type": "masque", "tag": "warp", "server": "162.159.192.1", "server_port": 443, "private_key": "AA==", "public_key": "AA==", "ip": "172.16.0.2", "mtu": 1280},
-    {"type": "hysteria2", "tag": "hy2", "server": "8.8.8.8", "server_port": 443, "password": "x", "tls": {"enabled": true, "server_name": "a.example"}},
+    {"type": "hysteria2", "disable_chrome_parrot": true, "tag": "hy2", "server": "8.8.8.8", "server_port": 443, "password": "x", "tls": {"enabled": true, "server_name": "a.example"}},
     {"type": "chain", "tag": "virt", "outbounds": ["warp", "wg-exit", "hy2"], "rewrite": {"wireguard": {"mtu": 1300}}}
   ]
 }`
@@ -232,7 +232,8 @@ func TestPrePassТ14RewriteThenAlign(t *testing.T) {
 	if mtu[1].By.Below != "virt#0" || mtu[1].By.Mode != "clamp" || mtu[1].By.Overhead == 0 || !strings.Contains(mtu[1].By.Reason, "wg-exit mtu") {
 		t.Fatalf("М4 by %+v", mtu[1].By)
 	}
-	// hy2 on position 2 above the WG tunnel: two QUIC fields (М4).
+	// hy2 on position 2 above the WG tunnel: two QUIC fields (М4). Its limit is
+	// below the QUIC minimum, where a node with the Chrome parrot is left alone.
 	fields := map[string]bool{}
 	for _, change := range run.effective.Changes("hy2") {
 		fields[change.Field] = true
