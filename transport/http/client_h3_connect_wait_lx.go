@@ -4,7 +4,11 @@ package http
 
 import (
 	"context"
+	"errors"
+	"os"
+	"time"
 
+	"github.com/sagernet/quic-go/http3"
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
@@ -13,30 +17,53 @@ import (
 // ends once the request stream is there. A path that goes silent right after
 // the handshake then took the whole attempt, no lower version was tried, and
 // the next attempt opened its stream on the same silent connection.
+//
+// A connection that has not opened a tunnel within the wait takes no more
+// streams and closes with its last one. That is not always a silent one: when
+// SETTINGS come at the very end of the wait, a healthy connection has no time
+// left for the answer and goes too.
 
-var errTunnelAnswerTimeoutLx = E.New("no answer to CONNECT")
+var (
+	errHTTP3WaitLx      = E.New("the wait for HTTP/3 has ended") // the cause of the context of the opening
+	errNoTunnelAnswerLx = E.New("no answer to CONNECT")
+)
 
-// connectContextLx is the context of the CONNECT exchange. openCtx is the
-// context the stream was opened with; it differs from ctx when a fallback is
-// allowed, and its deadline goes on for the answer to a tunnel request.
-func connectContextLx(ctx context.Context, openCtx context.Context, extendedConnect bool) (context.Context, context.CancelFunc) {
-	if deadline, isSet := openCtx.Deadline(); isSet && extendedConnect && openCtx != ctx {
-		return context.WithDeadlineCause(ctx, deadline, errTunnelAnswerTimeoutLx)
+// limitTunnelAnswerLx puts what is left of the wait on the stream of a tunnel
+// request and returns the func that takes it off. It is a deadline of the
+// stream, not a context that cancels it: an answer that has been read is good
+// whatever the clock says.
+func (c *http3ClientImpl) limitTunnelAnswerLx(openCtx context.Context, stream *http3.RequestStream, extendedConnect bool) func() {
+	deadline, isSet := openCtx.Deadline()
+	if !isSet || !extendedConnect || !c.allowFallback {
+		return func() {}
 	}
-	return handshakeContextH3Lx(ctx, extendedConnect)
+	stream.SetDeadline(deadline)
+	return func() { stream.SetDeadline(time.Time{}) }
 }
 
-// silentConnLx reports a CONNECT exchange that ended with the wait for HTTP/3,
-// as an error the client falls back from. The connection takes no more streams
-// and closes with its last one; the stream of the exchange is released before.
-func (c *http3ClientImpl) silentConnLx(ctx context.Context, conn *http3Conn) error {
-	if context.Cause(ctx) != errTunnelAnswerTimeoutLx {
+// retireLateLx retires a connection the wait has ended on before the tunnel
+// request was sent: no SETTINGS, or no room for a stream. The end of the
+// caller's context is not the end of the wait.
+func (c *http3ClientImpl) retireLateLx(openCtx context.Context, conn *http3Conn, extendedConnect bool, err error) {
+	if extendedConnect && errors.Is(err, context.DeadlineExceeded) && context.Cause(openCtx) == errHTTP3WaitLx {
+		c.retireConnLx(conn)
+	}
+}
+
+// lateAnswerLx reports a tunnel request the wait has ended on, as an error the
+// client falls back from, and retires its connection.
+func (c *http3ClientImpl) lateAnswerLx(conn *http3Conn, err error) error {
+	if !errors.Is(err, os.ErrDeadlineExceeded) { // only limitTunnelAnswerLx sets a deadline
 		return nil
 	}
+	c.retireConnLx(conn)
+	return E.Cause1(ErrHTTP3Unavailable, errNoTunnelAnswerLx)
+}
+
+func (c *http3ClientImpl) retireConnLx(conn *http3Conn) {
 	c.access.Lock()
 	defer c.access.Unlock()
 	if c.conn == conn {
 		c.retire()
 	}
-	return E.Cause1(ErrHTTP3Unavailable, errTunnelAnswerTimeoutLx)
 }

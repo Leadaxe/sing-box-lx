@@ -225,6 +225,7 @@ func (c *http3ClientImpl) openRequestStream(ctx context.Context, extendedConnect
 				err = E.Cause1(ErrHTTP3Unavailable, err)
 			}
 		}
+		c.retireLateLx(ctx, conn, extendedConnect, err) // lx: SPEC 110
 		c.release(conn, keepSession)
 		return nil, nil, err
 	}
@@ -239,7 +240,7 @@ func (c *http3ClientImpl) openStream(ctx context.Context, request *http.Request,
 		if deadline, ok := ctx.Deadline(); ok {
 			timeout = min(timeout, time.Until(deadline)/2)
 		}
-		openCtx, cancel = context.WithTimeout(ctx, timeout)
+		openCtx, cancel = context.WithTimeoutCause(ctx, timeout, errHTTP3WaitLx) // lx: SPEC 110 — the cause
 	}
 	conn, stream, err := c.openRequestStream(openCtx, extendedConnect, keepSession)
 	if cancel != nil {
@@ -254,8 +255,9 @@ func (c *http3ClientImpl) openStream(ctx context.Context, request *http.Request,
 		}
 		return nil, nil, err
 	}
-	ctx, cancelHandshake := connectContextLx(ctx, openCtx, extendedConnect) // lx: SPEC 161, 110 — the bound of the CONNECT exchange
+	ctx, cancelHandshake := handshakeContextH3Lx(ctx, extendedConnect) // lx: SPEC 161 — upstream dropped its bound of the CONNECT exchange
 	defer cancelHandshake()
+	defer c.limitTunnelAnswerLx(openCtx, stream, extendedConnect)() // lx: SPEC 110
 	stop := context.AfterFunc(ctx, func() {
 		stream.CancelRead(0)
 		stream.CancelWrite(0)
@@ -272,8 +274,8 @@ func (c *http3ClientImpl) openStream(ctx context.Context, request *http.Request,
 		stream.CancelRead(0)
 		stream.Close()
 		c.release(conn, keepSession)
-		if silentErr := c.silentConnLx(ctx, conn); silentErr != nil { // lx: SPEC 110
-			return nil, nil, silentErr
+		if lateErr := c.lateAnswerLx(conn, err); lateErr != nil { // lx: SPEC 110
+			return nil, nil, lateErr
 		}
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
