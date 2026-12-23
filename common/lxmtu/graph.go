@@ -401,7 +401,7 @@ func (r *Resolver) alignOf(tag string) uint32 {
 	return decision.Effective
 }
 
-// alignQUIC derives initial_packet_size = capacity − ip/udp, clamped to the
+// alignQUIC derives initial_packet_size = capacity − ip/udp − obfs, clamped to the
 // QUIC range, and turns PMTUD off with it (SPEC 120 §2.2, §2.4). An explicit
 // value is left alone in fill, lowered in clamp; PMTUD is only touched
 // together with the value. A Chrome-parroting node has a size of its own:
@@ -418,18 +418,26 @@ func (r *Resolver) alignQUIC(n *node, quic *option.QUICOptions, server string) {
 		}
 		return
 	}
-	overhead := IPUDP(server)
+	obfuscation := obfsOf(n)
+	overhead := IPUDP(server) + obfuscation.overhead
 	limit := value - overhead
-	reason = quicReason(reason, overhead, server)
+	frameWarning := ""
+	if !r.policy.Excepted(n.tag) {
+		frameWarning = obfuscation.frameWarning(n.tag, reason, server, value)
+	}
+	reason = quicReason(reason, server, obfuscation)
 	configured := uint32(quic.InitialPacketSize)
 	if options := chromeParrotOptions(n); options != nil {
-		r.record(n.tag, r.alignChromeParrot(n, options, limit, reason, Decision{
+		decision := r.alignChromeParrot(n, options, limit, reason, Decision{
 			Tag: n.tag, Field: "initial_packet_size", Configured: configured, Effective: configured, Explicit: configured != 0,
 			Below: detour, Overhead: overhead,
-		}))
+		})
+		decision.Warning = joinWarning(decision.Warning, frameWarning)
+		r.record(n.tag, decision)
 		return
 	}
 	size, raised := QUICClamp(limit)
+	size = min(size, quicSizeCeiling(obfuscation))
 	decision := r.policy.Apply(n.tag, "initial_packet_size", configured, configured != 0, uint32(size), reason)
 	decision.Below, decision.Overhead = detour, overhead // lx: SPEC 165 М4
 	if decision.Changed {
@@ -441,12 +449,13 @@ func (r *Resolver) alignQUIC(n *node, quic *option.QUICOptions, server string) {
 	if raised && (decision.Changed || decision.Warning != "") {
 		decision.Warning = joinWarning(decision.Warning, quicMinimumWarning(n.tag, size, limit))
 	}
+	decision.Warning = joinWarning(decision.Warning, frameWarning)
 	r.record(n.tag, decision)
 }
 
 func joinWarning(existing, added string) string {
-	if existing == "" {
-		return added
+	if existing == "" || added == "" {
+		return existing + added
 	}
 	return existing + "; " + added
 }

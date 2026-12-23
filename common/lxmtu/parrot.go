@@ -20,7 +20,7 @@ const (
 
 // ChromeParrotPacketSize returns the packet size of a Chrome-parroting client
 // towards server. With the outer IP+UDP headers it is 1278 for both families,
-// so whether it fits does not depend on what a domain resolves to.
+// plus the obfuscation, so whether it fits does not depend on what a domain resolves to.
 func ChromeParrotPacketSize(server string) int {
 	if Family(server) == FamilyIPv4 {
 		return ChromeParrotPacketSizeIPv4
@@ -45,7 +45,7 @@ func chromeParrotOptions(n *node) *option.Hysteria2OutboundOptions {
 // The profile's packet fits: its size is written down as the effective one.
 // It does not fit: the parrot is turned off and the limit applied, or the
 // explicit size if it is lower. PMTUD goes off as for any QUIC node, except
-// where its search, which ends at QUICMaxPacketSize, cannot pass the limit.
+// where its search, which ends at quicSizeCeiling, cannot pass the limit.
 func (r *Resolver) alignChromeParrot(n *node, options *option.Hysteria2OutboundOptions, limit int, reason string, decision Decision) Decision {
 	if r.policy.Excepted(n.tag) {
 		decision.Reason = "kept (excepted)"
@@ -76,7 +76,7 @@ func (r *Resolver) alignChromeParrot(n *node, options *option.Hysteria2OutboundO
 	}
 	decision.Effective = uint32(size)
 	options.InitialPacketSize = size
-	if limit < QUICMaxPacketSize {
+	if limit < quicSizeCeiling(obfsOf(n)) {
 		decision.PMTUDDisabled = !options.DisablePathMTUDiscovery
 		options.DisablePathMTUDiscovery = true
 		decision.Reason += "; pmtud off"
@@ -103,7 +103,8 @@ func (r *Resolver) chromeParrotWarnings() []Decision {
 		if value == Unlimited {
 			continue
 		}
-		overhead := IPUDP(options.Server)
+		obfuscation := obfsOf(n)
+		overhead := IPUDP(options.Server) + obfuscation.overhead
 		limit, profile := value-overhead, ChromeParrotPacketSize(options.Server)
 		if limit >= profile {
 			continue
@@ -112,14 +113,16 @@ func (r *Resolver) chromeParrotWarnings() []Decision {
 		decisions = append(decisions, Decision{
 			Tag: tag, Field: "initial_packet_size", Configured: configured, Effective: configured, Explicit: configured != 0,
 			Below: detour, Overhead: overhead,
-			Warning: tag + " chrome parrot packet of " + strconv.Itoa(profile) + " bytes does not fit (" + quicReason(reason, overhead, options.Server) + "; limit " + strconv.Itoa(limit) + ")",
+			Warning: tag + " chrome parrot packet of " + strconv.Itoa(profile) + " bytes does not fit (" + quicReason(reason, options.Server, obfuscation) + "; limit " + strconv.Itoa(limit) + ")",
 		})
 	}
 	return decisions
 }
 
-func quicReason(below string, overhead int, server string) string {
-	return "detour " + below + " − " + strconv.Itoa(overhead) + " " + Family(server)
+// quicReason is the limit of a QUIC node in words: "detour warp[masque] mtu 1280
+// − 36 ipv4 (obfs salamander 8)".
+func quicReason(below, server string, o obfs) string {
+	return "detour " + below + " − " + strconv.Itoa(IPUDP(server)+o.overhead) + " " + Family(server) + o.String()
 }
 
 func quicMinimumWarning(tag string, size, limit int) string {
