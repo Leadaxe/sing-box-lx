@@ -33,7 +33,8 @@ lets it connect again. The device is not touched by either. Upstream pauses the 
 cases only, and only for an endpoint with `on_demand: true`: nothing in the routing refers to
 the endpoint, or the device (phone) is paused. The same endpoint resumes itself on a dial and
 on an outgoing packet. An endpoint without `on_demand` is never paused; a dial through it
-while the tunnel is down fails at once with `endpoint is not ready yet`.
+while the tunnel is down fails at once with `endpoint is not ready yet` in upstream, and in the
+fork waits for a tunnel that is coming up ([SPEC.md](SPEC.md) §15).
 
 Traffic reaches the tunnel by two paths. A **dial**: an inbound such as `mixed`, a `urltest`
 probe or a node that uses the endpoint as its `detour` opens a connection inside the device,
@@ -104,7 +105,8 @@ ready).
 - **R5. A dial waits for the wake.** A dial or a packet-connection open that finds `waking`
   set waits for the tunnel to become ready, at most 15 s, and clears `waking` on success. On
   failure it returns the tunnel's last connect error or the timeout. A dial that finds
-  neither `asleep` nor `waking` behaves as upstream's.
+  neither `asleep` nor `waking` follows §15 of the [SPEC](SPEC.md): it waits for a tunnel that
+  is coming up.
 - **R6. Packets wait in the wake queue.** The packet that woke the tunnel, and every
   outgoing packet on either path while `waking`, is put into the endpoint's queue instead of
   being dropped; the sender gets no error. When the tunnel becomes ready the queue is sent in

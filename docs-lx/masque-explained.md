@@ -61,7 +61,7 @@ The client opens an HTTP/3 connection over QUIC or an HTTP/2 connection over TLS
 
 On the client side the core runs its own userspace stack on the tunnel, like a WireGuard endpoint. An application opens an ordinary TCP or UDP connection, the stack turns it into IP packets, and the packets go into the tunnel. So TCP, UDP and ICMP all go through `masque-client`. The stack works with IP addresses, so the endpoint first resolves a domain through the core's DNS and only then opens the connection.
 
-The endpoint opens the tunnel itself when the core starts and keeps it in a loop: connect, run the session, and after a drop connect again with a pause from 1 s to 1 minute. An application connection does not bring the tunnel up: if it is not ready yet, the connection gets `endpoint is not ready yet` at once. The exceptions are idle sleep and `on_demand` ([§5](#5-idle-and-wake-up)): there a connection wakes the tunnel and waits for it.
+The endpoint opens the tunnel itself when the core starts and keeps it in a loop: connect, run the session, and after a drop connect again with a pause from 1 s to 1 minute. An application connection does not bring the tunnel up, but it waits for a tunnel that is coming up — after the start or a network change — for up to 15 s. A connection made between two failed attempts, or in the second after a working tunnel dropped, gets `endpoint is not ready yet` at once, with the error of the last attempt; so does a delay measurement while the tunnel is not ready, so that the wait does not end up in the measured delay. After idle sleep and an `on_demand` pause ([§5](#5-idle-and-wake-up)) a connection wakes the tunnel and waits for it. With HTTP/3 and HTTP/2 both allowed, the opening waits 3 s for HTTP/3 before it goes to HTTP/2.
 
 ### 1.2 CONNECT-IP, not CONNECT-UDP
 
@@ -417,7 +417,7 @@ The `cloudflare` profile was checked on real WARP over HTTP/3 and over HTTP/2 on
 
 **The config does not load: `profile cloudflare requires address`.** WARP does not send addresses. Put the addresses from the registration into `address`: the ones that used to be in `ip` and `ipv6`.
 
-**Connections fail at once with `endpoint is not ready yet`.** The tunnel is not up yet or cannot come up. The cause is in the endpoint's log: it has the error of the last connect attempt.
+**Connections fail at once with `endpoint is not ready yet`.** The tunnel cannot come up: the last connect attempt failed and the next one has not begun. The cause follows the colon in the same message and is in the endpoint's log. A connection made while an attempt is running waits for it, up to 15 s.
 
 **The tunnel comes up over HTTP/2 every time, the log has `h3 failed`.** `detour` has a hop that carries only TCP, or the network drops UDP:443. This is the normal fallback; to avoid spending time on the HTTP/3 probe, set `version: 2`.
 

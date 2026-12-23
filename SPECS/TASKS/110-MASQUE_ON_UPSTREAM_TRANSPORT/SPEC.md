@@ -12,7 +12,7 @@
 | Our code snapshot | `lx` = `1f08c056c` (`v1.14.2-lx.8`) |
 | Sources | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — the comparison and the defect register; [108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md) — three fixed hangs; [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md), [062](../062-MASQUE_CONFIG_SCHEMA/HISTORY.md#task-062), [074](../074-MASQUE_VHTTP_AUTO/SPEC.md) — our implementation |
 
-What is in force: §13 (a WARP node), §14 (the receive queue) and [ALGORITHM.md](ALGORITHM.md) (sleep by idle time,
+What is in force: §13 (a WARP node), §14 (the receive queue), §15 (waiting for the tunnel) and [ALGORITHM.md](ALGORITHM.md) (sleep by idle time,
 `lx.masque.idle_timeout`). The code is in `lx-1.15`: `option/masque_client_lx.go`, `protocol/masque/`
 and `transport/masque/` (`*_lx.go`), `transport/http/*_lx.go`. §2–§11 are the design record of
 2026-09-28, made before the code: "ours" there is the `masque` outbound of the 1.14 line, removed on
@@ -69,6 +69,7 @@ pass, it closes most of them.
 - [12. Results of the first pass (2026-11-05, `lx-1.15`)](#12-results-of-the-first-pass-2026-11-05-lx-115)
 - [13. WARP: the short form and the upstream keys (`lx-1.15`)](#13-warp-the-short-form-and-the-upstream-keys-lx-115)
 - [14. The HTTP/3 receive queue: `lx.masque.receive_queue`](#14-the-http3-receive-queue-lxmasquereceive_queue)
+- [15. Waiting for the tunnel](#15-waiting-for-the-tunnel)
 
 ## 1. State of decisions
 
@@ -914,3 +915,46 @@ Code: `transport/masque/client_datagram_queue_lx.go`, one `// lx:` line in `sess
 `TestReceiveQueueKeyReachesClient`.
 
 Not verified: IPv6; this code on live WARP; ten loaded nodes at once and iOS (memory is calculated); a fast processor.
+
+## 15. Waiting for the tunnel
+
+The `masque-client` endpoint brings its tunnel up in the background: at start, after a network change and after a
+drop. Without `on_demand` upstream's code refuses a connection at once meanwhile, with `endpoint is not ready yet`.
+The fork's `masque` outbound, removed in `1.15.0-lx.1-rc.9`, held the connection until the tunnel was up. The rules
+below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY.md).
+
+- **G1.** The rules apply to `masque-client` without `on_demand`. An endpoint with `on_demand` behaves as
+  upstream's: a use lifts the pause and waits for the tunnel.
+- **G2.** A connection or a packet connection through an endpoint whose tunnel is ready goes on at once.
+- **G3.** The tunnel is coming up — an attempt to connect is running, or a session is open and not ready yet, or a
+  session cancelled by a network change is being replaced: the connection waits for the tunnel, at most 15 s
+  (`C.TCPTimeout`, the bound of `on_demand` and of the wake from sleep). Ready — it goes on. The bound has passed —
+  `endpoint is not ready yet`. The deadline of the connection itself came first — its error.
+- **G4.** An attempt has failed and the next one has not begun: a refusal at once, `endpoint is not ready yet:
+  <error of the attempt>`. A connection that waited for that attempt gets the same refusal when it fails. The same after a working session drops: until the next attempt, 1 s, a refusal with the error of the drop. The
+  pauses between attempts are upstream's, 1 s … 1 min.
+- **G5.** A refusal at once, as upstream's: before the PostStart stage (the connect loop is not started, and the
+  start of the core would wait for itself) and for a tunnel paused by an order of the reference manager.
+- **G6.** A delay measurement (`urltest.URLTest`: the automatic group, a manual measurement, the `tools` commands)
+  does not wait: with a tunnel that is not ready it is refused at once. A measurement counts the time from the
+  start of the connection, and the wait for the tunnel would end up in the record. For "not ready" the automatic
+  group has its rechecks after 5, 15 and 30 s
+  ([ALGORITHM 019](../019-URLTEST/ALGORITHM.md), K1–K6); their sign is the same state method of
+  the node, and it answers "not ready" for as long as the tunnel is not ready.
+- **G7.** The idle sleep comes first: a tunnel that sleeps or is waking up is led by the rules R4–R6 of
+  [ALGORITHM.md](ALGORITHM.md). While a connection waits by G3, the sleep timer does not put the tunnel to sleep.
+- **G8.** Closing the endpoint ends the wait.
+- **G9.** The opening of the tunnel waits 3 s for HTTP/3 before it goes to HTTP/2 — the value of the fork's `masque`
+  outbound ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)). Upstream's is 5 s (`C.TCPConnectTimeout`); the other HTTP
+  clients of the core stay on 5 s. There is no key in the config. The price: with QUIC that answers later than 3 s
+  the tunnel goes to HTTP/2 earlier and stays on it until the next opening.
+
+The packets of a forwarded flow (the `tun` inbound, no connection inside the device) are not touched by the rules:
+while the tunnel is not ready they are dropped, as upstream's, and the sender repeats them itself.
+
+Code: `protocol/masque/ready_wait_lx.go` (G1–G8), `transport/masque/client_ready_lx.go` (the wait and the bound of
+G9), `transport/http/handshake_lx.go` and one `// lx:` line in `transport/http/client_h3.go` (the HTTP/3 wait from
+the context of the opening, in force for its own client only: the HTTP client of a `detour` node stays on 5 s); in `protocol/masque/client.go` one marked line of the PostStart stage is changed. Tests:
+`protocol/masque/ready_wait_lx_test.go`, `TestToolsWaitEndpointReady`, `TestLXHTTP3FallbackTimeout`.
+
+The same refusals of `openvpn`, `openconnect`, `sstp` and `ikev2` without `on_demand` are not closed by these rules.

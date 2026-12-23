@@ -104,8 +104,9 @@ application traffic → internal IP stack → IP packets → into the tunnel
   keys; a key from the config wins over the profile's value.
 - **The endpoint loop opens the tunnel, not a connection.** After a break it
   reconnects by itself with a pause from 1 s to 1 minute. A connection made
-  while the tunnel is down gets `endpoint is not ready yet` at once; only
-  connections that wake the tunnel after sleep or an `on_demand` pause wait for it.
+  while the tunnel is coming up waits for it, up to 15 s; `endpoint is not ready
+  yet` at once is what a delay measurement and a connection between failed
+  attempts get ([SPEC 110](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md), §15).
 - **The tunnel sleeps when idle** and comes up on the next packet or
   connection; the waking connection waits up to 15 s, packets wait in a queue of
   up to 512. The rules are in the
