@@ -82,6 +82,8 @@ outbound или DNS-сервер финала. Туда считаются со�
 - **`GetEffectiveConfig()`** — отдаёт тот же конфиг после обработки форка: хопы цепочек (тип
   `chain-hop`) добавлены, `detour` узлов на позициях цепочек переписан, MTU выровнен, `lx.detour`
   записан развёрнутым ([цепочка как перезапись `detour`](../SPECS/TASKS/073-CHAIN/HISTORY.md#task-165)).
+  Он для чтения: короткие записи в нём раскрыты, и обратно он не загружается. Для загрузки берите
+  `GetRunningConfig`.
 - **`GetOutboundConfig(tag)`** — отдаёт один outbound, endpoint, группу или хоп цепочки JSON-объектом
   `{tag, original, effective, changes}`. Неизвестный тег — ошибка, в gRPC `NotFound`.
 
