@@ -2,6 +2,7 @@ package masque
 
 import (
 	"context"
+	"encoding/binary"
 	"math/rand/v2"
 	"net/netip"
 	"time"
@@ -81,9 +82,11 @@ const (
 
 var pathQuestionServerLx = netip.MustParseAddrPort("1.1.1.1:53")
 
-// pathQuestionLx is the question of one opening: the same packet every time.
+// pathQuestionLx is the question of one opening: the same packet every time
+// during the move, one with another ID for every question of O16.
 type pathQuestionLx struct {
 	local    netip.AddrPort
+	first    uint16 // the IDs in use are first to id
 	id       uint16
 	datagram []byte // with the context ID of HTTP datagrams in front
 }
@@ -96,6 +99,7 @@ func newPathQuestionLx(local netip.Addr) (*pathQuestionLx, error) {
 	}
 	question := &pathQuestionLx{
 		local:    netip.AddrPortFrom(local, innerPortLx()),
+		first:    message.Id,
 		id:       message.Id,
 		datagram: make([]byte, 1+udp4HeaderSizeLx+len(payload)),
 	}
@@ -104,15 +108,34 @@ func newPathQuestionLx(local netip.Addr) (*pathQuestionLx, error) {
 	return question, nil
 }
 
+// renew gives the question an ID of its own, so that a late answer to the one
+// before is not taken for the answer to this one.
+func (q *pathQuestionLx) renew() {
+	q.id++
+	binary.BigEndian.PutUint16(q.datagram[1+udp4HeaderSizeLx:], q.id)
+	encodeUDP4Lx(q.datagram[1:], q.local, pathQuestionServerLx)
+}
+
 func (q *pathQuestionLx) isAnswer(datagram []byte) bool {
+	id, isAnswer := q.answerID(datagram)
+	return isAnswer && id == q.id
+}
+
+// isLate tells an answer to any question of the opening.
+func (q *pathQuestionLx) isLate(datagram []byte) bool {
+	id, isAnswer := q.answerID(datagram)
+	return isAnswer && id-q.first <= q.id-q.first
+}
+
+func (q *pathQuestionLx) answerID(datagram []byte) (id uint16, isAnswer bool) {
 	if len(datagram) < 1 || datagram[0] != 0 { // the context ID
-		return false
+		return 0, false
 	}
 	payload, matched := decodeUDP4Lx(datagram[1:], pathQuestionServerLx, q.local)
 	if !matched || len(payload) < 12 {
-		return false
+		return 0, false
 	}
-	return uint16(payload[0])<<8|uint16(payload[1]) == q.id && payload[2]&0x80 != 0
+	return binary.BigEndian.Uint16(payload), payload[2]&0x80 != 0
 }
 
 // pathQuestionStreamLx keeps the late answers from the device of the endpoint:
@@ -133,7 +156,7 @@ func (s *pathQuestionStreamLx) ReceiveDatagram(ctx context.Context) ([]byte, err
 			s.question = nil
 			return datagram, nil
 		}
-		if !s.question.isAnswer(datagram) {
+		if !s.question.isLate(datagram) {
 			return datagram, nil
 		}
 	}

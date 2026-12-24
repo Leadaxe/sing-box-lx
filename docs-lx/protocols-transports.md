@@ -1172,6 +1172,11 @@ the narrow mode for an hour or until the network changes; until then an opening 
 has the INFO line `the direct line carries no large datagrams, reopening for a narrow line; remembered for
 1h`.
 
+**A tunnel that is open and silent.** After step 3 WARP has to verify the new address of the node. If the packet
+of this check is lost, WARP sends almost nothing for 10 seconds and more. The node sees it by the sizes of the
+answers, opens the tunnel again at once, at most twice, and starts carrying traffic after that. The log has the
+INFO line `the server has not verified the address of the direct line, reopening`.
+
 **A line with losses.** WARP sends the large packet once. If it is lost, the node takes an ordinary line for
 one that does not pass large packets and works without them for an hour: with 20% of losses it was so in 6
 openings of 30.

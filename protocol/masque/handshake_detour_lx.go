@@ -74,7 +74,11 @@ type handshakeDetourLx struct {
 	// narrowUntil is the memory of a narrow direct line (O14), zero without one.
 	narrowUntil time.Time
 	network     int // counts the network changes
-	now         func() time.Time
+	// unverified counts the openings of the series that ended by O16, and
+	// unverifiedSince is when the first of them began.
+	unverified      int
+	unverifiedSince time.Time
+	now             func() time.Time
 }
 
 // remembered tells whether the direct line is known to be narrow, and on which
@@ -117,6 +121,7 @@ func (d *handshakeDetourLx) networkChanged() {
 	d.access.Lock()
 	wasNarrow := !d.narrowUntil.IsZero()
 	d.narrowUntil = time.Time{}
+	d.unverified = 0
 	d.network++
 	d.access.Unlock()
 	if wasNarrow {
@@ -221,12 +226,13 @@ type detourOpeningLx struct {
 	err     error          // F1
 	narrow  bool           // for a narrow line (O13)
 	network int
+	begun   time.Time
 }
 
 // open is one opening (section 4). The tunnel client closes the connections of
 // the HTTP client after an error, the main connection among them (F4).
 func (d *handshakeDetourLx) open(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
-	opening := &detourOpeningLx{}
+	opening := &detourOpeningLx{begun: d.now()}
 	opening.narrow, opening.network = d.remembered()
 	ctx, opening.cancel = context.WithCancelCause(ctx)
 	defer opening.cancel(nil)
@@ -482,7 +488,7 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 	return conn, nil
 }
 
-// move is O5–O9.
+// move is O5–O9 and O16.
 func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, stream io.ReadWriteCloser) (io.ReadWriteCloser, error) {
 	conn := opening.conn
 	datagrams, isDatagrams := stream.(transportHTTP.DatagramStream)
@@ -511,7 +517,13 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 		if answered {
 			conn.settle()
 			d.logger.Info("moved to the direct line, ", line.LocalAddr(), " -> ", conn.server)
-			if conn.wide {
+			defer conn.watch.Store(nil)
+			var checked bool
+			checked, err = d.proveAddress(ctx, opening, datagrams, question)
+			if err != nil {
+				return nil, err
+			}
+			if conn.wide && checked {
 				err = d.checkLine(ctx, opening, datagrams, question)
 				if err != nil {
 					return nil, err

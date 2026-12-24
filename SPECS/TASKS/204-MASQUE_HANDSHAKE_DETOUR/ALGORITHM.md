@@ -48,7 +48,9 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
 | Questions per opening | at most 12 | the time of the move at one per 450 ms |
 | Source port of the question | one of 20000–31999, random for each opening | the ports of the applications' connections begin at 32768 |
 | Time of the move | 5 s | proposed: fits the deadline of the opening |
-| Wait for a large datagram on the direct line (O9) | up to 1 s after the move is confirmed | stand: on an ordinary line it came 0.03–0.05 s after the confirmation, 10 of 10; with 20% of losses 6 openings of 30 did not get it |
+| Wait for a large datagram on the direct line (O9) | up to 1 s after O16 | stand: on an ordinary line it came 0.03–0.05 s after the confirmation, 10 of 10; with 20% of losses 6 openings of 30 did not get it |
+| Questions of the check of the address (O16) | one at a time: the next one at the answer, without one after 450 ms, later after 2 round trips and at least 150 ms; the whole check 1 s, or 4 round trips if that is more | journals of the stand: a reply takes 60–80 ms |
+| Openings in a row that O16 may end | 2, together with the next one inside 15 s | review: the window of a waiting request does not grow |
 | Memory of a narrow line (O14) | 1 hour, or until the network changes | review: on a router the network does not change for months |
 | Full MSS (W2) | one large datagram from the direct line | stand: 42 of 42 on a line that passes everything, 0 of 276 on a narrow one |
 
@@ -108,13 +110,13 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   read before it that could hold an answer (from 61 bytes) came through the direct line. When it
   came through the carrier, the next question decides. The content of a datagram is encrypted, so
   the answer itself is not tied to the socket it came through. Then: stage `direct`, close the
-  carrier. A narrow connection is reported as open at once, a wide one after O9.
+  carrier. Then O16. A narrow connection is reported as open after it, a wide one after O9.
 - **O8.** The direct line stays on one socket for the whole move: the question is repeated
   every 450 ms, the local port does not change. A new local port is a new address for the
   server, and it starts its check of the address from the largest packet again. No confirmation
   within the time of the move → F3.
 - **O9.** The check of the direct line, for a wide connection only: wait until a large datagram has
-  come to the direct socket since it was bound, at most 1 s from the confirmation and not longer than
+  come to the direct socket since it was bound, at most 1 s from the end of O16 and not longer than
   the opening may last. It is the same datagram as the second proof of W2.
   - It came: report the tunnel as open.
   - It did not: the direct line is narrow. Remember it (O14), close the main connection and start the
@@ -161,6 +163,26 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
     A jump server may swallow the ClientHello and say nothing, and without this rule every opening would
     end the same way. On a cut one it leaves nothing.
   - The direct line and the main connection inside the carrier are not touched: no decoy datagram.
+- **O16.** The check of the address, for every connection, between O7 and O9. After the move the server sends no
+  more than three times what it has got from the new address, until its PATH_CHALLENGE is answered by our
+  PATH_RESPONSE (RFC 9000, 8.1 and 9.3). When one of the two is lost, WARP repeats the challenge after ten
+  seconds and more, and the tunnel that has passed O7 and O9 carries next to nothing until then. The endpoint
+  counts the sizes of the datagrams of the direct socket since it was bound and repeats the question of O7,
+  with a new ID each time.
+  - More bytes have come than three times those sent: the address is verified. The same when the datagram with
+    an answer is as large as the answer needs. An ordinary opening ends the check at once or at the first answer.
+  - The datagram with an answer is exactly three times the question, or the question with our small datagrams
+    next to it: the server pads to its limit. Two such answers: the address is not verified. One proves
+    nothing: it may have crossed our PATH_RESPONSE.
+  - Not verified: close the main connection and start the next opening at once, from O1. Nothing is remembered
+    about the line. At most 2 openings in a row end this way, and only while one more of the same length fits
+    into 15 s from the start of the first. After that the tunnel is reported as open as it is, without O9.
+  - No verdict in the time of the check: go on as if the address was verified. A slow line is not a reason to
+    open again.
+  - More questions do not make the server repeat the challenge: under the limit it answered up to 49 datagrams
+    in 25 s and sent no new one. A new local port is ruled out by O8.
+  - The count of the 2 ends with a verified address and with a network change. In the status it is as in O9:
+    `state` is `connecting` through all the openings.
 
 ## 5. Failures
 
@@ -176,10 +198,11 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   HTTP/2. No datagram of the main connection leaves the direct line before O6.
 - **F5.** After a failure the endpoint retries by its usual rule: 1 s, doubling, at most 1 min,
   from the start of section 4. A network change and a wake start at once, as today. A narrow line
-  found by O9 is not a failure: the next opening starts at once and has 15 s of its own.
+  found by O9 and an address not verified by O16 are not failures: the next opening starts at once and has 15 s
+  of its own.
 - **F6.** A main connection that reached `direct` and broke later is an ordinary break: F5.
 - **F7.** F1–F3 are failed attempts in the terms of 203: `down` between attempts, the text in
-  `lastError`. An opening ended by O9 leaves nothing there, `state` stays `connecting`.
+  `lastError`. An opening ended by O9 or O16 leaves nothing there, `state` stays `connecting`.
 
 ## 6. The size of TCP segments over IPv6
 
@@ -322,6 +345,18 @@ builds, more than 100 openings; the build with the rules as they are now is at t
   reached WARP without a server name, 95 of 200 with a cut one, 0 of 40 with a whole one. Frankfurt:
   15 of 20 without a name, 16 of 20 with a cut one. The board's own line: 60 of 60. With three tries, two of
   them cut, 14 openings of 20 passed through the Swedish server. Six tries were not run on the stand.
+- **What the silence with 20% of losses was.** The datagrams of the journals above, counted on 2026-12-25: in 5
+  openings of 90 with the key the server sent 2.93–2.99 times what it got, most of its datagrams exactly three
+  times ours (102 → 306, 122 → 366, 187 → 561), for 9.4, 11.7, 13.9 and 24.9 s and in one to the end of the
+  journal, 31 s. In 4 of them the limit went 50–60 ms after a datagram of ours of the size of a PATH_RESPONSE.
+  13 openings of 90 stayed under the limit longer than usual; in all 13 the first PATH_CHALLENGE or the answer
+  to it was lost. Without losses the limit is off 0.1–0.2 s after the move. O16 answers this; it was checked on
+  loopback, not on the board yet.
+- **Tunnels where TCP waits.** Without losses, a jump server on the board's own line: WARP acknowledged every
+  datagram in 55–80 ms and answered DNS in 60–80 ms, but a SYN over IPv4 and IPv6 after 0.6–41 s, a time of its own
+  for each tunnel. First requests above 2.5 s: 9 openings of 56 and 6 of 56 in two builds. Through Milan
+  2 openings of 230 had it above 0.3 s, at most 1.2 s. The cause is on the side of WARP and not known; no
+  rule answers this yet.
 
 ## 9. Scenarios
 
@@ -347,3 +382,4 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 17 | The helper died between the two openings of a narrow line | F1, no tunnel, nothing leaves the direct line (F4); the memory stays |
 | 18 | The move in the narrow mode is not confirmed | F3 after 5 s, then F5; the tunnel is up in about 10 s (3 openings of 210) |
 | 19 | The server stops answering after a confirmed move | an ordinary break (F6): the core notices after about 30 s and opens the tunnel again |
+| 20 | The server has not verified the address of the direct line: its question or our answer to it was lost | the tunnel is opened again at once, at most twice (O16), about a second each |

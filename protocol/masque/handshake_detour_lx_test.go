@@ -70,6 +70,7 @@ type detourServer struct {
 	probe       bool        // sends a large datagram after the reply and one after the move, as WARP does
 	holdDirect  atomic.Bool // does not send the second one
 	transport   *quic.Transport
+	limited     *limitedConn // under transport, when set
 	certificate stdtls.Certificate
 	accepts     atomic.Int64 // TCP connections
 	// answer, when set, stands for WARP that does not open the tunnel over
@@ -98,7 +99,7 @@ func detourCertificate(t *testing.T) (stdtls.Certificate, string) {
 	return stdtls.Certificate{Certificate: [][]byte{certificate}, PrivateKey: key}, base64.StdEncoding.EncodeToString(hash[:])
 }
 
-func startDetourServer(t *testing.T, probe bool) *detourServer {
+func startDetourServer(t *testing.T, probe bool, limits ...*limitedConn) *detourServer {
 	t.Helper()
 	server := &detourServer{probe: probe, exits: make(map[string]bool), packets: make(chan []byte, 4096)}
 	var (
@@ -136,6 +137,10 @@ func startDetourServer(t *testing.T, probe bool) *detourServer {
 			server.openers = append(server.openers, conn.RemoteAddr().String())
 			return ctx
 		},
+	}
+	for _, limited := range limits {
+		limited.PacketConn, limited.server, limited.peers = packetConn, server, make(map[string]*limitedPeer)
+		server.limited, packetConn = limited, limited
 	}
 	transport := &quic.Transport{Conn: packetConn, ConnectionIDLength: 20}
 	server.transport = transport
@@ -237,7 +242,7 @@ func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Req
 		time.AfterFunc(50*time.Millisecond, func() { s.sendLarge(opener, 1350) })
 		go func() {
 			for conn.Context().Err() == nil {
-				if moved := conn.RemoteAddr().String(); moved != opener {
+				if moved := conn.RemoteAddr().String(); moved != opener && (s.limited == nil || s.limited.isVerified(moved)) {
 					if !s.holdDirect.Load() {
 						s.sendLarge(moved, 1452)
 					}
@@ -622,13 +627,18 @@ type detourOptions struct {
 	idle    time.Duration
 	warp    bool // as `profile: cloudflare` marks it
 	guard   *lxsniffguard.Guard
+	limited *limitedConn
 	prepare func(stand *detourStand)
 }
 
 func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	t.Helper()
+	var limits []*limitedConn
+	if options.limited != nil {
+		limits = append(limits, options.limited)
+	}
 	stand := &detourStand{
-		server:  startDetourServer(t, options.probe),
+		server:  startDetourServer(t, options.probe, limits...),
 		helper:  startSocksHelper(t),
 		journal: &detourJournal{ContextLogger: log.NewNOPFactory().Logger()},
 	}

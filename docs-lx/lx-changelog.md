@@ -40,6 +40,10 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 - ✨ **В правиле или группе можно выбрать пира WireGuard или exit node Tailscale** (апстрим): `"outbound": {"tag": "wg", "peer": "office"}`, `{"tag": "ts", "exit_node": "<имя>"}`.
 - 🐛 **`on_demand` не усыпляет WireGuard под живым соединением.** Было: узел засыпал, как только на него пропала ссылка, и рвал закачку. Стало: он ждёт конца соединений.
 - 🐛 **WARP с `handshake_detour` открывается и тогда, когда `server` задан доменом** ([открытие туннеля WARP через другой узел](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)). Было: временный туннель называл сервер адресом. Стало: доменом, как основное соединение.
+- 🐛 **WARP с `handshake_detour` не молчит после открытия на линии с потерями** ([открытие туннеля WARP через другой узел](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)). Для мобильной сети и слабого Wi-Fi.
+  - Было: туннель считался открытым, а первые запросы не проходили от 9 до 30 секунд. На стенде с потерями 20 % так вышло в 5 открытиях из 90.
+  - Стало: узел проверяет, что WARP подтвердил его новый адрес. Если нет, сразу открывает туннель заново, не больше двух раз. В логе строка `the server has not verified the address of the direct line, reopening`.
+  - Исправное открытие дольше не больше чем на один ответ сервера: 60 мс на линии с таким откликом.
 - 🐛 **WARP с `handshake_detour` реже не открывается с первого раза** ([открытие туннеля WARP через другой узел](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)). Для jump-серверов, с выхода которых по адресу WARP часто отвечает другой сервер Cloudflare; так бывает в Швеции.
   - Было: три попытки подряд, потом `the server that answered is not WARP, 3 tries` и пауза, на телефоне до 23 с.
   - Стало: до шести попыток подряд, каждая около 0,3 с. С `lx.sniff_guard` имя сайта прячут все, кроме одной. Если соединение просто обрывается, попыток по-прежнему три.

@@ -84,7 +84,8 @@ type movableConnLx struct {
 	readDeadline time.Time
 	deadline     pipe.Deadline
 
-	boundAt   time.Time // set by bind
+	boundAt   time.Time                   // set by bind
+	watch     atomic.Pointer[pathWatchLx] // O16; nil but from bind to the end of the opening
 	closed    chan struct{}
 	closeOnce sync.Once
 	onClose   func()
@@ -204,6 +205,7 @@ func (c *movableConnLx) push(datagram movableDatagramLx) {
 func (c *movableConnLx) bind(conn net.Conn) {
 	line := &directLineLx{Conn: conn, pumped: make(chan struct{})}
 	c.boundAt = time.Now()
+	c.watch.Store(new(pathWatchLx))
 	c.line.Store(line)
 	if isClosedLx(c.closed) {
 		line.Close()
@@ -244,6 +246,7 @@ func (c *movableConnLx) countDirect(size int) {
 func (c *movableConnLx) readLine(p []byte) (int, error) {
 	n, err := c.reading.Read(p)
 	c.countDirect(n)
+	c.watch.Load().noteReceived(n)
 	return n, err
 }
 
@@ -315,6 +318,9 @@ func (c *movableConnLx) passes(datagram movableDatagramLx) bool {
 }
 
 func (c *movableConnLx) deliver(p []byte, datagram movableDatagramLx) int {
+	if datagram.direct {
+		c.watch.Load().noteReceived(len(datagram.payload))
+	}
 	if len(datagram.payload) >= pathAnswerSizeLx {
 		c.lastDirect.Store(datagram.direct)
 	}
@@ -342,6 +348,7 @@ func (c *movableConnLx) Write(p []byte) (int, error) {
 		}
 		return len(p), nil
 	}
+	c.watch.Load().noteSent(len(p))
 	n, err := line.Write(p)
 	if err != nil && !isClosedLx(c.settled) {
 		// The direct line is not proven yet: a refusal ends the move by its

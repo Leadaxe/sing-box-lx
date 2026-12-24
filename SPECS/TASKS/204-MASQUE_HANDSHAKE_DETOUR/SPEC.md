@@ -54,11 +54,14 @@ On every opening of the tunnel the endpoint:
 3. waits up to 1 s for the first large packet of WARP, moves this connection to the direct line
    and waits there for the answer to a DNS query sent through the tunnel (`cloudflare.com` to
    `1.1.1.1`);
-4. closes the temporary tunnel and waits up to 1 s for a large packet of WARP on the direct line. It
+4. closes the temporary tunnel and checks with the same query that WARP has verified the new address of the
+   connection. Until then WARP sends next to nothing to it. Not verified: the tunnel is opened again at once, at
+   most twice, then taken as it is;
+5. waits up to 1 s for a large packet of WARP on the direct line. It
    came: the tunnel is open and carries traffic. It did not: the direct line does not pass large
    packets. The endpoint remembers that, closes the connection and opens the tunnel once more, at once
-   and in the narrow mode: no large packets, no waits of steps 3 and 4. When the packet of step 3 did
-   not come, step 4 has no wait either, and nothing is remembered.
+   and in the narrow mode: no large packets, no waits of steps 3 and 5. When the packet of step 3 did
+   not come, step 5 has no wait either, and nothing is remembered.
 
 The narrow mode holds for 1 hour or until the network changes, then the next opening tries the usual way
 again. Until the tunnel is open `state` is `connecting` and no traffic goes.
@@ -120,7 +123,8 @@ no `profile: cloudflare`.
 - An `on_demand` helper is kept awake while the endpoint with the key exists.
 - **What the core sends by itself.** During the move, a DNS query for `cloudflare.com`, type A,
   to `1.1.1.1` through the tunnel: one at once and one every 450 ms until the answer, at most
-  12 per opening. The answers do not reach the applications; the source ports are 20000–31999,
+  12 per opening, and after the move for the check of the address, usually one, on a line with losses
+  several within a second. The answers do not reach the applications; the source ports are 20000–31999,
   apart from the ports of connections.
 - The behaviour belongs to Cloudflare and may change without notice. Then the node fails or the
   country becomes the person's own; the core does not check the country.
@@ -143,6 +147,8 @@ is `up`. A failed opening is in `lastError` with the texts below.
 | `large datagram on the direct line: <N> bytes, <N> ms after the move began`, the first five of a connection | DEBUG |
 | `path carries full-size packets, new TCP connections over IPv6 use them`, as in [197](../197-MASQUE_PATH_PROBE/SPEC.md) | DEBUG |
 | `the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h` | INFO |
+| `the server has not verified the address of the direct line, reopening` | INFO |
+| `the server has not verified the address of the direct line, the tunnel is opened as it is`, after two openings more | WARN |
 | `the memory of the narrow direct line is over: 1h has passed`, at the next opening | DEBUG |
 | `the memory of the narrow direct line is over: the network changed` | DEBUG |
 | `handshake detour <tag>: <cause>` — the helper or the temporary tunnel | ERROR, as any failed opening |
