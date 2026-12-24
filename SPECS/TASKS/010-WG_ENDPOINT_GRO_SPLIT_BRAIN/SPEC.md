@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — investigation |
-| Status | D (done) — fixed and verified on a device; since 1.14 the fix is upstream's, our patch is dropped (see "Decision") |
+| Status | D (done) — fixed and verified on a device; since 1.14 the fix is upstream's, our patch is dropped; on 1.15 the socket code is another one (see "Decision") |
 | Zone | the `sing-box-lx` core + the `wireguard-go` submodule (`conn/`) |
 
 ## Contents
@@ -82,8 +82,7 @@ On Android `runtime.GOOS == "android"`, not `"linux"`. Hence the split:
    `receiveIP` goes into the else branch (`bind_std.go:289`) — a single `ReadMsgUDP`,
    `numMsgs=1`; `splitCoalescedMessages` is never called. The parser
    `getGSOSize` (`control_linux.go`) has the tag `//go:build linux && !android` → on
-   android the stub from `control_default.go` is taken. On the 1.15 line the GRO split is done
-   by upstream's `fillReceivedPackets` (`conn/bind_std.go`).
+   android the stub from `control_default.go` is taken.
 
 3. **Packets are lost.** A glued GRO blob (several WG transport packets in one
    recv, up to ~64 KB) is treated as one packet: `device/receive.go` reads only the
@@ -175,10 +174,20 @@ fix became upstream's: upstream commit `24ea133 "conn: harmonize GOOS checks bet
 added `|| runtime.GOOS == "android"` to the gates of the receive path in `conn/bind_std.go` (lines
 206/215/267/323/458). Our guard was dropped on migration.
 
-> ⚠️ GRO on Android is enabled (`controlfns_linux.go:104`, without an android guard) and parsed by
+**On the 1.15 line since 2026-12-24** there is neither `StdNetBind` nor `ClientBind`: the socket is opened by
+`sing-wireguard`, and one file serves linux and android
+([`udp/batch_linux.go`](../../../submodules/sing-wireguard/udp/batch_linux.go), the name of the file assigns android to
+it too). `newBatchConn` turns `UDP_GRO` on, `readPackets` cuts what arrived by the segment size from the control message;
+neither looks at `runtime.GOOS`, so the split-brain of this task cannot come back in that form. When the kernel refuses
+the offload on receive, GRO is turned off and reading goes on. A socket dialed through a `detour` takes the same path
+only when the detour returns a bare `*net.UDPConn`; any other conn is read through `sing` without the offload code.
+Checked by code, not on a device.
+
+> ⚠️ On the 1.14 line GRO on Android is enabled (`controlfns_linux.go:104`, without an android guard) and parsed by
 > upstream code, so it needs the large `MaxSegmentSize=65535`
 > (`device/queueconstants_android.go`). Rolling `MaxSegmentSize` back to 2200 to save memory would cut
 > download speed again. Treat memory growth from many WG devices by their number, not by the buffer size.
+> On 1.15 a read with GRO takes a 64 KiB buffer for the same reason.
 
 A fix "add an RX self-disable to the linux branch" on the 1.13 base would be a no-op: that branch on
 android is dead code. The root is the GOOS split-brain, not the absence of a fallback.
@@ -198,6 +207,8 @@ android is dead code. The root is the GOOS split-brain, not the absence of a fal
 ---
 
 ## Sources (checked against live code)
+
+The files and lines are those of the 1.13 base, on which the defect was found.
 
 - `transport/wireguard/endpoint.go:200-215` — the StdNetBind vs ClientBind fork.
 - `common/dialer/wireguard.go`, `default.go:374` — `WireGuardListener` / `WireGuardControl`.

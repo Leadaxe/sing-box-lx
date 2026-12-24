@@ -19,10 +19,9 @@ send- или receive-горутину, в одном удваивается ст
 — [005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md), junk — [008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md)).
 Основной overrun найден на устройстве (CPH2411, AmneziaWG-профиль с `s4=60`):
 приложение исчезало через 20–90 с после подключения. Дефекты — в дельте форка и
-AWG-проводке, поэтому они в скоупе (CONSTITUTION §3.1). Правки — в
-`submodules/wireguard-go` (отдельный шаг по сабмодулю, CONSTITUTION §4): базовый
-WireGuard (`s4=0`) сломанные ветки не исполняет, чинить нужно там, где живёт
-обфускация.
+AWG-проводке, поэтому они в скоупе (CONSTITUTION §3.1). Все они были в том форке,
+`submodules/wireguard-go`; линия 1.14 выходит с ним, уже исправленным. На линии 1.15 обфускация — наш слой вокруг
+`sing-wireguard`, и чем там исключён каждый дефект, сказано в §3.
 
 ## Оглавление
 
@@ -38,7 +37,7 @@ WireGuard (`s4=0`) сломанные ветки не исполняет, чин
 ## 1. Проблема / контекст
 
 Пять дефектов, все под тегом `with_awg`, все в `submodules/wireguard-go/device`. Код в этом разделе —
-графт на момент находки; как устроено сейчас — в §3.
+графт на момент находки; как устроено на линии 1.15 — в §3.
 
 ### 1.1 Transport padding overrun (основной, `SIGABRT`)
 
@@ -61,10 +60,7 @@ for i := len(elem.packet) - 1; i >= 0; i-- {
 `panic: runtime error: index out of range [123] with length 76` → `SIGABRT`
 всего процесса. Детерминированно, на первом пакете данных. Базовый путь
 (`NewOutboundElement`, `send.go:69`) берёт `MaxMessageSize` — там места хватает;
-уязвимы только injection-пути. На линии 1.15 апстрим убрал `InputPacket` и перестроил
-буферы; оставшийся injection-путь `InputPackets` (`newInputElement`) и остальные пути отправки
-размечают буфер через `outboundLayout`/`placeOutbound` (`device/lx_buffers.go` форка), с местом
-под `s4` и хвост.
+уязвимы только injection-пути.
 
 ### 1.2 Двойной учёт rx (коррупция статистики)
 
@@ -107,71 +103,62 @@ AmneziaWG-профиль с обфускацией не роняет проце�
 - `s4 > 0` держит трафик (overrun устранён, буфер с запасом);
 - rx-статистика точна (дубликат убран);
 - значения из конфига/подписки (`jmin`/`jmax`, `i1`–`i5`, magic-range),
-  способные уронить горутину, проверяются на месте — второй слой к
-  fail-fast-валидации [008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md) (которая ловит
-  `jmin>jmax` в билдере, но не покрывает сырой UAPI-путь).
+  способные уронить горутину, до неё не доходят: это ошибка при построении endpoint'а.
 
 ## 3. Требования
 
-### 3.1 Transport padding (`send.go`)
-- Открытый текст сразу кладётся за запасом отправки, паддингом `s4` и транспортным заголовком; после
-  шифрования ничего не сдвигается. `outboundLayout` считает буфер инжектируемого пакета с местом под
-  всё это и отказывает пакету, который не помещается в `MaxMessageSize`.
-- `RoutineEncryption` заполняет паддинг и заголовок на месте. Пакет, прочитанный при другом `s4`, сначала
-  переносится на текущее смещение; если места под него нет ни в каком буфере, он дропается со строкой
-  в журнале, не переполняя память.
+### 3.1 Transport padding (`awg_layer.go`, `encode`)
+- Место под `s4` есть перед пакетом с самого начала: `awgLayer.apply` добавляет его в `FrontHeadroom` модуля, и
+  паддинг пишется туда после шифрования через `ExtendHeader`. Ничего не сдвигается.
+- Буфер, в котором нет этого места спереди или места под хвост сзади, заменяется большим, и сообщение копируется;
+  записи за конец нет.
+- Добивка содержимого AWG 3.x обрезается по месту, оставшемуся за пакетом (`padContent`).
 
-### 3.2 rx-дубликат (`receive.go`)
-- Повторный блок `rxBytes`/timers удалён; остаётся один (как в апстриме).
+### 3.2 rx-дубликат (`link_lx.go`)
+- Трафик пира считается в одном месте, в `linkPeer.Authenticated`: модуль зовёт её один раз на пачку принятых
+  пакетов, и источник, который он называет, несёт байты этой пачки.
 
 ### 3.3 Guard'ы значений
-- `noise-protocol.go` `JunkPackets`: при `jmax < jmin` — swap локальных
-  границ (отвергать конфиг — задача [008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md),
-  здесь только защита от паники на сыром UAPI-пути).
-- `obf.go` `parseObfLen`: длина `i1`–`i5` ограничивается диапазоном `[0, MaxMessageSize]`;
-  четыре билдера (`obf_rand`/`obf_randchars`/`obf_randdigits`/`obf_datasize`)
-  зовут его вместо голого `strconv.Atoi`.
-- `noise-types.go` `UintRange.PickOne`: размах считается в `uint64` —
-  расширение до арифметики, чтобы полный диапазон не давал нулевой bound.
+- `jmax < jmin` — ошибка `validateSizes` ([008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md)). `burst` на это
+  рассчитывает: мимо `newAWGLayer` в слой не попасть.
+- `awg_template.go` `parseTemplateTag`: длина в `i1`–`i5` вне 0–65535 — ошибка с именем поля.
+- `Range.Pick` форка `sing-wireguard` считает размах в `uint64`, поэтому полный диапазон `0-4294967295` не даёт
+  нулевой границы.
 
 ### 3.4 Изоляция
-- Все правки — в `submodules/wireguard-go/device` (форк целиком под AWG-графтом).
-  Upstream-швов вне сабмодуля не добавляем. Тесты — рядом, в `device/` (пакет
-  `device`, internal): `transport_padding_test.go` (пара устройств через
-  in-memory bind/tun, `s4=60`) и `obf_guards_test.go`.
+- Всё это — в нашем пакете `transport/wireguard`; `Range` — в `lx.go` форка `sing-wireguard`.
+- В форке `wireguard-go` те же дефекты исправлены на месте, в `device/`: `outboundLayout` и `RoutineEncryption`
+  (`s4`), один блок rx в `receive.go`, `JunkPackets` (меняет границы местами), `parseObfLen`, `UintRange.PickOne`. С
+  этим кодом выходит линия 1.14; на 1.15 он нужен только тестам слоя.
 
 ## 4. Критерии приёмки
 
-- `transport_padding_test.go` красный на `1adc4c7` (та же паника `[123] length
-  76`), зелёный с фиксом; покрыты оба injection-пути и tun-путь (in-place-ветка).
-- `obf_guards_test.go`: `parseObfLen` ограничивает знак и величину; полнодиапазонный
-  magic-header не паникует; `jmin>jmax`-триада поднимает туннель без паники.
-- `go test ./device/` зелёный; `go build ./device/` и `go vet ./device/` чисто;
-  ядро собирается с полным `LX_TAGS` (`with_awg` включён).
-- Device-verified: AmneziaWG-профиль, падавший под нагрузкой, держит трафик;
+- Пакеты разных размеров от 40 до 1280 байт с `s4` в 3–20 байт проходят в обе стороны против форка:
+  `TestAWGAgainstReference` (`transport/wireguard/awg_reference_test.go`).
+- `TestPacketTemplateErrors`: отрицательная длина, 70000 и мусор в `i4` дают ошибку с именем `i4`;
+  `TestAWGLayerJminGreaterThanJmax`: ошибка и никакой паники; `TestRangePick` в форке `sing-wireguard`: полный
+  диапазон не даёт константу.
+- Счётчик rx после рукопожатия — ровно 92 байта ответа (`TestPeerStatusSession`).
+- На форке: `transport_padding_test.go` красный на `1adc4c7` (та же паника `[123] length
+  76`), зелёный с фиксом; покрыты оба injection-пути и tun-путь; guard'ы покрывает `obf_guards_test.go`.
+- Device-verified на линии 1.14, на форке `wireguard-go`: AmneziaWG-профиль, падавший под нагрузкой, держит трафик;
   download в статистике не удваивается.
 
 ## 5. Вне скоупа
 
-- Отклонение битых значений на уровне конфига: `jc`/`jmin`/`jmax`, `s1`–`s4` и keepalive проверяет в
-  `awgIpcLines` [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md), включая верхний предел `s4`, который
-  здешние рантайм-guard'ы не закрывают (около 65535 за буфером оказывается само смещение нагрузки).
-  У `i1`–`i5` есть только рантайм-guard'ы форка.
-- Синхронизация `paddings.*`/`headers.*` под mutex на data-path: гонка есть
-  (чтение lock-free, запись под `ipcMutex`), но в проде не срабатывает —
-  единственный `IpcSet` вызывается до `Up` (`transport/wireguard/endpoint.go`),
-  live-реконфига нет. Если появится — сделать `atomic` или задокументировать
-  контракт IpcSet-before-Up.
+- Сами пределы `jc`/`jmin`/`jmax`, `s1`–`s4` и keepalive —
+  [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md).
+- Смена параметров у работающего endpoint'а: слой неизменяемый (`awgLayer`), новый конфиг строит новый endpoint.
+  В форке `paddings.*`/`headers.*` читались без блокировки, под которой писались, и безопасно это было только потому,
+  что единственный `IpcSet` шёл до `Up`.
 
 ## 6. Ссылки
 
-- `submodules/wireguard-go/device/send.go` — `InputPacket`/`InputPackets`
-  (`outboundLayout`), `RoutineEncryption` (раскладка); `noise-protocol.go` `JunkPackets`
-- `submodules/wireguard-go/device/receive.go` — `RoutineSequentialReceiver`
-  (rx-дубликат)
-- `submodules/wireguard-go/device/obf.go` `parseObfLen` + `obf_*.go` (билдеры)
-- `submodules/wireguard-go/device/noise-types.go` `UintRange.PickOne`
-- `submodules/wireguard-go/device/transport_padding_test.go`,
+- `transport/wireguard/awg_layer.go` — `apply`, `padContent`, `encode`, `burst`; `awg_template.go` `parseTemplateTag`;
+  `link_lx.go` `linkPeer.Authenticated`
+- `submodules/sing-wireguard/lx.go` — `Range.Pick`
+- Первая реализация: `submodules/wireguard-go/device/` — `send.go`, `receive.go`, `noise-protocol.go`
+  `JunkPackets`, `obf.go` `parseObfLen`, `noise-types.go` `UintRange.PickOne`; тесты `transport_padding_test.go`,
   `obf_guards_test.go`
 - [003](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) / [005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md) /
   [008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md) — фичи, к которым относятся дефекты

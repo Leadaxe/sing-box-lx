@@ -57,3 +57,21 @@
 ## Безопасность
 
 Секреты живого AWG-сервера **никогда** не попадали в репозитории — лайв-конфиг держался только в `/tmp` и затирался (`shred`). Репо-конфиг `lx-test/config/awg2_basic.json` — с фейк-ключами.
+
+## Линия 1.15: с графта `wireguard-go` на слой вокруг `sing-wireguard` (2026-12-24)
+
+Апстрим перевёл WireGuard с `wireguard-go` на свой модуль `sing-wireguard` ([SPEC 155 §5a](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)).
+Графт на него не переносили: AmneziaWG вынесена из библиотеки в слой `transport/wireguard/awg_layer.go`, форк модуля
+несёт только швы.
+
+Как было до этого (и остаётся на линии 1.14):
+
+- Обфускация — внутри форка `Leadaxe/wireguard-go-awg2-lx`: новые файлы `device/obf*.go` и блоки в `noise-types.go`,
+  `device.go`, `send.go`, `receive.go`, `cookie.go`, `noise-protocol.go`, `uapi.go`.
+- sing-box передавал параметры строками IpcSet: `awgIpcLines()` в `device_awg.go` писал `jc=`, `s1=`, `h1=`, `i1=` и
+  остальные. Ошибка в `i1`–`i5` всплывала поэтому на старте узла, а у ленивого — на первом соединении.
+- Инвариант графта — `MessageEncapsulatingTransportSize = 8`: запас перед каждой датаграммой, в который magicsock Tailscale
+  писал Geneve-заголовок ([SPEC 112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md)). На 1.15 Tailscale свой
+  WireGuard держит в `sing-tailscale`, и с AmneziaWG они больше не связаны.
+- При бампе `wireguard-go` графт переносили: `git diff <старая-база> <старый-graft> | git apply --3way`, конфликты разбирали
+  руками, труднее всего — в `send.go`. Процедура целиком — в SPEC.ru.md ветки `lx`.

@@ -29,7 +29,7 @@
 поднимался и не нёс данные. Нижнее UDP-плечо detour-цепочки — единственное с
 реальным сокетом — открывает `common/dialer`, а он по умолчанию запрещает
 IP-фрагментацию
-([default.go:179-182](../../../common/dialer/default.go): нет
+([default.go](../../../common/dialer/default.go), `NewDefault`: нет
 `UDPFragmentDefault` → `control.DisableUDPFragment()`, т.е.
 `IP_MTU_DISCOVER=IP_PMTUDISC_DO` на linux/android, `IP_DONTFRAG` на darwin).
 Upstream протоколы, которые заведомо шлют крупные датаграммы
@@ -52,7 +52,7 @@ long` либо DF-дроп на маршруте с зарезанным ICMP) �
 
 Результат: masque/awg/wg смешиваются в detour в любых комбинациях.
 Промежуточное плечо (userspace-стек detour-эндпоинта: `tun.Go` на линии 1.15, gVisor на 1.14) фрагментирует оверсайз само
-(§4, доказано стендом), нижнее — на уровне ОС.
+(§4: на 1.14 доказано стендом, на 1.15 — по коду), нижнее — на уровне ОС.
 
 ---
 
@@ -98,21 +98,24 @@ MASQUE-ноды `mtu 1280`, вложенные AWG-ноды.
 ## 3. Первопричина и фикс
 
 Цепочка: `NewEndpoint` → `dialer.NewWithOptions(options.DialerOptions)` →
-без `UDPFragmentDefault` в [default.go:173-182](../../../common/dialer/default.go)
+без `UDPFragmentDefault` в `NewDefault` ([default.go](../../../common/dialer/default.go))
 оба контрола (dialer и listener) получают `DisableUDPFragment()`. Флаг
-доезжает до обоих реальных бинд-путей endpoint'а:
+доезжает до каждого реального сокета endpoint'а:
 
-- **StdNetBind** (без detour): `UDPListenerControl()` отдаёт listener-контролы
-  ([protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go));
-- **ClientBind** (fallback-путь с реальным сокетом): `DialContext`/`ListenPacket`
-  дайлера.
+- **Без detour:** сокет открывает сам `sing-wireguard`, слушающий или соединённый, и в обоих случаях ставит
+  `UDPListenerControl()` собственного дайлера endpoint'а
+  (`udpDialer` в [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go));
+- **Detour, под которым реальный сокет:** `ListenPacket` аутбаунда из detour, с умолчанием протокола этого
+  аутбаунда.
+
+На линии 1.14 это были `StdNetBind` и `ClientBind` из `wireguard-go`.
 
 Фикс (по образцу hysteria2/tuic/direct):
 
 | Файл | Что |
 |---|---|
-| [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go) | `options.UDPFragmentDefault = true` в начале `NewEndpoint` + `UDPFragmentDefault: true` в per-interface `CreateDialer` (system-режим) |
-| [protocol/masque/outbound.go](https://github.com/Leadaxe/sing-box-lx/blob/lx/protocol/masque/outbound.go) | `options.UDPFragmentDefault = true` перед созданием дайлера (QUIC-паритет с hysteria2/tuic; ceiling пакета 1452 > коротких path-MTU) |
+| [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go) | `options.UDPFragmentDefault = true` в начале `NewEndpoint` |
+| [protocol/masque/client.go](../../../protocol/masque/client.go) | `options.UDPFragmentDefault = true` перед созданием дайлера (QUIC-паритет с hysteria2/tuic; ceiling пакета 1452 > коротких path-MTU); на 1.14 — `protocol/masque/outbound.go` |
 
 Это протокольный default: явный `"udp_fragment": false|true` пользователя
 сильнее (`UDPFragment *bool` имеет приоритет).
@@ -145,9 +148,9 @@ TCP+UDP ping-pong и large-data в обе стороны:
 | fits | 1420/1280 | 1372 ≤ 1392 — целиком | ✅ PASS |
 | fragments | 1280/1280 | 1372 > 1252 — IP-фрагментация на detour-стеке + сборка на той стороне, в обе стороны | ✅ PASS |
 
-Требует `replace github.com/sagernet/wireguard-go => ../submodules/wireguard-go`
-в `test/go.mod` (replace главного модуля не наследуется тест-модулем; без него
-AWG-ключи падают с `invalid UAPI device key: jc`).
+Результаты сняты на линии 1.14, на `wireguard-go` и gVisor. У тест-модуля свой `go.mod`, строки `replace` главного модуля
+он не наследует; на линии 1.15 в `test/go.mod` нет ни одной для наших форков, а `transport/wireguard` требует форк
+`sing-wireguard`, поэтому стенд там не соберётся, пока эти строки не добавят. На новой библиотеке он не прогонялся.
 
 ### 4.3 Наследованная loopback-матрица (расследование июль 2026)
 

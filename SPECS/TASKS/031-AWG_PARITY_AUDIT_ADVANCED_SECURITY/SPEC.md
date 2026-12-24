@@ -8,7 +8,7 @@
 |------|----------|
 | Type | Q (question/research) — an AWG parity audit and the `AdvancedSecurity` parameter |
 | Status | C (complete) — nothing to implement, see §5 |
-| Submodule | `submodules/wireguard-go` (HEAD `d892107`, sagernet base + the LX AWG graft) |
+| Checked tree | `submodules/wireguard-go` (HEAD `d892107`, sagernet base + the LX AWG graft); on the 1.15 line the parameters are applied by [`transport/wireguard/awg_layer.go`](../../../transport/wireguard/awg_layer.go) |
 | Related | [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) · [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) · [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) · [SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) · [SPEC 021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md) · [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) · [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) |
 
 The fork's client implements all 16 AWG2 obfuscation parameters (§2). The only missing
@@ -48,21 +48,22 @@ of the official implementations. Checked against three sources:
 |---|---|---|
 | `amneziawg-tools` `src/config.c` | what the user writes in `.conf` (closest to a config spec) | `Jc Jmin Jmax` · `S1–S4` · `H1–H4` · `I1–I5` · `AdvancedSecurity` |
 | `amneziawg-linux-kernel-module` `src/uapi/wireguard.h` | the netlink contract | `WGDEVICE_A_{JC,JMIN,JMAX,S1..S4,H1..H4,I1..I5}` · `WGPEER_A_ADVANCED_SECURITY` |
-| our fork (3 layers: `option/` → `device_awg.go` → `device/uapi.go`) | — | `jc jmin jmax` · `s1–s4` · `h1–h4` · `i1–i5` |
+| our core (`option/wireguard_awg.go` → `transport/wireguard/awg_layer.go`; at the time of the check `option/` → `device_awg.go` → `device/uapi.go`) | — | `jc jmin jmax` · `s1–s4` · `h1–h4` · `i1–i5` |
 
 All 16 AWG obfuscation parameters are implemented in our tree, end to end:
-config → UAPI → device. The `I1–I5` CPS mini-language matches 1:1 — the same 8 tags
-(`b, d, ds, dz, r, rc, rd, t`), checked against upstream's `obfBuilders`.
+config → layer → datagram. The `I1–I5` CPS mini-language matches 1:1 — the same 8 tags
+(`b, d, ds, dz, r, rc, rd, t`), `parseTemplateTag` in `awg_template.go`; checked against upstream's `obfBuilders`.
 
 The set also has `AdvancedSecurity`, but that is a server-side field, not applicable to a
 client (§5): on the client side parity is complete.
 
-**Introspection is complete too.** The get path of `device/uapi.go` returns all 16 parameters,
-including `i1..i5` — they are emitted by the loop `sendf("i%d=%s", …)` (`uapi.go:144-148`), not by
+**Introspection** existed only where there is a UAPI, in the `wireguard-go` fork (the 1.14 line). Its get path returns all
+16 parameters, including `i1..i5` — they are emitted by the loop `sendf("i%d=%s", …)` in `device/uapi.go`, not by
 separate `sendf("i1=…")` calls, so an audit by grepping for literals can easily
 miss them. Checked by a live `IpcSet` → `IpcGet` run, not by grep:
 `device/lx_ipcget_awg_test.go` (`TestIpcGetReportsAWGParams`) — pins all 16 keys
-in the output and the absence of unset slots (`i2`/`i4`).
+in the output and the absence of unset slots (`i2`/`i4`). `sing-wireguard` of the 1.15 line has no UAPI and nothing to read
+the parameters back from; that each of them acts is held by `awg_reference_test.go`.
 
 ## 3. What AWG does not have (withdrawn hypotheses)
 
@@ -102,7 +103,8 @@ that does not know them cannot parse the packet. Consequences:
 - on AWG2 servers neither — only AmneziaWG 3.x has these keys.
 
 **`content_padding_addition` does not close the multiple-of-16 grid on bulk traffic.** This is
-true already for the base alignment, without the addition. `calculatePaddingSize` (`device/send.go:607`) is clamped by MTU:
+true already for the base alignment, without the addition. `calculatePaddingSize` of `wireguard-go` (`device/send.go`) is
+clamped by MTU, and `seal` in `sing-wireguard` counts the same way:
 
 ```go
 paddedSize := ((lastUnit + PaddingMultiple - 1) & ^(PaddingMultiple - 1))
@@ -123,8 +125,8 @@ Our client connects to any server on official AmneziaWG (the Go implementation o
 module, AWG2 versions): the set of obfuscation parameters is complete.
 
 All of this works under the `with_awg` build tag;
-without it the submodule's UAPI rejects `jc/i1/…` as unknown keys
-(`transport/wireguard/device_awg.go:34`).
+without it a config with any AWG field is rejected when it is loaded
+(`newAWGLayer` in `transport/wireguard/device_stub_awg.go`).
 
 ## 5. `AdvancedSecurity` — a server-side field, out of the client's scope
 
@@ -183,7 +185,7 @@ the only one in `[Peer]` (`config.c:587`, the `ctx->is_peer_section` branch).
 The task is research — there is one criterion: the answer is obtained and substantiated with references to
 the code of three implementations (§2–§5). Done, no code change is required.
 
-A side result covered by a test: `device/lx_ipcget_awg_test.go`
+A side result covered by a test in the `wireguard-go` fork: `device/lx_ipcget_awg_test.go`
 (`TestIpcGetReportsAWGParams`) — an `IpcSet` → `IpcGet` round trip over all 16 keys.
 
 ## 7. Open questions
@@ -213,5 +215,5 @@ All checked by downloading the sources (not from documentation and not from memo
 - `amnezia-vpn/amneziawg-linux-kernel-module` — `src/uapi/wireguard.h`,
   `src/netlink.c`, `src/device.c:562`, `src/noise.c:601-633`, `src/send.c`, `src/receive.c`
 - `amnezia-vpn/amneziawg-go` — `device/uapi.go` (the `master` branch; see the caveat in §3)
-- our fork — `option/wireguard_awg.go`, `transport/wireguard/device_awg.go`,
-  `submodules/wireguard-go/device/{uapi.go,obf.go,obf_*.go,device.go,send.go}`
+- our core — `option/wireguard_awg.go`, `transport/wireguard/{awg_layer,awg_template,device_awg}.go`; at the time of
+  the check — `transport/wireguard/device_awg.go` and `submodules/wireguard-go/device/{uapi.go,obf.go,obf_*.go,device.go,send.go}`

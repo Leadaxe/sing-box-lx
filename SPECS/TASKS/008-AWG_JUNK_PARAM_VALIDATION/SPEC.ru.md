@@ -24,23 +24,27 @@
 
 ## 1. Проблема / контекст
 
-Устройство принимает для `jc`/`jmin`/`jmax` любой uint32, для `s1`–`s4` любой uint16
-(`submodules/wireguard-go/device/uapi.go`) и дальше им верит, уже в горутинах таймера рукопожатия и
-отправки:
+Первая реализация, форк `wireguard-go`, с которым и сейчас выходит линия 1.14, принимает для
+`jc`/`jmin`/`jmax` любой uint32, для `s1`–`s4` любой uint16 и дальше им верит, уже в горутинах таймера
+рукопожатия и отправки. К чему это там приводило:
 
 - `jmin > jmax` — перевёрнутый диапазон. Первая версия графта передавала его в `rand.Int`, а тот
-  паникует на аргументе ≤ 0. Сейчас `JunkPackets` меняет границы местами
-  ([SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md)), но конфиг всё равно ошибочный.
+  паникует на аргументе ≤ 0. Потом `JunkPackets` стала менять границы местами
+  ([SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md)), но конфиг оставался ошибочным.
 - `jc` датаграмм размером до `jmax` целиком строятся в памяти перед каждой инициацией: при 4294967295
   процесс убивает нехватка памяти (в 32-битной системе не выделяется уже сам срез, это паника).
 - `s4`, близкий к размеру буфера сообщения, сдвигает нагрузку за его конец: выход среза за границы на
-  первом keepalive или первом пакете из TUN. В линии 1.14 это начинается с 65512.
-- `s1`–`s4` и `persistent_keepalive_interval` больше 65535 устройство отвергает, но только в `IpcSet`, то
+  первом keepalive или первом пакете из TUN, начиная с 65512.
+- `s1`–`s4` и `persistent_keepalive_interval` больше 65535 устройство отвергало, но только в `IpcSet`, то
   есть на старте: `sing-box check` их пропускал.
 - `jmax`, `s1`, `s2` выше предела нагрузки UDP ничего не роняют: датаграмма не отправляется или не может
   существовать, и один этот узел не поднимается, а причину в журнале ничто не называет. У мусорного
-  пакета неудачная отправка к тому же обрывает пачку до инициации
-  (`device/lx_handshake_uncoalesced.go`).
+  пакета неудачная отправка к тому же обрывает пачку до инициации.
+
+На линии 1.15 значениями пользуется наш слой
+([`awg_layer.go`](../../../transport/wireguard/awg_layer.go)), и он рассчитывает на то, что проверки из §3
+уже сделаны: `burst` строит весь мусор в памяти сразу и выбирает размер из `jmax − jmin + 1`. Последний
+пункт верен и для него: первая неудачная отправка обрывает попытку (`sendInitiation` в `link_lx.go`).
 
 ## 2. Цель
 
@@ -62,11 +66,12 @@
 | `s1` | 65379 | наибольшая нагрузка UDP вообще, 65527 поверх IPv6, минус инициация, 148 байт |
 | `s2` | 65435 | то же минус ответ, 92 байта |
 | `s3` | 65535 | uint16; cookie-ответ клиент сам не шлёт и от его получения не зависит |
-| `s4` | 65495; Windows 1976, iOS 1660 | наибольшее значение, при котором пустое сообщение данных (32 байта) ещё помещается и в датаграмму, и в буфер устройства за 8 байтами запаса |
-| `persistent_keepalive_interval`, у диапазона — верхний край | 65535 | устройство хранит его в 16 битах, как WireGuard |
+| `s4` | 63487 | 65535 минус 2048: пакет наименьшего MTU IPv6, 1280 байт, с ним ещё помещается в датаграмму и в буфер из пула |
+| `persistent_keepalive_interval`, у диапазона — верхний край | 65535 | WireGuard хранит интервал в 16 битах |
 
-Ниже предела `s4` большие пакеты всё равно могут не помещаться; они сбрасываются, об этом говорит
-предупреждение про MTU из [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md).
+Ниже предела `s4` большие пакеты всё равно могут не помещаться; они не отправляются, об этом говорит
+предупреждение про MTU из [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md). Пределы одни на всех системах.
+На линии 1.14 `s4` ограничен буфером устройства: 65495, на Windows 1976, на iOS 1660.
 
 Не ограничены: `jc > 0` без `jmin`/`jmax` (пустой мусор пропускается, туннель поднимается) и размеры без
 `jc` (мусор не строится, поэтому и `jmax` не проверяется).
@@ -86,51 +91,50 @@ Endpoint строится, а в журнал пишется WARN с полем,
 | `jmax` при `jc` > 0 | 65508 | мусорный пакет больше 65507 байт поверх IPv4 не отправляется, и инициация после него не уходит; размеры случайны, поэтому часть рукопожатий может пройти |
 | `s1` | 65360 | инициация не помещается в датаграмму поверх IPv4 |
 | `s2` | 65416 | ответ не помещается в датаграмму поверх IPv4 |
-| `s2` на Windows | 2013 | ответ не помещается в буфер приёма |
 
-Буфер на Windows ограничивает только приём: мусор и сообщения рукопожатия уходят через `StdNetBind` мимо
-него, поэтому своих пределов у `jmax`, `s1` и `s3` там нет.
+Приём своих пределов не добавляет: буферы приёма считаются по параметрам (`awgLayer.receiveSize`), на
+Windows тоже.
 
 ### 3.3 Точка проверки
-- `validateSizes` в `transport/wireguard/device_awg.go`, её зовёт `awgIpcLines`, а ту —
-  `wireguard.NewEndpoint` (→ `sing-box check` и старт). Под тегом `with_awg`; без тега AWG-конфиг и так
-  отвергается («awg support not built»).
+- `validateSizes` в `transport/wireguard/device_awg.go`, её зовёт `newAWGLayer`, а до той `NewEndpoint` в
+  `protocol/wireguard/endpoint.go` доходит через `NewAmneziaWG` (→ `sing-box check` и старт). Под тегом
+  `with_awg`; без тега AWG-конфиг и так отвергается («awg support not built»).
 - Предупреждения: `warnAWGSizes`, вызывается рядом; без тега ничего не делает.
-- Keepalive: `awgKeepaliveSpec`, её зовёт `wireguard.NewEndpoint` для каждого пира, в сборках с тегом
+- Keepalive: `awgKeepalive`, её зовёт `NewEndpoint` для каждого пира, в сборках с тегом
   и без него: число — поле и обычного WireGuard.
 
 ### 3.4 Изоляция
 - Проверки — в наших файлах: `device_awg.go`, `device_stub_awg.go`, `option/wireguard_awg.go`
-  (`AWGRange.SpecMax`). В `transport/wireguard/endpoint.go` — одна строка внутри имеющегося блока `lx: awg`.
+  (`AWGRange.SpecMax`). В `protocol/wireguard/endpoint.go` — блоки `lx: awg`.
 
 ## 4. Критерии приёмки
 
 - `jmin > jmax` → endpoint не строится, ошибка с упоминанием `jmin`/`jmax`, паники нет
-  (`TestAwgIpcLinesJminGreaterThanJmax`).
+  (`TestAWGLayerJminGreaterThanJmax`).
 - Пределы из §3.1: само предельное значение проходит, следующее даёт ошибку с именем поля; `jc=129`,
-  `jc=1000 jmax=1280` и `jc=65535` без размеров проходят (`TestAwgIpcLinesSizeLimits`,
-  `TestAwgKeepaliveSpec`, `TestAwgKeepaliveSpecStub`).
+  `jc=1000 jmax=1280` и `jc=65535` без размеров проходят (`TestAWGLayerSizeLimits`,
+  `TestAwgKeepalive`, `TestAwgKeepaliveStub`).
 - Значения из §3.2 проходят и дают одно предупреждение с именем поля (`TestAwgSizeWarnings`).
-- С наибольшим `s4` устройство читает TUN и ставит в очередь keepalive без паники
-  (`TestAwgLargestTransportPaddingRuns`).
+- Endpoint строится с наибольшим `s4` (`TestAWGLayerSizeLimits`). Трафик с ним проверен на устройстве
+  линии 1.14 (`TestAwgLargestTransportPaddingRuns`), на слое — нет.
 - Валидная триада (`jc=4 jmin=40 jmax=70`), `jc=4` без размеров и выключенный junk проходят;
   тест-конфиги `awg2_basic`/`awg2_ranged` валидны.
 
 ## 5. Вне скоупа
 
-- Пределы в uapi устройства. Там у форка свой второй слой
-  ([SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md)); любой конфиг ядра проходит через
-  `awgIpcLines`.
-- `h1`–`h4` проверяет `MagicHeader.Spec()`, длины внутри `i1`–`i5` — устройство.
+- `h1`–`h4` и диапазоны AWG 3.x проверяют `AWGRange.Spec()` и `newAWGLayer`, длины внутри `i1`–`i5` —
+  `parsePacketTemplate`: число вне 0–65535 — ошибка, в том числе в `sing-box check`.
 - Датаграмма пачки в пределах границ, но больше MTU пути при запрещённой фрагментации: отправка
   возвращает ошибку, и инициация без маскировки не уходит
-  (`TestLXHandshakeBurstStopsAtFailedDatagram` в форке).
-- MTU/размерные предупреждения — уже есть в `wireguard.NewEndpoint`.
+  (`sendInitiation` в `link_lx.go`; тест на это, `TestLXHandshakeBurstStopsAtFailedDatagram`, лежит в форке
+  `wireguard-go`).
+- Предупреждения про MTU — `awgMTU` в `endpoint_awg_mtu_lx.go`.
 
 ## 6. Ссылки
 
-- `submodules/wireguard-go/device/noise-protocol.go` `JunkPackets`
-- `submodules/wireguard-go/device/uapi.go` (разбор `jc`…`s4`)
-- `transport/wireguard/device_awg.go` `awgIpcLines`, `validateSizes`, `awgSizeWarnings`
+- `transport/wireguard/device_awg.go` `validateSizes`, `awgSizeWarnings`, `awgKeepalive`;
+  `transport/wireguard/awg_layer.go` `newAWGLayer`, `burst`
+- Первая реализация: `submodules/wireguard-go/device/noise-protocol.go` `JunkPackets`,
+  `device/uapi.go` (разбор `jc`…`s4`)
 - [amneziawg-linux-kernel-module, Configuration](https://github.com/amnezia-vpn/amneziawg-linux-kernel-module#configuration)
 - [007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) / [issue #2](https://github.com/Leadaxe/sing-box-lx/issues/2) — где баг найден

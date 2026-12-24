@@ -122,9 +122,11 @@ CONSTITUTION §3.1.
 
 - `allowed_ips` верхнего туннеля должен покрывать целевые адреса теста
   (`0.0.0.0/0`); суженный дал ложный след «данные не ходят» —
-  `RoutineReadFromTUN` молча дропает по `allowedips.Lookup == nil`.
+  `RoutineReadFromTUN` в `wireguard-go`, на котором шёл стенд, молча дропает по `allowedips.Lookup == nil`.
+  На линии 1.15 на такой пакет отвечают ICMP «нет маршрута» (`writeUnmatched` в
+  `protocol/wireguard/endpoint.go`).
 - `s4` клиента и сервера должны совпадать: приёмник парсит transport строго
-  по своему `paddings.transport`; при живом handshake (s1/s2 нулевые) асимметрия
+  по своему `s4`; при живом handshake (s1/s2 нулевые) асимметрия
   s4 глушит данные в обе стороны.
 
 ### 2.3 Что осталось (owed)
@@ -134,6 +136,12 @@ CONSTITUTION §3.1.
 строка `defaultNetwork`, затем тишина). Mac-стенд Android не покрывает:
 нужна сборка ядра с снятым guard'ом → AAR → APK → прогон связки AWG→WG на
 устройстве (CPH2411). App-side гейт §130 в LxBox снят синхронно (см. §4).
+
+Механики, предположенной в §1.2, на линии 1.15 нет: WireGuard там — `sing-wireguard`, пачка и инициация уходят из
+горутины таймера пира с отпущенной блокировкой пира (`tick` в
+[`timers.go`](../../../submodules/sing-wireguard/timers.go)), общей блокировки устройства вокруг отправки нет, а дайл
+сокета через detour ограничен 15 секундами ([SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.ru.md)). Это по коду; на
+устройстве связка на 1.15 не прогонялась.
 
 ---
 
@@ -150,13 +158,14 @@ CONSTITUTION §3.1.
 
 ## 3.1 Что сохранено и почему
 
-- **Транспортный `Suspend()` / `Resume()` + флаг `suspended`**
-  (`transport/wireguard/endpoint.go`) — их держит [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)
-  idle-suspend, а не только снятый guard. Комментарии, ссылавшиеся на AWG-guard,
-  переписаны на idle-only.
-- **`onPauseUpdated`-гейт** (`suspended`-устройство не поднимается на
-  `DeviceWake`/`NetworkWake`) — тоже [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md): без него pause/wake воскрешал бы
-  idle-опущенный узел. Сохранён.
+- **Усыпление и пробуждение туннеля** — их держит [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)
+  idle-suspend, а не только снятый guard. На линии 1.15 это `Suspend` / `Resume` в
+  [`protocol/wireguard/tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go) и апстримный флаг `idle` у endpoint'а;
+  на 1.14 — `transport/wireguard/endpoint.go` с флагом `suspended`.
+- **Гейт на паузе** (усыплённый endpoint не поднимается, когда просыпается
+  сеть) — тоже [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md): без него pause/wake воскрешал бы
+  idle-опущенный узел. Сохранён; на 1.15 это `updateNetworkPause` в `protocol/wireguard/endpoint.go`: сокет
+  переоткрывается, только если `idle` не взведён.
 - **`groupTag`** в urltest — нужен [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) (probe gating), не только guard'у.
   Сохранён; из его комментария убрана ссылка на AWG-guard.
 - **`dependByTag`-леджер** в `adapter/outbound/manager.go` — upstream-механизм
@@ -215,7 +224,7 @@ AWG-узлов (§130), чтобы пользователь не собрал н
 
 ## 6. Вне скоупа
 
-- **Лечение первопричины** в `submodules/wireguard-go` (таймауты/неблокирующая
+- **Лечение первопричины** в библиотеке (таймауты/неблокирующая
   отправка junk) — если Android field-тест выявит остаточную блокировку, это
   отдельная задача. На e2e-стенде отдельное лечение не потребовалось.
 - Цепочки AWG-over-WireGuard через route-rule action, а не `detour`.
@@ -228,4 +237,4 @@ AWG-узлов (§130), чтобы пользователь не собрал н
 - Общая машинерия, сохранённая при сносе: [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)
 - Коммиты сноса: ядро `5fa3a0a1` (`lx-1.14`), LxBox `b1ffc66` (`develop`)
 - `submodules/wireguard-go/device/send.go` — junk в `SendHandshakeInitiation`
-  (историческая механика §1.2)
+  (историческая механика §1.2; на линии 1.15 этот форк нужен только тестам)

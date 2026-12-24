@@ -9,13 +9,12 @@
 | Type | B (bug) |
 | Status | C (complete) |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). For an AmneziaWG endpoint the layer stamps the reserved bytes itself, on WireGuard messages without a padding or a type word of their own, never on the junk or the templates; on receive it clears them only in the datagrams of the peer that has `reserved`. Plain WireGuard leaves them to the module. Code: [`link_lx.go`](../../../transport/wireguard/link_lx.go), test `TestReservedOnMessagesOnly`.
-
 An AWG endpoint with small padding (`s1`/`s2`/`s4` = 0..3) and ranged `h1..h4` did not come
 up: the core silently dropped all its packets, including the handshake. The cause: every bind
 unconditionally zeroed the Cloudflare WARP reserved bytes (bytes 1–3 of the datagram) on each
 received packet, while AmneziaWG 2.0 with small padding writes its magic header into the same
-bytes. The fix: zero the reserved bytes only when reserved is configured (WARP).
+bytes. The fix: zero the reserved bytes only when reserved is configured (WARP). On the 1.15 line this and the stamp on
+send are done by our AmneziaWG layer (§3).
 
 A bug in feature [003 AWG2_CLIENT_ENDPOINT](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) /
 [005 AWG2_RANGED_MAGIC_HEADERS](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md). Found in the code
@@ -27,6 +26,8 @@ scope (CONSTITUTION §3.1).
 ---
 
 ## 1. Problem / context
+
+The code in this section — the binds, `DeterminePacketTypeAndPadding` — is the `wireguard-go` fork in which the bug was found.
 
 **Where the magic lives on receive.** `submodules/wireguard-go/device/receive.go`
 `DeterminePacketTypeAndPadding` reads the type as
@@ -61,8 +62,7 @@ dropped. This breaks both the handshake and the transport → the node does not 
   `s4=12`) is not affected by this bug: the magic there is in bytes 12–18.
 - The bug shows only with `s1`/`s2`/`s4` = 0..3 and ranged `h1..h4` set.
 
-**Two bind paths** ([protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go)
-`bindDevice`):
+**Two bind paths** (the choice was in `bindDevice` of `protocol/wireguard/endpoint.go`):
 - No detour: the dialer = `DefaultDialer` (implements `WireGuardListener`) → the fork
   `StdNetBind` (linux `receiveIP`, darwin msgx, windows `WinRingBind`).
 - With a detour: another dialer → the core `ClientBind` (`transport/wireguard/client_bind.go`).
@@ -78,65 +78,57 @@ WARP behavior does not change; plain WG is not affected.
 ## 3. Requirements
 
 ### 3.1 A gate on the presence of reserved
-- Zero bytes 1–3 on receive only for a datagram whose source endpoint has a non-zero
-  reserved. The bind keeps a map `reservedForEndpoint`; `transport/wireguard/endpoint.go`
-  fills it only for peers with a non-zero reserved. `ClientBind` also falls back to its own
-  `reserved` (the detour bind has one server).
-- The gate is upstream's (in the fork and in the core); our delta here is §3.4 only. On the
-  1.14 line the gate was ours, a global `hasReserved()` — see [HISTORY.md](HISTORY.md).
-- On send the stamp is set only when reserved is set and only on WireGuard messages — §3.4.
+- Bytes 1–3 are zeroed on receive only for a datagram that came from a peer with a non-zero `reserved`:
+  `linkDevice.Receive` asks `reservedPeer` before decoding
+  ([`link_lx.go`](../../../transport/wireguard/link_lx.go)). The sender is told by its address: the one the peer last
+  answered from, and for a peer named by a domain that has not answered yet — any address of the name with the port of the peer.
+- An AmneziaWG endpoint without `reserved` is not touched at all, so the magic header arrives as it was sent.
+- Plain WireGuard is left to the module: it zeroes the bytes and stamps them itself (`udp/transport.go`, `udp/endpoint.go`
+  of `sing-wireguard`), also only when a peer has `reserved`.
 
 ### 3.2 All receive-clears
-Three places in the fork + one in the core, all gated by the source endpoint:
-- `submodules/wireguard-go/conn/bind_std.go` — one wrapper in `Open` over every receive
-  function: the per-socket ones (`receiveIP` on linux/android, `makeReceiveMsgX` on darwin) and
-  the egress receive (`egressProvider != nil`);
-- `conn/bind_windows.go` `receiveIPv4` + `receiveIPv6`;
-- `transport/wireguard/client_bind.go` `receive` (the detour path, the core).
+- For an AmneziaWG endpoint there is one place, `linkDevice.Receive`: every datagram passes it, from a socket of our own and
+  from one dialed through a `detour`. The module is not told about `reserved` of such an endpoint
+  (`Link.Endpoint` hands it zeros), so it neither clears nor stamps.
 
 ### 3.3 Isolation
-- The receive gate is upstream code, nothing of ours.
-- §3.4 is ours: in the fork `conn.VerbatimSender` and its implementations under the `// lx:` marker
-  (changing the submodule is a separate step, CONSTITUTION §4); in the core a `// lx: SPEC 026`
-  block in `transport/wireguard/client_bind.go`.
+- The rule is in our own file, `link_lx.go`, and in `awgLayer.stampsReserved`.
+- In the `sing-wireguard` fork one condition is ours: a cookie reply is stamped only when there is something to
+  stamp (`source.Reply` in `udp/endpoint.go`), or it would overwrite the bytes the layer has put there.
 
 ### 3.4 The reserved stamp only on WireGuard messages
 
-- The bind puts reserved into bytes 1–3 of the datagram. For a WireGuard message these are the three zero bytes after the type; for anything else they are arbitrary data.
+- Reserved goes into bytes 1–3 of the datagram. For a WireGuard message these are the three zero bytes after the type; for anything else they are arbitrary data.
 - The AmneziaWG burst before the initiation — handshake decoys ([SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md)), static `i1..i5` and `Jc` junk — are not WireGuard messages and go out verbatim. A decoy imitating another protocol otherwise loses its point: for `i1 = <b 0xc0000000010811…>` bytes 1–3 are the QUIC version.
-- The mechanism: an optional bind interface `conn.VerbatimSender` (`SendVerbatim`) in the fork. The device sends through it all datagrams of the burst except the last one — the initiation; that one goes through the normal `Send` with the stamp. A bind without the interface gets everything through `Send`.
-- All three binds with a stamp implement it: `StdNetBind`, `WinRingBind` (the fork) and `ClientBind` (the core).
-- The other WireGuard messages (response, cookie, transport, keepalive) are all stamped by the bind. The change does not affect receive.
-- Known limitation: reserved together with `S1..S4` padding or `H1..H4` headers. The bind stamps bytes 1–3 of the datagram and does not know where the message is in it: with padding the stamp lands in the padding, with `H1..H4` it would overwrite three bytes of the magic header. To put reserved into the message header after the padding, the stamp has to move from the bind into the device, which knows the layout, and it has to be decided what the stamp means next to a magic header; that is a rework of the mechanism. WARP, the only consumer of reserved, uses neither padding nor `H1..H4`.
+- The mechanism: the burst goes out through `linkPeer.sendBurst`, which does not stamp; the messages of the module go through `linkPeer.send`, which stamps the encoded datagram.
+- What is stamped: the initiation, the response, the data and keepalives, and a cookie reply to the peer that has `reserved` (`linkSource.Reply`).
+- A message is stamped only when its kind has no padding (`S1`–`S4` of that kind is 0) and its type word is the standard one (`stampsReserved`): behind a padding or in a word from `H1..H4` there is no place for the three bytes, and the stamp would spoil the padding or the header.
+- Known limitation: a peer with `reserved` in an endpoint with padding or `H1..H4`. The send side leaves such messages without the stamp, while the receive side still zeroes bytes 1–3 of every datagram of that peer: a type word from `H1..H4` with a padding of 0–3 does not survive it, nor does the nonce of the header protection, which is the first 12 bytes of the padding ([SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md)). WARP, the only consumer of reserved, uses neither.
 
 ## 4. Acceptance criteria
 
-- e2e red/green: a pair of Devices through `StdNetBind` and through `ClientBind` with `padding=0`
-  (the magic in bytes 0–3) — packet delivery GREEN with the fix, timeout RED without.
-  (`device/awg_stdnetbind_reserved_lx_test.go`,
-  `transport/wireguard/awg_detour_clientbind_lx_test.go`.)
-- The `hasReserved()` gate is pinned by unit tests (`conn/reserved_gate_lx_test.go`,
-  `transport/wireguard/client_bind_reserved_lx_test.go`) — on the 1.14 line; on 1.15 the gate is upstream's and both tests are gone.
-- WARP: with reserved set, the zeroing/stamp work as before.
-- §3.4: a device with reserved, `i1` in the form of a QUIC long header, and `Jc`; the server is a plain UDP socket. `i1` arrives byte for byte, the junk has no reserved, the initiation starts with type 1 and reserved. Through `StdNetBind` (`device/lx_reserved_verbatim_test.go`) and through `ClientBind` (`transport/wireguard/client_bind_verbatim_lx_test.go`). Without the fix both tests fail: on the wire `c0a1b2c3…` instead of `c0000000…`.
-- All GOOS (linux/darwin/windows) build; the fork `go test ./device ./conn` and
-  the core `-tags with_awg,with_gvisor` are green; `gofmt` is clean.
+- Ranged `h1..h4` without padding pass both ways against the `wireguard-go` fork, over a socket of our own
+  (`TestAWGAgainstReference`, the profile "ranged headers without padding") and through a detour
+  (`TestLinkOverDetour`).
+- §3.4: `TestReservedOnMessagesOnly` — a node with reserved, `i1` in the form of a QUIC long header, and `Jc`; the server is a plain UDP socket. `i1` arrives byte for byte, the junk is as long as it was made, the initiation starts with type 1 and reserved; over a socket of our own and through a detour.
+- WARP's answers carry the bytes and are taken, from a server given by an address and by a domain
+  (`TestReservedInAnswers`); a cookie reply carries them only to that peer (`TestReservedInCookieReply`).
+- WARP: with reserved set, the zeroing/stamp work as before. A live WARP server was not run on the 1.15 line since 2026-12-24.
+- On the 1.14 line, on `StdNetBind` and `ClientBind`: a pair of Devices with `padding=0`, delivery GREEN with the fix, timeout RED without; without the fix of §3.4 — `c0a1b2c3…` on the wire instead of `c0000000…`. The tests are named in [HISTORY.md](HISTORY.md).
+- All GOOS (linux/darwin/windows) build; `gofmt` is clean.
 
 ## 5. Out of scope
 
-- The `c.conn` race in `ClientBind.connect()` (a fast-path read without `connAccess`) surfaced under
-  `-race` in the e2e test of this fix. It has nothing to do with reserved. On the 1.15 line upstream's `ClientBind` already
-  keeps `conn` in an `atomic.Pointer[wireConn]`; nothing of ours is left there.
-- A mixed WARP+AWG in one bind: the receive gate is keyed by the source endpoint, so an AWG peer without
-  reserved next to a WARP peer keeps its magic.
+- A mixed WARP+AWG in one endpoint needs nothing more: the gate goes by the sender, so an AWG peer without
+  reserved next to a WARP peer keeps its magic and the nonce of the header protection (`TestReservedOfAnotherPeer`).
 
 ## 6. References
 
-- `submodules/wireguard-go/device/receive.go` `DeterminePacketTypeAndPadding`
-  (magic = `Uint32(packet[padding:])`), `noise-types.go` `UintRange.Contains`
-- `submodules/wireguard-go/conn/{bind_std,bind_windows}.go`
-  (receive-clear by `reservedForEndpoint`, `VerbatimSender`)
-- `transport/wireguard/client_bind.go` (the detour bind, receive+send gates)
+- `transport/wireguard/link_lx.go` — `Link.Endpoint`, `linkPeer.send`, `linkPeer.sendBurst`, `linkSource.Reply`, `linkDevice.Receive`,
+  `reservedPeer`; `awg_layer.go` `stampsReserved`
+- `submodules/sing-wireguard/udp/{transport,endpoint}.go` — the clear and the stamp for plain WireGuard
+- The first implementation: `submodules/wireguard-go/device/receive.go` `DeterminePacketTypeAndPadding`
+  (magic = `Uint32(packet[padding:])`), `conn/{bind_std,bind_windows}.go`
 - [issue #8](https://github.com/Leadaxe/sing-box-lx/issues/8) — where it was found (the root
   of that ticket is different: path MTU)
 - Related: [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) (the same graft, a crash class)

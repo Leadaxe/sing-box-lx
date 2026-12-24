@@ -28,7 +28,7 @@
 A nested tunnel (AWG/WG/MASQUE through `detour`) did not come up on the device, or came up
 and carried no data. The lower UDP leg of a detour chain — the only one with a real socket —
 is opened by `common/dialer`, and by default it forbids IP fragmentation
-([default.go:179-182](../../../common/dialer/default.go): no
+([default.go](../../../common/dialer/default.go), `NewDefault`: no
 `UDPFragmentDefault` → `control.DisableUDPFragment()`, i.e.
 `IP_MTU_DISCOVER=IP_PMTUDISC_DO` on linux/android, `IP_DONTFRAG` on darwin).
 The upstream protocols that knowingly send large datagrams
@@ -50,7 +50,7 @@ long` or a DF drop on a route with ICMP cut off) — the inner tunnel
 protocols are not affected.
 
 The result: masque/awg/wg mix in a detour in any combination. An intermediate leg (the
-userspace stack of the detour endpoint: `tun.Go` on the 1.15 line, gVisor on 1.14) fragments an oversize by itself (§4, proven by a stand),
+userspace stack of the detour endpoint: `tun.Go` on the 1.15 line, gVisor on 1.14) fragments an oversize by itself (§4: on 1.14 by a stand, on 1.15 by code),
 the lower leg fragments at the OS level.
 
 ---
@@ -97,21 +97,24 @@ handshake packet is dropped → `dial quic: timeout`.
 ## 3. Root cause and fix
 
 The chain: `NewEndpoint` → `dialer.NewWithOptions(options.DialerOptions)` →
-without `UDPFragmentDefault` in [default.go:173-182](../../../common/dialer/default.go)
+without `UDPFragmentDefault` in `NewDefault` ([default.go](../../../common/dialer/default.go))
 both controls (the dialer and the listener) get `DisableUDPFragment()`. The flag
-reaches both real bind paths of the endpoint:
+reaches every real socket of the endpoint:
 
-- **StdNetBind** (no detour): `UDPListenerControl()` returns the listener controls
-  ([protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go));
-- **ClientBind** (the fallback path with a real socket): `DialContext`/`ListenPacket`
-  of the dialer.
+- **No detour:** `sing-wireguard` opens the socket itself, listening or connected, and in both cases applies
+  `UDPListenerControl()` of the endpoint's own dialer
+  (`udpDialer` in [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go));
+- **A detour that ends in a real socket:** `ListenPacket` of the detour's outbound, with the default of that outbound's
+  protocol.
+
+On the 1.14 line these were `StdNetBind` and `ClientBind` of `wireguard-go`.
 
 The fix (modeled on hysteria2/tuic/direct):
 
 | File | What |
 |---|---|
-| [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go) | `options.UDPFragmentDefault = true` at the start of `NewEndpoint` + `UDPFragmentDefault: true` in the per-interface `CreateDialer` (system mode) |
-| [protocol/masque/outbound.go](https://github.com/Leadaxe/sing-box-lx/blob/lx/protocol/masque/outbound.go) | `options.UDPFragmentDefault = true` before the dialer is created (QUIC parity with hysteria2/tuic; the packet ceiling 1452 > short path MTUs) |
+| [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go) | `options.UDPFragmentDefault = true` at the start of `NewEndpoint` |
+| [protocol/masque/client.go](../../../protocol/masque/client.go) | `options.UDPFragmentDefault = true` before the dialer is created (QUIC parity with hysteria2/tuic; the packet ceiling 1452 > short path MTUs); on 1.14 — `protocol/masque/outbound.go` |
 
 This is a protocol default: the user's explicit `"udp_fragment": false|true` is stronger
 (`UDPFragment *bool` takes priority).
@@ -144,9 +147,10 @@ TCP+UDP ping-pong and large-data in both directions:
 | fits | 1420/1280 | 1372 ≤ 1392 — whole | ✅ PASS |
 | fragments | 1280/1280 | 1372 > 1252 — IP fragmentation on the detour stack + reassembly on the other side, in both directions | ✅ PASS |
 
-It requires `replace github.com/sagernet/wireguard-go => ../submodules/wireguard-go`
-in `test/go.mod` (the main module's replace is not inherited by the test module; without it
-the AWG keys fail with `invalid UAPI device key: jc`).
+The results were taken on the 1.14 line, on `wireguard-go` and gVisor. The test module has a `go.mod` of its own and does
+not inherit the `replace` lines of the main one; on the 1.15 line `test/go.mod` has none for our forks, while
+`transport/wireguard` needs the `sing-wireguard` fork, so the stand does not build there until the lines are added. It was
+not run on the new library.
 
 ### 4.3 The inherited loopback matrix (investigation of July 2026)
 

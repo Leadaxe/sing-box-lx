@@ -17,3 +17,19 @@
 **Отвергнуто: отдельные пределы `jmax`, `s1`, `s3` для Windows (2016 байт на отправку).** Предел 2016 на отправку есть только в `WinRingBind`, а ядро на всех системах создаёт `StdNetBind`. Буфер на Windows ограничивает приём и транспортные пакеты, поэтому там остались предел `s4` и предупреждение по `s2`.
 
 **Тесты.** `TestAwgIpcLinesSizeLimits`, `TestAwgSizeWarnings`, `TestAwgLargestTransportPaddingRuns`, `TestAwgKeepaliveSpec`, `TestAwgKeepaliveSpecStub`; в форке — `TestLXHandshakeBurstStopsAtFailedDatagram`. Нехватка памяти на `jc` и паника на `s4` воспроизведены на коде до правки.
+
+## Проверки переехали в слой AmneziaWG линии 1.15 (2026-12-24)
+
+Линия 1.15 перешла с форка `wireguard-go` на `sing-wireguard`, параметры применяет наш `awgLayer`.
+
+- `validateSizes` звала `awgIpcLines`, которая писала строки IpcSet; теперь её зовёт `newAWGLayer`. `awgKeepaliveSpec`
+  стала `awgKeepalive` и отдаёт длительности.
+- Предел `s4` был 65495 (Windows 1976, iOS 1660) — наибольшее значение, при котором пустое сообщение данных помещалось в
+  буфер устройства. Буфера с таким размером больше нет, предел один — 63487.
+- Предупреждение «`s2` на Windows от 2013: ответ не помещается в буфер приёма» снято: буфер приёма считается по
+  параметрам.
+- Длины в `i1`–`i5` проверяло устройство (`parseObfLen`), и ошибка всплывала на старте узла. Теперь это ошибка загрузки.
+- Второй слой защиты, рантайм-guard'ы форка (`JunkPackets` меняет границы местами), слою не нужен: мимо `newAWGLayer`
+  значения в него не попадают.
+- Тесты `TestAwgIpcLines*` переименованы в `TestAWGLayer*`; `TestAwgLargestTransportPaddingRuns` ушёл вместе с
+  устройством.

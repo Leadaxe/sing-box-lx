@@ -7,8 +7,8 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) + F (feature) — an AWG endpoint with masquerade through a `detour` to a sniffing relay does not come up; new key `lx.awg_masquerade` |
-| Status | C (complete) — first released in `v1.14.4-lx.31`; the `lx.awg_masquerade` key was removed in [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (owner, 2026-11-07): any value is a load error, the burst is sent on every path; the burst filter stays as a seam for the byte on `outbound_type: wireguard`. Below is the state at closure on 2026-11-04/05, kept as a chronology. 2026-11-04: fork hook, key, burst filter, path probe, fork and lx-layer units (`c7f24d3f8`); loopback stand 2026-11-05 (Xray `v26.10.31`, `destOverride` with `quic`, without `routeOnly`): all eight rows of the matrix as in §4.3 — control `all`+`off` 0/3 with the destination substituted in the Xray log, `direct`+`off` (the defaults on that date) 3/3 without the burst, `all`+`detour` 3/3 with the byte, direct path 3/3 with the byte and without, plain WG through the relay 3/3 (§6); issue #64 closed |
-| Branch | `lx`; fork `submodules/wireguard-go` branch `lx-awg2-v007` |
+| Status | C (complete) — first released in `v1.14.4-lx.31`; the `lx.awg_masquerade` key was removed in [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (owner, 2026-11-07): any value is a load error, the burst is sent on every path; the byte before the burst goes by `lx.sniff_guard` now (§0). At closure on 2026-11-04/05: fork hook, key, burst filter, path probe, fork and lx-layer units (`c7f24d3f8`); loopback stand 2026-11-05 (Xray `v26.10.31`, `destOverride` with `quic`, without `routeOnly`): all eight rows of the matrix as in §4.3 — control `all`+`off` 0/3 with the destination substituted in the Xray log, `direct`+`off` (the defaults on that date) 3/3 without the burst, `all`+`detour` 3/3 with the byte, direct path 3/3 with the byte and without, plain WG through the relay 3/3 (§6); issue #64 closed |
+| Branch | `lx`; fork `submodules/wireguard-go` branch `lx-awg2-v007`; on the 1.15 line the code is in `transport/wireguard` |
 | Build tag | — (`option`, `common/lxdatagram`, `transport/wireguard` are always built; `with_awg` is needed for the AWG fields to pass loading at all) |
 | Source | [Issue #64](https://github.com/Leadaxe/sing-box-lx/issues/64) (owner, 2026-11-04) from two independent field reports in the LxBox Telegram chat, 2026-11-03 |
 | Related | [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) (§5.2 — the same case, then left to the config; the decoy byte), [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) (per-handshake decoy `ip=quic`, `SetDecoyPacketsFunc`), [007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) (AWG over a WG detour), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) (the "kernel socket" check on the conn as dialed) |
@@ -26,13 +26,13 @@
 
 ## 0. TL;DR
 
-State after [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (owner, 2026-11-07): the `lx.awg_masquerade` key is removed, any
+**How it is now.** The `lx.awg_masquerade` key was removed in [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) (owner, 2026-11-07), any
 value is a load error `lx.awg_masquerade is removed: the AmneziaWG masquerade burst is sent
-on every path`. The masquerade burst goes on every path (like the `all` default in lx.32), the filter
-has no `direct` branch. The filter itself in `transport/wireguard/handshake_burst_lx.go` stays as a seam:
-the byte before a QUIC-shaped burst follows `lx.quic_sniff_decoy` with `wireguard` in `outbound_type`,
-on every handshake, without a retry ([SPEC 060 HISTORY](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) §3.4–3.5, §4). From here on the key is described
-as it was in lx.31–lx.32.
+on every path`. The masquerade burst goes on every path. The case of this task, a `detour` to a sniffing relay, is closed by
+`lx.sniff_guard`: when the `quic` label of the socket's path says to protect with `decoy_first_byte`, a one-byte datagram goes
+before a burst that starts QUIC-shaped. The filter is `transport/wireguard/handshake_burst_lx.go` (§4.1–4.2). The keys, the
+reasons for removing the burst, the interaction table and the stand (§3, §4.3, §5, §6) are described as they were in lx.31–lx.32; the implementation of that time is in
+[HISTORY.md](HISTORY.md).
 
 An AmneziaWG endpoint with masquerade (`ip=quic` or a static `i1`) through a `detour` to VLESS/Xray
 does not come up, while the same endpoint directly and plain WireGuard through the same `detour` work.
@@ -40,7 +40,7 @@ The decoy is a real QUIC Initial with the SNI from `id`, and it is the first dat
 the Xray QUIC sniffer parses it and, with `destOverride: ["quic"]` and without `routeOnly`, rewrites
 the destination of the whole association to this SNI — the AWG handshake behind it goes to a foreign domain.
 
-Two changes, both in the lx layer:
+Two changes were made, both in the lx layer:
 
 1. `lx.awg_masquerade`: `all` (default) / `direct`. In `direct` mode, through a `detour`, the
    masquerade burst (per-handshake decoy, `i1`…`i5`, junk `Jc`) is not sent at all; the protocol fields the server
@@ -48,10 +48,10 @@ Two changes, both in the lx layer:
 2. `lx.quic_sniff_decoy` ([SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md)) reaches AmneziaWG: when the burst is sent and starts with a
    QUIC-shaped packet, and the mode selects this path, the same one-byte datagram goes before it.
 
-They are independent. The defaults (`all` + `off`) are the behavior before the task: the burst goes on any path
-(owner's decision, 2026-11-05), and the case of a `detour` to a sniffing relay is closed by the config —
+They were independent. The defaults (`all` + `off`) were the behavior before the task: the burst goes on any path
+(owner's decision, 2026-11-05), and the case of a `detour` to a sniffing relay was closed by the config —
 by item 1 (`direct`) or item 2 (the burst stays, the byte goes before it); whoever sits behind a home router with a sniffing
-proxy on the direct path turns on 2 in `direct`/`all`, as they can already do for MASQUE.
+proxy on the direct path turned on 2 in `direct`/`all`, as for MASQUE.
 
 ## 1. Field reports (LxBox Telegram, 2026-11-03)
 
@@ -70,11 +70,11 @@ version": the trigger is the content of the first datagram, not a client regress
 
 ## 2. Mechanism
 
-The handshake burst order in the fork, `submodules/wireguard-go/device/send.go`,
-`SendHandshakeInitiation`:
+The handshake burst order (`awgLayer.burst` and `linkPeer.sendInitiation` on the 1.15 line,
+`SendHandshakeInitiation` in `submodules/wireguard-go/device/send.go` on 1.14 — the order is the same):
 
-1. per-handshake decoys from `SetDecoyPacketsFunc` (`ip=quic|dns|stun|sip`, [SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md));
-2. static `i1`…`i5` (CPS blobs);
+1. the per-handshake decoy `ip=quic` ([SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md));
+2. the templates `i1`…`i5`; a `dns`, `stun` or `sip` profile stands in the place of `i1`;
 3. `Jc` random junk datagrams;
 4. the initiation itself (`[S1 padding][initiation][trailer]`).
 
@@ -115,47 +115,42 @@ so the knob is offered, not imposed.
 
 ## 4. Implementation
 
-### 4.1 The fork `submodules/wireguard-go` — one hook
+### 4.1 The place of the filter in the burst
 
-`device.HandshakeBurstFunc func(burst [][]byte) [][]byte`, `Device.SetHandshakeBurstFunc`
-(`device.go`, next to `SetDecoyPacketsFunc`). `SendHandshakeInitiation` (`send.go`) assembles
-the burst as bare payloads — decoys, obfuscated `i1`…`i5`, junk without headroom — in this
-order, hands it to the filter, and only what the filter returned gets `MessageEncapsulatingTransportSize`
-bytes of headroom and goes before the initiation. `nil` — the initiation alone. Without a filter the burst goes as
-assembled. All the policy is in the lx layer; the fork knows nothing about paths or keys.
+`linkPeer.sendInitiation` ([`link_lx.go`](../../../transport/wireguard/link_lx.go)) takes the burst from `awgLayer.burst` as bare
+datagrams in the order of §2, hands it to the filter (`Link.guard`), sends what the filter returned, each datagram in a send of
+its own, and then the initiation. The first failed send ends the attempt. Without a filter the burst goes as assembled. The
+layer knows nothing about paths or keys, the filter knows nothing about AmneziaWG parameters: `S1`–`S4`, `H1`–`H4`, header
+protection and trailers are put on the initiation after it.
 
-Units (`device/lx_handshake_burst_test.go`): without a filter — decoy, `i1`, two junk, initiation;
-the filter sees four bare payloads in this order and its prefix goes first; `nil` — the first
-datagram of A is the initiation.
+### 4.2 `transport/wireguard` — the filter and the path
 
-### 4.2 `transport/wireguard` — the filter and the path probe
-
-- `handshake_burst_lx.go` — `newHandshakeBurstFilter(masquerade, sniffDecoy, pathIsKernel, logger)`:
-  empty burst → `nil`; probe error → the burst as is (Send after it will report the failure);
-  `masquerade != all` and the path is not a kernel socket → `nil` (one Debug per device);
-  `lxdatagram.SniffDecoyAppliesTo(sniffDecoy, kernel)` and `burst[0]` is QUIC-shaped (long header
-  0x80 + fixed bit 0x40, RFC 9000 §17.2) → a byte in front. Returns `nil` when neither
-  can change the burst (`all` + `off`); the filter is then not installed.
-- `client_bind.go` — `wireConn.kernel` is recorded in `connect()` (`lxdatagram.IsKernelSocket`
-  for the connect path, `IsKernelPacketConn` for `ListenPacket`); `ClientBind.PathIsKernel()`
-  dials when needed — a handshake that asks would dial on the first Send anyway — and
-  returns the dial error as is.
-- `endpoint.go` `Start` (`// lx: SPEC 153`): `pathIsKernel` = always `true` for `StdNetBind`
-  (a UDP listener without `detour`), `clientBind.PathIsKernel` for `ClientBind`; the filter is installed
-  when the endpoint has AWG fields. The path decision is the same as that of `SniffDecoyApplies` for
-  QUIC dials ([SPEC 060 HISTORY](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) §3.1): a kernel socket on the conn as dialed, before the wrappers.
-- The direct path is a property of the conn, not of the config: a `detour` to `direct` and a `detour` to a group
+- `handshake_burst_lx.go` — `newHandshakeBurstFilter(node, path, logger)`: `node` is the handle of the endpoint in
+  `lx.sniff_guard`, `nil` when the block does not cover it, and no filter is installed then. An empty burst, a burst that does
+  not start QUIC-shaped (long header 0x80 + fixed bit 0x40, RFC 9000 §17.2) and an error of `path` leave the burst as it is.
+  Otherwise the label of the path is read (`Node.Peek`), and with the method `decoy_first_byte` a byte goes in front.
+- The decision is taken once per generation of the socket: a retry of the handshake goes into the same UDP stream, and the relay
+  has already decided. The outcome of the handshake moves no label. An endpoint without a `detour` reads the label at every
+  handshake.
+- `link_detour_lx.go` — `detourDialer.path`: the filter asks for the path before the first datagram has opened the socket, so
+  the socket is dialed ahead and parked, and `ListenPacket` hands it to the transport. A failed send, a rebind and a suspend
+  make the next question dial again.
+- The path is a property of the conn, not of the config (`lxdatagram.GuardPath`): a `detour` to `direct` and a `detour` to a group
   (selector, urltest, of any nesting) in which `direct` is currently selected give a kernel socket and
-  count as a direct path; the same group on a proxy is a detour, from the next dial. Both bind paths
-  are classified the same way: connect (one peer with an IP address) and `ListenPacket` (a peer with a domain
-  address or several peers).
+  count as a direct path; the same group on a proxy is a detour, from the next dial. Without a `detour` the path is direct.
 - `common/lxdatagram/kernel.go` — `IsKernelSocket`, `IsKernelPacketConn`: descent through transparent
   wrappers down to `syscall.Conn` — replaceable readers, simple packet adapters that a group
   wraps around a member's `ListenPacket` socket, the power-report counters of the default dialer.
-- `common/lxdatagram/decoy.go` — `SniffDecoyAppliesTo(mode, kernel)` (the common root of
-  `SniffDecoyApplies`), `SniffDecoy()`, `AWGMasqueradeFromContext`.
+
+Tests: `handshake_burst_lx_test.go` — the byte by the label (`TestHandshakeBurstFilterByLabel`), a filter only for a covered
+endpoint, one decision per socket generation, the byte only before a QUIC-shaped burst, a path error, the parked socket
+(`TestDetourPath`); `TestSniffDecoyAheadOfBurst` in `link_lx_test.go` — over real UDP: byte, `i1`, initiation, one dial.
+`common/lxdatagram/kernel_test.go` — a socket under one and two selectors and under counters is a kernel socket, a proxy conn
+under the same wrappers is a detour.
 
 ### 4.3 Interaction table
+
+The two keys of lx.31–lx.32, both removed since:
 
 | Path | `awg_masquerade` | `quic_sniff_decoy` | First datagrams |
 |---|---|---|---|
@@ -165,17 +160,16 @@ datagram of A is the initiation.
 | detour | all | off / direct | decoy, i1…, junk, init (behavior before the task) |
 | detour | all | detour / all | byte, decoy, i1…, junk, init |
 
-Units (`transport/wireguard/handshake_burst_lx_test.go`): one per table row; the filter is installed
-only when it can have an effect; the byte only before a QUIC-shaped burst (a `dns` decoy and junk
-without the byte; the byte itself and a long header without the fixed bit are not QUIC); a probe error leaves the burst;
-`ClientBind.PathIsKernel` — a system dialer (connect and `ListenPacket`) → kernel socket,
-a `net.Pipe` dialer → detour. Path-check units (`common/lxdatagram/kernel_test.go`):
-a `ListenPacket` socket under one and two selectors → kernel socket; a socket and a packet socket under
-counters and under two groups → kernel socket; a proxy conn under the same wrappers → detour.
+Now only two rows are left, on any path: with the byte, when `lx.sniff_guard.quic` says to protect the path with
+`decoy_first_byte`, and without it.
 
 ## 5. Config
 
-The key is in the root `lx` block ([SPEC 098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)), next to `quic_sniff_decoy`, global for all AWG endpoints:
+The key as it was in lx.31–lx.32; now it is a load error (`option/lx.go`, `LXRemovedAWGMasquerade`), so is
+`lx.quic_sniff_decoy`. The byte is configured by `lx.sniff_guard`, see [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) and
+`docs-lx/lx-config.md`.
+
+The key was in the root `lx` block ([SPEC 098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)), next to `quic_sniff_decoy`, global for all AWG endpoints:
 
 | Value | The burst is sent |
 |---|---|
@@ -186,15 +180,16 @@ The key is in the root `lx` block ([SPEC 098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.m
 "lx": { "awg_masquerade": "direct" }
 ```
 
-Parsing is the same as for `quic_sniff_decoy`: a string enum, a bool is accepted for symmetry and written back as a
-mode; `all` is canonicalized to the absence of the key; an unknown value is a load error.
-`lx.quic_sniff_decoy` gets no new key: its modes apply to the AWG burst as they are.
-Units — `option/lx_test.go` `TestLXAWGMasquerade`. User documentation —
-`docs-lx/lx-config.md` / `.ru.md` §13.
+Parsing was the same as for `quic_sniff_decoy`: a string enum, a bool accepted for symmetry and written back as a
+mode; `all` canonicalized to the absence of the key; an unknown value — a load error.
+`lx.quic_sniff_decoy` got no new key: its modes applied to the AWG burst as they were.
 
 ## 6. Verification
 
-Done on 2026-11-04: units of the fork and the lx layer (§4), `go vet`, build under `LX_TAGS` and without `with_awg`.
+Everything in this section was run on the 1.14 line, on the `wireguard-go` fork; the stand with Xray was not repeated on
+`sing-wireguard`.
+
+Done on 2026-11-04: units of the fork and the lx layer, `go vet`, build under `LX_TAGS` and without `with_awg`.
 
 Loopback stand on the owner's Mac, 2026-11-05 — the stand of [SPEC 060 HISTORY](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) §5.2 (generator, keys, Xray relay `v26.10.31` with `destOverride` `http`/`tls`/`quic`, `routeOnly: false`, `finalRules` allow 127/8), build of the working tree `c7f24d3f8`: a sing-box WireGuard server on `127.0.0.1:51153`, a client endpoint `jc 4/40/70`, `ip: quic`, `id: nonexistent.invalid`, `ib: chrome`, through a vless relay (XUDP, in one row — without packing) or directly; three HTTP requests through the tunnel to a target in the LAN. Counters from the client trace log and the Xray log (`failed to open connection to udp:nonexistent.invalid:51153` = destination substitution).
 
@@ -227,17 +222,13 @@ Each row is as in the §4.3 table. The device was not run; the steps from issue 
 
 ## 7. Files
 
-- `submodules/wireguard-go/device/device.go` — `HandshakeBurstFunc`, `SetHandshakeBurstFunc`
-- `submodules/wireguard-go/device/send.go` — the burst as payloads → filter → headroom
-- `submodules/wireguard-go/device/lx_handshake_burst_test.go` (new)
-- `option/lx.go` — `LXAWGMasquerade`, `LXOptions.AWGMasquerade`, `LXResolved.AWGMasquerade`,
-  `AWGMasqueradeOrDirect`; `option/lx_test.go`
-- `common/lxdatagram/decoy.go` — `SniffDecoyAppliesTo`, `SniffDecoy`, `AWGMasqueradeFromContext`
-- `common/lxdatagram/kernel.go`, `kernel_test.go` — `IsKernelSocket`, `IsKernelPacketConn`
-- `transport/wireguard/handshake_burst_lx.go`, `handshake_burst_lx_test.go` (new)
-- `transport/wireguard/client_bind.go` — `wireConn.kernel`, `ClientBind.PathIsKernel`
-- `transport/wireguard/endpoint.go` — `pathIsKernel`, filter installation (`// lx: SPEC 153`)
-- `docs-lx/lx-config.md`, `docs-lx/lx-config.ru.md` — §13 `lx.awg_masquerade`, an addition to
-  `lx.quic_sniff_decoy`
+- `transport/wireguard/handshake_burst_lx.go`, `handshake_burst_lx_test.go` — the filter
+- `transport/wireguard/link_lx.go` — `sendInitiation`, `sendBurst`, the installation in `NewLink`, `burstDestination`
+- `transport/wireguard/link_detour_lx.go` — the path and the parked socket
+- `transport/wireguard/awg_layer.go` — `burst`
+- `common/lxdatagram/decoy.go` — `SniffDecoy`, `GuardPath`; `kernel.go`, `kernel_test.go` — `IsKernelSocket`,
+  `IsKernelPacketConn`
+- `common/lxsniffguard` — the labels, `Node.Peek`
+- `option/lx.go` — `LXRemovedAWGMasquerade`, `LXRemovedQUICSniffDecoy`: the removed keys give an error
 - [HISTORY.md](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) and [SPEC.md](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md) of task 060 — §5.2 refers here
 - `SPECS/FEATURES/003-AWG/FEATURE.md` — the section "Masquerade burst and `detour`", the task row

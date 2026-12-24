@@ -121,9 +121,11 @@ bypassed with a temporary env gate, then removed for good.
 
 - The upper tunnel's `allowed_ips` must cover the test's target addresses
   (`0.0.0.0/0`); a narrowed one gave a false lead "data does not flow" —
-  `RoutineReadFromTUN` silently drops on `allowedips.Lookup == nil`.
+  `RoutineReadFromTUN` of `wireguard-go`, on which the stand ran, silently drops on `allowedips.Lookup == nil`.
+  On the 1.15 line such a packet is answered with an ICMP "no route" (`writeUnmatched` in
+  `protocol/wireguard/endpoint.go`).
 - The client's and the server's `s4` must match: the receiver parses transport strictly
-  by its own `paddings.transport`; with a live handshake (s1/s2 zero) an s4
+  by its own `s4`; with a live handshake (s1/s2 zero) an s4
   asymmetry silences data in both directions.
 
 ### 2.3 What remains (owed)
@@ -133,6 +135,12 @@ symptom (`Libbox.newService` did not return control; in logcat the last
 line is `defaultNetwork`, then silence). The Mac stand does not cover Android:
 we need a core build with the guard removed → AAR → APK → a run of the AWG→WG combination on the
 device (CPH2411). The app-side gate §130 in LxBox was removed in sync (see §4).
+
+The mechanism presumed in §1.2 has no counterpart on the 1.15 line, where WireGuard is `sing-wireguard`: the burst and
+the initiation leave on the goroutine of the peer's timer with the peer's lock released (`tick` in
+[`timers.go`](../../../submodules/sing-wireguard/timers.go)), there is no device-wide lock around a send, and the dial of
+the detour socket is bounded by 15 seconds ([SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md)). This is by code; the
+combination was not run on a device on 1.15.
 
 ---
 
@@ -149,13 +157,14 @@ Commit: `5fa3a0a1` (branch `lx-1.14`), lx-changelog `v1.14.0-lx.11`.
 
 ## 3.1 What was kept and why
 
-- **The transport `Suspend()` / `Resume()` + the `suspended` flag**
-  (`transport/wireguard/endpoint.go`) — they are held by [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)
-  idle-suspend, not only by the removed guard. Comments that referred to the AWG guard
-  were rewritten for idle-only.
-- **The `onPauseUpdated` gate** (a `suspended` device does not come up on
-  `DeviceWake`/`NetworkWake`) — also [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md): without it pause/wake would resurrect
-  an idle-lowered node. Kept.
+- **The suspend and resume of the tunnel** — they are held by [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)
+  idle-suspend, not only by the removed guard. On the 1.15 line they are `Suspend` / `Resume` in
+  [`protocol/wireguard/tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go) and upstream's flag `idle` of the endpoint;
+  on 1.14 — `transport/wireguard/endpoint.go` with a `suspended` flag.
+- **The pause gate** (a suspended endpoint does not come up when the network
+  wakes) — also [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md): without it pause/wake would resurrect
+  an idle-lowered node. Kept; on 1.15 it is `updateNetworkPause` in `protocol/wireguard/endpoint.go`, which reopens the
+  socket only when `idle` is not set.
 - **`groupTag`** in urltest — needed by [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (probe gating), not only by the guard.
   Kept; the reference to the AWG guard was removed from its comment.
 - **The `dependByTag` ledger** in `adapter/outbound/manager.go` — an upstream mechanism
@@ -214,7 +223,7 @@ This section explains what exactly §3 removed. The full history is in
 
 ## 6. Out of scope
 
-- **Curing the root cause** in `submodules/wireguard-go` (timeouts/non-blocking
+- **Curing the root cause** in the library (timeouts/non-blocking
   junk sending) — if the Android field test reveals a residual blocking, that is
   a separate task. The e2e stand did not require a separate cure.
 - AWG-over-WireGuard chains through a route-rule action, not `detour`.
@@ -227,4 +236,4 @@ This section explains what exactly §3 removed. The full history is in
 - Shared machinery kept after the removal: [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)
 - Removal commits: core `5fa3a0a1` (`lx-1.14`), LxBox `b1ffc66` (`develop`)
 - `submodules/wireguard-go/device/send.go` — junk in `SendHandshakeInitiation`
-  (the historical mechanism §1.2)
+  (the historical mechanism §1.2; on the 1.15 line the fork is used by tests only)

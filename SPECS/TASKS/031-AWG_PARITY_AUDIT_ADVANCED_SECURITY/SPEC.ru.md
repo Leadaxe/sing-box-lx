@@ -8,7 +8,7 @@
 |------|----------|
 | Тип | Q (question/исследование) — сверка паритета AWG и параметр `AdvancedSecurity` |
 | Статус | C (complete) — реализовывать нечего, см. §5 |
-| Подмодуль | `submodules/wireguard-go` (HEAD `d892107`, база sagernet + LX-прививка AWG) |
+| Что сверялось | `submodules/wireguard-go` (HEAD `d892107`, база sagernet + LX-прививка AWG); на линии 1.15 параметры применяет [`transport/wireguard/awg_layer.go`](../../../transport/wireguard/awg_layer.go) |
 | Связанные | [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) · [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md) · [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md) · [SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) · [SPEC 021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md) · [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md) · [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) |
 
 Клиент форка реализует все 16 параметров обфускации AWG2 (§2). Единственный
@@ -48,21 +48,22 @@ J1–J3/Itime» отозвана, таких параметров в AmneziaWG �
 |---|---|---|
 | `amneziawg-tools` `src/config.c` | что пользователь пишет в `.conf` (ближайшее к спеке конфига) | `Jc Jmin Jmax` · `S1–S4` · `H1–H4` · `I1–I5` · `AdvancedSecurity` |
 | `amneziawg-linux-kernel-module` `src/uapi/wireguard.h` | netlink-контракт | `WGDEVICE_A_{JC,JMIN,JMAX,S1..S4,H1..H4,I1..I5}` · `WGPEER_A_ADVANCED_SECURITY` |
-| наш форк (3 слоя: `option/` → `device_awg.go` → `device/uapi.go`) | — | `jc jmin jmax` · `s1–s4` · `h1–h4` · `i1–i5` |
+| наше ядро (`option/wireguard_awg.go` → `transport/wireguard/awg_layer.go`; на момент сверки `option/` → `device_awg.go` → `device/uapi.go`) | — | `jc jmin jmax` · `s1–s4` · `h1–h4` · `i1–i5` |
 
 Все 16 параметров обфускации AWG у нас реализованы, сквозной цепочкой
-конфиг → UAPI → устройство. CPS-мини-язык `I1–I5` совпадает 1:1 — те же 8 тегов
-(`b, d, ds, dz, r, rc, rd, t`), сверено с `obfBuilders` апстрима.
+конфиг → слой → датаграмма. CPS-мини-язык `I1–I5` совпадает 1:1 — те же 8 тегов
+(`b, d, ds, dz, r, rc, rd, t`), `parseTemplateTag` в `awg_template.go`; сверено с `obfBuilders` апстрима.
 
 В наборе есть ещё `AdvancedSecurity`, но это серверное поле, неприменимое к
 клиенту (§5): по клиентской части паритет полный.
 
-**Интроспекция тоже полная.** Get-путь `device/uapi.go` отдаёт все 16 параметров,
-включая `i1..i5` — они эмитятся циклом `sendf("i%d=%s", …)` (`uapi.go:144-148`), а не
+**Интроспекция** была только там, где есть UAPI, — в форке `wireguard-go` (линия 1.14). Его get-путь отдаёт все 16
+параметров, включая `i1..i5` — они эмитятся циклом `sendf("i%d=%s", …)` в `device/uapi.go`, а не
 отдельными `sendf("i1=…")`, поэтому при аудите грепом по литералам их легко
 не заметить. Проверено живым прогоном `IpcSet` → `IpcGet`, а не грепом:
 `device/lx_ipcget_awg_test.go` (`TestIpcGetReportsAWGParams`) — пинит все 16 ключей
-в выводе и отсутствие незаданных слотов (`i2`/`i4`).
+в выводе и отсутствие незаданных слотов (`i2`/`i4`). У `sing-wireguard` линии 1.15 UAPI нет, прочитать параметры
+обратно неоткуда; то, что каждый действует, держит `awg_reference_test.go`.
 
 ## 3. Чего в AWG нет (отозванные гипотезы)
 
@@ -102,7 +103,8 @@ v3.1.20260812+, tools v3.1.20260812), с netlink-атрибутами для я�
 - на серверах AWG2 тоже — эти ключи есть только в AmneziaWG 3.x.
 
 **`content_padding_addition` не закрывает решётку по 16 на bulk-трафике.** Это верно
-уже для базового выравнивания, без добавки. `calculatePaddingSize` (`device/send.go:607`) клампится по MTU:
+уже для базового выравнивания, без добавки. `calculatePaddingSize` в `wireguard-go` (`device/send.go`) клампится по
+MTU, и `seal` в `sing-wireguard` считает так же:
 
 ```go
 paddedSize := ((lastUnit + PaddingMultiple - 1) & ^(PaddingMultiple - 1))
@@ -123,8 +125,8 @@ return paddedSize - lastUnit
 или ядерный модуль, версии AWG2): набор параметров обфускации полный.
 
 Всё это работает под тегом сборки `with_awg`;
-без него UAPI подмодуля отвергнет `jc/i1/…` как неизвестные ключи
-(`transport/wireguard/device_awg.go:34`).
+без него конфиг с любым AWG-полем отвергается при загрузке
+(`newAWGLayer` в `transport/wireguard/device_stub_awg.go`).
 
 ## 5. `AdvancedSecurity` — серверное поле, вне scope клиента
 
@@ -184,7 +186,7 @@ peer->advanced_security = advanced_security;          // noise.c:633
 Задача исследовательская — критерий один: ответ получен и обоснован ссылками на
 код трёх реализаций (§2–§5). Выполнено, кода менять не требуется.
 
-Побочный результат, покрытый тестом: `device/lx_ipcget_awg_test.go`
+Побочный результат, покрытый тестом в форке `wireguard-go`: `device/lx_ipcget_awg_test.go`
 (`TestIpcGetReportsAWGParams`) — round-trip `IpcSet` → `IpcGet` по всем 16 ключам.
 
 ## 7. Открытые вопросы
@@ -214,5 +216,5 @@ peer->advanced_security = advanced_security;          // noise.c:633
 - `amnezia-vpn/amneziawg-linux-kernel-module` — `src/uapi/wireguard.h`,
   `src/netlink.c`, `src/device.c:562`, `src/noise.c:601-633`, `src/send.c`, `src/receive.c`
 - `amnezia-vpn/amneziawg-go` — `device/uapi.go` (ветка `master`; см. оговорку §3)
-- наш форк — `option/wireguard_awg.go`, `transport/wireguard/device_awg.go`,
-  `submodules/wireguard-go/device/{uapi.go,obf.go,obf_*.go,device.go,send.go}`
+- наше ядро — `option/wireguard_awg.go`, `transport/wireguard/{awg_layer,awg_template,device_awg}.go`; на момент
+  сверки — `transport/wireguard/device_awg.go` и `submodules/wireguard-go/device/{uapi.go,obf.go,obf_*.go,device.go,send.go}`

@@ -9,14 +9,12 @@
 | Тип | B (bug) |
 | Статус | C (complete) |
 
-> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). У endpoint AmneziaWG байты reserved ставит сам слой, и только на сообщения WireGuard без добивки и без своего слова типа, никогда на мусор и шаблоны; на приёме он обнуляет их только в датаграммах того пира, у которого задан `reserved`. Обычный WireGuard отдаёт их модулю. Код: [`link_lx.go`](../../../transport/wireguard/link_lx.go), тест `TestReservedOnMessagesOnly`.
-
 AWG-endpoint с малым padding (`s1`/`s2`/`s4` = 0..3) и ranged `h1..h4` не
 поднимался: ядро молча отбрасывало все его пакеты, включая handshake. Причина:
 все bind'ы безусловно обнуляли reserved-байты Cloudflare WARP (байты 1–3
 датаграммы) на каждом принятом пакете, а AmneziaWG 2.0 при малом padding пишет
 в те же байты свой magic-заголовок. Фикс: обнулять reserved, только когда он
-сконфигурирован (WARP).
+сконфигурирован (WARP). На линии 1.15 это и штамп на отправке делает наш слой AmneziaWG (§3).
 
 Баг в фиче [003 AWG2_CLIENT_ENDPOINT](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) /
 [005 AWG2_RANGED_MAGIC_HEADERS](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md). Найден по коду
@@ -28,6 +26,8 @@ AWG-endpoint с малым padding (`s1`/`s2`/`s4` = 0..3) и ranged `h1..h4` н
 ---
 
 ## 1. Проблема / контекст
+
+Код в этом разделе — bind'ы, `DeterminePacketTypeAndPadding` — это форк `wireguard-go`, в котором баг нашли.
 
 **Где живёт magic на приёме.** `submodules/wireguard-go/device/receive.go`
 `DeterminePacketTypeAndPadding` читает тип как
@@ -62,8 +62,7 @@ AWG-endpoint с малым padding (`s1`/`s2`/`s4` = 0..3) и ranged `h1..h4` н
   `s4=12`) этого бага не касается: magic там в байтах 12–18.
 - Баг проявляется только при `s1`/`s2`/`s4` = 0..3 с заданными ranged `h1..h4`.
 
-**Два пути bind** ([protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go)
-`bindDevice`):
+**Два пути bind** (выбор делал `bindDevice` в `protocol/wireguard/endpoint.go`):
 - Без detour: dialer = `DefaultDialer` (реализует `WireGuardListener`) → форк
   `StdNetBind` (linux `receiveIP`, darwin msgx, windows `WinRingBind`).
 - С detour: dialer иной → ядровый `ClientBind` (`transport/wireguard/client_bind.go`).
@@ -79,65 +78,57 @@ Reserved-байты трогаются только в WARP-режиме (reserv
 ## 3. Требования
 
 ### 3.1 Гейт по наличию reserved
-- Обнулять байты 1–3 на приёме только у датаграммы, чей эндпоинт-источник имеет ненулевой
-  reserved. Bind держит карту `reservedForEndpoint`; `transport/wireguard/endpoint.go`
-  заполняет её только для peer с ненулевым reserved. `ClientBind` вдобавок берёт свой
-  `reserved`, если источника в карте нет (у detour-bind один сервер).
-- Гейт апстримный (и в форке, и в ядре); наша дельта здесь — только §3.4. На линии 1.14 гейт
-  был нашим, глобальный `hasReserved()`, — см. [HISTORY.md](HISTORY.md).
-- На отправке штамп ставится только при заданном reserved и только на сообщения WireGuard — §3.4.
+- Байты 1–3 на приёме обнуляются только у датаграммы, пришедшей от пира с ненулевым `reserved`:
+  `linkDevice.Receive` до декодирования спрашивает `reservedPeer`
+  ([`link_lx.go`](../../../transport/wireguard/link_lx.go)). Отправитель узнаётся по адресу: тому, с которого пир ответил
+  последним, а у пира с доменом, который ещё не отвечал, — любому адресу этого имени с портом пира.
+- AmneziaWG-endpoint без `reserved` не трогается вовсе, поэтому magic-заголовок доходит таким, каким ушёл.
+- Обычный WireGuard отдан модулю: он сам обнуляет байты и сам их ставит (`udp/transport.go`, `udp/endpoint.go` в
+  `sing-wireguard`), и тоже только при заданном у пира `reserved`.
 
 ### 3.2 Все receive-clear
-Три места в форке + одно в ядре, все с гейтом по эндпоинту-источнику:
-- `submodules/wireguard-go/conn/bind_std.go` — одна обёртка в `Open` над всеми receive-функциями:
-  посокетными (`receiveIP` на linux/android, `makeReceiveMsgX` на darwin) и
-  egress-приёмом (`egressProvider != nil`);
-- `conn/bind_windows.go` `receiveIPv4` + `receiveIPv6`;
-- `transport/wireguard/client_bind.go` `receive` (detour-путь, ядро).
+- У AmneziaWG-endpoint'а место одно, `linkDevice.Receive`: через него проходит каждая датаграмма, и из своего сокета, и из
+  открытого через `detour`. Модулю о `reserved` такого endpoint'а не говорят (`Link.Endpoint` передаёт нули), поэтому сам
+  он ничего не обнуляет и не ставит.
 
 ### 3.3 Изоляция
-- Гейт на приёме — апстримный код, нашего там нет.
-- §3.4 — наше: в форке `conn.VerbatimSender` и его реализации под маркером `// lx:`
-  (правка сабмодуля — отдельный шаг, CONSTITUTION §4); в ядре блок `// lx: SPEC 026`
-  в `transport/wireguard/client_bind.go`.
+- Правило — в нашем файле `link_lx.go` и в `awgLayer.stampsReserved`.
+- В форке `sing-wireguard` наше одно условие: cookie-ответ штампуется, только если есть чем (`source.Reply` в
+  `udp/endpoint.go`), иначе он затёр бы байты, которые там поставил слой.
 
 ### 3.4 Штамп reserved только на сообщениях WireGuard
 
-- Bind ставит reserved в байты 1–3 датаграммы. Для сообщения WireGuard это три нулевых байта после типа; для всего остального — произвольные данные.
+- Reserved встаёт в байты 1–3 датаграммы. Для сообщения WireGuard это три нулевых байта после типа; для всего остального — произвольные данные.
 - Пачка AmneziaWG перед инициацией — декои по рукопожатию ([SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md)), статические `i1..i5` и мусор `Jc` — сообщениями WireGuard не являются и уходят дословно. Декой, изображающий другой протокол, иначе теряет смысл: у `i1 = <b 0xc0000000010811…>` байты 1–3 — версия QUIC.
-- Механизм: необязательный интерфейс bind `conn.VerbatimSender` (`SendVerbatim`) в форке. Устройство шлёт через него все датаграммы пачки, кроме последней — инициации; та идёт обычным `Send` со штампом. Bind без интерфейса получает всё через `Send`.
-- Реализуют все три bind со штампом: `StdNetBind`, `WinRingBind` (форк) и `ClientBind` (ядро).
-- Остальные сообщения WireGuard (ответ, cookie, транспорт, keepalive) bind штампует все. На приём правка не влияет.
-- Известное ограничение: reserved вместе с паддингом `S1..S4` или заголовками `H1..H4`. Bind штампует байты 1–3 датаграммы и не знает, где в ней сообщение: при паддинге штамп попадает в паддинг, при `H1..H4` он затёр бы три байта magic-заголовка. Чтобы ставить reserved в заголовок сообщения после паддинга, штамп надо перенести из bind в устройство, которое знает раскладку, и решить, что он значит рядом с magic-заголовком; это перестройка механизма. WARP, единственный потребитель reserved, ни паддинг, ни `H1..H4` не использует.
+- Механизм: пачка уходит через `linkPeer.sendBurst`, который штампа не ставит; сообщения модуля — через `linkPeer.send`, он штампует закодированную датаграмму.
+- Штампуются инициация, ответ, данные и keepalive, а cookie-ответ — тому пиру, у которого задан `reserved` (`linkSource.Reply`).
+- Сообщение штампуется, только если у его вида нет паддинга (своё из `S1`–`S4` равно 0) и слово типа стандартное (`stampsReserved`): за паддингом и в слове из `H1..H4` места под три байта нет, штамп испортил бы паддинг или заголовок.
+- Известное ограничение: пир с `reserved` в endpoint'е с паддингом или `H1..H4`. На отправке такие сообщения остаются без штампа, а на приёме байты 1–3 всё равно обнуляются у каждой датаграммы этого пира: слово типа из `H1..H4` при паддинге 0–3 этого не переживает, как и nonce защиты заголовка — первые 12 байт паддинга ([SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.ru.md)). WARP, единственный потребитель reserved, не использует ни того, ни другого.
 
 ## 4. Критерии приёмки
 
-- e2e red/green: пара Device через `StdNetBind` и через `ClientBind` с `padding=0`
-  (magic в байтах 0–3) — доставка пакета GREEN с фиксом, timeout RED без.
-  (`device/awg_stdnetbind_reserved_lx_test.go`,
-  `transport/wireguard/awg_detour_clientbind_lx_test.go`.)
-- `hasReserved()`-гейт запиннен юнит-тестами (`conn/reserved_gate_lx_test.go`,
-  `transport/wireguard/client_bind_reserved_lx_test.go`) — на линии 1.14; на 1.15 гейт апстримный, обоих тестов нет.
-- WARP: при заданном reserved обнуление/штамп работают как раньше.
-- §3.4: устройство с reserved, `i1` в виде длинного заголовка QUIC и `Jc`, сервер — обычный UDP-сокет. `i1` доходит байт в байт, мусор без reserved, инициация начинается с типа 1 и reserved. Через `StdNetBind` (`device/lx_reserved_verbatim_test.go`) и через `ClientBind` (`transport/wireguard/client_bind_verbatim_lx_test.go`). Без правки оба теста падают: на проводе `c0a1b2c3…` вместо `c0000000…`.
-- Все GOOS (linux/darwin/windows) собираются; форк `go test ./device ./conn` и
-  ядро `-tags with_awg,with_gvisor` зелёные; `gofmt` чисто.
+- Диапазонные `h1..h4` без паддинга проходят в обе стороны против форка `wireguard-go`: через свой сокет
+  (`TestAWGAgainstReference`, профиль «ranged headers without padding») и через detour
+  (`TestLinkOverDetour`).
+- §3.4: `TestReservedOnMessagesOnly` — узел с reserved, `i1` в виде длинного заголовка QUIC и `Jc`, сервер — обычный UDP-сокет. `i1` доходит байт в байт, мусор той длины, какой сделан, инициация начинается с типа 1 и reserved; через свой сокет и через detour.
+- Ответы WARP несут эти байты и принимаются, от сервера, заданного и адресом, и доменом
+  (`TestReservedInAnswers`); cookie-ответ несёт их только этому пиру (`TestReservedInCookieReply`).
+- WARP: при заданном reserved обнуление/штамп работают как раньше. Живой сервер WARP на линии 1.15 с 2026-12-24 не прогонялся.
+- На линии 1.14, на `StdNetBind` и `ClientBind`: пара Device с `padding=0`, доставка GREEN с фиксом, timeout RED без; без правки §3.4 на проводе `c0a1b2c3…` вместо `c0000000…`. Тесты названы в [HISTORY.md](HISTORY.md).
+- Все GOOS (linux/darwin/windows) собираются; `gofmt` чисто.
 
 ## 5. Вне скоупа
 
-- Гонка `c.conn` в `ClientBind.connect()` (fast-path чтение без `connAccess`) всплыла под `-race`
-  на e2e-тесте этого фикса. К reserved отношения не имеет. На линии 1.15 апстримный `ClientBind` уже держит `conn` в
-  `atomic.Pointer[wireConn]`; нашего там не осталось.
-- Смешанный WARP+AWG в одном bind'е: гейт на приёме ключуется по эндпоинту-источнику, поэтому
-  AWG-peer без reserved рядом с WARP-peer сохраняет свой magic.
+- Смешанный WARP+AWG в одном endpoint'е ничего сверх этого не требует: гейт смотрит на отправителя, поэтому AWG-пир без
+  reserved рядом с WARP-пиром сохраняет и свой magic, и nonce защиты заголовка (`TestReservedOfAnotherPeer`).
 
 ## 6. Ссылки
 
-- `submodules/wireguard-go/device/receive.go` `DeterminePacketTypeAndPadding`
-  (magic = `Uint32(packet[padding:])`), `noise-types.go` `UintRange.Contains`
-- `submodules/wireguard-go/conn/{bind_std,bind_windows}.go`
-  (receive-clear по `reservedForEndpoint`, `VerbatimSender`)
-- `transport/wireguard/client_bind.go` (detour-bind, receive+send гейты)
+- `transport/wireguard/link_lx.go` — `Link.Endpoint`, `linkPeer.send`, `linkPeer.sendBurst`, `linkSource.Reply`, `linkDevice.Receive`,
+  `reservedPeer`; `awg_layer.go` `stampsReserved`
+- `submodules/sing-wireguard/udp/{transport,endpoint}.go` — обнуление и штамп для обычного WireGuard
+- Первая реализация: `submodules/wireguard-go/device/receive.go` `DeterminePacketTypeAndPadding`
+  (magic = `Uint32(packet[padding:])`), `conn/{bind_std,bind_windows}.go`
 - [issue #8](https://github.com/Leadaxe/sing-box-lx/issues/8) — где найден (корень
   того тикета иной: path-MTU)
 - Смежное: [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md) (тот же графт, крэш-класс)

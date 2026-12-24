@@ -32,3 +32,10 @@ cache-file может остаться тег проигравшего. Так �
 апстрима в `SelectOutbound` сократилось до этой строки. Регрессионные тесты —
 `protocol/group/selector_atomic_lx_test.go`: на старом коде падает тест
 одновременных вызовов на один узел.
+
+## Линия 1.15: что из сохранённого в §3.1 сменило место (2026-12-24)
+
+С переходом на `sing-wireguard` файла `transport/wireguard/endpoint.go` с методами `Suspend()` / `Resume()`, флагом
+`suspended` и гейтом в `onPauseUpdated` на линии 1.15 нет. Усыпление теперь в `protocol/wireguard/tunnel_lx.go` на
+апстримном флаге `idle`, гейт — в `updateNetworkPause`. Блокировки `device.net` вокруг отправки, с которой §1.2 связывал
+зависание, в `sing-wireguard` нет.

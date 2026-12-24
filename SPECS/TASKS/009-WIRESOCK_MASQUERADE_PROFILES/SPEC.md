@@ -16,7 +16,7 @@ sets a domain, a protocol and a browser, and the engine builds a decoy packet of
 
 An extension of [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md)
 and [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md).
-Tag `with_awg`; new files in the lx zones; in the submodule, one hook for the per-handshake decoy (§2).
+Tag `with_awg`; new files in the lx zones; the decoy goes out in the burst of our AmneziaWG layer (§2).
 
 ## Contents
 
@@ -60,14 +60,15 @@ cannot change (the input contract). The result is a standard AmneziaWG `i1` CPS 
 ## 2. Mechanism — I1 CPS
 
 For `dns`/`stun`/`sip` a CPS string is generated in the option/transport layer. The path: option →
-`masqueI1` → `awgIpcLines` → vendored `obf.go` (`newObfChain`). For `ip=quic` there is no string: the
-device calls the generator `awgDecoyFunc` before every initiation through the fork's hook
-`SetDecoyPacketsFunc`, so every handshake gets a fresh Initial. The `I1` packet is sent as a decoy before the handshake with
-`Obfuscate(buf, nil)` (src=nil, there is no real data — `send.go:135`).
+`masqueI1` → `newAWGLayer` → `parsePacketTemplate` ([`awg_template.go`](../../../transport/wireguard/awg_template.go)):
+the string takes the place of `i1`. For `ip=quic` there is no string: the layer keeps the generator from
+`awgDecoyFunc` and calls it in `burst`, before every initiation, so every handshake gets a fresh Initial.
+The decoy is a datagram of its own ahead of the handshake and carries no real data.
 
-CPS engine semantics (`submodules/wireguard-go/device/obf.go`): `<b 0xHEX>` static
+CPS engine semantics (`parseTemplateTag`): `<b 0xHEX>` static
 bytes · `<r N>` N cryptographically random bytes · `<rc N>` ASCII letters · `<rd N>` digits. The decoy
-is self-contained — it is a `<b>` skeleton plus, where needed, `<r>/<rc>/<rd>` entropy.
+is self-contained — it is a `<b>` skeleton plus, where needed, `<r>/<rc>/<rd>` entropy. The tags are those of
+amneziawg-go; on the 1.14 line they are in the `wireguard-go` fork (`device/obf.go`).
 
 S1–S4 padding is not used. The feature simplifies connecting to Cloudflare WARP, where init/response
 must stay bit for bit as in plain WG, otherwise the server rejects the handshake.
@@ -113,8 +114,8 @@ Chrome 133 from LxBox §618:
 | `firefox` | Firefox 148/149 without PQ (~665 B) | **flat** — one CRYPTO, no PADDING inside | SCID 3 bytes, pn_len 2, pn random, a QUIC packet sized to the frames + zeros after it up to 1252 (neqo) | 1252 B |
 | `""` / `curl` | generic (~294 B) | flat + PADDING inside (ngtcp2 / quic-go) | SCID 0, pn_len 1, pn=0 | 1250 B |
 
-**The decoy is generated for every handshake.** For `ip=quic`, `awgIpcLines` does not write a static `i1`:
-the engine gets a generator (`SetDecoyPacketsFunc`, an lx hook in the wireguard-go fork) and before every
+**The decoy is generated for every handshake.** For `ip=quic` there is no static `i1`:
+the layer has a generator (`awgLayer.decoy`) and before every
 handshake initiation — start, rekey every 120 s, wake-up, reconnect — it calls it and sends a fresh
 Initial with new DCID/SCID, TLS random, key_share, layout and ciphertext. A static `<b>` blob
 (as it was before 2026-10-09) repeated one and the same datagram byte for byte every two minutes: a hash signature
@@ -170,8 +171,9 @@ Invariants (checked by reverse parsing in the tests):
   crypto (known-answer), the extension set and the transport parameter set of the generated ClientHello
   match the capture (Firefox — and the extension order too); for `chrome-full` and the captures the first key_share
   is a hybrid;
-- **dynamics** (`TestAwgIpcLinesQUICDynamicDecoy`): for `ip=quic` `i1`/`i2` are empty, the generator gives
-  one Initial per call with different DCID and ciphertext; for `dns` `i1` is static;
+- **dynamics** (`TestAWGLayerQUICDynamicDecoy`): for `ip=quic` the layer has no templates, the burst is
+  one Initial per call with different DCID and ciphertext; `dns` and `stun` are one packet in the place of `i1`,
+  `sip` leaves `i2` to the user (`TestAWGLayerStaticProfiles`);
 - **I4.** The union of the CRYPTO frames by offset = a continuous valid ClientHello `[0..N)`,
   with no holes/overlaps, the SNI in place.
 
@@ -303,14 +305,15 @@ Code: `quic_clienthello_utls_awg.go` (+ stub `…_utls_stub_awg.go`), the layout
 | `transport/wireguard/quic_clienthello_awg.go` | lx, `with_awg` | generic TLS 1.3 ClientHello (SNI=`Id`) + dispatch by `Ib` |
 | `transport/wireguard/quic_clienthello_utls_awg.go` | lx, `with_awg && with_utls` | uTLS browser ClientHello (chrome/chrome-full/firefox JA3, §4) |
 | `transport/wireguard/testdata/` | lx | captures of Chrome 147 / Firefox 149 (BSD-3, from wiresock-boringtun), README |
-| `submodules/wireguard-go/device/{device,send}.go` | fork, `// lx:` | `SetDecoyPacketsFunc` — a decoy generator for every handshake initiation |
+| `transport/wireguard/awg_layer.go` | lx, `with_awg` | the `masqueI1` call in `newAWGLayer`; `burst` — the generated decoy, the templates, the junk |
+| `transport/wireguard/awg_template.go` | lx, `with_awg` | the CPS engine: parsing and building of `i1`–`i5` |
 | `transport/wireguard/quic_clienthello_utls_stub_awg.go` | lx, `with_awg && !with_utls` | a fallback to generic when uTLS is not built |
 | `transport/wireguard/quic_crypto_awg.go` | lx, `with_awg` | HKDF / AES-128-GCM / header protection |
 | `transport/wireguard/stun_request_awg.go` | lx, `with_awg` | STUN WebRTC Binding Request (FINGERPRINT + MESSAGE-INTEGRITY) |
 | `transport/wireguard/sip_invite_awg.go` | lx, `with_awg` | the first packet of a SIP call: a full INVITE (i1), no SDP |
 | `transport/wireguard/pseudo_gen_awg.go` | lx, `with_awg` | pronounceable pseudo-names/host/IP (for SIP) |
-| `transport/wireguard/device_awg.go` | lx, `with_awg` | the `masqueI1` call in `awgIpcLines` |
-| `transport/wireguard/masque_awg_test.go`, `quic_initial_awg_test.go` | lx, `with_awg` | tests |
+| `transport/wireguard/device_awg.go` | lx, `with_awg` | `awgDecoyFunc` — the decoy generator for every handshake initiation |
+| `transport/wireguard/masque_awg_test.go`, `quic_initial_awg_test.go`, `quic_clienthello_utls_awg_test.go`, `device_awg_test.go` | lx, `with_awg` | tests |
 
 ---
 
@@ -340,7 +343,8 @@ Code: `quic_clienthello_utls_awg.go` (+ stub `…_utls_stub_awg.go`), the layout
   chrome/chrome-full/firefox degrade to generic (the stub compiles and is tested).
 - **A long domain:** a valid LDH domain of any length (≤253) is generated without error (the PADDING
   budget absorbs the difference; the CH grows with the SNI length, the invariants hold).
-- **The CPS is accepted by the real engine:** a run through `newObfChain` from `submodules/wireguard-go`.
+- **The CPS is accepted by the real engine:** `newAWGLayer` with `dns`, `stun` and `sip` builds the packet through
+  `parsePacketTemplate` (`TestAWGLayerStaticProfiles`).
 - **Validation:** a conflict with `I1`, an unknown `Ip`, an empty `Id` for quic,
   a control byte/metacharacter in the domain, `Ib` outside the set / not with quic — errors; no panic.
 - **Gating:** `Id/Ip/Ib` without `with_awg` → "awg support not built".
@@ -362,10 +366,10 @@ so everything below is a model, not a measurement.
 
 **H3 (thesis, high confidence).** A one-sided decoy works only if the target server
 answers this protocol on the same port. The client emits only the client side of the
-protocol; it cannot answer a check. This is structurally unavoidable (see §2 and `send.go:135`:
-the decoy is sent as `Obfuscate(buf, nil)`, src=nil — a self-contained datagram with no ciphertext tail;
-the only server reply in the device is `SendHandshakeResponse`, and that only to a valid
-WG handshake, not to an arbitrary protocol check). This is the "(protocol + destination)" of §3,
+protocol; it cannot answer a check. This is structurally unavoidable (see §2:
+the decoy is a self-contained datagram with no ciphertext tail;
+the client answers only a valid
+WG handshake, not an arbitrary protocol check). This is the "(protocol + destination)" of §3,
 brought down to a mechanism. H3 holds under any of the three causal models below.
 
 The specific reason `dns`/`stun`/`sip` to the WARP edge `162.159.x:2408` fail is not
@@ -456,11 +460,11 @@ several minutes. The discriminating test "two packets, the first carries a whole
 at the time of writing; the wording of the cause (the number of packets or an incomplete first Initial) is open,
 and does not affect the implementation — both variants lead to one Initial.
 
-**A remark about send.go.** The decoy and the slots `i1..i5` are sent as
-independent UDP datagrams before the genuine `MessageInitiation`: `CreateMessageInitiation` is computed
-before the loop over `ipackets`, every decoy is `Obfuscate(buf, nil)` as a separate `sendBuffer` element,
-the genuine packet is added last and is byte-identical to stock WG; Cloudflare reacts only
-to a valid `MessageInitiation` and drops the decoy as non-WG noise. So no decoy
+**A remark about the burst.** The decoy and the templates `i1..i5` are sent as
+independent UDP datagrams before the genuine initiation: the module hands the layer a finished
+initiation, MACs included (`linkPeer.SendInitiation` in `link_lx.go`), the burst goes out ahead of it, each datagram in a
+send of its own, and nothing of it gets into the initiation, which without `S1`–`S4` and `H1`–`H4` is a stock WG one.
+Cloudflare reacts only to a valid initiation and drops the decoy as non-WG noise. So no decoy
 changes the handshake.
 
 ---
@@ -482,5 +486,5 @@ changes the handshake.
 - RFC 9000 §16 (varint), §14.1 (Initial ≥1200), §17.2.2 (Initial), §19.6 (CRYPTO), §19.7 (PING), §19.1 (PADDING)
 - RFC 9001 §5 (Initial secrets), §5.4 (header protection) · RFC 6891 (EDNS OPT) · RFC 5389 (STUN) · RFC 3261 (SIP)
 - WireSock open source (the dns/stun/sip structure): <https://github.com/wiresock/amneziawg-install> (`amneziawg-proxy/src/transform.rs`, `quic_handshake.rs`)
-- CPS engine: `submodules/wireguard-go/device/obf.go`, `send.go:135`
-- Wiring: `transport/wireguard/device_awg.go`, `option/wireguard_awg.go`
+- CPS engine: `transport/wireguard/awg_template.go`; the original — amneziawg-go `device/obf*.go`
+- Wiring: `transport/wireguard/awg_layer.go`, `device_awg.go`, `option/wireguard_awg.go`

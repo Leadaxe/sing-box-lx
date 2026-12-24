@@ -8,17 +8,16 @@
 |------|----------|
 | Type | F (feature) |
 | Status | D (done) — DEVICE-VERIFIED 2026-09-05: a live AWG 3.1 server (standalone) and a node in the owner's launcher (core lx.33 under `lxd`, speedtest 35.67 Mbit/s) |
-| Submodule | `submodules/wireguard-go` (branch `lx-1.15`; port of amneziawg-go `v0.2.19 → v3.1.20260828`, HEAD `b5928ef`) |
+| Code | [`transport/wireguard/awg_layer.go`](../../../transport/wireguard/awg_layer.go) and [`submodules/sing-wireguard/lx.go`](../../../submodules/sing-wireguard/lx.go) (branch `lx-1.15`); on the 1.14 line — `submodules/wireguard-go`, a port of amneziawg-go `v0.2.19 → v3.1.20260828`, HEAD `b5928ef` |
 | Related | [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) · [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) · [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) · [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) · [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) · [SPEC 031](../031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md) · [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) |
-
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Header protection, content padding and trailers are in the layer ([`awg_layer.go`](../../../transport/wireguard/awg_layer.go)); the timings, `disable_cookies` and the keepalive range are options of our `sing-wireguard` fork. A datagram with a live receiver index is still taken for data first.
 
 The core supports AmneziaWG 3.0/3.1: header protection (`HeaderProtectionKey`),
 content padding (`ContentPaddingAddition`), random trailers (`RandomTrailers`),
 disabling cookies (`DisableCookies`), ranged timings (`RekeyAfterTime`,
 `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`)
-and the ranged peer `PersistentKeepalive` — along the whole chain config → UAPI
-→ device, byte-compatible with amneziawg-go v3.1.
+and the ranged peer `PersistentKeepalive`, byte-compatible with amneziawg-go v3.1. Header protection, content padding and
+trailers are done by our layer around the WireGuard module; the timings, `DisableCookies` and the keepalive range — by the
+module, through options of our `sing-wireguard` fork.
 
 ---
 
@@ -53,7 +52,7 @@ DisableCookies = on
 [Peer] PersistentKeepalive = 25-35
 ```
 
-The graft was at AWG 2.0 (based on amneziawg-go v0.2.19) and
+The core was at AWG 2.0 (a `wireguard-go` fork with a graft based on amneziawg-go v0.2.19) and
 knew none of these keys: UAPI rejected `header_protection_key` as an "invalid
 UAPI device key". Without the key the client cannot tell a handshake response
 from garbage, because the server encrypts the header of every packet.
@@ -88,7 +87,7 @@ the padding). The sender XORs the keystream from byte 0: for handshake messages
 16-byte header (type, receiver index, counter); the AEAD payload is not touched.
 The receiver strips keystream[0:4] from the type at every candidate offset `S1..S4`
 (one nonce — the first 12 bytes of the datagram, regardless of the message kind), classifies
-by `H1..H4`, then XORs the rest. Hence the requirement `S1–S4 ≥ 12`, which UAPI
+by `H1..H4`, then XORs the rest. Hence the requirement `S1–S4 ≥ 12`, which the UAPI of amneziawg-go
 checks on every `IpcSet` (stage merge that takes the already set key into account).
 
 **Content padding addition** — instead of aligning the plaintext to 16: to the plaintext
@@ -112,64 +111,50 @@ reject.PickOne − keepalive.Lo − rekey.Lo; `keychainExpireTime` = reject.Hi;
 `rekeyMinTimeout` = rekey.Lo; `maxHandshakeAttempts` = PickOne per cycle.
 The peer's `persistent_keepalive_interval` is also a `UintRange`, PickOne on every arming.
 
-**UAPI keys** (device): `header_protection_key=<hex>`, `content_padding_addition`,
+**UAPI keys of amneziawg-go** (device): `header_protection_key=<hex>`, `content_padding_addition`,
 `rekey_after_time`, `rekey_timeout`, `reject_after_time`, `keepalive_timeout`,
 `max_handshake_attempts` (`N` | `N-M`), `random_trailers`, `disable_cookies`
-(`strconv.ParseBool`: `1`/`true`); peer: `persistent_keepalive_interval=N-M`.
+(`strconv.ParseBool`: `1`/`true`); peer: `persistent_keepalive_interval=N-M`. `sing-wireguard` has no UAPI, we hand the
+values over as Go structures.
 
-### 3.2 Port into the graft (`submodules/wireguard-go/device`)
+### 3.2 The layer and the module
 
-The whole diff was ported; the differences are below. All edits are under the
-markers `lx:` / `lx:begin awg3`.
-
-| File | What |
+| Where | What |
 |------|-----|
-| `noise-types.go` | `HeaderCipherKey`, `UintRange`, `AtomicUintRange` (replacement for `magicHeader`; `magic-header.go` removed) |
-| `constants.go` | `DefaultUdpWindow = 500` |
-| `device.go` | `junk`/`paddings` → atomics, `headers` → `AtomicUintRange`, `headerProtection.key`, `contentPaddingAddition`, `timings`, `randomTrailers`, `disableCookies`; `keychainExpireTime()` in `SendKeepalivesToPeersWithCurrentKeypair` |
-| `peer.go` | `timers.maxHandshakeAttempts`, `persistentKeepaliveInterval AtomicUintRange`, `udpWindow`; `rekeyMinTimeout()` in Start/Expire; window reset on roaming |
-| `noise-protocol.go` | `PickOne()` for types, `JunkPackets()`, `HeaderProtectionCipher()` |
-| `send.go` | the datagram layout is built in-place: `[headroom][s4][header][sealed]`; init/response/cookie with padding+cipher+trailer; `randomPaddingAddition`/`randomTrailer`; `isKeepalive`; timings |
-| `receive.go` | keystream/typeHash, the new `DeterminePacketTypeAndPadding` (size,type,padding), cipher stripping by kind, `elem.padding` (padding stays in the buffer, TUN write with an offset), `udpWindow`, keepalive by `packet[0]==0`, `disable_cookies` |
-| `timers.go` | timing helpers; all constants go through them; `maxHandshakeAttempts` |
-| `uapi.go` | new keys; `ipcSetDevice` with `fromDevice`/`mergeWithDevice` (S1–S4 ≥ 12 with a key); get path |
-| `lx_giveup_rebind.go` | `sessionProvablyDead` by `keychainExpireTime()` |
+| `awg_layer.go` `newAWGLayer` | parses and checks all the keys; `awgHeaderProtectionKey` — base64, 32 bytes, not zeros, every one of `S1–S4 ≥ 12` |
+| `awg_layer.go` `encode` | the datagram: `[S_k padding][message][trailer]`, the type word, the keystream over the header |
+| `awg_layer.go` `decode` | takes the keystream off the type word and the receiver index, tells the kind ([SPEC 081](../081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md)), then takes it off the rest; a handshake message is cut to its size, that is off with the trailer |
+| `awg_layer.go` `padContent` | zeros behind the packet before it is sealed, for data (`PrepareOutbound`) and keepalives (`PrepareKeepalive`); the module's own alignment to 16 is off then (`apply` sets its `MTU` to 0) |
+| `link_lx.go` `linkPeer.window` | the largest datagram seen on the path in either direction, from 500 up |
+| `sing-wireguard` `lx.go` | `Range`, `Timings`, the pick of the keepalive interval; `giveUp` by the number of attempts |
+| `sing-wireguard` `handshake.go`, `wireguard.go` | `HandshakeType`, `WireType` — the MACs are taken over the type word of the wire; `DisableCookies` |
 
-**Differences from the reference** (they do not affect the wire):
+The module combines the timings the same way as §3.1 (`Timings` in `lx.go`): `silence` = keepalive.Max + a pick of rekey_timeout,
+`refreshReceiving` = a pick of reject − keepalive.Min − rekey_timeout.Min, a key lives for reject.Max, the least time between two
+initiations is rekey_timeout.Min, `max_handshake_attempts` is picked per cycle.
 
-1. **The first batch after start.** The TUN reader grabs `s4` before the blocking `Read`,
-   and `IpcSet` arrives later (sing-box order: `NewDevice → IpcSet → Up`) — in the
-   reference the first batch goes out in the old layout (padding 0) and is
-   dropped by the server. In ours `RoutineEncryption` treats the current `s4` as authoritative and
-   moves the plaintext under it (`memmove` in the same buffer); an injection tight buffer
-   that lacks room is dropped with a verbose log. Caught by the test
-   `TestAWG3EndToEnd` ("Header protection failed … at least 12 bytes" in the log).
-2. **`udpWindow` reset on roaming** — the reference compares `conn.Endpoint` as
-   an interface by identity; `StdNetBind` returns a new pointer for every
-   datagram, so the window is reset on every batch and is effectively ≈500. In
-   ours the comparison is by `DstToString()` — the window grows to the maximum
-   the peer has seen. The addition is still bounded by the range (`10-100`); the
+A padded keepalive needs no sign of its own on receive: the module takes the length of the IP packet from its header, and
+zeros are no IP packet (`sourceIP` in `receive.go`).
+
+**Differences from the reference** (they do not affect the wire format):
+
+1. **Reset of the window on roaming** — amneziawg-go compares the endpoint as an interface by identity, and its bind
+   returns a new pointer for every datagram, so the window is reset on every batch and is effectively ≈500. Ours goes back
+   to 500 only when the address of the peer has changed (`linkPeer.Authenticated`), so it grows to the largest datagram
+   the path has carried. The addition is still bounded by the range (`10-100`); the
    difference shows only for packets within 100 bytes of the window.
-3. **`headerProtection.key` is an `atomic.Pointer`**, not an `RWMutex` (an RLock on every packet).
-4. **`JunkPackets`**: the `jmin>jmax` guard is kept ([SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.md); in the reference the unsigned
-   `max-min` overflows into a multi-gigabyte `make`) and so is the inclusive `jmax`.
-5. **`UintRange.PickOne`** for the full range `0..2^32-1` (`hi-lo+1` = 0 in uint32;
-   the reference returns the constant `lo`) — `rand.Uint32()`, the [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) guard is kept.
-6. **`HeaderProtectionCipher`** checks the nonce length (the reference slices `crypt[:12]`
-   beyond `len`), an error → the packet is dropped instead of panicking.
-7. **Injection (`InputPacket/InputPackets`)** is allocated by size ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)/[025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md)):
-   `outboundLayout` + `outboundTailroom` (reserve for the addition), the addition is clamped by
-   the buffer's `cap` — it never goes outside the buffer.
-8. **Elements dropped in encryption** (`packet=nil`) are skipped by the sender;
-   the reference sends an empty datagram.
-9. **`Timer`** is left ours (isPending + `pauseManager.WaitActive`, [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)); in
-   the reference there is a `duration` for the log text — in ours the durations in logs are computed by
-   helpers.
-10. **IpcGet**: `random_trailers`/`disable_cookies` are emitted only when enabled;
-    `persistent_keepalive_interval` — always (parity with WireGuard xplatform), `h1–h4` —
-    always (as in the AWG2 graft: the defaults 1–4 are stored on the device).
-11. **`maxHandshakeAttempts`** = 0 (the peer did not start through `timersStart`) → the
-    device default, not "give up on the very first retry".
+2. **The content padding also stops at the room kept behind the packet** (`contentRoom`): the upper bound of
+   `content_padding_addition`, but no more than 1024 bytes, and 500 when only `random_trailers` is set.
+3. **Junk**: `jmin > jmax` is rejected by the config check ([SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.md); in the
+   reference the unsigned `max-min` overflows into a multi-gigabyte `make`); `jmax` is inclusive.
+4. **The full range `0..2^32-1`** (`hi-lo+1` = 0 in uint32; the reference returns the constant `lo`) — `Range.Pick`
+   counts in 64 bits.
+5. **The nonce length** is checked: a datagram shorter than 12 bytes is dropped (the reference slices `crypt[:12]`
+   beyond `len`).
+6. **The receive order**: data with a live receiver index first ([SPEC 081](../081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md)).
+7. **`max_handshake_attempts` not set** — a handshake cycle ends by upstream's clock, 90 seconds, not by 18 attempts.
+   When it is set, the count is that of the reference: limit + 2 initiations go out.
+8. **The delay of a retry** is the pick of `rekey_timeout` plus upstream's random 0–334 ms.
 
 ### 3.3 The core (`option/`, `transport/wireguard/`)
 
@@ -181,34 +166,38 @@ markers `lx:` / `lx:begin awg3`.
   `max_handshake_attempts` (AWGRange), `random_trailers`, `disable_cookies` (bool).
   `IsSet()` accounts for them.
 - `option.WireGuardPeer.PersistentKeepaliveInterval`: `uint16 → AWGRange` (an lx marker in the
-  upstream struct; a JSON number as before). Passed through
-  `transport/wireguard.PeerOptions` → `peerConfig.keepalive string` → IPC.
-- `device_awg.go`: key emission; key base64 → hex (32 bytes, not zeros); `s1–s4 ≥ 12`
-  with a key — a `sing-box check` error naming the field; `awgKeepaliveSpec`.
+  upstream struct; a JSON number as before). `awgKeepalive` in `device_awg.go` turns it into
+  `PeerOptions.PersistentKeepalive` and `PersistentKeepaliveMax` of the module.
+- An error in a key, a range or `s1–s4 < 12` with a key names the field and is found by `sing-box check`.
   `device_stub_awg.go`: without `with_awg` a ranged keepalive is rejected as an
   AWG field, a number passes.
 - `lx-test/config/awg3_full.json` + lines in `lx-ci.yml` (positive and negative
   checks).
-- Docs: `docs-lx/lx-config{,.ru}.md` (example, field count 30), `protocols-transports{,.ru}.md`
-  (§2.1, §2.7, §2.8, §2.9, new §2.10), FEATURE 003, a banner in [SPEC 031](../031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md).
+- Docs: `docs-lx/lx-config{,.ru}.md`, `protocols-transports{,.ru}.md`
+  (§2.1, §2.7, §2.8, §2.9, §2.10), FEATURE 003.
 
 ## 4. Acceptance criteria — done
 
-**Unit/e2e (submodule, `go test ./device ./conn`, plus `-race` on the AWG tests):**
+**The layer against the `wireguard-go` fork** (`go test -tags with_awg ./transport/wireguard/`, real UDP on the loopback):
 
 | Test | What it pins |
 |------|-----------|
-| `TestAWG3EndToEnd` | a pair of devices with the full live-export set: TUN path A→B/B→A, injection; wire tap: the init/transport type is masked on the wire and stripped by ChaCha20(key, dg[:12]); the data datagram grew by 10..100 |
-| `TestAWG3HeaderKeyMismatch` | different keys → no handshake, nothing delivered |
-| `TestAWG3UapiRejectsShortPaddingWithHeaderKey` | `s4=8`+key → error; a partial `s2=4` with a key set → error, the value did not change; a zero key lifts the restriction |
-| `TestUintRangeFromString`, `TestMagicHeaderGenerateFullRange` | parsing, the full range is not a constant |
-| `TestAWG3PersistentKeepaliveRange`, `TestIpcGetReportsAWGParams`, `TestIpcGetPlainWireGuardOmitsAWGKeys` | IPC round-trip of all 9 keys + ranged keepalive; plain WG without AWG keys |
-| earlier AWG tests ([SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md)/[026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md)/[041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md), `transport_padding_test`) | green with no change of semantics |
+| `TestAWGAgainstReference` | traffic both ways, either side starts; profiles "awg 3.0, header protection", "awg 3.0, content padding", "awg 3.1, trailers", "awg 3.1, a live export" with all the keys of §1 |
+| `TestAWGHeaderMismatch` | another `h1`, another `s2`, no key → nothing delivered |
+| `TestAWGCookies` | a handshake under load with a cookie, header protection and `H1`–`H4`, with either side loaded |
+| `TestAWGTrailersVary` | the lengths of the initiations differ and stay within the window of 500 |
+| `TestAWGLayerHeaderKeyRequiresPadding`, `TestAWGLayerHeaderKeyFormat`, `TestAWGLayerAWG3InvalidRange`, `TestAwgKeepalive`, `TestAwgKeepaliveStub` | errors of the config name the field |
 
-**Core** (`go test -tags with_awg,… ./option/... ./transport/wireguard/...` and without the tag):
-`TestAWG3OptionsUnmarshal`, `TestPeerKeepaliveNumberCompat`, `TestAWG3RangeMarshalFidelity`,
-`TestAWG3FieldsCountAsSet`, `TestAwgIpcLinesAWG3*`, `TestAwgIpcLinesHeaderKey*`,
-`TestAwgKeepaliveSpec`, `TestAwgKeepaliveSpecStub`.
+**Options** (`go test ./option/`): `TestAWG3OptionsUnmarshal`, `TestPeerKeepaliveNumberCompat`,
+`TestAWG3RangeMarshalFidelity`, `TestAWG3FieldsCountAsSet`. **The `sing-wireguard` fork**: `TestTimingsLimitAttempts`,
+`TestRangePick`.
+
+**Two cores over the loopback, 2026-12-24**: the 1.15 line on `sing-wireguard` against `v1.15.0-lx.1-rc.10` on the
+`wireguard-go` fork, both ways, AWG 3.1 among them ([SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). A
+live AWG 3.1 server was not run on `sing-wireguard`.
+
+Everything below was measured on the 1.14 line, on the `wireguard-go` fork. The unit and e2e tests of that port are in
+`submodules/wireguard-go/device` (`awg3_e2e_lx_test.go`, `lx_ipcget_awg_test.go`).
 
 **Live, 2026-09-05, server 203.0.113.30:30565 (`amnezia-awg2`, `protocol_version 3.1`),
 binary `make -f Makefile.lx lx-build`, config = the export 1:1, `mtu 1376`:**
@@ -254,10 +243,10 @@ import should clamp the MTU of AWG nodes to 1280.
 
 ## 5. Out of scope
 
-- **The server side** (`AdvancedSecurity`, answering a cookie reply as a server)
+- **The server side** (`AdvancedSecurity`)
   — the fork is client-first
-  ([CONSTITUTION §3.1](../../CONSTITUTION.md#31-scope)); `SendHandshakeCookie`
-  was ported for symmetry, but the client does not need it.
+  ([CONSTITUTION §3.1](../../CONSTITUTION.md#31-scope)). A cookie reply under load is sent by the module, with
+  `disable_cookies` it is not.
 - **`vpn://` import in the launcher/LxBox** — the new keys must be mapped when parsing
   the export (see §8). A client-side task.
 
@@ -273,20 +262,19 @@ import should clamp the MTU of AWG nodes to 1280.
   the docs. AWG3 exports keep `h1–h4 = 1..4`. The pitfall is on the receiving
   side, so the client can close only the downlink (its own receiver): check the
   candidate "transport with a known receiver index" before the handshake
-  candidates (the 32-bit index from `indexTable` is a signal of the same order
+  candidates (the 32-bit receiver index is a signal of the same order
   as 2⁻³² for a single `h`). The uplink is classified by the server's receiver
   on the reference, the client does not affect it: full protection is by config
   only. The downlink is closed in
   [SPEC 081](../081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md) (owner's
   decision 2026-09-05).
-- **A `chacha20.Cipher` allocation per datagram** in both directions with the
-  key enabled — as in the reference; an optimization candidate if it is
-  noticeable in a profile.
+- **A `chacha20.Cipher` per datagram** in both directions with the
+  key enabled — as in the reference; the cost per packet of the layer was not measured on a router.
 - **Timings are not validated for sense** (`rekey_after_time` >
   `reject_after_time` is accepted, and the tunnel will keep dropping) — copy the
   server's export.
-- **Reserve `MessageEncapsulatingTransportSize`** (8, as in upstream, since [SPEC 112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md)) — the in-place
-  layout puts it before the padding; `crypt` and the header are counted from it.
+- **`reserved` of WARP in the same peer** does not go with header protection: the receive side zeroes bytes 1–3 of the
+  padding, which are a part of the nonce ([SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) §3.4).
 
 ## 7. Open questions
 

@@ -8,7 +8,7 @@
 |------|----------|
 | Тип | B (bug) — ловушка референса на приёме, унаследованная портом AWG 2.0 и 3.x |
 | Статус | C (complete) — red/green e2e, решение владельца 2026-09-05 |
-| Подмодуль | `submodules/wireguard-go` (ветка `lx-awg2-v005`), `device/receive.go` |
+| Код | [`transport/wireguard/awg_layer.go`](../../../transport/wireguard/awg_layer.go), `decode`; на линии 1.14 — `submodules/wireguard-go`, `device/receive.go` |
 | Связанные | [SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.ru.md) (§6 — где ловушка описана) · [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md) · [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) |
 
 Приёмник классифицирует датаграмму как transport по живому receiver index до
@@ -20,7 +20,7 @@
 
 ## 1. Проблема / контекст
 
-До фикса при широком диапазоне `H1` приёмник AWG терял часть data-пакетов: принимал их
+До фикса при широком диапазоне `H1` приёмник AWG (тогда — форк `wireguard-go`) терял часть data-пакетов: принимал их
 за handshake и отбрасывал. Референсный приёмник amneziawg-go
 (`DeterminePacketTypeAndPadding`) пробует виды сообщений в порядке init →
 response → cookie → transport. Handshake-кандидат принимается по двум признакам:
@@ -57,30 +57,33 @@ handshake-кандидатом, независимо от размера и ши
 
 ## 3. Решение
 
-`device/receive.go`, маркер `lx: SPEC 081`:
+`awgLayer.decode`:
 
-- Keystream шифра заголовка берётся для байт 0..8 (было 0..4): слово типа и
+- Keystream шифра заголовка берётся для байт 0..8: слово типа и
   receiver index. Дальнейший XOR по видам сообщений продолжается с байта 8 —
   keystream последовательный, сумма та же.
-- Новый первый кандидат `classifyTransportByIndex`: `len ≥ S4 + 32`, размаскированное
+- Transport — первый кандидат: `len ≥ S4 + 32`, размаскированное
   слово типа на смещении `S4` ∈ `H4`, размаскированный receiver index (смещение
-  `S4 + 4`) находится в `indexTable` с живым keypair → transport, размер не
-  проверяется на равенство. Найденная запись таблицы передаётся дальше — второго
-  lookup нет.
-- Промах → референсный порядок `DeterminePacketTypeAndPadding` без изменений.
-  Поэтому набор принимаемых пакетов — надмножество прежнего.
+  `S4 + 4`) принадлежит живой сессии (`Device.HasIndex` форка `sing-wireguard`) → transport, размер не
+  проверяется на равенство.
+- Промах → порядок референса: инициация, ответ, cookie, затем transport по одному слову типа.
+  Поэтому набор принимаемых пакетов — надмножество референсного.
 
 Обратный риск — init/response, принятый за transport, — требует одновременно
 попадания слова типа в `H4` и совпадения индекса с живым ключом: `(ширина H4 /
 2³²) × (живых индексов / 2³²)`, при одиночном `h4` ≈ 2⁻⁶⁴, при самом широком —
 порядка 10⁻¹⁰; такой пакет не пройдёт AEAD, хендшейк повторится через
-`rekey_timeout`. Стоимости: один `indexTable.Lookup` (RLock) на
-handshake-датаграмму (редко); у transport-датаграмм lookup выполняется раньше, а
-не дополнительно.
+`rekey_timeout`. Стоимость: один поиск индекса в слое на каждую датаграмму, чьё слово типа попало в `H4`; модуль ищет
+индекс ещё раз, когда берёт данные.
 
 ## 4. Критерии приёмки — выполнено
 
-`device/awg_classify_index_first_lx_test.go` (`TestAWGDataPacketOfInitSizeNotClaimedByWideH1`):
+На слое: `TestAWGAgainstReference`
+([`awg_reference_test.go`](../../../transport/wireguard/awg_reference_test.go)) шлёт пакеты 41 размера в обе стороны против
+форка `wireguard-go`. В профиле «headers with the top bit» ширина `H1` — 100 миллионов значений, в «awg 3.1, trailers»
+ширина `H4` — 900 миллионов. Таблица ниже снята на форке, на слое её не повторяли.
+
+На форке: `device/awg_classify_index_first_lx_test.go` (`TestAWGDataPacketOfInitSizeNotClaimedByWideH1`):
 пара устройств, `s1=44`, `s4=0`, `h1=5-4294967295` (любое случайное слово типа — «init»),
 `h2/h3/h4 = 2/3/4`; после установления сессии 160-байтный IP-пакет даёт data-датаграмму
 ровно `44 + 148 = 192` байт (перехват провода пинит размер и тип 4 в открытом виде).

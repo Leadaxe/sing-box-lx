@@ -7,8 +7,8 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (bug) + F (feature) — AWG-endpoint с маскировкой через `detour` на сниффящий релей не поднимается; новый ключ `lx.awg_masquerade` |
-| Статус | C (complete) — впервые вышло в `v1.14.4-lx.31`; ключ `lx.awg_masquerade` удалён в [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) (владелец 2026-11-07): любое значение — ошибка загрузки, пачка шлётся на любом пути; фильтр пачки остаётся швом для байта по `outbound_type: wireguard`. Ниже — состояние на закрытие 2026-11-04/05, как хронология. 2026-11-04: хук форка, ключ, фильтр пачки, зонд пути, юниты форка и lx-слоя (`c7f24d3f8`); loopback-стенд 2026-11-05 (Xray `v26.10.31`, `destOverride` с `quic`, без `routeOnly`): все восемь строк матрицы как в §4.3 — контроль `all`+`off` 0/3 с подменой назначения в логе Xray, `direct`+`off` (дефолты на ту дату) 3/3 без пачки, `all`+`detour` 3/3 с байтом, прямой путь 3/3 с байтом и без, чистый WG через релей 3/3 (§6); issue #64 закрыт |
-| Ветка | `lx`; форк `submodules/wireguard-go` ветка `lx-awg2-v007` |
+| Статус | C (complete) — впервые вышло в `v1.14.4-lx.31`; ключ `lx.awg_masquerade` удалён в [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) (владелец 2026-11-07): любое значение — ошибка загрузки, пачка шлётся на любом пути; байт перед пачкой идёт теперь по `lx.sniff_guard` (§0). На закрытие 2026-11-04/05: хук форка, ключ, фильтр пачки, зонд пути, юниты форка и lx-слоя (`c7f24d3f8`); loopback-стенд 2026-11-05 (Xray `v26.10.31`, `destOverride` с `quic`, без `routeOnly`): все восемь строк матрицы как в §4.3 — контроль `all`+`off` 0/3 с подменой назначения в логе Xray, `direct`+`off` (дефолты на ту дату) 3/3 без пачки, `all`+`detour` 3/3 с байтом, прямой путь 3/3 с байтом и без, чистый WG через релей 3/3 (§6); issue #64 закрыт |
+| Ветка | `lx`; форк `submodules/wireguard-go` ветка `lx-awg2-v007`; на линии 1.15 код — в `transport/wireguard` |
 | Build-tag | — (`option`, `common/lxdatagram`, `transport/wireguard` собираются всегда; `with_awg` нужен, чтобы AWG-поля вообще прошли загрузку) |
 | Источник | [Issue #64](https://github.com/Leadaxe/sing-box-lx/issues/64) (владелец, 2026-11-04) по двум независимым полевым отчётам из Telegram LxBox 2026-11-03 |
 | Связано | [060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) (§5.2 — тот же случай, тогда оставленный конфигу; байт-обманка), [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) (per-handshake приманка `ip=quic`, `SetDecoyPacketsFunc`), [007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) (AWG через WG-detour), [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) (проверка «сокет ядра» на conn как надиалено) |
@@ -26,13 +26,13 @@
 
 ## 0. TL;DR
 
-Состояние после [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) (владелец 2026-11-07): ключ `lx.awg_masquerade` удалён, любое
+**Как сейчас.** Ключ `lx.awg_masquerade` удалён в [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) (владелец 2026-11-07), любое
 значение — ошибка загрузки `lx.awg_masquerade is removed: the AmneziaWG masquerade burst is sent
-on every path`. Маскировочная пачка идёт на любом пути (как дефолт `all` в lx.32), ветки `direct`
-в фильтре нет. Сам фильтр в `transport/wireguard/handshake_burst_lx.go` остаётся швом:
-байт перед QUIC-образной пачкой идёт по `lx.quic_sniff_decoy` с `wireguard` в `outbound_type`,
-на каждом рукопожатии, без ретрая ([SPEC 060 HISTORY](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) §3.4–3.5, §4). Дальше ключ описан таким,
-каким он был в lx.31–lx.32.
+on every path`. Маскировочная пачка идёт на любом пути. Случай этой задачи, `detour` на сниффящий релей, закрывает
+`lx.sniff_guard`: когда метка `quic` у пути сокета велит защищать методом `decoy_first_byte`, перед пачкой, которая начинается
+QUIC-образно, идёт однобайтовая датаграмма. Фильтр — `transport/wireguard/handshake_burst_lx.go` (§4.1–4.2). Ключи, доводы за
+снятие пачки, таблица взаимодействия и стенд (§3, §4.3, §5, §6) описаны такими, какими были в lx.31–lx.32; реализация того времени — в
+[HISTORY.md](HISTORY.md).
 
 AmneziaWG-endpoint с маскировкой (`ip=quic` или статичный `i1`) через `detour` на VLESS/Xray
 не поднимается, тот же endpoint напрямую и чистый WireGuard через тот же `detour` работают.
@@ -40,7 +40,7 @@ AmneziaWG-endpoint с маскировкой (`ip=quic` или статичны�
 QUIC-сниффер Xray её разбирает и при `destOverride: ["quic"]` без `routeOnly` переписывает
 назначение всей ассоциации на этот SNI — хендшейк AWG за ней уходит на чужой домен.
 
-Два изменения, оба в lx-слое:
+Сделано было два изменения, оба в lx-слое:
 
 1. `lx.awg_masquerade`: `all` (дефолт) / `direct`. В режиме `direct` через `detour`
    маскировочная пачка (per-handshake приманка, `i1`…`i5`, junk `Jc`) не шлётся вовсе; протокольные поля, которые
@@ -48,10 +48,10 @@ QUIC-сниффер Xray её разбирает и при `destOverride: ["quic
 2. `lx.quic_sniff_decoy` ([SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md)) достаёт до AmneziaWG: когда пачка отправляется и начинается с
    QUIC-образного пакета, а режим выбирает этот путь, перед ней идёт та же однобайтовая датаграмма.
 
-Они независимы. Дефолты (`all` + `off`) — поведение до задачи: пачка идёт на любом пути
-(решение владельца 2026-11-05), и случай с `detour` на сниффящий релей закрывается конфигом —
+Они были независимы. Дефолты (`all` + `off`) — поведение до задачи: пачка идёт на любом пути
+(решение владельца 2026-11-05), и случай с `detour` на сниффящий релей закрывался конфигом —
 пунктом 1 (`direct`) или пунктом 2 (пачка остаётся, перед ней байт); кто сидит за домашним роутером со сниффящим
-прокси на прямом пути, включает 2 в `direct`/`all`, как уже может для MASQUE.
+прокси на прямом пути, включал 2 в `direct`/`all`, как для MASQUE.
 
 ## 1. Полевые отчёты (Telegram LxBox, 2026-11-03)
 
@@ -70,11 +70,11 @@ QUIC-сниффер Xray её разбирает и при `destOverride: ["quic
 
 ## 2. Механизм
 
-Порядок пачки хендшейка в форке, `submodules/wireguard-go/device/send.go`,
-`SendHandshakeInitiation`:
+Порядок пачки хендшейка (`awgLayer.burst` и `linkPeer.sendInitiation` на линии 1.15,
+`SendHandshakeInitiation` в `submodules/wireguard-go/device/send.go` на 1.14 — порядок один):
 
-1. per-handshake приманки из `SetDecoyPacketsFunc` (`ip=quic|dns|stun|sip`, [SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md));
-2. статичные `i1`…`i5` (CPS-блобы);
+1. per-handshake приманка `ip=quic` ([SPEC 009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md));
+2. шаблоны `i1`…`i5`; профиль `dns`, `stun` или `sip` стоит на месте `i1`;
 3. `Jc` случайных junk-датаграмм;
 4. сама инициация (`[S1 padding][initiation][trailer]`).
 
@@ -115,47 +115,41 @@ Hysteria…), а не внутреннюю пачку, так что там он
 
 ## 4. Реализация
 
-### 4.1 Форк `submodules/wireguard-go` — один хук
+### 4.1 Место фильтра в пачке
 
-`device.HandshakeBurstFunc func(burst [][]byte) [][]byte`, `Device.SetHandshakeBurstFunc`
-(`device.go`, рядом с `SetDecoyPacketsFunc`). `SendHandshakeInitiation` (`send.go`) собирает
-пачку как голые payload'ы — приманки, обфусцированные `i1`…`i5`, junk без headroom — в этом
-порядке, отдаёт фильтру, и только то, что он вернул, получает `MessageEncapsulatingTransportSize`
-байт headroom и встаёт перед инициацией. `nil` — инициация одна. Без фильтра пачка идёт как
-собрана. Вся политика — в lx-слое; форк не знает ни о путях, ни о ключах.
+`linkPeer.sendInitiation` ([`link_lx.go`](../../../transport/wireguard/link_lx.go)) берёт пачку у `awgLayer.burst` голыми
+датаграммами в порядке §2, отдаёт её фильтру (`Link.guard`), отправляет то, что он вернул, каждую датаграмму отдельной
+отправкой, а за ними инициацию. Первая неудачная отправка обрывает попытку. Без фильтра пачка идёт как собрана. Слой не знает
+ни о путях, ни о ключах, фильтр — о параметрах AmneziaWG: `S1`–`S4`, `H1`–`H4`, защита заголовка и хвосты ложатся на инициацию
+после него.
 
-Юниты (`device/lx_handshake_burst_test.go`): без фильтра — приманка, `i1`, два junk, инициация;
-фильтр видит четыре голых payload'а в этом порядке и его префикс уходит первым; `nil` — первая
-датаграмма A это инициация.
+### 4.2 `transport/wireguard` — фильтр и путь
 
-### 4.2 `transport/wireguard` — фильтр и зонд пути
-
-- `handshake_burst_lx.go` — `newHandshakeBurstFilter(masquerade, sniffDecoy, pathIsKernel, logger)`:
-  пустая пачка → `nil`; ошибка зонда → пачка как есть (Send за ней сообщит отказ);
-  `masquerade != all` и путь не сокет ядра → `nil` (один Debug на устройство);
-  `lxdatagram.SniffDecoyAppliesTo(sniffDecoy, kernel)` и `burst[0]` QUIC-образен (long header
-  0x80 + fixed bit 0x40, RFC 9000 §17.2) → байт впереди. Возвращает `nil`, когда ни то, ни другое
-  не может изменить пачку (`all` + `off`), фильтр тогда не ставится.
-- `client_bind.go` — `wireConn.kernel` записывается при `connect()` (`lxdatagram.IsKernelSocket`
-  для connect-пути, `IsKernelPacketConn` для `ListenPacket`); `ClientBind.PathIsKernel()`
-  диалит при нужде — хендшейк, который спрашивает, всё равно диалил бы на первом Send — и
-  возвращает ошибку дайла как есть.
-- `endpoint.go` `Start` (`// lx: SPEC 153`): `pathIsKernel` = всегда `true` для `StdNetBind`
-  (UDP-listener без `detour`), `clientBind.PathIsKernel` для `ClientBind`; фильтр ставится,
-  когда у endpoint'а есть AWG-поля. Решение по пути — то же, что у `SniffDecoyApplies` для
-  QUIC-дайлов ([SPEC 060 HISTORY](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) §3.1): сокет ядра на conn как надиалено, до обёрток.
-- Прямой путь — свойство conn, а не конфига: `detour` на `direct` и `detour` на группу
+- `handshake_burst_lx.go` — `newHandshakeBurstFilter(node, path, logger)`: `node` — ручка endpoint'а в `lx.sniff_guard`, `nil`,
+  если блок его не покрывает, и тогда фильтр не ставится. Пустая пачка, пачка, которая начинается не QUIC-образно (long header
+  0x80 + fixed bit 0x40, RFC 9000 §17.2), и ошибка `path` оставляют пачку как есть. Иначе читается метка пути (`Node.Peek`), и
+  при методе `decoy_first_byte` впереди встаёт байт.
+- Решение берётся один раз на поколение сокета: повтор хендшейка идёт в тот же UDP-поток, и релей уже решил. Исход хендшейка
+  меток не двигает. Endpoint без `detour` читает метку на каждом хендшейке.
+- `link_detour_lx.go` — `detourDialer.path`: фильтр спрашивает о пути раньше, чем первая датаграмма открыла сокет, поэтому сокет
+  открывается заранее и ждёт, а `ListenPacket` отдаёт его транспорту. После неудачной отправки, переоткрытия и усыпления
+  следующий вопрос открывает новый.
+- Путь — свойство conn, а не конфига (`lxdatagram.GuardPath`): `detour` на `direct` и `detour` на группу
   (selector, urltest, любой вложенности), в которой сейчас выбран `direct`, дают сокет ядра и
-  считаются прямым путём; та же группа на прокси — detour, со следующего дайла. Оба пути бинда
-  классифицируются одинаково: connect (один peer с IP-адресом) и `ListenPacket` (peer с доменным
-  адресом или несколько peer'ов).
+  считаются прямым путём; та же группа на прокси — detour, со следующего дайла. Без `detour` путь прямой.
 - `common/lxdatagram/kernel.go` — `IsKernelSocket`, `IsKernelPacketConn`: спуск по прозрачным
   обёрткам до `syscall.Conn` — заменяемые ридеры, простые пакетные адаптеры, в которые группа
   заворачивает `ListenPacket`-сокет участника, счётчики power-report дефолтного дайлера.
-- `common/lxdatagram/decoy.go` — `SniffDecoyAppliesTo(mode, kernel)` (общий корень
-  `SniffDecoyApplies`), `SniffDecoy()`, `AWGMasqueradeFromContext`.
+
+Тесты: `handshake_burst_lx_test.go` — байт по метке (`TestHandshakeBurstFilterByLabel`), фильтр только у покрытого endpoint'а, одно
+решение на поколение сокета, байт только перед QUIC-образной пачкой, ошибка пути, отложенный сокет (`TestDetourPath`);
+`TestSniffDecoyAheadOfBurst` в `link_lx_test.go` — по настоящему UDP: байт, `i1`, инициация, один дайл.
+`common/lxdatagram/kernel_test.go` — сокет под одним и двумя селекторами и под счётчиками это сокет ядра, conn прокси под теми
+же обёртками — detour.
 
 ### 4.3 Таблица взаимодействия
+
+Два ключа из lx.31–lx.32, оба с тех пор удалены:
 
 | Путь | `awg_masquerade` | `quic_sniff_decoy` | Первые датаграммы |
 |---|---|---|---|
@@ -165,17 +159,16 @@ Hysteria…), а не внутреннюю пачку, так что там он
 | detour | all | off / direct | приманка, i1…, junk, init (поведение до задачи) |
 | detour | all | detour / all | байт, приманка, i1…, junk, init |
 
-Юниты (`transport/wireguard/handshake_burst_lx_test.go`): по строке таблицы; фильтр ставится
-только когда может подействовать; байт только перед QUIC-образной пачкой (`dns`-приманка и junk
-без байта; сам байт и long header без fixed bit не QUIC); ошибка зонда оставляет пачку;
-`ClientBind.PathIsKernel` — системный дайлер (connect и `ListenPacket`) → сокет ядра,
-`net.Pipe`-дайлер → detour. Юниты проверки пути (`common/lxdatagram/kernel_test.go`):
-`ListenPacket`-сокет под одним и двумя селекторами → сокет ядра; сокет и пакетный сокет под
-счётчиками и под двумя группами → сокет ядра; conn прокси под теми же обёртками → detour.
+Сейчас строк осталось две, на любом пути: с байтом, когда `lx.sniff_guard.quic` велит защищать путь методом
+`decoy_first_byte`, и без него.
 
 ## 5. Конфиг
 
-Ключ в корневом блоке `lx` ([SPEC 098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md)), рядом с `quic_sniff_decoy`, глобальный для всех AWG-endpoint'ов:
+Ключ описан таким, каким был в lx.31–lx.32; сейчас он — ошибка загрузки (`option/lx.go`, `LXRemovedAWGMasquerade`), как и
+`lx.quic_sniff_decoy`. Байт настраивается в `lx.sniff_guard`, см. [SPEC 060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) и
+`docs-lx/lx-config.ru.md`.
+
+Ключ стоял в корневом блоке `lx` ([SPEC 098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md)), рядом с `quic_sniff_decoy`, глобальный для всех AWG-endpoint'ов:
 
 | Значение | Пачка отправляется |
 |---|---|
@@ -186,15 +179,15 @@ Hysteria…), а не внутреннюю пачку, так что там он
 "lx": { "awg_masquerade": "direct" }
 ```
 
-Разбор как у `quic_sniff_decoy`: строка-enum, bool принимается для симметрии и пишется обратно
-режимом; `all` канонизируется в отсутствие ключа; неизвестное значение — ошибка загрузки.
-`lx.quic_sniff_decoy` нового ключа не получает: его режимы применяются к AWG-пачке как есть.
-Юниты — `option/lx_test.go` `TestLXAWGMasquerade`. Документация пользователя —
-`docs-lx/lx-config.md` / `.ru.md` §13.
+Разбор был как у `quic_sniff_decoy`: строка-enum, bool принимался для симметрии и писался обратно
+режимом; `all` канонизировался в отсутствие ключа; неизвестное значение — ошибка загрузки.
+`lx.quic_sniff_decoy` нового ключа не получал: его режимы применялись к AWG-пачке как есть.
 
 ## 6. Проверка
 
-Сделано 2026-11-04: юниты форка и lx-слоя (§4), `go vet`, сборка под `LX_TAGS` и без `with_awg`.
+Всё в этом разделе прогнано на линии 1.14, на форке `wireguard-go`; стенд с Xray на `sing-wireguard` не повторялся.
+
+Сделано 2026-11-04: юниты форка и lx-слоя, `go vet`, сборка под `LX_TAGS` и без `with_awg`.
 
 Loopback-стенд 2026-11-05 на Mac владельца — стенд [SPEC 060 HISTORY](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) §5.2 (генератор, ключи, Xray-релей `v26.10.31` с `destOverride` `http`/`tls`/`quic`, `routeOnly: false`, `finalRules` allow 127/8), сборка рабочего дерева `c7f24d3f8`: sing-box WireGuard-сервер на `127.0.0.1:51153`, клиентский endpoint `jc 4/40/70`, `ip: quic`, `id: nonexistent.invalid`, `ib: chrome`, через vless-релей (XUDP, в одной строке — без упаковки) или напрямую; три HTTP-запроса через туннель к мишени в LAN. Счётчики из trace-лога клиента и лога Xray (`failed to open connection to udp:nonexistent.invalid:51153` = подмена назначения).
 
@@ -227,17 +220,13 @@ Loopback-стенд 2026-11-05 на Mac владельца — стенд [SPEC 
 
 ## 7. Файлы
 
-- `submodules/wireguard-go/device/device.go` — `HandshakeBurstFunc`, `SetHandshakeBurstFunc`
-- `submodules/wireguard-go/device/send.go` — пачка как payload'ы → фильтр → headroom
-- `submodules/wireguard-go/device/lx_handshake_burst_test.go` (новый)
-- `option/lx.go` — `LXAWGMasquerade`, `LXOptions.AWGMasquerade`, `LXResolved.AWGMasquerade`,
-  `AWGMasqueradeOrDirect`; `option/lx_test.go`
-- `common/lxdatagram/decoy.go` — `SniffDecoyAppliesTo`, `SniffDecoy`, `AWGMasqueradeFromContext`
-- `common/lxdatagram/kernel.go`, `kernel_test.go` — `IsKernelSocket`, `IsKernelPacketConn`
-- `transport/wireguard/handshake_burst_lx.go`, `handshake_burst_lx_test.go` (новые)
-- `transport/wireguard/client_bind.go` — `wireConn.kernel`, `ClientBind.PathIsKernel`
-- `transport/wireguard/endpoint.go` — `pathIsKernel`, установка фильтра (`// lx: SPEC 153`)
-- `docs-lx/lx-config.md`, `docs-lx/lx-config.ru.md` — §13 `lx.awg_masquerade`, дополнение
-  `lx.quic_sniff_decoy`
+- `transport/wireguard/handshake_burst_lx.go`, `handshake_burst_lx_test.go` — фильтр
+- `transport/wireguard/link_lx.go` — `sendInitiation`, `sendBurst`, установка в `NewLink`, `burstDestination`
+- `transport/wireguard/link_detour_lx.go` — путь и отложенный сокет
+- `transport/wireguard/awg_layer.go` — `burst`
+- `common/lxdatagram/decoy.go` — `SniffDecoy`, `GuardPath`; `kernel.go`, `kernel_test.go` — `IsKernelSocket`,
+  `IsKernelPacketConn`
+- `common/lxsniffguard` — метки, `Node.Peek`
+- `option/lx.go` — `LXRemovedAWGMasquerade`, `LXRemovedQUICSniffDecoy`: удалённые ключи дают ошибку
 - [HISTORY.md](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/HISTORY.md) и [SPEC.ru.md](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.ru.md) задачи 060 — §5.2 ссылается сюда
-- `SPECS/FEATURES/003-AWG/FEATURE.md` — раздел «Маскировочная пачка и `detour`», строка задачи
+- `SPECS/FEATURES/003-AWG/FEATURE.ru.md` — раздел «Маскировочная пачка и `detour`», строка задачи

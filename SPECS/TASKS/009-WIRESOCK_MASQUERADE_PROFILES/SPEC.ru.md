@@ -16,7 +16,7 @@
 
 Расширение [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md)
 и [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md).
-Тег `with_awg`; новые файлы в зонах lx; в сабмодуле — один хук для приманки на каждое рукопожатие (§2).
+Тег `with_awg`; новые файлы в зонах lx; приманка уходит в пачке нашего слоя AmneziaWG (§2).
 
 ## Оглавление
 
@@ -60,14 +60,15 @@
 ## 2. Механизм — I1 CPS
 
 Для `dns`/`stun`/`sip` в option/transport-слое генерируется CPS-строка. Путь: option → `masqueI1` →
-`awgIpcLines` → vendored `obf.go` (`newObfChain`). Для `ip=quic` строки нет: устройство зовёт генератор
-`awgDecoyFunc` перед каждой инициацией через хук форка `SetDecoyPacketsFunc`, поэтому у каждого
-рукопожатия свежий Initial. `I1`-пакет шлётся приманкой перед handshake с
-`Obfuscate(buf, nil)` (src=nil, реальных данных нет — `send.go:135`).
+`newAWGLayer` → `parsePacketTemplate` ([`awg_template.go`](../../../transport/wireguard/awg_template.go)):
+строка встаёт на место `i1`. Для `ip=quic` строки нет: слой хранит генератор из `awgDecoyFunc` и зовёт его в
+`burst`, перед каждой инициацией, поэтому у каждого рукопожатия свежий Initial. Приманка — отдельная датаграмма
+перед рукопожатием, реальных данных в ней нет.
 
-Семантика CPS-движка (`submodules/wireguard-go/device/obf.go`): `<b 0xHEX>` статичные
+Семантика CPS-движка (`parseTemplateTag`): `<b 0xHEX>` статичные
 байты · `<r N>` N криптослучайных байт · `<rc N>` ASCII-буквы · `<rd N>` цифры. Decoy
-самодостаточен — это `<b>`-скелет плюс, где нужно, `<r>/<rc>/<rd>`-энтропия.
+самодостаточен — это `<b>`-скелет плюс, где нужно, `<r>/<rc>/<rd>`-энтропия. Теги — из amneziawg-go; на
+линии 1.14 они в форке `wireguard-go` (`device/obf.go`).
 
 S1–S4 padding не используется. Фича упрощает подключение к Cloudflare WARP, а там init/response
 должны оставаться бит-в-бит как plain WG, иначе сервер отвергает handshake.
@@ -113,8 +114,8 @@ Chrome 133 из LxBox §618:
 | `firefox` | Firefox 148/149 без PQ (~665б) | **плоская** — один CRYPTO, без PADDING внутри | SCID 3 байта, pn_len 2, pn случайный, QUIC-пакет по размеру фреймов + нули после него до 1252 (neqo) | 1252б |
 | `""` / `curl` | generic (~294б) | плоская + PADDING внутри (ngtcp2 / quic-go) | SCID 0, pn_len 1, pn=0 | 1250б |
 
-**Decoy генерируется на каждый хендшейк.** Для `ip=quic` `awgIpcLines` не пишет статичный `i1`:
-движок получает генератор (`SetDecoyPacketsFunc`, lx-хук в форке wireguard-go) и перед каждым
+**Decoy генерируется на каждый хендшейк.** Для `ip=quic` статичного `i1` нет:
+у слоя есть генератор (`awgLayer.decoy`), и перед каждым
 handshake initiation — старт, rekey каждые 120 с, пробуждение, реконнект — зовёт его и шлёт свежий
 Initial с новыми DCID/SCID, TLS random, key_share, раскладкой и шифртекстом. Статичный `<b>`-блоб
 (так было до 09.10.2026) повторял одну и ту же датаграмму байт-в-байт каждые две минуты: хеш-сигнатура
@@ -170,8 +171,9 @@ WARP не доходит (согласуется с частичным прох�
   крипто (known-answer), набор расширений и набор transport parameters сгенерированного ClientHello
   совпадают с захватом (Firefox — и порядок расширений); у `chrome-full` и захватов первый key_share
   — гибрид;
-- **динамика** (`TestAwgIpcLinesQUICDynamicDecoy`): для `ip=quic` `i1`/`i2` пусты, генератор даёт
-  по одному Initial на вызов с разными DCID и шифртекстом; для `dns` `i1` статичный;
+- **динамика** (`TestAWGLayerQUICDynamicDecoy`): для `ip=quic` шаблонов у слоя нет, пачка — по одному
+  Initial на вызов с разными DCID и шифртекстом; `dns` и `stun` — один пакет на месте `i1`, `sip` оставляет
+  `i2` пользователю (`TestAWGLayerStaticProfiles`);
 - **I4.** объединение CRYPTO-фреймов по offset = непрерывный валидный ClientHello `[0..N)`,
   без дыр/перекрытий, SNI на месте.
 
@@ -303,14 +305,15 @@ QUIC-сервер на `quinn-proto`+`rustls`: расшифровывает Init
 | `transport/wireguard/quic_clienthello_awg.go` | lx, `with_awg` | generic TLS 1.3 ClientHello (SNI=`Id`) + диспетч по `Ib` |
 | `transport/wireguard/quic_clienthello_utls_awg.go` | lx, `with_awg && with_utls` | uTLS браузерный ClientHello (chrome/chrome-full/firefox JA3, §4) |
 | `transport/wireguard/testdata/` | lx | захваты Chrome 147 / Firefox 149 (BSD-3, из wiresock-boringtun), README |
-| `submodules/wireguard-go/device/{device,send}.go` | форк, `// lx:` | `SetDecoyPacketsFunc` — генератор decoy на каждый handshake initiation |
+| `transport/wireguard/awg_layer.go` | lx, `with_awg` | вызов `masqueI1` в `newAWGLayer`; `burst` — сгенерированная приманка, шаблоны, junk |
+| `transport/wireguard/awg_template.go` | lx, `with_awg` | CPS-движок: разбор и сборка `i1`–`i5` |
 | `transport/wireguard/quic_clienthello_utls_stub_awg.go` | lx, `with_awg && !with_utls` | fallback на generic, когда uTLS не собран |
 | `transport/wireguard/quic_crypto_awg.go` | lx, `with_awg` | HKDF / AES-128-GCM / header protection |
 | `transport/wireguard/stun_request_awg.go` | lx, `with_awg` | STUN WebRTC Binding Request (FINGERPRINT + MESSAGE-INTEGRITY) |
 | `transport/wireguard/sip_invite_awg.go` | lx, `with_awg` | первый пакет SIP-звонка: полный INVITE (i1), без SDP |
 | `transport/wireguard/pseudo_gen_awg.go` | lx, `with_awg` | произносимые псевдо-имена/host/IP (для SIP) |
-| `transport/wireguard/device_awg.go` | lx, `with_awg` | вызов `masqueI1` в `awgIpcLines` |
-| `transport/wireguard/masque_awg_test.go`, `quic_initial_awg_test.go` | lx, `with_awg` | тесты |
+| `transport/wireguard/device_awg.go` | lx, `with_awg` | `awgDecoyFunc` — генератор decoy на каждый handshake initiation |
+| `transport/wireguard/masque_awg_test.go`, `quic_initial_awg_test.go`, `quic_clienthello_utls_awg_test.go`, `device_awg_test.go` | lx, `with_awg` | тесты |
 
 ---
 
@@ -340,7 +343,8 @@ QUIC-сервер на `quinn-proto`+`rustls`: расшифровывает Init
   chrome/chrome-full/firefox деградируют на generic (stub компилируется и тестируется).
 - **Длинный домен:** валидный LDH-домен любой длины (≤253) генерируется без ошибки (бюджет
   PADDING поглощает разницу; CH растёт с длиной SNI, инварианты сохраняются).
-- **CPS принят реальным движком:** прогон через `newObfChain` из `submodules/wireguard-go`.
+- **CPS принят реальным движком:** `newAWGLayer` с `dns`, `stun` и `sip` собирает пакет через
+  `parsePacketTemplate` (`TestAWGLayerStaticProfiles`).
 - **Валидация:** конфликт с `I1`, неизвестный `Ip`, пустой `Id` для quic,
   control-байт/метасимвол в домене, `Ib` вне набора / не при quic — ошибки; нет паники.
 - **Gating:** `Id/Ip/Ib` без `with_awg` → «awg support not built».
@@ -362,9 +366,9 @@ QUIC-сервер на `quinn-proto`+`rustls`: расшифровывает Init
 
 **H3 (тезис, высокая уверенность).** Односторонний decoy работает, только если целевой сервер
 отвечает на этот протокол на том же порту. Клиент эмитит только клиентскую сторону
-протокола; ответить на проверку он не может. Это структурно неизбежно (см. §2 и `send.go:135`:
-decoy шлётся как `Obfuscate(buf, nil)`, src=nil — самодостаточный датаграм без ciphertext-хвоста;
-единственный серверный ответ в device — `SendHandshakeResponse`, и тот лишь на валидный
+протокола; ответить на проверку он не может. Это структурно неизбежно (см. §2:
+decoy — самодостаточный датаграм без ciphertext-хвоста;
+клиент отвечает лишь на валидный
 WG-handshake, не на произвольную протокол-проверку). Это «(протокол + назначение)» из §3,
 доведённое до механизма. H3 держится при любой из трёх причинных моделей ниже.
 
@@ -456,11 +460,11 @@ Chrome 133 — давятся на wartune.mail.ru и большинстве д�
 записи не прогнан; формулировка причины (число пакетов или неполный первый Initial) открыта,
 на реализацию не влияет — оба варианта ведут к одному Initial.
 
-**Замечание про send.go.** Приманка и слоты `i1..i5` шлются как
-независимые UDP-датаграмы перед подлинным `MessageInitiation`: `CreateMessageInitiation` считается
-до цикла по `ipackets`, каждый decoy — `Obfuscate(buf, nil)` отдельным элементом `sendBuffer`,
-подлинный пакет добавляется последним и байт-идентичен стоковому WG; Cloudflare реагирует только
-на валидный `MessageInitiation`, decoy отбрасывает как не-WG-шум. Поэтому никакой decoy
+**Замечание про пачку.** Приманка и шаблоны `i1..i5` шлются как
+независимые UDP-датаграммы перед подлинной инициацией: модуль отдаёт слою готовую инициацию, вместе с MAC
+(`linkPeer.SendInitiation` в `link_lx.go`), пачка уходит перед ней, каждая датаграмма — отдельной отправкой, и в
+инициацию от неё ничего не попадает: без `S1`–`S4` и `H1`–`H4` это инициация стокового WG. Cloudflare реагирует только
+на валидную инициацию, decoy отбрасывает как не-WG-шум. Поэтому никакой decoy
 не меняет handshake.
 
 ---
@@ -482,5 +486,5 @@ Chrome 133 — давятся на wartune.mail.ru и большинстве д�
 - RFC 9000 §16 (varint), §14.1 (Initial ≥1200), §17.2.2 (Initial), §19.6 (CRYPTO), §19.7 (PING), §19.1 (PADDING)
 - RFC 9001 §5 (Initial secrets), §5.4 (header protection) · RFC 6891 (EDNS OPT) · RFC 5389 (STUN) · RFC 3261 (SIP)
 - WireSock open-source (dns/stun/sip структура): <https://github.com/wiresock/amneziawg-install> (`amneziawg-proxy/src/transform.rs`, `quic_handshake.rs`)
-- CPS-движок: `submodules/wireguard-go/device/obf.go`, `send.go:135`
-- Проводка: `transport/wireguard/device_awg.go`, `option/wireguard_awg.go`
+- CPS-движок: `transport/wireguard/awg_template.go`; оригинал — amneziawg-go `device/obf*.go`
+- Проводка: `transport/wireguard/awg_layer.go`, `device_awg.go`, `option/wireguard_awg.go`
