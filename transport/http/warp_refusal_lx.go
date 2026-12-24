@@ -29,8 +29,8 @@ var (
 	// http3RegistrationRefusedLx tells the code WARP closes QUIC with.
 	http3RegistrationRefusedLx = func(err error) bool { return false }
 	// http3AnsweredLx tells an error of an HTTP/3 opening that is an answer of
-	// the server; handshakePassed, that the server is the one we trust.
-	http3AnsweredLx = func(err error) (answered bool, handshakePassed bool) { return false, false }
+	// the server, given after the handshake.
+	http3AnsweredLx = func(err error) bool { return false }
 )
 
 // statusErrorLx marks an HTTP status as an answer of the server; the text is
@@ -43,6 +43,26 @@ func answeredStatusLx(response *http.Response) error {
 	return &statusErrorLx{statusError(response)}
 }
 
+// dialErrorLx marks the error of a QUIC connection that has not opened. Until
+// the end of the handshake anyone on the path may close it, and the socket may
+// have failed under it.
+type dialErrorLx struct{ error }
+
+func (e *dialErrorLx) Unwrap() error { return e.error }
+
+func dialFailedLx(err error) error {
+	return &dialErrorLx{withoutRefusalLx(err)}
+}
+
+// withoutRefusalLx keeps the text alone of an error that carries the refusal of
+// another WARP node, the one in the detour: it is not our registration.
+func withoutRefusalLx(err error) error {
+	if errors.Is(err, ErrRegistrationRefusedLx) {
+		return E.New(err)
+	}
+	return err
+}
+
 // tlsHandshakeErrorLx marks the error of a TLS connection that has not opened:
 // an alert in it need not come from the server.
 type tlsHandshakeErrorLx struct{ error }
@@ -53,7 +73,7 @@ func (c *Client) tlsHandshakeFailedLx(err error) error {
 	if !c.warpLx {
 		return err
 	}
-	return &tlsHandshakeErrorLx{err}
+	return &tlsHandshakeErrorLx{withoutRefusalLx(err)}
 }
 
 // SetWARPLx tells the client that its server is Cloudflare WARP. It is called
@@ -107,7 +127,7 @@ func (c *Client) openTunnelHTTP3Lx(ctx context.Context, request *ClientTunnelReq
 	ctx, dialed := lxdatagram.ContextWithDialed(ctx)
 	stream, err := c.http3.OpenTunnel(ctx, request)
 	if err != nil {
-		if _, handshakePassed := http3AnsweredLx(err); handshakePassed {
+		if http3AnsweredLx(err) {
 			dialed.HandshakePassed()
 		}
 		return nil, c.RefusalLx(err)
@@ -123,7 +143,7 @@ func (c *Client) leavesHTTP3Lx(ctx context.Context, err error) (next bool) {
 		return false
 	}
 	c.http3FailureLx.store(err)
-	if answered, _ := http3AnsweredLx(err); answered {
+	if http3AnsweredLx(err) {
 		c.clearHTTP3Broken()
 		// The tunnel will live on HTTP/2; the next attempt dials HTTP/3 anew.
 		c.http3.CloseIdleConnections()

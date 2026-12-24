@@ -4,6 +4,7 @@ package http
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -11,11 +12,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sagernet/quic-go"
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/lxdatagram"
+	"github.com/sagernet/sing-box/common/lxsniffguard"
 	"github.com/sagernet/sing-box/lx-test/warprefusal"
+	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -355,20 +362,201 @@ func TestLXWARPRefusalForms(t *testing.T) {
 			t.Errorf("%s: named twice: %v", test.name, again)
 		}
 	}
+	closed := func(err error) error { return errors.Join(quic.ErrTransportClosed, err) }
 	for _, test := range []struct {
-		name             string
-		err              error
-		answered, passed bool
+		name     string
+		err      error
+		answered bool
 	}{
-		{"idle", &quic.IdleTimeoutError{}, false, false},
-		{"handshake timeout", &quic.HandshakeTimeoutError{}, false, false},
-		{"closed by the transport", &quic.TransportError{Remote: true}, true, false},
-		{"our transport error", &quic.TransportError{}, false, false},
-		{"end of the stream", E.Cause(io.EOF, "HTTP/3 CONNECT"), true, true},
-		{"no answer to CONNECT", E.Cause1(ErrHTTP3Unavailable, errNoTunnelAnswerLx), false, false},
+		{"idle", &quic.IdleTimeoutError{}, false},
+		{"handshake timeout", &quic.HandshakeTimeoutError{}, false},
+		{"refused in the handshake", E.Cause1(ErrHTTP3Unavailable, dialFailedLx(&quic.TransportError{Remote: true})), false},
+		{"refused right after the handshake", E.Cause1(ErrHTTP3Unavailable, dialFailedLx(stale)), true},
+		{"closed by the transport", E.Cause1(ErrHTTP3Unavailable, &quic.TransportError{Remote: true}), true},
+		{"our transport error", &quic.TransportError{}, false},
+		{"end of the stream", E.Cause(io.EOF, "HTTP/3 CONNECT"), true},
+		{"end of the socket", E.Cause(closed(io.EOF), "HTTP/3 CONNECT"), false},
+		{"the QUIC under the socket", closed(stale), false},
+		{"no answer to CONNECT", E.Cause1(ErrHTTP3Unavailable, errNoTunnelAnswerLx), false},
 	} {
-		if answered, passed := http3AnsweredLx(test.err); answered != test.answered || passed != test.passed {
-			t.Errorf("%s: answered %v, passed %v", test.name, answered, passed)
+		if answered := http3AnsweredLx(test.err); answered != test.answered {
+			t.Errorf("%s: answered %v", test.name, answered)
 		}
+	}
+	if err := client.RefusalLx(closed(stale)); errors.Is(err, ErrRegistrationRefusedLx) {
+		t.Error("the refusal of the QUIC under the socket is taken for ours")
+	}
+}
+
+// socketDialer opens the UDP sockets of the client through a carrier, as a detour
+// does. A socket ends once ended is closed.
+type socketDialer struct {
+	N.Dialer
+	udpServer M.Socksaddr   // when set, instead of the one that was asked for
+	ended     chan struct{} // nil: never
+	sockets   []*carriedSocket
+}
+
+func (d *socketDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	isUDP := N.NetworkName(network) == N.NetworkUDP
+	if isUDP && d.udpServer.IsValid() {
+		destination = d.udpServer
+	}
+	conn, err := d.Dialer.DialContext(ctx, network, destination)
+	if err != nil || !isUDP {
+		return conn, err
+	}
+	if record := adapter.CarrierRecordFromContext(ctx); record != nil {
+		record.Type, record.Tag = "socks", "carrier"
+	}
+	socket := &carriedSocket{conn: conn, packets: make(chan []byte), closed: make(chan struct{}), ended: d.ended}
+	go socket.receive()
+	d.sockets = append(d.sockets, socket)
+	return socket, nil
+}
+
+// carriedSocket gives io.EOF at its end, as a datagram conn in a stream does.
+type carriedSocket struct {
+	conn      net.Conn // not embedded: the guard would see a kernel socket
+	packets   chan []byte
+	closed    chan struct{}
+	closeOnce sync.Once
+	ended     chan struct{}
+	firstSize atomic.Int64 // of what was written first
+}
+
+func (c *carriedSocket) receive() {
+	for {
+		packet := make([]byte, 2048)
+		n, err := c.conn.Read(packet)
+		if err != nil {
+			return
+		}
+		select {
+		case c.packets <- packet[:n]:
+		case <-c.closed:
+			return
+		}
+	}
+}
+
+func (c *carriedSocket) Read(p []byte) (int, error) {
+	select {
+	case packet := <-c.packets:
+		return copy(p, packet), nil
+	case <-c.ended:
+		return 0, io.EOF
+	case <-c.closed:
+		return 0, net.ErrClosed
+	}
+}
+
+func (c *carriedSocket) Write(p []byte) (int, error) {
+	c.firstSize.CompareAndSwap(0, int64(len(p)))
+	return c.conn.Write(p)
+}
+
+func (c *carriedSocket) Close() error {
+	c.closeOnce.Do(func() { close(c.closed) })
+	return c.conn.Close()
+}
+
+func (c *carriedSocket) LocalAddr() net.Addr              { return c.conn.LocalAddr() }
+func (c *carriedSocket) RemoteAddr() net.Addr             { return c.conn.RemoteAddr() }
+func (c *carriedSocket) SetDeadline(time.Time) error      { return nil }
+func (c *carriedSocket) SetReadDeadline(time.Time) error  { return nil }
+func (c *carriedSocket) SetWriteDeadline(time.Time) error { return nil }
+func (c *carriedSocket) NeedAdditionalReadDeadline() bool { return true }
+
+func sniffGuardDialer(base N.Dialer) N.Dialer {
+	guard := lxsniffguard.New(lxsniffguard.Config{
+		Policy: option.LXSniffGuardResolved{QUIC: option.LXSniffGuardSectionResolved{
+			Method:      option.LXSniffGuardQUICDecoy,
+			DetourTypes: map[string]string{"socks": option.LXSniffGuardClean},
+		}},
+		Nodes:    map[string]lxsniffguard.NodeInfo{"warp": {Type: "masque-client", SNIMismatch: true}},
+		Carriers: map[string]lxsniffguard.CarrierInfo{"carrier": {Type: "socks"}},
+	})
+	// As the endpoint wraps its dialer.
+	return lxdatagram.ReadDeadlineDialer(lxdatagram.Dialer(lxsniffguard.ContextWith(context.Background(), guard), "warp", base, nil))
+}
+
+// What may come from somebody else than the server is no answer: the end of the
+// socket before and after the handshake, a close in the middle of it. HTTP/3 is
+// remembered as broken, and lx.sniff_guard counts a failure of the path: its next
+// handshake begins with the decoy byte. An answer of the server gives neither.
+func TestLXWARPOnlyServerAnswers(t *testing.T) {
+	forbidden := func(writer http.ResponseWriter, request *http.Request) { writer.WriteHeader(http.StatusForbidden) }
+	for _, test := range []struct {
+		name     string
+		prepare  func(t *testing.T, dialer *socketDialer) http.HandlerFunc
+		answered bool
+	}{
+		{"the socket ends before the handshake", func(t *testing.T, dialer *socketDialer) http.HandlerFunc {
+			dialer.ended = make(chan struct{})
+			close(dialer.ended)
+			return forbidden
+		}, false},
+		{"the socket ends after CONNECT", func(t *testing.T, dialer *socketDialer) http.HandlerFunc {
+			dialer.ended = make(chan struct{})
+			var once sync.Once
+			return func(writer http.ResponseWriter, request *http.Request) {
+				once.Do(func() { close(dialer.ended) })
+				<-request.Context().Done()
+			}
+		}, false},
+		{"closed in the handshake", func(t *testing.T, dialer *socketDialer) http.HandlerFunc {
+			source := httptest.NewTLSServer(http.NotFoundHandler()) // lends its certificate
+			certificates := source.TLS.Certificates
+			source.Close()
+			listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{Certificates: certificates, NextProtos: []string{"other"}}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { listener.Close() })
+			dialer.udpServer = M.SocksaddrFromNet(listener.Addr())
+			return forbidden
+		}, false},
+		{"403", func(t *testing.T, dialer *socketDialer) http.HandlerFunc { return forbidden }, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dialer := &socketDialer{Dialer: N.SystemDialer}
+			handler := test.prepare(t, dialer)
+			client, _ := startTunnelServersVia(t, handler, answerTunnel, false, sniffGuardDialer(dialer))
+			for range 2 {
+				client.clearHTTP3Broken()
+				stream, err := openWARPTunnel(t, client, neverLx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				requireVersion(t, client, stream, "h2")
+				requireBroken(t, client, !test.answered)
+			}
+			if len(dialer.sockets) != 2 {
+				t.Fatalf("%d sockets", len(dialer.sockets))
+			}
+			if protected := dialer.sockets[1].firstSize.Load() < 1200; protected == test.answered {
+				t.Fatalf("the second handshake goes with protection: %v", protected)
+			}
+		})
+	}
+}
+
+type refusingDetour struct{ N.Dialer }
+
+func (refusingDetour) DialContext(context.Context, string, M.Socksaddr) (net.Conn, error) {
+	return nil, E.Cause1(ErrRegistrationRefusedLx, errors.New("remote error: tls: unknown certificate"))
+}
+
+// The registration of a WARP node in the detour is not ours.
+func TestLXWARPRefusalOfDetour(t *testing.T) {
+	client, _ := startTunnelServersVia(t, answerTunnel, answerTunnel, false, refusingDetour{})
+	for _, wait := range []time.Duration{neverLx, atOnceLx} {
+		client.clearHTTP3Broken()
+		_, err := openWARPTunnel(t, client, wait)
+		if err == nil || errors.Is(err, ErrRegistrationRefusedLx) || !strings.Contains(err.Error(), refusalText) {
+			t.Fatal(err)
+		}
+		requireBroken(t, client, true)
 	}
 }

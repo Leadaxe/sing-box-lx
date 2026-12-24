@@ -185,7 +185,7 @@ func (c *Client) openTunnelRaceLx(ctx context.Context, request *ClientTunnelRequ
 			http3Failure = &HTTP3FailureLx{Err: leg.err, At: time.Now()}
 			if errors.Is(leg.err, errHTTP3ExtendedConnectUnsupported) {
 				c.http3ExtendedConnectUnsupported.Store(true)
-			} else if answered, _ := http3AnsweredLx(leg.err); answered && c.warpLx { // G13
+			} else if c.warpLx && http3AnsweredLx(leg.err) { // G13
 				c.http3.CloseIdleConnections()
 			}
 		case leg := <-lowerDone:

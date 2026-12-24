@@ -143,7 +143,7 @@ func (c *http3ClientImpl) dialConn(ctx context.Context, offer *dialOffer) (*http
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		err = E.Cause1(ErrHTTP3Unavailable, err)
+		err = E.Cause1(ErrHTTP3Unavailable, dialFailedLx(err)) // lx: SPEC 110
 		offer.err = err
 		return nil, err
 	}

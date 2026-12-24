@@ -999,7 +999,8 @@ Endpoint `masque-client` поднимает туннель фоном: на ст
   - **Отказ в регистрации** узнаётся по коду, а не по тексту. По HTTP/3 сервер закрывает соединение QUIC с кодом
     приложения `0x57525003`, до или после CONNECT. По HTTP/2 он присылает TLS alert 46 (`certificate_unknown`) после
     рукопожатия. Только тогда alert и учитывается: в TLS 1.3 он зашифрован, то есть пришёл от сервера, чей ключ узел
-    проверил, и относиться может только к клиентскому сертификату, а тот у обеих версий один. Alert посреди
+    проверил, и относиться может только к клиентскому сертификату, а тот у обеих версий один. Отказ узлу WARP, который стоит в `detour`, — о его
+    регистрации, он не в счёт. Alert посреди
     рукопожатия может прислать кто угодно на пути, он не в счёт.
   - **Попытка кончается сразу**, какая бы версия ни принесла отказ: HTTP/2 не стартует, а версия, которая ещё идёт,
     отменяется как проигравшая в G12. HTTP/3 не запоминается как провалившийся, если отказ пришёл по нему. Следующая
@@ -1011,13 +1012,14 @@ Endpoint `masque-client` поднимает туннель фоном: на ст
     `disable_version_fallback` и `version: 2` меняется только текст.
   - **`http3Error`** отказом, пришедшим по HTTP/3, не заполняется: поле говорит, почему HTTP/3 уступил HTTP/2, а он не
     уступал. Когда после 3 с отказ принёс HTTP/2, у HTTP/3 своя ошибка по G12.
-  - **Любой другой ответ по HTTP/3 за 3 с** — статус HTTP, соединение, закрытое сервером, сброшенный или оконченный
-    поток — сразу запускает HTTP/2, одного. HTTP/3 не запоминается как провалившийся, а память о прежних провалах
+  - **Любой другой ответ по HTTP/3 за 3 с** — статус HTTP, соединение, закрытое сервером после рукопожатия QUIC,
+    сброшенный или оконченный поток — сразу запускает HTTP/2, одного. HTTP/3 не запоминается как провалившийся, а память о прежних провалах
     стирается: путь работает, и следующая попытка начинается с него. Причина — в `http3Error`, соединение QUIC
     закрывается. Если не открыл и HTTP/2, ошибка попытки — его. До правила такая попытка кончалась без HTTP/2 либо
     HTTP/3 запоминался как провалившийся — смотря в какой момент пришёл ответ.
-  - **Ответа нет** — молчание, отказ сети, рукопожатие QUIC, на которое сервер не ответил, обрыв с нашей стороны:
-    HTTP/2 с памятью, как в G11 и G12. «Сервер не умеет extended CONNECT по HTTP/3» запоминается как таковое.
+  - **Ответа нет** — молчание, отказ сети, обрыв с нашей стороны, конец UDP-сокета, который несёт `detour`, на любой
+    стадии: HTTP/2 с памятью, как в G11 и G12. Сюда же относится соединение QUIC, закрытое до конца рукопожатия: до
+    этого закрытие может подделать любой на пути. `lx.sniff_guard` всё это, как прежде, считает неудачей пути. «Сервер не умеет extended CONNECT по HTTP/3» запоминается как таковое.
   - **`handshake_detour` ([204](../204-MASQUE_HANDSHAKE_DETOUR/ALGORITHM.ru.md))** главнее: у такого узла только
     HTTP/3, и ни один ответ не ведёт ни на HTTP/2, ни мимо jump-сервера (F4). Отказ в регистрации назван в F1 и F2.
   - **`lx.sniff_guard`.** Отказ в регистрации о пути ничего не говорит: попытка по HTTP/2 отзывается и не повторяется.
@@ -1031,7 +1033,7 @@ Endpoint `masque-client` поднимает туннель фоном: на ст
 Код: `protocol/masque/ready_wait_lx.go` (G1–G8), `transport/masque/client_ready_lx.go` (ожидание, признак обрыва G10 и срок G9),
 `transport/http/tunnel_race_lx.go` с двумя вставками `// lx:` в `tunnel_client.go`, `guardLowerLx` в
 `transport/masque/client_lx.go` и `openingLx` в `client_restart_lx.go` (G12),
-`transport/http/client_h3_connect_wait_lx.go` и пять вставок `// lx:` в `transport/http/client_h3.go` (G11), `transport/http/warp_refusal_lx.go` и `warp_refusal_h3_lx.go` с одной вставкой в каждом из `client_h3.go`, `client_h2.go`, `client.go` и двумя в `tunnel_client.go`, `connectLx` и `withdrawAttemptLx` в `transport/masque/client_lx.go`, `common/lxdatagram/passed.go`, признак `WARP` раскрытого профиля (G13), `transport/http/handshake_lx.go` и одна строка `// lx:` там же (срок HTTP/3 из контекста
+`transport/http/client_h3_connect_wait_lx.go` и пять вставок `// lx:` в `transport/http/client_h3.go` (G11), `transport/http/warp_refusal_lx.go` и `warp_refusal_h3_lx.go` с двумя вставками в каждом из `client_h3.go` и `tunnel_client.go` и одной в каждом из `client_h2.go` и `client.go`, строка `SetWARPLx` в `protocol/masque/client.go`, `connectLx` и `withdrawAttemptLx` в `transport/masque/client_lx.go`, `common/lxdatagram/passed.go`, признак `WARP` раскрытого профиля (G13), `transport/http/handshake_lx.go` и одна строка `// lx:` там же (срок HTTP/3 из контекста
 открытия, действует только для своего клиента: HTTP-клиент узла из `detour` остаётся на 5 с); в `protocol/masque/client.go` изменена одна помеченная строка стадии PostStart. Тесты:
 `protocol/masque/ready_wait_lx_test.go`, `TestToolsWaitEndpointReady`, `TestLXHTTP3FallbackTimeout`, `TestLXTunnelSilentAfterHandshakeFallsBack`,
 `TestLXTunnelRace*`, `TestLXLateConnectionNotTakenAgain`, `TestTunnelRace*`,

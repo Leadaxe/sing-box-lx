@@ -1007,7 +1007,8 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
     with the application code `0x57525003`, before or after CONNECT. Over HTTP/2 it sends the TLS alert 46
     (`certificate_unknown`) after the handshake. The alert counts only then: in TLS 1.3 it is encrypted, so it comes
     from the server whose key the node has checked, and all it can be about is the client certificate, which is the
-    same for both versions. An alert in the middle of the handshake may come from anyone on the path and does not count.
+    same for both versions. A refusal by a WARP node in the `detour` is about that node's registration and does not
+    count. An alert in the middle of the handshake may come from anyone on the path and does not count.
   - **It ends the attempt at once**, whichever version has brought it: HTTP/2 is not started, or the version that is
     still running is cancelled as the loser of G12. HTTP/3 is not remembered as failed when the refusal has come over
     it. The next attempt comes after the usual pause: a deleted registration goes on opening tunnels for about 40 s,
@@ -1018,13 +1019,15 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
     `disable_version_fallback` and `version: 2` the text is all that changes.
   - **`http3Error`** is not written by a refusal that has come over HTTP/3: the field tells why HTTP/3 gave way to
     HTTP/2, and it has not. When HTTP/2 has brought the refusal after the 3 s, HTTP/3 has its error by G12.
-  - **Any other answer over HTTP/3 within the 3 s** — an HTTP status, the connection closed by the server, the stream
-    reset or ended — starts HTTP/2 at once and alone. HTTP/3 is not remembered as failed, and the memory of earlier
+  - **Any other answer over HTTP/3 within the 3 s** — an HTTP status, the connection closed by the server after the
+    QUIC handshake, the stream reset or ended — starts HTTP/2 at once and alone. HTTP/3 is not remembered as failed, and the memory of earlier
     failures is erased: its path works, so the next attempt begins with it. The reason is in `http3Error`, the QUIC
     connection is closed. If HTTP/2 fails too, its error is the error of the attempt. Before the rule such an attempt
     ended without HTTP/2, or HTTP/3 was remembered as failed, depending on the moment of the answer.
-  - **No answer** — silence, a failure of the network, a QUIC handshake the server has not answered, a connection that
-    broke on our side: HTTP/2 with the memory, as in G11 and G12. "The server has no extended CONNECT over HTTP/3" is
+  - **No answer** — silence, a failure of the network, a connection that broke on our side, the end of the UDP socket
+    that a `detour` carries, at any stage: HTTP/2 with the memory, as in G11 and G12. So is a QUIC connection closed
+    before the end of its handshake: until then anyone on the path can forge the close. `lx.sniff_guard` counts all of
+    these as failures of the path, as before. "The server has no extended CONNECT over HTTP/3" is
     remembered as such.
   - **`handshake_detour` ([204](../204-MASQUE_HANDSHAKE_DETOUR/ALGORITHM.md))** comes first: the node has HTTP/3 only,
     so no answer leads to HTTP/2 or past the jump server (F4). A refused registration is named in F1 and F2.
@@ -1039,7 +1042,7 @@ while the tunnel is not ready they are dropped, as upstream's, and the sender re
 
 Code: `protocol/masque/ready_wait_lx.go` (G1–G8), `transport/masque/client_ready_lx.go` (the wait, the sign of a drop of G10 and the bound of
 G9), `transport/http/tunnel_race_lx.go` with two `// lx:` inserts in `tunnel_client.go`, `guardLowerLx` in
-`transport/masque/client_lx.go` and `openingLx` in `client_restart_lx.go` (G12), `transport/http/client_h3_connect_wait_lx.go` and five `// lx:` inserts in `transport/http/client_h3.go` (G11), `transport/http/warp_refusal_lx.go` and `warp_refusal_h3_lx.go` with one insert in each of `client_h3.go`, `client_h2.go`, `client.go` and two in `tunnel_client.go`, `connectLx` and `withdrawAttemptLx` in `transport/masque/client_lx.go`, `common/lxdatagram/passed.go`, the mark `WARP` of the expanded profile (G13), `transport/http/handshake_lx.go` and one `// lx:` line in the same file (the HTTP/3 wait from
+`transport/masque/client_lx.go` and `openingLx` in `client_restart_lx.go` (G12), `transport/http/client_h3_connect_wait_lx.go` and five `// lx:` inserts in `transport/http/client_h3.go` (G11), `transport/http/warp_refusal_lx.go` and `warp_refusal_h3_lx.go` with two inserts in each of `client_h3.go` and `tunnel_client.go` and one in each of `client_h2.go` and `client.go`, the line `SetWARPLx` in `protocol/masque/client.go`, `connectLx` and `withdrawAttemptLx` in `transport/masque/client_lx.go`, `common/lxdatagram/passed.go`, the mark `WARP` of the expanded profile (G13), `transport/http/handshake_lx.go` and one `// lx:` line in the same file (the HTTP/3 wait from
 the context of the opening, in force for its own client only: the HTTP client of a `detour` node stays on 5 s); in `protocol/masque/client.go` one marked line of the PostStart stage is changed. Tests:
 `protocol/masque/ready_wait_lx_test.go`, `TestToolsWaitEndpointReady`, `TestLXHTTP3FallbackTimeout`, `TestLXTunnelSilentAfterHandshakeFallsBack`,
 `TestLXTunnelRace*`, `TestLXLateConnectionNotTakenAgain`, `TestTunnelRace*`,

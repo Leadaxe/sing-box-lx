@@ -15,26 +15,34 @@ const registrationStaleLx quic.ApplicationErrorCode = 0x57525003
 
 func init() {
 	http3RegistrationRefusedLx = func(err error) bool {
+		if errors.Is(err, quic.ErrTransportClosed) {
+			return false // of the socket, which another QUIC connection may carry
+		}
 		// http3.Error wraps it.
 		closed, isClosed := errors.AsType[*quic.ApplicationError](err)
 		return isClosed && closed.Remote && closed.ErrorCode == registrationStaleLx
 	}
-	http3AnsweredLx = func(err error) (answered bool, handshakePassed bool) {
+	http3AnsweredLx = func(err error) bool {
 		if _, isStatus := errors.AsType[*statusErrorLx](err); isStatus {
-			return true, true
+			return true
 		}
+		if errors.Is(err, quic.ErrTransportClosed) { // the socket has failed
+			return false
+		}
+		// The code of an application comes under the keys of a finished handshake.
 		if closed, isClosed := errors.AsType[*quic.ApplicationError](err); isClosed {
-			return closed.Remote, closed.Remote
+			return closed.Remote
+		}
+		if _, isDial := errors.AsType[*dialErrorLx](err); isDial {
+			return false
 		}
 		if reset, isReset := errors.AsType[*quic.StreamError](err); isReset {
-			return reset.Remote, reset.Remote
+			return reset.Remote
 		}
 		if closed, isClosed := errors.AsType[*quic.TransportError](err); isClosed {
-			// Possibly in the middle of the handshake.
-			return closed.Remote, false
+			return closed.Remote
 		}
 		// The stream has ended without a response.
-		isEnd := errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
-		return isEnd, isEnd
+		return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 	}
 }
