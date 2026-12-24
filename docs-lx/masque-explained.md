@@ -27,6 +27,7 @@ Node keys and config examples are in [§7](#7-keys-and-examples). Error texts at
   - [3.1 Why fall back to HTTP/2](#31-why-fall-back-to-http2)
   - [3.2 The client remembers an HTTP/3 failure](#32-the-client-remembers-an-http3-failure)
   - [3.3 When to set the version explicitly](#33-when-to-set-the-version-explicitly)
+  - [3.4 What the log shows](#34-what-the-log-shows)
 - [4. Packet size](#4-packet-size)
   - [4.1 WARP drops inner IPv6 fragments](#41-warp-drops-inner-ipv6-fragments)
   - [4.2 The outer QUIC starts with a `mtu + 51` packet](#42-the-outer-quic-starts-with-a-mtu--51-packet)
@@ -101,7 +102,11 @@ HTTP/3 is faster, and without the `version` key it is tried first. But on some p
 - `detour` contains a hop that carries only TCP: HTTP CONNECT, or a VLESS or Trojan position lower in the chain;
 - the network drops incoming UDP:443.
 
-So fallback is allowed by default: if HTTP/3 has not opened the tunnel in 3 s, the client starts HTTP/2 through TCP:443 next to it. HTTP/3 goes on, and the tunnel comes up over the version that answers first; the other one is closed. On a lossy network HTTP/3 often answers in the fourth to sixth second, and that answer is not lost. On a working network HTTP/3 answers earlier and HTTP/2 is not started at all. The 3 s cover the server's answer to the tunnel request too: on a path where QUIC completes the handshake and then goes silent, the tunnel comes up over HTTP/2. Both versions together have 15 s. The log names the version of each session: `tunnel established over h3` or `tunnel established over h2 (h3 failed: <error>)`.
+So fallback is allowed by default: if HTTP/3 has not opened the tunnel in 3 s, the client starts HTTP/2 through TCP:443 next to it. HTTP/3 goes on, and the tunnel comes up over the version that answers first; the other one is closed. On a lossy network HTTP/3 often answers in the fourth to sixth second, and that answer is not lost. On a working network HTTP/3 answers earlier and HTTP/2 is not started at all. The 3 s cover the server's answer to the tunnel request too: on a path where QUIC completes the handshake and then goes silent, the tunnel comes up over HTTP/2. The log names the version of each session ([§3.4](#34-what-the-log-shows)).
+
+Both versions together have 15 s. That is the price: if the server rejects HTTP/2 quickly and HTTP/3 stays silent, the attempt lasts until HTTP/3 fails too, up to 15 s, and connections wait for the tunnel all that time. On a lossy network two handshakes run at once from the third second on.
+
+A network change ends the opening that is running, whatever its version. A new one starts at once, with HTTP/3 again (unless `version` turns it off), and the interrupted attempt does not count as an error.
 
 Upstream has a longer fallback chain: HTTP/3 → HTTP/2 → HTTP/1.1. WARP has no tunnel over HTTP/1.1, so with the `cloudflare` profile the descent stops at HTTP/2, and `version: 1` is a load error.
 
@@ -114,7 +119,23 @@ There is also a path on which HTTP/3 opens and small packets pass, but large one
 ### 3.3 When to set the version explicitly
 
 - The network drops UDP:443, or the node is always behind a TCP-only hop: `version: 2`. HTTP/3 is not tried at all.
-- Fallback gets in the way, for example when testing the QUIC path itself: `version: 3` together with `disable_version_fallback: true`. The tunnel comes up only over HTTP/3.
+- Fallback gets in the way, for example when testing the QUIC path itself: `version: 3` together with `disable_version_fallback: true`. The tunnel comes up only over HTTP/3. HTTP/2 does not start next to it, and where QUIC does not pass the node does not work.
+
+### 3.4 What the log shows
+
+The endpoint itself writes the lines, with the tag of the node: `endpoint/masque-client[warp]: …`.
+
+| Line | Level | What it means |
+|---|---|---|
+| `tunnel established over h3` | INFO | the tunnel is up over HTTP/3: it answered within 3 s, or later but before HTTP/2 |
+| `tunnel established over h2 (h3 failed: HTTP/3 unavailable: no answer in 3s)` | INFO | HTTP/3 was silent for 3 s, HTTP/2 started next to it and answered first |
+| `tunnel established over h2 (h3 failed: HTTP/3 unavailable: <error>)` | INFO | HTTP/3 failed by itself; `<error>` is the reason from QUIC or from a `detour` node that carries no UDP |
+| `tunnel established over h2` | INFO | HTTP/3 was not tried: the node has `version: 2`, or the core is built without `with_quic` |
+| `connection closed: <error>` | ERROR | the attempt failed on every version, or a working tunnel dropped; the next attempt comes after a pause of 1 s to 1 minute |
+
+While the client remembers an HTTP/3 failure ([§3.2](#32-the-client-remembers-an-http3-failure)), the tunnel comes up over HTTP/2 at once, and the brackets hold the reason of the earlier failure. An attempt interrupted by a network change writes no `connection closed` line.
+
+A refused connection writes a line of its own: `open connection to <address> using outbound/masque-client[warp]: endpoint is not ready yet: <error>`, where `<error>` is the reason of the last failed attempt. Waiting for the tunnel has no line. The same state without the log: [`sing-box api masque`](lx-cli.md#api-masque), and for apps the call [`GetMasqueStatus`](lx-observability.md#nodes-and-groups).
 
 ## 4. Packet size
 
@@ -418,6 +439,8 @@ The `cloudflare` profile was checked on real WARP over HTTP/3 and over HTTP/2 on
 **The config does not load: `profile cloudflare requires address`.** WARP does not send addresses. Put the addresses from the registration into `address`: the ones that used to be in `ip` and `ipv6`.
 
 **Connections fail at once with `endpoint is not ready yet`.** The tunnel cannot come up: the last connect attempt failed and the next one has not begun. The cause follows the colon in the same message and is in the endpoint's log. A connection made while an attempt is running waits for it, up to 15 s.
+
+**The first page after switching on opens in 3–4 s, the log has `no answer in 3s`.** QUIC does not reach WARP in this network: the 3 s are the wait for HTTP/3. If it is always so, set `version: 2`, and HTTP/2 starts at once.
 
 **The tunnel comes up over HTTP/2 every time, the log has `h3 failed`.** `detour` has a hop that carries only TCP, or the network drops UDP:443. This is the normal fallback; to avoid spending time on the HTTP/3 probe, set `version: 2`.
 

@@ -557,10 +557,10 @@ These rules hold in every mode.
   the same rules. A check cut short by the timeout of whoever asked for it, and a check started
   before the latest network change, give their result to nobody else: a new check runs.
 - **A tunnel node that is not ready yet is checked again.** The nodes `masque-client` (WARP),
-  `openvpn`, `openconnect`, `sstp` and `ikev2` without `on_demand` bring their tunnel up in the
+  `openvpn-client`, `openconnect`, `sstp-client` and `ikev2-client` without `on_demand` bring their tunnel up in the
   background — after the core starts, the network changes, the device wakes up — and refuse a
-  delay measurement at once until then (a user connection is held until the tunnel is ready
-  meanwhile, for up to 15 seconds). A check of the group in those fractions of a second does not wait
+  delay measurement at once until then ([a user connection](lx-connection-path.md#while-a-tunnel-is-coming-up-a-connection-waits) is held until the tunnel
+  is ready meanwhile, for up to 15 seconds). A check of the group in those fractions of a second does not wait
   for them and ends as usual, and such a node, and only it, is checked again 5, 15 and 30 seconds
   after it. The first answer cancels the remaining rechecks; a node not ready at the third one
   waits for the next scheduled check. An answer to a recheck is an ordinary check result: `fastest`
@@ -571,6 +571,15 @@ These rules hold in every mode.
   Nodes with `on_demand`, WireGuard, AWG and Tailscale get no rechecks: a connection through them
   waits for the tunnel itself
   ([the rules of the recheck](../SPECS/TASKS/019-URLTEST/ALGORITHM.md#47-a-member-that-is-not-ready)).
+
+  The log has these lines at INFO:
+
+  | Line | What it means |
+  |---|---|
+  | `urltest: <group> <node> is not ready, rechecks follow` | the tunnel of the node is not up yet, rechecks will come |
+  | `urltest: <group> <node> is ready: 286ms` | the node answered a recheck, this is its delay |
+  | `urltest: <group> <node> is still not ready, it waits for the next run` | all three rechecks are over and there is no tunnel |
+
 - **Only a TCP probe decides whether a node is alive.** An error opening UDP is a complaint: the
   node's delay record is not erased, the error itself does not change the selection, and the node
   gets an ordinary TCP check, at most once a minute per node; that check decides. In `fastest` the

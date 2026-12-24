@@ -272,7 +272,7 @@
 | [189 — REFUSED_CONNECTIONS](../../TASKS/189-REFUSED_CONNECTIONS/SPEC.ru.md) | Линия 1.15, вышла в `v1.15.0-lx.1-rc.6`: отказанные соединения и DNS-запросы в потоке соединений для клиентов, которые попросили | I |
 | [167 — RULE_MATCH_COUNTERS](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.ru.md) | Счётчики срабатываний route- и DNS-правил и финала в `GetRules`: индекс в своём списке конфига, число совпадений с момента старта ядра, трафик по правилу маршрутизации | I |
 | [192 — PLATFORM_LOG_ENTRY](../../TASKS/192-PLATFORM_LOG_ENTRY/SPEC.ru.md) | Строка лога объектом для приёмника, который попросил, и для каждого подписчика `SubscribeLog`: время, уровень, тег, номер соединения, сообщение | I |
-| [203 — MASQUE_STATUS](../../TASKS/203-MASQUE_STATUS/SPEC.ru.md) | Линия 1.15, не выпущено: `GetMasqueStatus(tag)` — туннель узла `masque-client` с последними ошибками; CLI `api masque` | I |
+| [203 — MASQUE_STATUS](../../TASKS/203-MASQUE_STATUS/SPEC.ru.md) | Линия 1.15, выпущено в `v1.15.0-lx.1-rc.10`: `GetMasqueStatus(tag)` — туннель узла `masque-client` с последними ошибками; CLI `api masque` | I |
 
 ## Документация
 

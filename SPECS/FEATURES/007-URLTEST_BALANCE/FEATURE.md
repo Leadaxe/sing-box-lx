@@ -289,8 +289,8 @@ live connections.
   obeys the same rule. A check cut short by its requester and a check started
   before a new network change signal are not handed out: one more check goes.
 - **A tunnel node that was not ready is checked again 5, 15 and 30 seconds later** (line 1.15).
-  A `masque-client`, `openvpn`, `openconnect`, `sstp` or `ikev2` node without `on_demand` refuses
-  connections at once while its tunnel comes up — after a start, a network change, a wake of the
+  A `masque-client`, `openvpn-client`, `openconnect`, `sstp-client` or `ikev2-client` node without
+  `on_demand` refuses a delay measurement at once while its tunnel comes up — after a start, a network change, a wake of the
   device. A check that falls into that window no longer leaves the node without a record until the
   next scheduled check: the node alone is checked again, the first answer ends the series, and the
   selection is revised by the rules of the mode. The check itself waits for nobody. Holding and the

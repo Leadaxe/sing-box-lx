@@ -525,12 +525,13 @@ An unknown tag is `NotFound`, an endpoint of another type `InvalidArgument`.
 
 **`MasqueEndpointStatus`** (`GetMasqueStatus`) — **lx**: the tunnel of one `masque-client`
 endpoint, WARP included. The call neither opens nor wakes the tunnel. An unknown tag is
-`NotFound`, an endpoint of another type `InvalidArgument`.
+`NotFound`, an endpoint of another type `InvalidArgument`, a core that is not started
+`FailedPrecondition`.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `endpointTag` | string | the tag from the config |
-| `state` | string | `connecting` — an attempt is running; `up` — the tunnel is open; `down` — the last attempt failed, the next one waits for its pause (from 1 second to a minute); `asleep` — paused while unused, the next use opens it |
+| `state` | string | `connecting` — an attempt is running; `up` — the tunnel is open; `down` — the last attempt failed or the open tunnel dropped, the next one waits for its pause (from 1 second to a minute); `asleep` — paused while unused, the next use opens it |
 | `transport` | string | `h3`, `h2` or `h1`: the HTTP version carrying the tunnel; empty unless `up` |
 | `connectedSinceUnix` | int64 | Unix seconds when the current tunnel was opened; `0` unless `up` |
 | `lastError`, `lastErrorUnix` | string, int64 | the last failed attempt or break of an open tunnel; empty and `0` = there was none |
@@ -540,6 +541,14 @@ A successful attempt does not clear the errors: an error older than `connectedSi
 a thing of the past. A tunnel that came up over HTTP/2 because HTTP/3 failed has the reason
 in `http3Error`, not in `lastError`. `up` says the tunnel is open, not that traffic passes:
 `URLTestOutbound` answers that. There are no traffic counters.
+
+A reconnect after a network change and the sleep are not errors: they leave `lastError` as it is.
+If HTTP/3 was silent for 3 seconds and the tunnel came up over HTTP/2, `http3Error` holds
+`HTTP/3 unavailable: no answer in 3s`.
+
+The call has no stream. Ask it while the card of the node is open and when a delay test of the
+node has failed: with `connecting` the tunnel is still coming up and the test is worth repeating,
+with `down` the reason is already in `lastError`.
 
 **`TailscaleEndpointStatus`** (`GetTailscaleStatus`) is the upstream message of
 `SubscribeTailscaleStatus`; the fork adds `health` — the warnings of the backend,
@@ -577,7 +586,11 @@ an outbound or an endpoint; response
 deadline (bounded only by the call). Judge the outcome by `error`: with an empty
 `error` a `delay` of `0` is a success under 1 ms. An unknown tag also comes in `error`. The probe neither writes nor erases the core's delay record: the delay comes only in
 this reply, it does not show up in `SubscribeGroups` or `SubscribeOutbounds`, and a failed probe
-does not change any node's liveness for the groups.
+does not change any node's liveness for the groups. The probe does not wait for a tunnel that is
+still coming up: for `masque-client`, `openvpn-client`, `openconnect`, `ikev2-client` and
+`sstp-client` without `on_demand` it comes back at once with `endpoint is not ready yet` in `error`,
+and the core does not repeat it. Only a [`urltest` group](lx-urltest.md#5-how-a-group-checks-its-nodes)
+rechecks its own nodes 5, 15 and 30 seconds later.
 
 Both `URLTestOutbound` and `GetURLViaOutbound` verify TLS as the core does: with the
 roots of the `certificate` section of the config and the time of the core.

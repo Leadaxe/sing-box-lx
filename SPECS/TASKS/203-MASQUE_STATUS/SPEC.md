@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — the state of the tunnel of one `masque-client` endpoint by the unary call `GetMasqueStatus(tag)` |
-| Status | I (implemented) — the 1.15 line only, not released; checked against a live WARP on a NanoPi board, not checked in the app |
+| Status | I (implemented) — the 1.15 line only, released in `v1.15.0-lx.1-rc.10`; checked against a live WARP on a NanoPi board, not checked in the app |
 | Build tag | the RPC and the CLI command — `with_lx_command`; the core part has no tag and does nothing without a call |
 | Source | The owner's decision of 2026-12-23: «Да, добавляй» ("Yes, add it") to the question whether the next 1.15 build should show the state of a WARP node over MASQUE |
 | Related | [114](../114-WG_PEER_STATUS/SPEC.md) (the same call for WireGuard), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (idle sleep, the tunnel log line), [139](../139-CONNECTION_TEST/SPEC.md) (the record of the opened tunnel) |

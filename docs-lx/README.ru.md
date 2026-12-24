@@ -18,6 +18,7 @@
 | Группа выбирает не тот узел или прыгает между узлами | [lx-urltest.ru.md](lx-urltest.ru.md) |
 | Узел подключён, а сайты открываются с задержкой или виснут | [mtu-ipv6-quic.ru.md](mtu-ipv6-quic.ru.md) |
 | Узел подключён, но сайты виснут или открываются с задержкой | [mtu-ipv6-quic.ru.md](mtu-ipv6-quic.ru.md) |
+| Соединения ждут или получают `endpoint is not ready yet` сразу после включения VPN | [lx-connection-path.ru.md](lx-connection-path.ru.md#пока-туннель-поднимается-соединение-ждёт); строки журнала WARP — [masque-explained.ru.md](masque-explained.ru.md#34-что-видно-в-журнале) |
 | Батарея садится, когда в профиле много узлов WireGuard | [lx-energy.ru.md](lx-energy.ru.md) |
 | Нужно ядро как служба на компьютере или роутере | [lxd-daemon.ru.md](lxd-daemon.ru.md) |
 | Как посмотреть соединения, группы и узлы работающего ядра | [lx-cli.ru.md](lx-cli.ru.md) |
@@ -71,7 +72,7 @@
 
 | Документ | О чём |
 |---|---|
-| [consumers.ru.md](consumers.ru.md) | Кто поставляет или встраивает sing-box-lx. |
+| [consumers.ru.md](consumers.ru.md) | Кто поставляет или встраивает sing-box-lx; что менять авторам клиентов на 1.15 и между её пререлизами. |
 | [lx-reference-cores.ru.md](lx-reference-cores.ru.md) | Какой соседний проект на какой вопрос о wire-протоколе отвечает. |
 | [arch-map/](arch-map/README.md) | Интерактивная карта ядра по слоям: <https://leadaxe.github.io/sing-box-lx/>. |
 | [lx-release-runbook.ru.md](lx-release-runbook.ru.md) | Как делается мерж апстрима и выпуск релиза. |

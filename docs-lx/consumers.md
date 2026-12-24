@@ -4,7 +4,7 @@
 
 Projects that ship, embed or build on [sing-box-lx](https://github.com/Leadaxe/sing-box-lx), a client core based on sing-box with XHTTP, AmneziaWG, MASQUE / Cloudflare WARP, VLESS encryption, TrustTunnel, the `lxd` daemon and observability.
 
-Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-114-to-115).
+Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-114-to-115), [what changed between the 1.15 pre-releases](#what-changed-between-the-115-pre-releases).
 
 ## Contents
 
@@ -18,6 +18,8 @@ Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-11
   - [The config loads and works differently](#the-config-loads-and-works-differently)
   - [The API and the AAR](#the-api-and-the-aar)
   - [Building the core](#building-the-core)
+- [What changed between the 1.15 pre-releases](#what-changed-between-the-115-pre-releases)
+  - [`v1.15.0-lx.1-rc.10` after rc.9](#v1150-lx1-rc10-after-rc9)
 
 ## First-party consumers
 
@@ -169,3 +171,41 @@ For authors of config generators and of code that calls the core's API. The 1.15
 | the tags `with_gvisor` and `http2legacy` | gone from the tag set; new in the binaries: `with_ikev2`, `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`, `with_usbip`; new in the AAR: `with_ikev2`, `with_sstp` | update the pinned list of tags: `make -f Makefile.lx lx-print-tags` |
 | `make lib_install`, `make lib_android` | `make -f Makefile.lx lx-libbox`, the AARs are in `build/ffi/` | the upstream target `lib_android` still exists but builds without the fork's tags; [what the build needs](lx-config.md#12-validate--build) |
 | five fork submodules and five `replace` lines in `go.mod` | four: `submodules/gvisor` is gone | a program that embeds the core as a Go module drops the `replace` of gVisor and points the others at the submodules of the pinned commit |
+
+## What changed between the 1.15 pre-releases
+
+For those already built with one 1.15 pre-release and moving to the next.
+
+### `v1.15.0-lx.1-rc.10` after rc.9
+
+There are no new config keys, and existing configs load. `apiVersion` is still `6`.
+
+| rc.9 | rc.10 | What the client does |
+|---|---|---|
+| the state of a WARP node is only in the log | `GetMasqueStatus(tag)` in gRPC and libbox | show it in the card of a `masque-client` node, the fields are below |
+| a connection through `masque-client`, `openvpn-client`, `openconnect`, `ikev2-client`, `sstp-client` gets `endpoint is not ready yet` at once while the tunnel is coming up | the connection waits for the tunnel, up to 15 s; the refusal comes when an attempt has failed or the 15 s are over: [who waits and for how long](lx-connection-path.md#while-a-tunnel-is-coming-up-a-connection-waits) | drop your own pause before the first request after the start, if there was one; show `endpoint is not ready yet` on a connection as an error |
+| a delay test of a tunnel node that is still coming up returns "not ready" | the same; but a `urltest` group checks such a node again 5, 15 and 30 seconds later, and its delay appears in the group stream | do not take a node for dead by the first "not ready"; repeat your own test (`URLTestOutbound`) yourself, the core does not |
+| the selection of a group after a start or a network change stays until the scheduled check | it may change 5, 15 or 30 seconds later: [in which modes](lx-urltest.md#5-how-a-group-checks-its-nodes) | read the selected node from the group stream |
+| WARP waits 5 seconds for HTTP/3, then drops it and goes over HTTP/2 | after 3 seconds HTTP/2 starts next to it, the first answer opens the tunnel | nothing; `transport` shows the version |
+| `GetOutboundConfig` of a QUIC node returns up to two `mtu_align` change records | up to three: `disable_chrome_parrot` is new | do not rely on two records |
+
+**The fields of `GetMasqueStatus`** (lower case in gRPC, `state`; in libbox `State`, `HTTP3Error`):
+
+| Field | What it holds |
+|---|---|
+| `state` | `connecting` — the tunnel is coming up; `up` — it is open; `down` — an attempt failed or the tunnel dropped, the pause is running; `asleep` — it sleeps without traffic and wakes on use |
+| `transport`, `connectedSinceUnix` | the HTTP version (`h3`, `h2`, `h1`) and the time of opening; filled only with `up` |
+| `lastError`, `lastErrorUnix` | the last error of the tunnel; it stays after the tunnel is up again, so compare its time with `connectedSinceUnix` |
+| `http3Error`, `http3ErrorUnix` | why HTTP/3 gave way to HTTP/2, for example `HTTP/3 unavailable: no answer in 3s` |
+
+Ask it while the card of the node is open and after a failed delay test: `connecting` means "still coming up", with `down`
+the reason is in `lastError`. `asleep` is not an error. The call neither opens nor wakes the tunnel. In detail:
+[field reference](lxd-grpc-api.md#message-field-reference).
+
+**Log lines**, if the client parses or shows them:
+
+- the reason of a fallback to HTTP/2 is `tunnel established over h2 (h3 failed: HTTP/3 unavailable: no answer in 3s)`:
+  [all the lines of WARP](masque-explained.md#34-what-the-log-shows);
+- `urltest: <group> <node> is not ready, rechecks follow`, then `… is ready: <delay>` or `… is still not ready, it waits for the next run`;
+- `mtu_align: <node> chrome parrot turned off: …` and `… chrome parrot packet of … bytes does not fit …`:
+  [the packet size of Hysteria2](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment).

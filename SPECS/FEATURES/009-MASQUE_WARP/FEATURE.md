@@ -107,6 +107,10 @@ application traffic → internal IP stack → IP packets → into the tunnel
   while the tunnel is coming up waits for it, up to 15 s; `endpoint is not ready
   yet` at once is what a delay measurement and a connection between failed
   attempts get ([SPEC 110](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md), §15).
+- **The other client endpoints of upstream wait differently.** `openvpn-client`, `openconnect`,
+  `ikev2-client` and `sstp-client` have one bring-up window of 15 s for the whole node: connections
+  inside it wait for the tunnel, after it the refusal is immediate until the node is ready again
+  (the same section, H1–H6).
 - **The tunnel sleeps when idle** and comes up on the next packet or
   connection; the waking connection waits up to 15 s, packets wait in a queue of
   up to 512. The rules are in the
@@ -127,7 +131,8 @@ application traffic → internal IP stack → IP packets → into the tunnel
   UDP datagrams from 1333 bytes are the sign of a wide path; then new connections use the full size.
   Over HTTP/2 and for servers other than WARP nothing changes. The rules are in the
   [algorithm](../../TASKS/197-MASQUE_PATH_PROBE/ALGORITHM.md).
-- **A network change forgets the past `h3` failure** before the reconnect starts: the tunnel begins with `h3` again.
+- **A network change ends the opening of the tunnel that is running and forgets the past `h3` failure** before the
+  reconnect starts: the tunnel begins with `h3` again, and the interrupted attempt is not an error.
 - **The `h2` path uses the core's common TLS layer** like every other TLS
   node — in particular it gets ClientHello fragmentation (see [019-SNIFF_GUARD](../019-SNIFF_GUARD/FEATURE.md)). On `h3`
   the same feature sends a decoy byte instead of a split.

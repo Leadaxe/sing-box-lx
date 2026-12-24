@@ -860,7 +860,7 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `server_port` | uint16 | — | port (usually 443) |
 | `address` | prefix or list | assigned by the server | client addresses inside the tunnel. Required with `profile: cloudflare`: WARP does not send addresses |
 | `version` | int | `3` | the HTTP version the client starts with: `3`, `2` or `1` ([§3.7](#37-http-version)) |
-| `disable_version_fallback` | bool | `false` | forbid falling back to a lower version |
+| `disable_version_fallback` | bool | `false` | forbid falling back to a lower version. With `version: 3` h2 does not start next to a silent h3 either ([§3.7](#37-http-version)) |
 | `protocol` | string | `connect-ip` | the protocol token in the CONNECT request |
 | `http2_connect_mode` | string | `extended` | `extended` is Extended CONNECT, `plain` is plain CONNECT on HTTP/2 |
 | `capsule_include_context_id` | bool | — | whether to include the context ID in capsules on the stream |
@@ -932,7 +932,7 @@ so: [masque-explained §2.1](masque-explained.md#21-sni-is-a-neutral-popular-hos
 ## 3.7 HTTP version
 
 - no key or `version: 3`: h3 first; if the tunnel did not open over it in 3 s, h2 starts next to
-  it, and the first answer opens the tunnel.
+  it, and the first answer opens the tunnel. Both versions together have 15 s.
   The client remembers an h3 failure for 5 s to 5 minutes
   ([masque-explained §3](masque-explained.md#3-http3-or-http2));
 - `version: 3` and `disable_version_fallback: true`: h3 only;
@@ -952,7 +952,8 @@ The ClientHello on h2 is protected by the node's `tls.fragment` and the `tls` se
 `nodes.outbound_type` the type is called `masque-client`.
 
 The log names the version of each session: `tunnel established over h3` or
-`tunnel established over h2 (h3 failed: <error>)`.
+`tunnel established over h2 (h3 failed: <error>)`; the reason `HTTP/3 unavailable: no answer in 3s` means h3 was silent
+and h2 answered first. All the lines: [masque-explained §3.4](masque-explained.md#34-what-the-log-shows).
 
 **The MTU over HTTP/3 is at most 1408.** An inner packet travels in one QUIC datagram, which carries
 no more. With `mtu` above 1408 the tunnel uses 1408 over h3 and the configured `mtu` over h2; each time
@@ -969,7 +970,7 @@ or sleep for example, starts with the small size again; open TCP connections kee
 rule applies when `protocol` is `cf-connect-ip`, which `profile: cloudflare` sets. UDP and QUIC inside the tunnel
 do not become smaller: on a narrow path they need `version: 2`.
 
-After a network change the past h3 failure is forgotten: the tunnel starts with h3 again.
+A network change ends the opening of the tunnel that is running and forgets the past h3 failure: a new attempt starts at once, with h3 again.
 
 `lx.masque.receive_queue` (0–1024, one for all `masque-client` endpoints) keeps bursts of packets received over
 h3; `512` is recommended. Without the key, or with `0`, receiving is as upstream. The gain, the cost in memory and the load errors:
@@ -1079,7 +1080,7 @@ keep_alive_period=30s: all defaults.)
 4. **The exit IP changes** after sleep and reconnect: WARP anycast hands out different
    edge addresses on every new connection. The addresses in `address` are stable.
 5. **A connection waits for a tunnel that is coming up**, up to 15 s: after the start, a network change or a drop of a working tunnel. `endpoint is not ready yet` at once is what a connection between two failed attempts and a delay
-   measurement get.
+   measurement get. Other tunnels: [lx-connection-path](lx-connection-path.md#while-a-tunnel-is-coming-up-a-connection-waits).
 6. **The connection test shows a single `auth` stage**: the age and HTTP version of a live tunnel, or
    waiting for it to come up. The endpoint's loop opens the tunnel, not the connection, so there are no separate
    handshake stages.

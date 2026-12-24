@@ -328,7 +328,7 @@ wire, 1286 with `obfs`. If the tunnel carries that, the log and `GetOutboundConf
 `chrome parrot`. If it does not, `fill` and `clamp` turn the imitation off for this node, set the size that fits and
 write a warning; `off` changes nothing and only warns, and so do the other
 modes when not even the 1200 bytes QUIC needs would fit. An explicit `initial_packet_size` works only with
-`disable_chrome_parrot: true`.
+`disable_chrome_parrot: true`; when the core has turned the imitation off and replaced it, the log marks the field `replaced`.
 
 **Hysteria2 with `gecko`** cuts handshake packets into pieces of up to `max_packet_size` bytes (1200 by default). If you
 set it above what the tunnel carries, the log has the warning `obfs gecko max_packet_size … does not fit`: lower it by hand.

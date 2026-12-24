@@ -18,6 +18,7 @@ designed inside is in [SPECS/FEATURES](../SPECS/FEATURES/README.md).
 | The group picks the wrong node or jumps between nodes | [lx-urltest.md](lx-urltest.md) |
 | The node is connected, but sites open with a delay or hang | [mtu-ipv6-quic.md](mtu-ipv6-quic.md) |
 | The node is connected, but sites hang or open with a delay | [mtu-ipv6-quic.md](mtu-ipv6-quic.md) |
+| Connections wait or get `endpoint is not ready yet` right after the VPN is switched on | [lx-connection-path.md](lx-connection-path.md#while-a-tunnel-is-coming-up-a-connection-waits); the log lines of WARP: [masque-explained.md](masque-explained.md#34-what-the-log-shows) |
 | The battery drains with many WireGuard nodes in the profile | [lx-energy.md](lx-energy.md) |
 | I want the core as a service on a computer or a router | [lxd-daemon.md](lxd-daemon.md) |
 | How to see the connections, groups and nodes of a running core | [lx-cli.md](lx-cli.md) |
@@ -71,7 +72,7 @@ core supports it.
 
 | Document | What it is about |
 |---|---|
-| [consumers.md](consumers.md) | Who ships or embeds sing-box-lx. |
+| [consumers.md](consumers.md) | Who ships or embeds sing-box-lx; what authors of clients change on 1.15 and between its pre-releases. |
 | [lx-reference-cores.md](lx-reference-cores.md) | Which neighbouring project answers which wire-protocol question. |
 | [arch-map/](arch-map/README.md) | An interactive map of the core by layers: <https://leadaxe.github.io/sing-box-lx/>. |
 | [lx-release-runbook.md](lx-release-runbook.md) | How an upstream merge and a release are done. |

@@ -29,6 +29,7 @@ after a break it stays on IPv6 and the site does not open.
 - [1. The app hands tun an IP packet: address and port, no name](#1-the-app-hands-tun-an-ip-packet-address-and-port-no-name)
 - [2. The core makes two connections instead of forwarding packets](#2-the-core-makes-two-connections-instead-of-forwarding-packets)
   - [Packet mode exists only for tunnel outbounds](#packet-mode-exists-only-for-tunnel-outbounds)
+  - [While a tunnel is coming up, a connection waits](#while-a-tunnel-is-coming-up-a-connection-waits)
 - [3. The rules run twice](#3-the-rules-run-twice)
   - [What each action does in the two passes](#what-each-action-does-in-the-two-passes)
   - [When the app gets "connected"](#when-the-app-gets-connected)
@@ -61,6 +62,7 @@ after a break it stays on IPv6 and the site does not open.
 | What does the packet carry — a domain or an IP? | [1](#1-the-app-hands-tun-an-ip-packet-address-and-port-no-name) |
 | Why does the core make two connections instead of moving packets like a router? | [2](#2-the-core-makes-two-connections-instead-of-forwarding-packets) |
 | Where does the first packet go if a lower rule changes the address? | [2](#2-the-core-makes-two-connections-instead-of-forwarding-packets) |
+| Why does a connection wait, or get `endpoint is not ready yet`, right after the VPN is switched on? | [2](#while-a-tunnel-is-coming-up-a-connection-waits) |
 | Why does a refusal below sniffing turn into a break? | [3](#when-the-app-gets-connected), [4](#the-cost-of-sniffing-for-tcp-the-connection-is-already-accepted) |
 | Does sniffing replace the IP with a domain, or add to it? | [4](#4-sniffing-adds-a-name-to-the-connection-and-keeps-the-address) |
 | Can there be two `sniff` lines? | [4](#two-sniff-lines-in-one-rule-list) |
@@ -135,6 +137,29 @@ TCP on the own stack without sniffing — a refusal, on `system` — a break; UD
 ([section 3](#when-the-app-gets-connected), [section 7](#7-a-udp-refusal-is-sent-only-by-whoever-knows-about-the-failure)).
 [`lx.fast_fail`](#8-lxfast_fail-a-refusal-from-an-outbound-that-cannot-deliver-the-connection) covers
 this case, and with its IPv6 probe also a proxy node whose server has no IPv6.
+
+### While a tunnel is coming up, a connection waits
+
+Client tunnel endpoints without `on_demand` bring their tunnel up in the background: after the core starts, after a
+network change and after a drop. A connection (TCP or UDP) that the core opens through such an endpoint meanwhile waits
+for the tunnel:
+
+| Endpoint | How long it waits | When the refusal is immediate |
+|---|---|---|
+| `masque-client` (WARP) | every connection up to 15 s while an attempt to connect is running; after a working tunnel dropped, the first pause of 1 s too | an attempt failed and the next one has not begun: `endpoint is not ready yet: <error of the attempt>` |
+| `openvpn-client`, `openconnect`, `ikev2-client`, `sstp-client` | one window of 15 s for the whole node. The first connection that finds the tunnel down opens it; one that comes at the 10th second of the window waits 5 s | the window is over and there is no tunnel: `endpoint is not ready yet` until it works again; the server rejected the login or the password |
+
+- **The price.** If the server is unreachable, the app does not learn of the refusal at once. With `openvpn-client`,
+  `openconnect`, `ikev2-client` and `sstp-client` only the connections of the first 15 s wait, later ones are refused immediately.
+- **The reason of the refusal.** `masque-client`, `ikev2-client` and `sstp-client` add it after the colon. For
+  `openvpn-client` and `openconnect` it is only in the log of the endpoint.
+- **A delay measurement does not wait**: the wait would end up in the measured number. A `urltest` group checks such a
+  node again 5, 15 and 30 seconds later ([lx-urltest §5](lx-urltest.md#5-how-a-group-checks-its-nodes)).
+- **With `on_demand: true`** the connection brings the tunnel up itself and waits for it up to 15 s.
+- **In packet mode** nothing waits: packets that come before the tunnel is up are dropped, and the app sends them again.
+- The times are not configurable.
+
+What `masque-client` does while a connection waits: [masque-explained §3](masque-explained.md#3-http3-or-http2).
 
 ## 3. The rules run twice
 

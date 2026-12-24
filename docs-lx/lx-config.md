@@ -330,7 +330,8 @@ Without the profile the endpoint connects to your own server per RFC 9484, for e
 
 ### Notes
 
-- **`version`**: without the key, h3 with fallback to h2; `2` is h2 at once; `disable_version_fallback`
+- **`version`**: without the key, h3, and if it is silent for 3 s, h2 starts next to it and the first
+  answer opens the tunnel; `2` is h2 at once; `disable_version_fallback`
   turns the fallback off. `1` with the profile is a load error: WARP has no tunnel over HTTP/1.1.
 - **`tls.disable_sni`** works with WARP only together with `tls.insecure: true`: without it upstream
   also checks the certificate chain, and WARP does not pass it. The server key is still checked against
@@ -365,7 +366,10 @@ Without the profile the endpoint connects to your own server per RFC 9484, for e
   tunnel, and pings during a download may grow by 17 ms. Without the key receiving is as upstream
   ([details](lx-block.md#lxmasque--sleep-and-receive-queue-of-masque-client-endpoints)).
 - **The log names the HTTP version** of each session: `tunnel established over h3` or
-  `tunnel established over h2 (h3 failed: <error>)` after a fallback.
+  `tunnel established over h2 (h3 failed: <error>)` after a fallback
+  ([all the lines](masque-explained.md#34-what-the-log-shows)).
+- **A connection waits for a tunnel that is coming up**, up to 15 s
+  ([who waits and for how long](lx-connection-path.md#while-a-tunnel-is-coming-up-a-connection-waits)).
 
 > 📖 How it works and why, examples behind a relay and typical failures are in
 > [masque-explained.md](masque-explained.md); all keys, load errors and migration from the `masque`

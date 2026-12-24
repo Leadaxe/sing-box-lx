@@ -272,7 +272,7 @@ a separate network port.
 | [189 — REFUSED_CONNECTIONS](../../TASKS/189-REFUSED_CONNECTIONS/SPEC.md) | The 1.15 line, released in `v1.15.0-lx.1-rc.6`: refused connections and DNS queries in the connection stream, for the clients that ask | I |
 | [167 — RULE_MATCH_COUNTERS](../../TASKS/167-RULE_MATCH_COUNTERS/SPEC.md) | Hit counters of route and DNS rules and the final in `GetRules`: the index in its config list, the number of matches since the core started, traffic by the routing rule | I |
 | [192 — PLATFORM_LOG_ENTRY](../../TASKS/192-PLATFORM_LOG_ENTRY/SPEC.md) | A log line as an object for a receiver that asks and for every `SubscribeLog` subscriber: time, level, tag, connection number, message | I |
-| [203 — MASQUE_STATUS](../../TASKS/203-MASQUE_STATUS/SPEC.md) | The 1.15 line, not released: `GetMasqueStatus(tag)` — the tunnel of a `masque-client` node with its last errors; CLI `api masque` | I |
+| [203 — MASQUE_STATUS](../../TASKS/203-MASQUE_STATUS/SPEC.md) | The 1.15 line, released in `v1.15.0-lx.1-rc.10`: `GetMasqueStatus(tag)` — the tunnel of a `masque-client` node with its last errors; CLI `api masque` | I |
 
 ## Documentation
 

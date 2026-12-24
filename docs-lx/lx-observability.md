@@ -31,7 +31,8 @@ core without it answers `Unimplemented`, and the upstream command set works as u
 - **`URLTestOutbound(tag, link, timeout)`** — measures the latency of one outbound or endpoint on
   demand, outside a group's scheduled test. The result comes only in the reply: it does not go into
   the core's delay record, changes no node's liveness for the groups and does not show up in the group
-  stream ([lx-urltest.md §5](lx-urltest.md#5-how-a-group-checks-its-nodes)).
+  stream ([lx-urltest.md §5](lx-urltest.md#5-how-a-group-checks-its-nodes)). A node whose tunnel is still
+  coming up answers at once with the error `endpoint is not ready yet`: a measurement does not wait for the tunnel.
 - **`GetURLViaOutbound(tag, link, timeout, maxBytes, headers)`** — sends an HTTP GET through one node
   and returns the response: status, headers, redirects, body. It answers what exit IP or country the
   node gives. The body is cut at `maxBytes`: `0` is 256 KiB, the ceiling is 1 MiB
