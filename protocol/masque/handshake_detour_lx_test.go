@@ -31,6 +31,7 @@ import (
 	"github.com/sagernet/quic-go/quicvarint"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/lxsniffguard"
+	tf "github.com/sagernet/sing-box/common/tlsfragment"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -308,10 +309,14 @@ type socksHelper struct {
 	stuck    atomic.Bool // takes nothing more from its clients
 	stopped  chan struct{}
 	redirect func(dial int, to string) string // nil: where it is asked to
-	dials    atomic.Int64
+	// sniff, when set, makes it read the first TLS record as Xray does and go
+	// where sniff says for the server name it has found, "" to close.
+	sniff func(to string) string
+	dials atomic.Int64
 
 	access sync.Mutex
 	conns  map[net.Conn]bool
+	names  []string // the server name each sniffed connection has shown
 }
 
 func startSocksHelper(t *testing.T) *socksHelper {
@@ -365,12 +370,29 @@ func (h *socksHelper) serve(conn net.Conn, dial int) {
 	if h.redirect != nil {
 		to = h.redirect(dial, to)
 	}
+	reply := []byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}
+	var first []byte
+	if h.sniff != nil {
+		_, _ = conn.Write(reply)
+		reply = nil
+		var name string
+		first, name = readServerName(conn)
+		h.access.Lock()
+		h.names = append(h.names, name)
+		h.access.Unlock()
+		if name != "" {
+			if to = h.sniff(to); to == "" {
+				return
+			}
+		}
+	}
 	upstream, err := net.Dial("tcp", to)
 	if err != nil {
 		return
 	}
 	defer upstream.Close()
-	_, _ = conn.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+	_, _ = conn.Write(reply)
+	_, _ = upstream.Write(first)
 	go func() {
 		defer conn.Close()
 		_, _ = io.Copy(conn, upstream)
@@ -389,6 +411,29 @@ func (h *socksHelper) serve(conn net.Conn, dial int) {
 			return
 		}
 	}
+}
+
+// readServerName reads the first TLS record and the server name in it, if it is
+// there whole.
+func readServerName(conn net.Conn) (record []byte, name string) {
+	record = make([]byte, 5)
+	if _, err := io.ReadFull(conn, record); err != nil {
+		return nil, ""
+	}
+	record = append(record, make([]byte, int(record[3])<<8|int(record[4]))...)
+	if _, err := io.ReadFull(conn, record[5:]); err != nil {
+		return nil, ""
+	}
+	if found := tf.IndexTLSServerName(record); found != nil {
+		name = string(record[found.Index : found.Index+found.Length])
+	}
+	return record, name
+}
+
+func (h *socksHelper) sniffed() []string {
+	h.access.Lock()
+	defer h.access.Unlock()
+	return slices.Clone(h.names)
 }
 
 func (h *socksHelper) open() int {
@@ -557,7 +602,8 @@ type detourStand struct {
 type detourOptions struct {
 	probe   bool   // the server sends a large datagram before the move
 	node    string // more keys of the endpoint
-	tls     string // more keys of its tls
+	tls     string // the keys of its tls that name the server's key
+	moreTLS string // and more of them, after a comma
 	idle    time.Duration
 	warp    bool // as `profile: cloudflare` marks it
 	guard   *lxsniffguard.Guard
@@ -592,7 +638,7 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	require.NoError(t, json.UnmarshalContext(ctx, []byte(`{"server": "127.0.0.1", "server_port": `+strconv.Itoa(int(stand.server.address.Port))+`,
 		"address": ["172.16.0.2/32", "2606:4700:110::2/128"], "http2_connect_mode": "plain", "mtu": 1280,
 		"handshake_detour": "`+detourHelperTag+`",
-		"tls": {"enabled": true, "server_name": "example.com", `+tlsKeys+`}`+warpNodeLx+options.node+`}`), &endpointOptions))
+		"tls": {"enabled": true, "server_name": "example.com", `+tlsKeys+options.moreTLS+`}`+warpNodeLx+options.node+`}`), &endpointOptions))
 	endpointOptions.WARP = options.warp
 	created, err := NewClientEndpoint(ctx, nil, stand.journal, "warp", endpointOptions)
 	require.NoError(t, err)

@@ -17,7 +17,7 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
 - **M3.** The **direct line** is the UDP socket the endpoint would dial without the key: its own
   dialer with the wrappers it has today (the truncation of long datagrams, the read deadline,
   `udp_fragment`, `bind_interface` and so on). `lx.sniff_guard` does not judge this socket: no
-  handshake happens on it.
+  handshake happens on it. The TLS handshake of the carrier (M4) is another matter: O15.
 - **M4.** The **carrier** is a temporary second tunnel to the same server with the same
   credentials, over HTTP/2. Its TCP connection is dialed through the helper. It carries only the
   UDP datagrams of the main connection, as IPv4 packets from the tunnel's own IPv4 address to
@@ -85,7 +85,8 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **O1.** Open the carrier through the helper. The helper cannot be dialed, or the carrier is
   not ready before the deadline → F1.
 - **O2.** The TLS of the carrier is answered by a server that is not WARP (its key is not the
-  one of the config): close and open the carrier again, at most 3 tries in one opening, then F1.
+  one of the config): open the carrier again, at most 3 TLS handshakes in one opening, the repeat of
+  O15 among them, then F1.
 - **O3.** The tunnel of the carrier has no IPv4 address → F1.
 - **O4.** Start the main connection with every datagram going through the carrier (M4), with
   the same first packet size as without the key, and send the tunnel request on it. Packets
@@ -135,6 +136,23 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   changes, whichever comes first. Then the next opening tries a wide connection again. Sleep does not
   end the memory. It is set by O9 alone: a connection that is narrow by O5 is not remembered. The
   status does not show it.
+- **O15.** The TLS handshake of the carrier goes through `lx.sniff_guard`
+  ([060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md)), when the block covers the endpoint, as the one of
+  any node with TLS through this jump server does. A jump server that reads the server name of the
+  ClientHello and goes to that name leads the carrier past the address of WARP: another server answers,
+  or the connection breaks.
+  - The label is that of the path through the jump server, protocol TLS, the same for all nodes. It gives
+    the ClientHello of the first try its form; the keys of the block and the split the node has chosen
+    itself (`fragment`, `record_fragment`) act by the rules of 060.
+  - Another server, an end of the connection, a break of the handshake: the guard repeats at once with the
+    opposite decision. So a cut ClientHello is tried not later than the second time. A repeat that passed
+    moves the label, and the next opening begins with it.
+  - The repeat takes one of the 3 tries of O2: with another server behind every one of them the order on a
+    clean path is whole, cut, whole. The outcome of the third is not counted and not repeated: the pair
+    before it has said all there is.
+  - Not an outcome of the path: a registration WARP has refused (110, G13) and an opening cut by O10. An
+    opening that ran out of time is a failure: the next one goes with the opposite decision.
+  - The direct line and the main connection inside the carrier are not touched: no decoy datagram.
 
 ## 5. Failures
 
@@ -182,7 +200,8 @@ more, of 1403), on a narrow line none did (0 of 276 sent). So for a connection o
   status or in the connection test, and carries nothing but M4. It has an HTTP client of its
   own and touches no state of the endpoint: the memory of an HTTP/3 failure and the version
   marks ([199](../199-MASQUE_RESTART_VERSION_MARKS/SPEC.md)), the counters and fields of the
-  status (203), the carrier record of `lx.sniff_guard`.
+  status (203), the carrier record of `lx.sniff_guard`. The label of the path through the jump server is
+  shared on purpose (O15).
 - **S4.** A connection that sleeps and wakes pays a whole opening again; the helper has to be
   reachable every time, not once.
 - **S5.** A rotation of the connection works as without the key: the endpoint has one tunnel,
@@ -293,6 +312,7 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 2 | Helper down | F1, no tunnel, nothing leaves the direct line; retries by F5 |
 | 3 | Helper up, UDP to the server blocked on the direct line | F3, no tunnel |
 | 4 | The helper lands on a server that is not WARP | the carrier is opened again, up to 3 tries (O2) |
+| 4a | The jump server goes by the server name of the ClientHello, `lx.sniff_guard` is on | the second try cuts the ClientHello and reaches WARP, the next openings cut it at once (O15) |
 | 5 | The endpoint slept and woke | a whole opening through the helper again |
 | 6 | Wi-Fi gave way to a mobile network | the same |
 | 7 | The helper died after the move | nothing changes until the next opening; then 2 |

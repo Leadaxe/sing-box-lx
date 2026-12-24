@@ -21,9 +21,7 @@ func (c *Client) openAroundLx(ctx context.Context) (io.ReadWriteCloser, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go c.cancelInterruptedLx(ctx, cancel)
-	stream, err := c.lx.AroundOpen(ctx, func(ctx context.Context) (io.ReadWriteCloser, error) {
-		return c.httpClient.OpenTunnel(ctx, c.request)
-	})
+	stream, err := c.lx.AroundOpen(ctx, c.openUnderGuardLx)
 	if err != nil {
 		// No connection of a failed opening is left for the next one.
 		c.httpClient.ResetConnections()

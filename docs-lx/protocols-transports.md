@@ -1165,10 +1165,16 @@ in your own country without a word. The connection fails, the node tries again a
 | Text in the log and in `lastError` | What happened |
 |---|---|
 | `handshake detour <tag>: <cause>` | the jump server does not answer or the temporary tunnel did not open |
-| `handshake detour <tag>: the server that answered is not WARP, 3 tries: …` | over TCP another Cloudflare server stands at the address: take another jump server or another `server` |
+| `handshake detour <tag>: the server that answered is not WARP, 3 tries: …` | over TCP another Cloudflare server stands at the address: take another jump server or another `server`; or the jump server goes by the name of the site instead of the address: turn on `lx.sniff_guard` (below) |
 | `handshake through <tag>: <cause>` | the temporary tunnel is open, the connection inside it is not |
 | `move to the direct line: no answer; UDP to the server may be blocked` | the direct line does not pass UDP to the server |
 | `move to the direct line: <cause>` | the direct socket did not open or the connection broke during the move |
+
+**A jump server that goes by the name.** Some proxy servers read the name of the site in the first packet of
+the connection and go to it instead of the address of WARP. The tunnel then does not open: another server
+answers, or the connection ends with `EOF`. [`lx.sniff_guard`](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni)
+with a method in its `tls` section hides the name: if the first try went astray, the second one splits the packet, and
+the next openings through this server split it at once. Without the block there is no protection.
 
 What the key asks for and what it costs:
 

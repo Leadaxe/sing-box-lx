@@ -119,7 +119,7 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		}
 	}
 	// lx:begin SPEC 204
-	handshakeDetour, err := newHandshakeDetourLx(ctx, logger, options, authority, headers, outboundDialer)
+	handshakeDetour, err := newHandshakeDetourLx(ctx, logger, tag, options, authority, headers, outboundDialer)
 	if err != nil {
 		return nil, err
 	}

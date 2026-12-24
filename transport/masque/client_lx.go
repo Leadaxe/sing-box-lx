@@ -38,9 +38,7 @@ type ClientLXOptions struct {
 	// and returns the stream the session gets. Its context ends early when a
 	// network change or a pause cuts the opening; after an error the
 	// connections of the HTTP client are closed. ErrReopenLx is not a failure:
-	// the loop begins the next opening at once. With AroundOpen SniffGuardDial
-	// does not apply: it guards the TLS handshake of HTTP/2, and
-	// handshake_detour has HTTP/3 only.
+	// the loop begins the next opening at once. SniffGuardDial runs inside open.
 	AroundOpen func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error)
 }
 
@@ -73,6 +71,10 @@ func (c *Client) openGuardedLx(ctx context.Context) (io.ReadWriteCloser, error) 
 	if c.lx.AroundOpen != nil {
 		return c.openAroundLx(ctx) // lx: SPEC 204
 	}
+	return c.openUnderGuardLx(ctx)
+}
+
+func (c *Client) openUnderGuardLx(ctx context.Context) (io.ReadWriteCloser, error) {
 	if c.lx.SniffGuardDial == nil {
 		return c.httpClient.OpenTunnel(ctx, c.request)
 	}

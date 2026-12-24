@@ -16,7 +16,9 @@ import (
 // applyLXClientOptions hands the endpoint's lx.sniff_guard node, if the
 // guard covers it, and lx.masque.receive_queue to the tunnel client.
 func applyLXClientOptions(ctx context.Context, tag string, clientOptions masque.ClientOptions) masque.ClientOptions {
-	if node := lxsniffguard.FromContext(ctx).Node(tag); node != nil {
+	// The opening of a node with handshake_detour is HTTP/3 without a socket of
+	// its own; its temporary tunnel asks the guard itself (SPEC 204, O15).
+	if node := lxsniffguard.FromContext(ctx).Node(tag); node != nil && clientOptions.LX.AroundOpen == nil {
 		clientOptions.LX.SniffGuardDial = node.Dial
 	}
 	clientOptions.LX.ReceiveQueue = service.PtrFromContext[option.LXResolved](ctx).MASQUEOrZero().ReceiveQueue

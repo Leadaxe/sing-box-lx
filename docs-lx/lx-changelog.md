@@ -32,6 +32,10 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
   - Стало: HTTP/2 стартует сразу, а следующее открытие снова начинается с HTTP/3. В логе — `tunnel established over h2 (h3 failed: unexpected status: 403 Forbidden)`.
   - Когда HTTP/3 молчит или не проходит, всё как прежде.
 - 🐛 **`lx.sniff_guard` не принимает отказ WARP в регистрации за помеху на пути**: такой отказ больше не включает защиту и не вызывает немедленного повтора.
+- 🐛 **WARP с `handshake_detour` открывается и через jump-сервер, который идёт по имени сайта, а не по адресу** ([открытие туннеля WARP через другой узел](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md), команда владельца 2026-12-24). Для конфигов с включённым `lx.sniff_guard`.
+  - Было: через часть серверов (на Android — Швеция и Бельгия) туннель не поднимался, в логе `the server that answered is not WARP, 3 tries: unrecognized peer certificate` или `EOF`, а через другие работал.
+  - Стало: временный туннель защищён так же, как обычные узлы через этот сервер. Если первая попытка ушла не туда, вторая прячет имя сайта, а следующие открытия прячут его сразу.
+  - Без `lx.sniff_guard` в конфиге всё как прежде.
 
 #### v1.15.0-lx.1-rc.10
 

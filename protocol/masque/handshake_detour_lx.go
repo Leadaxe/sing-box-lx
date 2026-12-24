@@ -22,6 +22,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/lxdatagram"
+	"github.com/sagernet/sing-box/common/lxsniffguard"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -61,6 +62,7 @@ type handshakeDetourLx struct {
 	options   option.MASQUEClientEndpointOptions
 	authority string
 	headers   http.Header
+	guard     *lxsniffguard.Node // of the TLS handshake of the temporary tunnel (O15), nil when off
 	// wide is the sign of SPEC 197 for main, set by the rules of section 6
 	// instead of its own (W1–W4). The packet path only loads it.
 	wide   atomic.Bool
@@ -152,7 +154,7 @@ func (d *handshakeDetourLx) directLarge(conn *movableConnLx, size int) {
 
 // newHandshakeDetourLx returns nil without the key. direct is the dialer the
 // endpoint would use without it.
-func newHandshakeDetourLx(ctx context.Context, logger log.ContextLogger, options option.MASQUEClientEndpointOptions, authority string, headers http.Header, direct N.Dialer) (*handshakeDetourLx, error) {
+func newHandshakeDetourLx(ctx context.Context, logger log.ContextLogger, tag string, options option.MASQUEClientEndpointOptions, authority string, headers http.Header, direct N.Dialer) (*handshakeDetourLx, error) {
 	if options.HandshakeDetour == "" {
 		return nil, nil
 	}
@@ -175,6 +177,7 @@ func newHandshakeDetourLx(ctx context.Context, logger log.ContextLogger, options
 		options:   options,
 		authority: authority,
 		headers:   headers,
+		guard:     lxsniffguard.FromContext(ctx).Node(tag),
 		now:       time.Now,
 	}, nil
 }
@@ -317,18 +320,36 @@ func (d *handshakeDetourLx) dialCarried(ctx context.Context, opening *detourOpen
 	if err != nil {
 		return nil, err
 	}
-	for try := 1; ; try++ {
+	var tries atomic.Int32
+	for {
 		var conn *movableConnLx
-		conn, err = d.openCarrier(ctx, opening, server, local)
+		conn, err = d.openCarrier(ctx, opening, &tries, server, local)
 		if err == nil {
 			return conn, nil
 		}
 		if ctx.Err() != nil || !strings.Contains(err.Error(), foreignServerError) {
 			return nil, err
 		}
-		if try == carrierTriesLx {
+		if tries.Load() >= carrierTriesLx {
 			return nil, E.Cause(err, "the server that answered is not WARP, ", carrierTriesLx, " tries")
 		}
+	}
+}
+
+// guardCarrier is O15: lx.sniff_guard gives the ClientHello of the temporary
+// tunnel its form and learns from its outcome, as for any node with TLS through
+// this jump server. The repeat of the guard is one of the tries of O2, so the
+// last try has none. isCut tells that the opening was ended by us.
+func (d *handshakeDetourLx) guardCarrier(tries *atomic.Int32, isCut func() bool) func(ctx context.Context, do func(ctx context.Context) error) error {
+	return func(ctx context.Context, do func(ctx context.Context) error) error {
+		return d.guard.Dial(ctx, func(ctx context.Context) error {
+			isLast := tries.Add(1) >= carrierTriesLx
+			err := do(ctx)
+			if err != nil && (isLast || isCut()) {
+				lxsniffguard.AttemptFromContext(ctx).Withdraw()
+			}
+			return err
+		})
 	}
 }
 
@@ -362,7 +383,7 @@ func (d *handshakeDetourLx) resolve(ctx context.Context, destination M.Socksaddr
 // openCarrier opens the temporary tunnel (M4) with a client of its own, which
 // shares no state with the endpoint (S3). It outlives the opening's context and
 // lives until the conn releases it.
-func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpeningLx, server netip.AddrPort, local netip.Addr) (*movableConnLx, error) {
+func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpeningLx, tries *atomic.Int32, server netip.AddrPort, local netip.Addr) (*movableConnLx, error) {
 	tlsOptions := common.PtrValueOrDefault(d.options.TLS)
 	tlsOptions.ALPN = nil // the config may name HTTP/3 there
 	helperDialer := dialer.NewSessionDialerLx(dialer.NewDetour(d.outbounds, d.helper, true))
@@ -387,6 +408,7 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 	conn := newMovableConnLx(server, netip.AddrPortFrom(local, innerPortLx()), d.options.HTTP3Options.InitialPacketSize)
 	var carrier *masque.Client
 	var tried bool // the loop of the carrier alone
+	var isCut atomic.Bool
 	carrier, err = masque.NewClient(masque.ClientOptions{
 		Context:              d.ctx,
 		Logger:               logger.NOP(),
@@ -397,7 +419,7 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 		OmitCapsuleContextID: d.options.CapsuleIncludeContextID != nil && !*d.options.CapsuleIncludeContextID,
 		Address:              d.options.Address,
 		Handler:              conn,
-		LX: masque.ClientLXOptions{AroundOpen: func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
+		LX: masque.ClientLXOptions{SniffGuardDial: d.guardCarrier(tries, isCut.Load), AroundOpen: func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
 			if tried {
 				// A carrier serves one opening: its end while it carries
 				// the connection is the end of the opening.
@@ -417,6 +439,9 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 	carrier.Start()
 	err = carrier.WaitReady(ctx)
 	if err != nil {
+		if ctx.Err() != nil && !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+			isCut.Store(true) // before the close, which ends the handshake
+		}
 		go carrier.Close()
 		return nil, err
 	}

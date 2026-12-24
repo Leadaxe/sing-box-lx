@@ -1,0 +1,174 @@
+//go:build with_quic
+
+package masque
+
+import (
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/lxsniffguard"
+	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/lx-test/warprefusal"
+	"github.com/sagernet/sing-box/option"
+
+	"github.com/stretchr/testify/require"
+)
+
+// lx: SPEC 204, O15 — a jump server that reads the server name of the first TLS
+// record and goes to the host of that name instead of the address it was given.
+
+const (
+	wholeName = "example.com" // the name of the ClientHello, seen by the jump server
+	cutName   = ""
+)
+
+func carrierGuard(label string) *lxsniffguard.Guard {
+	return lxsniffguard.New(lxsniffguard.Config{
+		Policy: option.LXSniffGuardResolved{TLS: option.LXSniffGuardSectionResolved{
+			Method:      option.LXSniffGuardTLSRecordFragment,
+			DetourTypes: map[string]string{"socks": label, option.LXSniffGuardWildcard: option.LXSniffGuardNever},
+		}},
+		Nodes:    map[string]lxsniffguard.NodeInfo{"warp": {Type: "masque-client", SNIMismatch: true}},
+		Carriers: map[string]lxsniffguard.CarrierInfo{detourHelperTag: {Type: "socks"}},
+		Logger:   log.NewNOPFactory().Logger(),
+	})
+}
+
+// toForeign goes to a server that is not WARP.
+func toForeign(t *testing.T) func(string) string {
+	foreign := startDetourServer(t, false)
+	return func(string) string { return foreign.address.String() }
+}
+
+func toNowhere(*testing.T) func(string) string {
+	return func(string) string { return "" }
+}
+
+func followAddress(*testing.T) func(string) string {
+	return func(to string) string { return to }
+}
+
+func newSniffStand(t *testing.T, guard *lxsniffguard.Guard, tls string, sniff func(*testing.T) func(string) string) *detourStand {
+	t.Helper()
+	return newDetourStand(t, detourOptions{probe: true, guard: guard, moreTLS: tls, prepare: func(stand *detourStand) {
+		stand.helper.sniff = sniff(t)
+	}})
+}
+
+func (s *detourStand) reopen(t *testing.T) {
+	t.Helper()
+	conns := s.server.connCount()
+	s.endpoint.InterfaceUpdated(t.Context())
+	require.Eventually(t, func() bool { return s.server.connCount() > conns }, time.Minute, time.Millisecond, "%s", s.journal.all())
+	s.requireUp(t)
+}
+
+// The first two are what a person met: the opening goes on with a cut
+// ClientHello at once, and the next one begins with it.
+func TestHandshakeDetourSniffingJumpServer(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name  string
+		label string
+		sniff func(*testing.T) func(string) string
+		want  []string // of the first opening and of the next one
+	}{
+		{"another server answers", option.LXSniffGuardClean, toForeign, []string{wholeName, cutName, cutName}},
+		{"the connection is closed", option.LXSniffGuardClean, toNowhere, []string{wholeName, cutName, cutName}},
+		{"the path is suspect from the start", option.LXSniffGuardSuspect, toForeign, []string{cutName, cutName}},
+		{"an ordinary jump server", option.LXSniffGuardClean, followAddress, []string{wholeName, wholeName}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			stand := newSniffStand(t, carrierGuard(test.label), "", test.sniff)
+			stand.requireUp(t)
+			stand.reopen(t)
+			require.Equal(t, test.want, stand.helper.sniffed())
+			require.NotContains(t, stand.journal.all(), "ERROR")
+		})
+	}
+}
+
+// Without the guard, or with a split the node has chosen itself, nothing is
+// changed: the error is the one it was.
+func TestHandshakeDetourSniffGuardOff(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name  string
+		guard *lxsniffguard.Guard
+		tls   string
+	}{
+		{"off", nil, ""},
+		{"record_fragment of the node", carrierGuard(option.LXSniffGuardClean), `, "record_fragment": false`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			stand := newSniffStand(t, test.guard, test.tls, toForeign)
+			message := stand.requireFailed(t)
+			require.True(t, strings.HasPrefix(message, "handshake detour helper: the server that answered is not WARP, 3 tries: "), message)
+			require.Equal(t, []string{wholeName, wholeName, wholeName}, stand.helper.sniffed()[:3])
+			require.Zero(t, stand.direct.count())
+		})
+	}
+	t.Run("record_fragment on", func(t *testing.T) {
+		t.Parallel()
+		stand := newSniffStand(t, nil, `, "record_fragment": true`, toForeign)
+		stand.requireUp(t)
+		require.Equal(t, []string{cutName}, stand.helper.sniffed())
+	})
+}
+
+// The repeat of the guard is one of the three tries, not one for each.
+func TestHandshakeDetourSniffGuardTries(t *testing.T) {
+	t.Parallel()
+	foreign := startDetourServer(t, false)
+	stand := newDetourStand(t, detourOptions{guard: carrierGuard(option.LXSniffGuardClean), prepare: func(stand *detourStand) {
+		stand.helper.redirect = func(int, string) string { return foreign.address.String() }
+		stand.helper.sniff = followAddress(t)
+	}})
+	message := stand.requireFailed(t)
+	require.Contains(t, message, "not WARP, 3 tries: ")
+	require.Equal(t, []string{wholeName, cutName, wholeName}, stand.helper.sniffed()[:3])
+	require.Zero(t, stand.direct.count())
+}
+
+// SPEC 110, G13: a refused registration says nothing about the path.
+func TestHandshakeDetourSniffGuardRefusal(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{warp: true, guard: carrierGuard(option.LXSniffGuardClean), prepare: func(stand *detourStand) {
+		listener, err := warprefusal.ListenAlert(stand.server.certificate, warprefusal.CertificateUnknown, nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { listener.Close() })
+		stand.helper.redirect = func(int, string) string { return listener.Addr().String() }
+		stand.helper.sniff = followAddress(t)
+	}})
+	require.Contains(t, stand.requireFailed(t), warpRefusalTextLx)
+	require.Eventually(t, func() bool { return len(stand.helper.sniffed()) >= 2 }, time.Minute, time.Millisecond)
+	require.Equal(t, []string{wholeName, wholeName}, stand.helper.sniffed()[:2])
+	require.Eventually(t, func() bool { return stand.journal.count("ERROR connection closed: ") >= 2 }, time.Minute, time.Millisecond)
+}
+
+// An opening that a network change has cut is no outcome of the path either.
+func TestHandshakeDetourSniffGuardCut(t *testing.T) {
+	t.Parallel()
+	silent, err := net.Listen("tcp", "127.0.0.1:0") // takes the ClientHello and says nothing
+	require.NoError(t, err)
+	defer silent.Close()
+	stand := newDetourStand(t, detourOptions{probe: true, guard: carrierGuard(option.LXSniffGuardClean), prepare: func(stand *detourStand) {
+		stand.helper.redirect = func(dial int, to string) string {
+			if dial == 1 {
+				return silent.Addr().String()
+			}
+			return to
+		}
+		stand.helper.sniff = followAddress(t)
+	}})
+	require.Eventually(t, func() bool { return len(stand.helper.sniffed()) == 1 }, time.Minute, time.Millisecond)
+	stand.endpoint.InterfaceUpdated(t.Context())
+	stand.requireUp(t)
+	require.Equal(t, []string{wholeName, wholeName}, stand.helper.sniffed())
+	require.Equal(t, adapter.EndpointStateUp, stand.endpoint.MASQUEStatus().State)
+}
