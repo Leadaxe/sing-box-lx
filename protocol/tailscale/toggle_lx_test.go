@@ -43,6 +43,9 @@ func TestTailscaleDisabledRefusesDials_LX(t *testing.T) {
 	if err := endpoint.Logout(ctx); !errors.Is(err, adapter.ErrTailscaleDisabled) {
 		t.Fatalf("logout: %v", err)
 	}
+	if err := endpoint.Reauthenticate(ctx); !errors.Is(err, adapter.ErrTailscaleDisabled) {
+		t.Fatalf("reauthenticate: %v", err)
+	}
 	if err := endpoint.TailscaleLogin(ctx, "tskey-auth-test"); !errors.Is(err, adapter.ErrTailscaleDisabled) {
 		t.Fatalf("login: %v", err)
 	}

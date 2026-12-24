@@ -315,7 +315,7 @@ func (t *Endpoint) startStage(stage adapter.StartStage, scope *adapter.Scope) er
 }
 
 func (t *Endpoint) start(scope *adapter.Scope) error {
-	var derpDialer N.Dialer
+	derpDialer := t.defaultDERPDialerLx() // lx: upstream: nil, a dialer without any options
 	queryOptions := t.controlDialer.(dialer.ResolveDialer).QueryOptions()
 	if t.derpDialer != nil {
 		var err error
@@ -372,7 +372,7 @@ func (t *Endpoint) start(scope *adapter.Scope) error {
 			sshHostKeys = sshServer.HostKeys()
 		}
 	}
-	err = t.client.Start(t.ctx, tailscale.StartOptions{
+	err = startClientLx(t.client, t.ctx, tailscale.StartOptions{ // lx: upstream: t.client.Start
 		Environment:      environment,
 		ControlDialer:    &loggingDialer{Dialer: t.controlDialer, logger: t.logger},
 		PeerDialer:       t.device,
@@ -452,6 +452,9 @@ func (t *Endpoint) Logout(ctx context.Context) error {
 }
 
 func (t *Endpoint) Reauthenticate(ctx context.Context) error {
+	if err := t.checkEnabled(); err != nil { // lx: SPEC 149
+		return err
+	}
 	err := t.client.Reauthenticate(ctx)
 	if err != nil {
 		return E.Cause(err, "start interactive login")

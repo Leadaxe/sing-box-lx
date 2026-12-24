@@ -39,7 +39,7 @@ type taildropManager struct {
 
 	statusAccess sync.Mutex
 	statusSignal chan struct{}
-	taildropLx   // lx: SPEC 149, 181 — disable_taildrop, the senders of received files
+	disabled     bool // lx: SPEC 149, 181 — disable_taildrop; set before the endpoint starts
 }
 
 func newTaildropManager(ctx context.Context, logger logger.ContextLogger, tag string, directory string, platformInterface adapter.PlatformInterface) *taildropManager {
@@ -91,7 +91,6 @@ func (m *taildropManager) handleEvent(event taildrop.Event) {
 	case taildrop.EventReceiveStarted:
 		m.sendNotification(receivingName, fmt.Sprintf(locale.FromContext(m.ctx).TaildropReceiving, event.Name, event.SenderName))
 	case taildrop.EventReceiveFinished:
-		m.noteSender(event) // lx: SPEC 149
 		m.cancelNotification(receivingName)
 		if event.Err == nil {
 			m.sendNotification(event.SavedName, fmt.Sprintf(locale.FromContext(m.ctx).TaildropReceived, event.SavedName, event.SenderName))
@@ -185,7 +184,7 @@ func (t *Endpoint) SubscribeTaildropInbox(ctx context.Context, fn func(*adapter.
 				Size:       file.Size,
 				SenderName: file.SenderName,
 				ModifiedAt: file.ModTime.Unix(),
-				SenderID:   manager.senderID(file), // lx: SPEC 149
+				SenderID:   file.SenderID, // lx: SPEC 149
 			})
 		}
 		for _, transfer := range inbox.Transfers() {
