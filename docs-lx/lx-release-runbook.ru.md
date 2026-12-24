@@ -405,7 +405,7 @@ git merge upstream/stable             # merge, не rebase
   |---|---|
   | `sing-wireguard` | тайминги и рукопожатия AmneziaWG, [рукопожатие после отказа WARP](../SPECS/TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.ru.md), [туннель на одном семействе адресов](../SPECS/TASKS/069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.ru.md) |
   | `sing-tailscale` | [путь до пира](../SPECS/TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.ru.md), [вход с новым ключом](../SPECS/TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.ru.md), [владелец файла Taildrop](../SPECS/TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) |
-  | `sing-tun` | [самолечение acceptLoop](../SPECS/TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md), [возврат `rp_filter` при закрытии auto-redirect](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md), [предел простоя полузакрытого splice](../SPECS/TASKS/186-TCP_HALF_CLOSE_IDLE_TIMEOUT/SPEC.ru.md) |
+  | `sing-tun` | [самолечение acceptLoop](../SPECS/TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md), [возврат `rp_filter` при закрытии auto-redirect](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md), [предел простоя полузакрытого splice](../SPECS/TASKS/186-TCP_HALF_CLOSE_IDLE_TIMEOUT/SPEC.ru.md), [конец проб закрытого окна](../SPECS/TASKS/205-GO_STACK_ZERO_WINDOW_PROBES/SPEC.ru.md) |
   | `utls` | [пресет Chrome 155, освобождение состояния рукопожатия](../SPECS/TASKS/086-UTLS_FORK/SPEC.ru.md) |
 
   `sing-wireguard` и `sing-tailscale` без наших коммитов не соберутся: ядро зовёт функции, которые есть только в
