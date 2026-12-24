@@ -100,8 +100,8 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 	if err != nil {
 		return nil, err
 	}
-	outboundDialer = lxdatagram.ReadDeadlineDialer(lxdatagram.Dialer(ctx, tag, outboundDialer, logger)) // lx: SPEC 146, 150, 060
-	if options.UDPFragment == nil || *options.UDPFragment {                                             // lx: SPEC 028
+	outboundDialer = lxdatagram.ReadDeadlineDialer(quicDialerLx(ctx, tag, options, outboundDialer, logger)) // lx: SPEC 146, 150, 060, 204
+	if options.UDPFragment == nil || *options.UDPFragment {                                                 // lx: SPEC 028
 		outboundDialer = lxdatagram.OwnedSocketDialer(outboundDialer)
 	}
 	outboundDialer, pathWidth := newPathWidthLx(logger, options.Protocol, outboundDialer) // lx: SPEC 197

@@ -20,6 +20,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/dialer"
+	"github.com/sagernet/sing-box/common/lxdatagram"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -87,6 +88,16 @@ func newHandshakeDetourLx(ctx context.Context, logger log.ContextLogger, options
 		authority: authority,
 		headers:   headers,
 	}, nil
+}
+
+// quicDialerLx dials the UDP sockets of the endpoint. With handshake_detour a
+// socket takes over a connection whose handshake is done, so lx.sniff_guard
+// neither shapes nor judges it.
+func quicDialerLx(ctx context.Context, tag string, options option.MASQUEClientEndpointOptions, dialer N.Dialer, logger logger.Logger) N.Dialer {
+	if options.HandshakeDetour != "" {
+		return lxdatagram.UnguardedDialer(dialer, logger)
+	}
+	return lxdatagram.Dialer(ctx, tag, dialer, logger)
 }
 
 // around is masque.ClientLXOptions.AroundOpen of the endpoint, nil without the
