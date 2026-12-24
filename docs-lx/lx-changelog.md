@@ -19,7 +19,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
 [`releases/`](releases/) двуязычные.
 
-#### Не выпущено
+#### v1.14.11-lx.61
 
 - 🐛 **OpenVPN и OpenConnect больше не отказывают запросам, пока туннель поднимается** ([ожидание готовности туннеля](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#15-ожидание-готовности-туннеля), с линии 1.15, решение владельца 2026-12-24). Задевало узлы `openvpn-client` и `openconnect`.
   - Было: после старта ядра, смены сети и обрыва узел отвечал на соединение отказом `endpoint is not ready yet` сразу, пока не поднимет туннель. На плате с OpenVPN на линии 1.15 — 13 отказов за первые 3,5 секунды после старта.
