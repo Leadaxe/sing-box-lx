@@ -176,6 +176,21 @@ For authors of config generators and of code that calls the core's API. The 1.15
 
 For those already built with one 1.15 pre-release and moving to the next.
 
+### `v1.15.0-lx.1-rc.11` after rc.10
+
+The config and the API are the same; `apiVersion` is still `6`. The change is for `masque-client` nodes with `profile: cloudflare`.
+
+| rc.10 | rc.11 | What the client does |
+|---|---|---|
+| WARP did not accept the registration: `lastError` and the refusal of a connection hold `remote error: tls: unknown certificate` or `…registration-stale` | one text for every case: `WARP refused the registration: it is deleted, or the key is not its own: <cause>` | look for `WARP refused the registration` in `lastError` and offer to register the device again; if you looked for the old texts, they are still there, after the colon |
+| on such a refusal `http3Error` holds `HTTP/3 unavailable: … registration-stale` | `http3Error` stays as it was: HTTP/3 has not given way to HTTP/2 | take the reason from `lastError` |
+| WARP answered over HTTP/3 with an error, for example 403: the attempt failed | the tunnel comes up over HTTP/2 at once, the reason is in `http3Error`: `unexpected status: 403 Forbidden` | nothing; do not show `http3Error` as a failure while `state` is `up` |
+
+One refusal does not mean that the registration is gone for good: the core goes on trying. Before you replace the keys, check that
+`state` is not `up` and the refusal repeats. With `handshake_detour` the tag of the jump server stands before the text:
+`handshake through <tag>: WARP refused the registration: …` or `handshake detour <tag>: WARP refused the registration: …`.
+[What the log shows](masque-explained.md#34-what-the-log-shows).
+
 ### `v1.15.0-lx.1-rc.10` after rc.9
 
 There is one new config key, `handshake_detour` (below); existing configs load. `apiVersion` is still `6`.

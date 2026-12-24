@@ -545,7 +545,9 @@ in `http3Error`, not in `lastError`. `up` says the tunnel is open, not that traf
 
 A reconnect after a network change and the sleep are not errors: they leave `lastError` as it is.
 If HTTP/3 was silent for 3 seconds and the tunnel came up over HTTP/2, `http3Error` holds
-`HTTP/3 unavailable: no answer in 3s`.
+`HTTP/3 unavailable: no answer in 3s`. If WARP did not accept the registration, `lastError` begins with
+`WARP refused the registration` (with `handshake_detour`, after the tag of the jump server):
+[what to do](masque-explained.md#9-common-failures).
 
 The call has no stream. Ask it while the card of the node is open and when a delay test of the
 node has failed: with `connecting` the tunnel is still coming up and the test is worth repeating,

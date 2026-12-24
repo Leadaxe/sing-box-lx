@@ -176,6 +176,21 @@
 
 Для тех, кто уже собран с одним пререлизом 1.15 и переходит на следующий.
 
+### `v1.15.0-lx.1-rc.11` после rc.10
+
+Конфиг и API прежние, `apiVersion` — `6`. Изменение касается узлов `masque-client` с `profile: cloudflare`.
+
+| rc.10 | rc.11 | Что сделать клиенту |
+|---|---|---|
+| WARP не принял регистрацию: в `lastError` и в отказе соединению — `remote error: tls: unknown certificate` или `…registration-stale` | один текст на все случаи: `WARP refused the registration: it is deleted, or the key is not its own: <причина>` | искать в `lastError` `WARP refused the registration` и предлагать зарегистрировать устройство заново; прежние тексты, если вы их искали, остались после двоеточия |
+| при таком отказе в `http3Error` — `HTTP/3 unavailable: … registration-stale` | `http3Error` не меняется: HTTP/3 не уступал HTTP/2 | брать причину из `lastError` |
+| WARP ответил по HTTP/3 ошибкой, например 403: попытка не удалась | туннель сразу поднимается по HTTP/2, причина в `http3Error`: `unexpected status: 403 Forbidden` | ничего; пока `state` — `up`, не показывать `http3Error` как сбой |
+
+Один отказ ещё не значит, что регистрации больше нет: ядро продолжает попытки. Прежде чем менять ключи, проверьте, что
+`state` — не `up` и отказ повторяется. С `handshake_detour` перед текстом стоит тег jump-сервера:
+`handshake through <тег>: WARP refused the registration: …` или `handshake detour <тег>: WARP refused the registration: …`.
+[Что видно в журнале](masque-explained.ru.md#34-что-видно-в-журнале).
+
 ### `v1.15.0-lx.1-rc.10` после rc.9
 
 В конфиге один новый ключ, `handshake_detour` (ниже); прежние конфиги загружаются. `apiVersion` прежний, `6`.

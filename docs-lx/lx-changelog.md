@@ -19,6 +19,20 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
 [`releases/`](releases/) двуязычные.
 
+#### v1.15.0-lx.1-rc.11
+
+Следующий пререлиз линии 1.15, ещё не выпущен. Новых ключей в конфиге нет.
+
+- 🐛 **WARP по MASQUE называет причину, когда регистрация удалена или ключ не от неё** ([ожидание готовности туннеля](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#15-ожидание-готовности-туннеля), решение владельца 2026-12-24). Для узлов `masque-client` с `profile: cloudflare`.
+  - Было: узел писал `remote error: tls: unknown certificate` или `…registration-stale` и на каждой попытке шёл ещё и на HTTP/2, где получал тот же отказ.
+  - Стало: в логе, в отказе соединению и в `GetMasqueStatus` один текст — `WARP refused the registration: it is deleted, or the key is not its own: <причина>`. HTTP/2 после такого отказа не пробуется.
+  - Попытки повторяются в прежнем темпе: сразу после удаления регистрации WARP ещё может открывать туннель, до 40 секунд.
+- 🐛 **WARP по MASQUE сразу уходит на HTTP/2, когда сервер ответил по HTTP/3 ошибкой** ([ожидание готовности туннеля](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#15-ожидание-готовности-туннеля), решение владельца 2026-12-24). Для тех же узлов без `disable_version_fallback`.
+  - Было: на статус 403 или закрытое сервером соединение попытка кончалась ничем, хотя по HTTP/2 туннель открывался; в других случаях HTTP/3 запоминался нерабочим на время от 5 секунд до 5 минут.
+  - Стало: HTTP/2 стартует сразу, а следующее открытие снова начинается с HTTP/3. В логе — `tunnel established over h2 (h3 failed: unexpected status: 403 Forbidden)`.
+  - Когда HTTP/3 молчит или не проходит, всё как прежде.
+- 🐛 **`lx.sniff_guard` не принимает отказ WARP в регистрации за помеху на пути**: такой отказ больше не включает защиту и не вызывает немедленного повтора.
+
 #### v1.15.0-lx.1-rc.10
 
 Десятый пререлиз линии 1.15 с ветки `lx-1.15`, 2026-12-24, без синка с апстримом (база прежняя — `v1.15.0-beta.4`). В конфиге один новый ключ — `handshake_detour` у `masque-client`.

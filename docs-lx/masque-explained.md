@@ -114,6 +114,8 @@ Upstream has a longer fallback chain: HTTP/3 → HTTP/2 → HTTP/1.1. WARP has n
 
 After an HTTP/3 failure (no answer in 3 s is one, if HTTP/2 has won) the client does not try it for a while and opens the tunnel over HTTP/2 at once. The pause starts at 5 s and doubles with each further failure, up to 5 minutes. A successful HTTP/3 resets it. One random failure costs one session on HTTP/2, and a path where QUIC is always closed settles at one HTTP/3 probe every 5 minutes. This is the behavior of the upstream client. A network change forgets the failure: in the new network the tunnel starts with HTTP/3 again.
 
+An answer of WARP is not such a failure. If WARP answers over HTTP/3 but does not open the tunnel (status 403, a server error, a closed connection), the client goes to HTTP/2 at once, without the 3 s and without the pause: the path of HTTP/3 works, and the next opening starts with it. The exception is a refused registration: HTTP/2 would hear the same, so it is not tried ([§9](#9-common-failures)). This holds for a node with `profile: cloudflare`.
+
 There is also a path on which HTTP/3 opens and small packets pass, but large ones are lost: under the tunnel there is another VPN, PPPoE or a mobile network with a smaller packet size. TCP works there: WARP asks the servers for smaller packets over IPv4, and the core does it over IPv6, where WARP does not go below 1280 bytes ([§4.6](#46-over-ipv6-a-packet-must-pass-through-warp-whole)). UDP and QUIC inside the tunnel cannot be made smaller this way. HTTP/2 passes them too, since TCP splits the stream to fit the path by itself: if they matter in such a network, set `version: 2`.
 
 ### 3.3 When to set the version explicitly
@@ -130,8 +132,10 @@ The endpoint itself writes the lines, with the tag of the node: `endpoint/masque
 | `tunnel established over h3` | INFO | the tunnel is up over HTTP/3: it answered within 3 s, or later but before HTTP/2 |
 | `tunnel established over h2 (h3 failed: HTTP/3 unavailable: no answer in 3s)` | INFO | HTTP/3 was silent for 3 s, HTTP/2 started next to it and answered first |
 | `tunnel established over h2 (h3 failed: HTTP/3 unavailable: <error>)` | INFO | HTTP/3 failed by itself; `<error>` is the reason from QUIC or from a `detour` node that carries no UDP |
+| `tunnel established over h2 (h3 failed: unexpected status: 403 Forbidden)` | INFO | WARP answered over HTTP/3 and did not open the tunnel, HTTP/2 opened it; instead of the status there may be the reason the server closed the connection with |
 | `tunnel established over h2` | INFO | HTTP/3 was not tried: the node has `version: 2`, or the core is built without `with_quic` |
 | `connection closed: <error>` | ERROR | the attempt failed on every version, or a working tunnel dropped; the next attempt comes after a pause of 1 s to 1 minute |
+| `connection closed: WARP refused the registration: it is deleted, or the key is not its own: <error>` | ERROR | WARP did not accept the registration of the node ([§9](#9-common-failures)) |
 
 While the client remembers an HTTP/3 failure ([§3.2](#32-the-client-remembers-an-http3-failure)), the tunnel comes up over HTTP/2 at once, and the brackets hold the reason of the earlier failure. An attempt interrupted by a network change writes no `connection closed` line.
 
@@ -441,6 +445,8 @@ The `cloudflare` profile was checked on real WARP over HTTP/3 and over HTTP/2 on
 **The config does not load: `profile cloudflare requires address`.** WARP does not send addresses. Put the addresses from the registration into `address`: the ones that used to be in `ip` and `ipv6`.
 
 **Connections fail at once with `endpoint is not ready yet`.** The tunnel cannot come up: the last connect attempt failed and the next one has not begun. The cause follows the colon in the same message and is in the endpoint's log. A connection made while an attempt is running waits for it, up to 15 s.
+
+**The log has `WARP refused the registration: it is deleted, or the key is not its own`.** WARP knows no registration with the `private_key` of the node: it was deleted, or the key is from another one. WARP does not tell the two apart. Register the device again and put the new `private_key`, `public_key` and `address` into the node. The core repeats the attempts at the usual pace: just after a registration is deleted the tunnel can still open for up to 40 s.
 
 **The first page after switching on opens in 3–4 s, the log has `no answer in 3s`.** QUIC does not reach WARP in this network: the 3 s are the wait for HTTP/3. If it is always so, set `version: 2`, and HTTP/2 starts at once.
 
