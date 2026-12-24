@@ -6,9 +6,20 @@
 
 | Запись | Прежнее имя | Статус | Заголовок |
 |---|---|---|---|
+| [2026-12-22](#flat-keys-stay-2026-12-22) | — | D | Плоские TLS-ключи остаются до конца линии 1.14 |
 | [2026-12-08](#ignored-keys-2026-12-08) | — | D | Неприменимые ключи `tls` не роняют h2 и `auto` |
 | [131](#task-131) | `MASQUE_DROP_LEGACY_NETWORK` | C | MASQUE_DROP_LEGACY_NETWORK |
 | [062](#task-062) | `MASQUE_CONFIG_SCHEMA_MIGRATION` | C | конфиг masque к стандарту sing-box (вложенный `tls`, `vhttp`), с алиасами |
+
+---
+
+<a id="flat-keys-stay-2026-12-22"></a>
+
+## 2026-12-22 — плоские TLS-ключи остаются до конца линии 1.14
+
+**Было.** Комментарии в `option/masque_lx.go` и `experimental/deprecated/constants.go` обещали снять `sni`, `skip_cert_verify`, `fragment`, `fragment_fallback_delay` и `record_fragment` в `v1.14.0-lx.30`. Линия дошла до lx.59, ключи работают.
+
+**Решение (AI PM).** Рабочие ключи у существующих пользователей в 1.14 не ломаем: они остаются до конца линии 1.14. В 1.15 outbound'а `masque` нет вовсе. Поведение не изменилось, поправлены комментарии и SPEC.
 
 ---
 

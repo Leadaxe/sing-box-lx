@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing/common"
+	N "github.com/sagernet/sing/common/network"
 
 	"golang.org/x/net/ipv4"
 )
@@ -16,6 +17,9 @@ type batchConn struct {
 	count    int
 	next     int
 	flowing  bool
+	// counters are the read counters of the wrappers above the socket (the
+	// dialer's power report): reads that bypass a wrapper are reported to it.
+	counters []N.CountFunc
 }
 
 func batchReads(conn net.Conn) net.Conn {
@@ -23,8 +27,10 @@ func batchReads(conn net.Conn) net.Conn {
 	if !isUDP {
 		return conn
 	}
+	_, counters := N.UnwrapCountReader(conn, nil)
 	c := &batchConn{
-		Conn: conn,
+		Conn:     conn,
+		counters: counters,
 		// recvmmsg is the same call for both address families; x/net exposes it
 		// through either packet conn.
 		socket:   ipv4.NewPacketConn(udpConn),
@@ -48,6 +54,15 @@ func (c *batchConn) Read(p []byte) (int, error) {
 		}
 		c.count, c.next = count, 0
 		c.flowing = count > 1
+		if len(c.counters) > 0 {
+			var bytes int64
+			for i := range c.messages[:count] {
+				bytes += int64(c.messages[i].N)
+			}
+			for _, counter := range c.counters {
+				counter(bytes)
+			}
+		}
 	}
 	message := &c.messages[c.next]
 	c.next++

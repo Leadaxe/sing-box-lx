@@ -86,9 +86,15 @@ Rules:
   success is closed. The cost is up to one zombie goroutine per process on a
   stuck path (the mode memory does not let h3 be tried again); it is
   a goroutine that would hang exactly the same without `auto`.
+- **The timer does not cancel the leg.** The abandoned h3 goes on until h2 is up,
+  and only then is it cancelled. Its own limits stay in force: 3 s for the QUIC
+  handshake, 15 s for the answer to CONNECT-IP
+  ([108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md)).
 - **h2 failed while the abandoned h3 is still alive** — its result is awaited
   (there are no other options): if the slow path answers, the
-  dial succeeds and h3 is remembered.
+  dial succeeds and h3 is remembered. This covers a UDP socket that comes up
+  slowly through a detour and a slow answer to CONNECT-IP; a QUIC handshake
+  longer than 3 s still fails.
 - **Cancellation by the caller is not a verdict on h3.** If `ctx` died from
   outside, no fallback is made and nothing is remembered: the
   caller itself cancelled the dial.
@@ -101,7 +107,8 @@ Rules:
   h2 resets the memory and tries h3 in the same attempt
   ([108](../108-MASQUE_UNBOUNDED_WAITS/SPEC.md)).
 - **Both errors in the report.** If both legs failed, the error carries both h3
-  and h2 — otherwise "h2 failed" hides why we left h3.
+  and h2 — otherwise "h2 failed" hides why we left h3. If the leg was abandoned
+  by the timer, the h3 part names both the timer and what the leg ended with.
 - **`standard` profile:** h2 is not implemented there, so `auto` degrades to h3
   with a warning in the log (not a start error).
   It will not be done, by the owner's decision of 2026-12-11: HTTP/2 for the
@@ -129,11 +136,13 @@ in the range 1–10 s.
    `TestAutoBudgetCoversHandshakeNotSocketDial`
 3. A working h3 → h2 is not dialled. ✅ `TestAutoKeepsH3WhenItWorks`
 4. A late success of the abandoned h3 is closed, does not leak. ✅ `TestAutoLateH3WinnerIsClosed`
-5. h2 failed, a late h3 arrived → it is used and remembered.
-   ✅ `TestAutoH2FailureWaitsForLateH3`
+5. h2 failed, a late h3 arrived → it is used and remembered; the leg is
+   cancelled only by a success of h2.
+   ✅ `TestAutoH2FailureWaitsForLateH3`, `TestAutoH2SuccessCancelsLateH3`
 6. Cancellation by the caller → an error, without fallback and without a write to memory.
    ✅ `TestAutoDoesNotFallBackOnCallerCancellation`
-7. Both legs failed → both causes in the error. ✅ `TestAutoReportsBothLegsOnTotalFailure`
+7. Both legs failed → both causes in the error. ✅ `TestAutoReportsBothLegsOnTotalFailure`,
+   `TestAutoLateFailureKeepsH3Reason`
 8. A fixed `vhttp` → the previous behaviour. ✅ `TestFixedNetworkNeverFallsBack`
 9. After a fallback the next dial starts with h2 right away. ✅ `TestRememberedLegIsTriedFirst`
 10. The memory is thread-safe (`-race`). ✅ `TestRememberNetworkIsRaceFree`

@@ -1,5 +1,15 @@
 # HISTORY: 026 — AWG_MAGIC_VS_RESERVED_CLEAR
 
+## Таблица reserved читалась на приёме без замка (2026-12-22)
+
+**Было.** `hasReserved()` в `StdNetBind`, `WinRingBind` и `ClientBind` обходила таблицу reserved по адресам без блокировки, на каждый принятый пакет. Пишет в неё `SetReservedForEndpoint`; у пира с доменным адресом резолвер зовёт её при каждом рукопожатии. Обход, заставший запись, рантайм Go завершает через `fatal` («concurrent map iteration and map write»): перехватить нельзя, падает весь процесс. Задевало WARP по WireGuard с `reserved`, адресом пира в виде домена и без `detour`; `ClientBind` — только при нескольких пирах с `reserved`. В `WinRingBind` без замка шла и запись, и чтение на отправке. Нашла инспекция кода, полевых жалоб нет.
+
+**Стало.** Ответ «есть ненулевой reserved» хранит `atomic.Bool`: его выставляет `SetReservedForEndpoint` под замком таблицы, приём читает только его. В `WinRingBind` у таблицы появился замок, как в линии 1.15.
+
+**Тесты.** `TestStdNetBindReservedWriteWhileReceiving`, `TestClientBindReservedWriteWhileReceiving` под `-race`: до правки гонка, после — чисто. `WinRingBind` проверен сборкой под Windows, без теста.
+
+**Линия 1.15.** Дефекта нет: там приём ищет reserved по адресу источника под `reservedAccess.RLock` во всех трёх bind.
+
 ## Reserved портил декои и мусор AmneziaWG (2026-12-03)
 
 **Находка.** Эмулятор с настоящим WARP (сообщил AI PM): у WireGuard-узла с полями AWG (`i1 = <b 0xc0000000010811223344>`, `jc/jmin/jmax`) и `reserved` пакет `i1` уходил не дословно — байты 1–3 были заменены на reserved.
