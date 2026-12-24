@@ -15,8 +15,8 @@ var _ adapter.StaleRebindable = (*Endpoint)(nil) // lx: SPEC 041 v2 wake nudge
 // tick and dial wakes; !started covers idle-asleep, torn-down,
 // deliberately-stopped and closed endpoints alike, so a sleeper is never
 // woken and never rebound. The stale predicate, the shared trigger debounce
-// and the rebind itself (async, in the device's goroutine) live in the
-// wireguard-go device — a healthy session is a strict no-op here.
+// and the rebind itself (in a goroutine) live in the link
+// (transport/wireguard/link_heal_lx.go) — a healthy session is a strict no-op here.
 func (w *Endpoint) RebindStale() {
 	// !started also covers a rebuild waiting on the SPEC 097 build budget under
 	// resumeMu: checked before the lock so the app's wake nudge never stalls
@@ -29,5 +29,5 @@ func (w *Endpoint) RebindStale() {
 	if w.closing.Load() || !w.started.Load() {
 		return
 	}
-	w.endpoint.RebindIfSessionStale()
+	w.tunnel.RebindIfSessionStale()
 }

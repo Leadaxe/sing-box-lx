@@ -1,34 +1,20 @@
-// lx: SPEC 030 — the protocol side of the shutdown pre-pass. The nil-device
-// transport endpoint makes the socket release a no-op; what is pinned here is
-// the closing gate and that the call reaches the transport layer.
+// lx: SPEC 030 — the protocol side of the shutdown pre-pass. What is
+// pinned here is the closing gate and that the call reaches the tunnel.
 package wireguard
 
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/adapter/endpoint"
-	C "github.com/sagernet/sing-box/constant"
-	"github.com/sagernet/sing-box/transport/wireguard"
 	"github.com/sagernet/sing/common/logger"
-	N "github.com/sagernet/sing/common/network"
 )
-
-func newQuiesceTestEndpoint() *Endpoint {
-	w := &Endpoint{
-		Adapter:  endpoint.NewAdapter(C.TypeWireGuard, "wg-quiesce", []string{N.NetworkTCP}, nil),
-		logger:   logger.NOP(),
-		endpoint: &wireguard.Endpoint{},
-	}
-	w.started.Store(true)
-	return w
-}
 
 // The pre-pass marks the endpoint closing before Close runs, so every wake path
 // (resumeOnDial fast path, Start) refuses from that point on.
 func TestQuiesceForShutdown_setsClosingGate(t *testing.T) {
-	w := newQuiesceTestEndpoint()
+	w := newIdleTestEndpoint()
 	w.QuiesceForShutdown()
 	if !w.closing.Load() {
 		t.Fatal("QuiesceForShutdown must set the closing gate")
@@ -45,12 +31,13 @@ func TestQuiesceForShutdown_setsClosingGate(t *testing.T) {
 	}
 }
 
-// Nothing in the protocol layer waits: the pre-pass hands the socket release
-// to the transport (its quiesce counter moves) and returns.
-func TestQuiesceForShutdown_reachesTransport(t *testing.T) {
-	w := newQuiesceTestEndpoint()
+// The pre-pass brings the tunnel down by itself, ahead of Close.
+func TestQuiesceForShutdown_suspends(t *testing.T) {
+	w := newIdleTestEndpoint()
 	w.QuiesceForShutdown()
-	if w.endpoint.QuiesceCountForTest() == 0 {
-		t.Fatal("QuiesceForShutdown must reach the transport endpoint")
+	for deadline := time.Now().Add(5 * time.Second); !w.tunnel.Suspended(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("QuiesceForShutdown must bring the tunnel down")
+		}
 	}
 }

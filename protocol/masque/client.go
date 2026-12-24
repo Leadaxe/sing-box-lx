@@ -108,16 +108,6 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 	headers := options.Headers.Build()
 	authority := headers.Get("Host")
 	headers.Del("Host")
-	if authority == "" {
-		server := options.ServerOptions.Build()
-		authority = server.String()
-		if server.Port == 443 {
-			authority = server.AddrString()
-			if server.IsIPv6() {
-				authority = "[" + authority + "]"
-			}
-		}
-	}
 	// lx:begin SPEC 204
 	handshakeDetour, err := newHandshakeDetourLx(ctx, logger, tag, options, authority, headers, outboundDialer)
 	if err != nil {
@@ -166,7 +156,7 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		Protocol:             options.Protocol,
 		Path:                 options.Path,
 		HTTP2ConnectMode:     options.HTTP2ConnectMode,
-		OmitCapsuleContextID: options.CapsuleIncludeContextID != nil && !*options.CapsuleIncludeContextID,
+		OmitCapsuleContextID: options.DisableCapsuleContextID,
 		Address:              options.Address,
 		AdvertiseRoutes:      options.AdvertiseRoutes,
 		Handler:              clientEndpoint,
@@ -233,9 +223,7 @@ func (c *ClientEndpoint) WriteInboundBuffers(packetBuffers []*buf.Buffer) error 
 		buf.ReleaseMulti(packetBuffers)
 		return nil
 	}
-	err := c.device.WriteInboundBuffers(packetBuffers)
-	buf.ReleaseMulti(packetBuffers)
-	return err
+	return c.device.WriteInboundBuffers(packetBuffers)
 }
 
 func (c *ClientEndpoint) WaitWriteInboundBuffers(packetBuffers []*buf.Buffer) error {
@@ -244,9 +232,7 @@ func (c *ClientEndpoint) WaitWriteInboundBuffers(packetBuffers []*buf.Buffer) er
 		return nil
 	}
 	c.idleLx.active() // lx: SPEC 110
-	err := c.device.WaitWriteInboundBuffers(packetBuffers)
-	buf.ReleaseMulti(packetBuffers)
-	return err
+	return c.device.WaitWriteInboundBuffers(packetBuffers)
 }
 
 func (c *ClientEndpoint) FrontHeadroom() int {

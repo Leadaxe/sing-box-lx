@@ -1,9 +1,8 @@
 package wireguard
 
-// lx: SPEC 097 — lazy device build, endpoint side. The devices are fakes
-// injected through the transport's build seam: a real wireguard-go device runs
-// on top of them (stays down, no network), and the tests count builds and
-// live devices without depending on with_gvisor.
+// lx: SPEC 097 — lazy device build, endpoint side. The network stacks are fakes
+// injected through newDeviceLx; a real WireGuard device runs on top of them
+// without a network, and the tests count builds and live devices.
 
 import (
 	"context"
@@ -17,14 +16,11 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/adapter/endpoint"
-	C "github.com/sagernet/sing-box/constant"
-	"github.com/sagernet/sing-box/transport/wireguard"
-	"github.com/sagernet/sing/common/logger"
+	"github.com/sagernet/sing-box/transport/device"
+	"github.com/sagernet/sing-tun"
+	"github.com/sagernet/sing/common/buf"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
-	"github.com/sagernet/wireguard-go/device"
-	wgTun "github.com/sagernet/wireguard-go/tun"
 )
 
 // deviceCounter counts fake device builds and the devices alive right now.
@@ -36,13 +32,14 @@ type deviceCounter struct {
 	gate chan struct{}
 }
 
-// countDeviceBuilds swaps the transport's device constructor for fakes for the
+// countDeviceBuilds swaps the constructor of the network stack for fakes for the
 // duration of the test. Register it before any endpoint so its restore runs
 // after the endpoints' Close cleanups.
 func countDeviceBuilds(t *testing.T) *deviceCounter {
 	t.Helper()
 	counter := &deviceCounter{}
-	restore := wireguard.SetNewDeviceFnForTest(func(options wireguard.DeviceOptions) (wireguard.Device, error) {
+	restore := newDeviceLx
+	newDeviceLx = func(options device.Options) (device.Device, error) {
 		if counter.gate != nil {
 			<-counter.gate
 		}
@@ -54,80 +51,50 @@ func countDeviceBuilds(t *testing.T) *deviceCounter {
 				break
 			}
 		}
-		return &fakeTunDevice{counter: counter, events: make(chan wgTun.Event), closed: make(chan struct{})}, nil
-	})
-	t.Cleanup(restore)
+		return &fakeDevice{counter: counter}, nil
+	}
+	t.Cleanup(func() { newDeviceLx = restore })
 	return counter
 }
 
-type fakeTunDevice struct {
+// fakeDevice refuses every dial; the methods it does not have are not reached.
+type fakeDevice struct {
+	device.Device
 	counter   *deviceCounter
 	closeOnce sync.Once
-	events    chan wgTun.Event
-	closed    chan struct{}
+	attached  atomic.Pointer[tun.Return]
 }
 
-func (d *fakeTunDevice) File() *os.File { return nil }
-func (d *fakeTunDevice) Read(slab []byte, packets []wgTun.ReadPacket) (int, error) {
-	<-d.closed
-	return 0, os.ErrClosed
-}
-func (d *fakeTunDevice) Write(bufs [][]byte, offset int) (int, error) { return len(bufs), nil }
-func (d *fakeTunDevice) MTU() (int, error)                            { return 1408, nil }
-func (d *fakeTunDevice) Name() (string, error)                        { return "fake", nil }
-func (d *fakeTunDevice) Events() <-chan wgTun.Event                   { return d.events }
-func (d *fakeTunDevice) BatchSize() int                               { return 1 }
-func (d *fakeTunDevice) Close() error {
-	d.closeOnce.Do(func() {
-		close(d.closed)
-		close(d.events)
-		d.counter.live.Add(-1)
-	})
+func (d *fakeDevice) Start() error                        { return nil }
+func (d *fakeDevice) SetPacketWriter(device.PacketWriter) {}
+func (d *fakeDevice) FrontHeadroom() int                  { return 0 }
+func (d *fakeDevice) AttachReturn(path tun.Return) error  { d.attached.Store(&path); return nil }
+func (d *fakeDevice) DetachReturn(tun.Return) error       { d.attached.Store(nil); return nil }
+func (d *fakeDevice) WriteInboundBuffers(packets []*buf.Buffer) error {
+	buf.ReleaseMulti(packets)
 	return nil
 }
 
-func (d *fakeTunDevice) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+func (d *fakeDevice) Close() error {
+	d.closeOnce.Do(func() { d.counter.live.Add(-1) })
+	return nil
+}
+
+func (d *fakeDevice) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	return nil, os.ErrInvalid
 }
 
-func (d *fakeTunDevice) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+func (d *fakeDevice) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
 	return nil, os.ErrInvalid
 }
-func (d *fakeTunDevice) Start() error                                          { return nil }
-func (d *fakeTunDevice) SetDevice(device *device.Device, peers []*device.Peer) {}
-func (d *fakeTunDevice) UpstreamPort() any                                     { return nil }
-func (d *fakeTunDevice) Inet4Address() netip.Addr                              { return netip.MustParseAddr("10.0.0.2") }
-func (d *fakeTunDevice) Inet6Address() netip.Addr                              { return netip.Addr{} }
 
-// newLazyTestEndpoint builds a lazy endpoint over a real (lazy) transport
-// endpoint; its devices come from countDeviceBuilds. Closed at cleanup.
+// newLazyTestEndpoint builds a lazy endpoint; its network stacks come from
+// countDeviceBuilds. Closed at cleanup.
 func newLazyTestEndpoint(t *testing.T, tag string, budget *BuildBudget) *Endpoint {
 	t.Helper()
-	transport, err := wireguard.NewEndpoint(wireguard.EndpointOptions{
-		Context:    context.Background(),
-		Logger:     logger.NOP(),
-		Name:       tag,
-		MTU:        1408,
-		Address:    []netip.Prefix{netip.MustParsePrefix("10.0.0.2/32")},
-		PrivateKey: "iOx8sYFBnQjKMkTfTBaLZ5+DEHU4S3vzcSLp+HDaOWc=",
-		Peers: []wireguard.PeerOptions{{
-			Endpoint:   M.ParseSocksaddr("192.0.2.1:51820"),
-			PublicKey:  "eBpqZlJmSVBGNW9BOEZ4S3lRZTNQd0RhbWFnZTBTNTA=",
-			AllowedIPs: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")},
-		}},
-		LazyDevice: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := &Endpoint{
-		Adapter:  endpoint.NewAdapter(C.TypeWireGuard, tag, []string{N.NetworkTCP}, nil),
-		ctx:      context.Background(),
-		logger:   logger.NOP(),
-		endpoint: transport,
-		lazy:     true,
-		budget:   budget,
-	}
+	w := newTunnelTestEndpoint(tag, "10.0.0.2/32", "0.0.0.0/0")
+	w.lazy = true
+	w.budget = budget
 	t.Cleanup(func() { _ = w.Close() })
 	return w
 }
@@ -164,7 +131,7 @@ func TestLazyStart_buildsNoDevice(t *testing.T) {
 	if n := counter.builds.Load(); n != 0 {
 		t.Fatalf("lazy start built %d devices, want 0", n)
 	}
-	if !w.endpoint.TornDown() {
+	if !w.tunnel.TornDown() {
 		t.Fatal("the transport must still have no device")
 	}
 	assertState(t, w, adapter.EndpointStateNeverBuilt)
@@ -369,4 +336,80 @@ func waitOrFail(t *testing.T, wg *sync.WaitGroup, timeout time.Duration) {
 	case <-time.After(timeout):
 		t.Fatal("timed out: deadlock?")
 	}
+}
+
+// The L3 return path is attached once per port, before or after the first
+// build, and must be there in every tunnel built later.
+func TestRebuild_keepsReturnPath(t *testing.T) {
+	countDeviceBuilds(t)
+	w := newLazyTestEndpoint(t, "wg-return", nil)
+	startLazy(t, w)
+	path := &fakeReturn{}
+	if err := w.AttachReturn(path); err != nil {
+		t.Fatal(err)
+	}
+	attached := func() tun.Return {
+		if value := w.tunnel.holder.load().device.(*fakeDevice).attached.Load(); value != nil {
+			return *value
+		}
+		return nil
+	}
+	for range 2 {
+		dialOnce(w)
+		if attached() != tun.Return(path) {
+			t.Fatal("the return path is missing in a new tunnel")
+		}
+		w.tunnel.Teardown()
+		w.torndown.Store(true)
+		w.idleAsleep.Store(true)
+	}
+	if err := w.DetachReturn(path); err != nil {
+		t.Fatal(err)
+	}
+	dialOnce(w)
+	if attached() != nil {
+		t.Fatal("a detached return path came back")
+	}
+}
+
+type fakeReturn struct{}
+
+func (*fakeReturn) ReturnHeadroom() int                     { return 0 }
+func (*fakeReturn) ReturnPackets(packets [][]byte) [][]byte { return packets }
+
+// Readers of the tunnel hold no lock the teardown and the rebuild take (issue
+// #75): run with -race.
+func TestTunnelSwap_race(t *testing.T) {
+	countDeviceBuilds(t)
+	w := newLazyTestEndpoint(t, "wg-race", nil)
+	startLazy(t, w)
+	stop := make(chan struct{})
+	var readers sync.WaitGroup
+	for _, read := range []func(){
+		func() { dialOnce(w) },
+		func() { w.WritePackets([][]byte{{0x45}}) },
+		func() { w.PortAddresses(); w.PortMTU(); w.UpstreamPort() },
+		func() { w.PreferredAddress(nil, netip.MustParseAddr("1.1.1.1")) },
+		func() { w.PeerStatuses(); w.IdleState(); w.tunnel.TransferTotals() },
+		func() { w.updateBind(context.Background()); w.RebindStale() },
+	} {
+		readers.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					read()
+				}
+			}
+		})
+	}
+	for range 50 {
+		w.SetEnabled(false)
+		w.SetEnabled(true)
+		w.TeardownForBudget()
+		time.Sleep(time.Millisecond)
+	}
+	close(stop)
+	readers.Wait()
 }

@@ -46,7 +46,7 @@ func TestSetEnabled_disableAwake(t *testing.T) {
 	if w.Enabled() || w.started.Load() || !w.idleAsleep.Load() || w.sleepSince.Load() == 0 {
 		t.Fatal("disable of an awake endpoint: !started, idleAsleep, sleep clock stamped")
 	}
-	if !w.endpoint.Suspended() {
+	if !w.tunnel.Suspended() {
 		t.Fatal("disable must bring the device down")
 	}
 	assertState(t, w, adapter.EndpointStateDisabled)
@@ -90,7 +90,7 @@ func TestSetEnabled_disableAsleepAndTornDown(t *testing.T) {
 func TestSetEnabled_enableWakes(t *testing.T) {
 	w := newIdleTestEndpoint()
 	var resumes int
-	w.endpoint.SetResumeErrHookForTest(func() error {
+	w.tunnel.SetResumeErrHookForTest(func() error {
 		resumes++
 		return nil
 	})
@@ -113,7 +113,7 @@ func TestSetEnabled_enableWakes(t *testing.T) {
 func TestSetEnabled_enableWakeFailureKeepsAsleep(t *testing.T) {
 	w := newIdleTestEndpoint()
 	_ = w.SetEnabled(false)
-	w.endpoint.SetResumeErrHookForTest(func() error {
+	w.tunnel.SetResumeErrHookForTest(func() error {
 		return E.New("bind: operation not permitted")
 	})
 	if err := w.SetEnabled(true); err == nil {
@@ -127,7 +127,7 @@ func TestSetEnabled_enableWakeFailureKeepsAsleep(t *testing.T) {
 	}
 	assertState(t, w, adapter.EndpointStateAsleep)
 	// The next dial retries the wake.
-	w.endpoint.SetResumeErrHookForTest(nil)
+	w.tunnel.SetResumeErrHookForTest(nil)
 	if !w.resumeOnDial(context.Background()) || !w.started.Load() {
 		t.Fatal("the next dial must wake the endpoint")
 	}
@@ -136,7 +136,7 @@ func TestSetEnabled_enableWakeFailureKeepsAsleep(t *testing.T) {
 func TestSetEnabled_idempotent(t *testing.T) {
 	w := newIdleTestEndpoint()
 	var resumes int
-	w.endpoint.SetResumeErrHookForTest(func() error {
+	w.tunnel.SetResumeErrHookForTest(func() error {
 		resumes++
 		return nil
 	})
@@ -192,7 +192,7 @@ func TestSetEnabled_enableTornDownRebuildsOnDial(t *testing.T) {
 	if err := w.SetEnabled(false); err != nil {
 		t.Fatal(err)
 	}
-	if !w.endpoint.Suspended() {
+	if !w.tunnel.Suspended() {
 		t.Fatal("disable must bring the device down")
 	}
 	w.sleepSince.Store(time.Now().Add(-time.Hour).UnixNano())

@@ -12,7 +12,7 @@ func (o *MASQUEClientEndpointOptions) checkHandshakeDetour() error {
 	if o.HandshakeDetour == "" {
 		return nil
 	}
-	if o.Detour != "" {
+	if o.Detour.Tag != "" {
 		return E.New("handshake_detour conflicts with detour: the traffic of the node goes directly")
 	}
 	if o.Version == 1 || o.Version == 2 {

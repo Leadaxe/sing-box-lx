@@ -5,11 +5,9 @@ package wireguard
 // classification.
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"net"
-	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -20,7 +18,6 @@ import (
 	"github.com/sagernet/sing-box/option"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
-	"github.com/sagernet/sing/service/pause"
 
 	"github.com/stretchr/testify/require"
 )
@@ -211,38 +208,33 @@ func (c *pipePacketConn) Close() error {
 	return nil
 }
 
-func TestClientBindPath(t *testing.T) {
+// The path is known before the first datagram, and the socket opened for that is
+// the one the transport gets.
+func TestDetourPath(t *testing.T) {
 	t.Parallel()
-	ctx := pause.ContextWithDefaultManager(context.Background())
-	target := netip.MustParseAddrPort("127.0.0.1:9")
+	target := M.ParseSocksaddr("127.0.0.1:9")
 
-	kernel := NewClientBind(ctx, nil, N.SystemDialer, M.SocksaddrFromNetIP(target), [3]uint8{})
-	_, _, err := kernel.Open(0)
-	require.NoError(t, err)
-	t.Cleanup(func() { kernel.Close() })
-	path, generation, err := kernel.Path()
+	kernel := &detourDialer{Dialer: N.SystemDialer, ctx: t.Context()}
+	path, generation, err := kernel.path(target)
 	require.NoError(t, err)
 	require.Equal(t, lxsniffguard.Path{Direct: true}, path, "a system dialer yields a kernel socket")
-	_, again, err := kernel.Path()
+	_, again, err := kernel.path(target)
 	require.NoError(t, err)
 	require.NotNil(t, generation)
 	require.True(t, generation == again, "one socket generation")
+	conn, err := kernel.ListenPacket(t.Context(), target)
+	require.NoError(t, err)
+	defer conn.Close()
+	require.True(t, conn == generation.(*detourSocket).PacketConn, "the parked socket is handed over")
+	kernel.forget()
+	_, again, err = kernel.path(target)
+	require.NoError(t, err)
+	require.False(t, generation == again, "a lost socket is a new generation")
+	kernel.reset()
 
-	detour := NewClientBind(ctx, nil, pipeDialer{}, M.SocksaddrFromNetIP(target), [3]uint8{})
-	_, _, err = detour.Open(0)
+	relay := &detourDialer{Dialer: pipeDialer{}, ctx: t.Context()}
+	path, _, err = relay.path(target)
 	require.NoError(t, err)
-	t.Cleanup(func() { detour.Close() })
-	path, _, err = detour.Path()
-	require.NoError(t, err)
-	require.Equal(t, lxsniffguard.Path{CarrierType: "vless", CarrierTag: "relay"}, path, "a pipe-carried conn is a detour through the recorded relay")
-
-	listen := NewClientBind(ctx, nil, N.SystemDialer, M.Socksaddr{Addr: netip.IPv4Unspecified()}, [3]uint8{})
-	_, _, err = listen.Open(0)
-	require.NoError(t, err)
-	t.Cleanup(func() { listen.Close() })
-	path, _, err = listen.Path()
-	require.NoError(t, err)
-	require.Equal(t, lxsniffguard.Path{Direct: true}, path, "ListenPacket on the system dialer is a kernel socket")
-
-	require.True(t, bytes.Equal(lxdatagram.SniffDecoy(), []byte{0x00}))
+	require.Equal(t, lxsniffguard.Path{CarrierType: "vless", CarrierTag: "relay"}, path)
+	relay.reset()
 }

@@ -26,17 +26,16 @@ import (
 	"github.com/sagernet/sing-box/common/lxsniffguard"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/logger"
-	"github.com/sagernet/wireguard-go/device"
 )
 
-// newHandshakeBurstFilter returns the device.HandshakeBurstFunc for an
+// newHandshakeBurstFilter returns the filter of the burst for an
 // AmneziaWG endpoint whose lx.sniff_guard handle is node, or nil when the
 // guard does not cover it. path classifies the endpoint's socket: the path
 // (a kernel socket, or the relay that carries it) and the socket generation,
 // compared by identity; a nil generation has no identity and is read again
 // on every handshake. An error leaves the burst as assembled, the Send that
 // follows reports the fault.
-func newHandshakeBurstFilter(node *lxsniffguard.Node, path func() (lxsniffguard.Path, any, error), logger logger.Logger) device.HandshakeBurstFunc {
+func newHandshakeBurstFilter(node *lxsniffguard.Node, path func() (lxsniffguard.Path, any, error), logger logger.Logger) func(burst [][]byte) [][]byte {
 	if node == nil {
 		return nil
 	}

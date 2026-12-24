@@ -55,7 +55,7 @@ func New(ctx context.Context, router adapter.Router, logger log.ContextLogger, t
 	if err != nil {
 		return nil, E.Cause(err, "impair")
 	}
-	if options.Detour == "" {
+	if options.Detour.Tag == "" {
 		options.UDPFragmentDefault = true // as direct
 	}
 	carrier, err := dialer.New(ctx, options.DialerOptions, true)
@@ -77,7 +77,7 @@ func New(ctx context.Context, router adapter.Router, logger log.ContextLogger, t
 		Adapter: outbound.NewAdapterWithDialerOptions(C.TypeImpair, tag, []string{N.NetworkTCP, N.NetworkUDP}, options.DialerOptions),
 		logger:  logger,
 		dialer:  carrier,
-		detour:  options.Detour,
+		detour:  options.Detour.Tag,
 		cfg:     cfg,
 		shaper:  shaper,
 	}, nil

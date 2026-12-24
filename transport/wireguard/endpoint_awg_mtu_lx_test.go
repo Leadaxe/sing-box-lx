@@ -3,8 +3,6 @@
 package wireguard
 
 import (
-	"context"
-	"encoding/base64"
 	"fmt"
 	"testing"
 
@@ -23,9 +21,9 @@ func (r *warnRecorder) Warn(args ...any) {
 	r.warnings = append(r.warnings, fmt.Sprint(args...))
 }
 
-// lx: SPEC 003 — the MTU NewEndpoint picks and the warning it gives, at the
+// lx: SPEC 003 — the MTU the endpoint gets and the warning it gives, at the
 // edges of the budget 1492 − 28 − 32 − s4.
-func TestNewEndpointAWGMTU(t *testing.T) {
+func TestAWGMTU(t *testing.T) {
 	t.Parallel()
 	const warning = "amneziawg: mtu %d may be too high for s4 junk (%d bytes); " +
 		"transport packets can exceed a 1492-byte path and fail with " +
@@ -46,20 +44,15 @@ func TestNewEndpointAWGMTU(t *testing.T) {
 		{mtu: 1408, s4: 25, want: 1408, budget: 1407},
 	} {
 		recorder := &warnRecorder{ContextLogger: log.NewNOPFactory().NewLogger("")}
-		e, err := NewEndpoint(EndpointOptions{
-			Context:    context.Background(),
-			Logger:     recorder,
-			PrivateKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
-			MTU:        tc.mtu,
-			AmneziaWG:  option.AmneziaWGOptions{S4: tc.s4},
-			LazyDevice: true, // no device: only the options matter here
-		})
-		require.NoError(t, err)
+		mtu := MTU(tc.mtu, option.AmneziaWGOptions{S4: tc.s4}, recorder)
+		if mtu == 0 {
+			mtu = 1408 // upstream's default, set by the endpoint
+		}
 		var want []string
 		if tc.budget != 0 {
 			want = []string{fmt.Sprintf(warning, tc.want, tc.s4, tc.budget)}
 		}
-		require.Equal(t, tc.want, e.options.MTU, "mtu %d s4 %d", tc.mtu, tc.s4)
+		require.Equal(t, tc.want, mtu, "mtu %d s4 %d", tc.mtu, tc.s4)
 		require.Equal(t, want, recorder.warnings, "mtu %d s4 %d", tc.mtu, tc.s4)
 	}
 }

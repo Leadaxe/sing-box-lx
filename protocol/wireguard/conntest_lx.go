@@ -46,13 +46,14 @@ func (w *Endpoint) lookupLx(ctx context.Context, domain string) ([]netip.Addr, e
 	return addresses, err
 }
 
-// netstackLx returns the netstack dialer, wrapped to record one
+// netstackLx returns the dialer of the network stack, wrapped to record one
 // `tcp_connect` / `udp` stage per inner dial when ctx carries a trace.
 func (w *Endpoint) netstackLx(ctx context.Context) N.Dialer {
+	netstack := &flowsDialerLx{Dialer: w.device, flows: &w.flows} // SPEC 020 — count the TCP flows
 	if lxtrace.From(ctx) == nil {
-		return w.endpoint
+		return netstack
 	}
-	return &netstackTraceDialerLx{Dialer: w.endpoint, endpoint: w}
+	return &netstackTraceDialerLx{Dialer: netstack, endpoint: w}
 }
 
 type netstackTraceDialerLx struct {
@@ -136,8 +137,7 @@ type handshakeTraceLx struct {
 }
 
 // beginHandshakeLx opens a `wg_handshake` stage before a dial inside the
-// tunnel. It reads the peers' last handshake (one UAPI dump, only under a
-// trace) and never triggers one: the dial does that, as in production.
+// tunnel. It reads the peers' last handshake (only under a trace) and never triggers one: the dial does that, as in production.
 func (w *Endpoint) beginHandshakeLx(ctx context.Context) *handshakeTraceLx {
 	_, stage := lxtrace.Begin(ctx, "wg_handshake", w.Tag())
 	if stage == nil {

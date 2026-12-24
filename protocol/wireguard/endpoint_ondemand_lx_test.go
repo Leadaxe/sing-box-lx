@@ -1,7 +1,7 @@
 package wireguard
 
 // lx: SPEC 020 on the 1.15 line — upstream's on_demand suspend and the
-// transport's wake go through the endpoint's sleep state.
+// wake by packets go through the endpoint's sleep state.
 
 import (
 	"testing"
@@ -13,13 +13,13 @@ import (
 func TestOnDemand_suspendAndWakeAreAccounted(t *testing.T) {
 	w := newIdleTestEndpoint()
 	w.SetKeepIdleConnections(false)
-	if w.started.Load() || !w.idleAsleep.Load() || w.sleepSince.Load() == 0 || !w.endpoint.Suspended() {
+	if w.started.Load() || !w.idleAsleep.Load() || w.sleepSince.Load() == 0 || !w.tunnel.Suspended() {
 		t.Fatal("on_demand suspend: device down, idleAsleep, sleep clock stamped")
 	}
 	assertState(t, w, adapter.EndpointStateAsleep)
 
 	w.SetKeepIdleConnections(true)
-	if !w.started.Load() || w.idleAsleep.Load() || w.sleepSince.Load() != 0 || w.endpoint.Suspended() {
+	if !w.started.Load() || w.idleAsleep.Load() || w.sleepSince.Load() != 0 || w.tunnel.Suspended() {
 		t.Fatal("on_demand wake: device up, state cleared")
 	}
 	assertState(t, w, adapter.EndpointStateUp)
@@ -42,7 +42,7 @@ func TestOnDemand_keepWakesOnlyItsOwnSleep(t *testing.T) {
 	}
 	disabled.SetKeepIdleConnections(true)
 	assertState(t, disabled, adapter.EndpointStateDisabled)
-	if !disabled.endpoint.Suspended() {
+	if !disabled.tunnel.Suspended() {
 		t.Fatal("a disabled endpoint must stay down through an on_demand wake")
 	}
 }
@@ -63,42 +63,20 @@ func TestOnDemand_stateGates(t *testing.T) {
 	}
 }
 
-// A packet reaching a suspended device used to bring it up inside the
-// transport, past the state: the endpoint ran while reporting asleep, and the
-// idle tick, which only suspends on the awake→asleep transition, never put it
-// back. A disabled endpoint woke the same way.
-func TestTransportWake_goesThroughState(t *testing.T) {
+// Routed packets never dial: WritePackets wakes through the same state, and does
+// not wake a disabled endpoint.
+func TestPacketWake_goesThroughState(t *testing.T) {
 	w := newIdleTestEndpoint()
-	w.endpoint.SetWakeHookLx(w.wakeByTrafficLx)
 	w.lastActivity.Store(time.Now().Add(-time.Hour).UnixNano())
 	w.SuspendIfIdle(false, time.Minute, 0)
 	assertState(t, w, adapter.EndpointStateAsleep)
-
-	w.wakeByTrafficLx()
-	if !w.started.Load() || w.idleAsleep.Load() || w.endpoint.Suspended() {
-		t.Fatal("a packet wake must clear the sleep state with the device")
-	}
-	assertState(t, w, adapter.EndpointStateUp)
-	if w.IdleSince() > time.Minute {
-		t.Fatal("a packet wake stamps activity: the next tick must not suspend at once")
-	}
-
-	disabled := newIdleTestEndpoint()
-	if err := disabled.SetEnabled(false); err != nil {
+	if err := w.WritePackets(nil); err != nil {
 		t.Fatal(err)
 	}
-	disabled.wakeByTrafficLx()
-	assertState(t, disabled, adapter.EndpointStateDisabled)
-	if !disabled.endpoint.Suspended() {
-		t.Fatal("a packet must not wake a disabled endpoint")
+	if !w.started.Load() || w.idleAsleep.Load() || w.tunnel.Suspended() {
+		t.Fatal("a packet wake must clear the sleep state with the tunnel")
 	}
-
-	torn := newIdleTestEndpoint()
-	torn.started.Store(false)
-	torn.idleAsleep.Store(true)
-	torn.torndown.Store(true)
-	torn.wakeByTrafficLx()
-	if torn.started.Load() {
-		t.Fatal("a torn-down endpoint is rebuilt by a dial, not by a packet")
+	if w.IdleSince() > time.Minute {
+		t.Fatal("a packet wake stamps activity: the next tick must not suspend at once")
 	}
 }

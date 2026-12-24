@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sagernet/sing-box/dns"
 	E "github.com/sagernet/sing/common/exceptions"
 
 	mDNS "github.com/miekg/dns"
@@ -24,8 +25,6 @@ const (
 	reuseProbeTimeout       = 5 * time.Second
 	reuseProbeRetryInterval = time.Minute
 	reuseDemoteFailureLimit = 3
-
-	defaultTCPKeepaliveTimeout = 10 * time.Second
 
 	reuseProbeQueryIdA uint16 = 1
 	reuseProbeQueryIdB uint16 = 2
@@ -224,7 +223,7 @@ func (m *queryMultiplexer) readSingle(conn net.Conn) (*mDNS.Msg, error) {
 	if m.options.readNext != nil {
 		message, err := m.options.readNext(conn)
 		if err == nil && m.options.tcpKeepalive && message != nil && message.Response {
-			stripEDNS0TCPKeepalive(message)
+			dns.StripTCPKeepalive(message)
 		}
 		return message, err
 	}
@@ -238,7 +237,7 @@ func (m *queryMultiplexer) writePooled(conn net.Conn, message *mDNS.Msg, queryId
 		}
 		exMessage := message.Copy()
 		if !exMessage.Response {
-			setEDNS0TCPKeepalive(exMessage)
+			dns.SetTCPKeepalive(exMessage, 0)
 		}
 		return m.options.write(conn, exMessage, queryId)
 	}
@@ -474,12 +473,7 @@ func (m *queryMultiplexer) dialConn(ctx context.Context) (*multiplexConn, error)
 	if err != nil {
 		return nil, err
 	}
-	mConn := &multiplexConn{Conn: conn}
-	if m.options.tcpKeepalive {
-		mConn.keepaliveTimeout.Store(int64(defaultTCPKeepaliveTimeout))
-		mConn.expiresAt.Store(monotonicNow() + int64(defaultTCPKeepaliveTimeout))
-	}
-	return mConn, nil
+	return &multiplexConn{Conn: conn}, nil
 }
 
 func (m *queryMultiplexer) register(ctx context.Context, connCtx context.Context, conn *multiplexConn, message *mDNS.Msg, callback func(response *mDNS.Msg, err error), retryReadError bool) (uint16, error) {

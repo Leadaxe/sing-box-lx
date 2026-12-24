@@ -290,9 +290,9 @@ func (r *rewriter) reach(tag string, visit func(string)) {
 func groupMembers(options any) ([]string, bool) {
 	switch group := options.(type) {
 	case *option.SelectorOutboundOptions:
-		return group.Outbounds, true
+		return option.OutboundTagsLx(group.Outbounds), true
 	case *option.URLTestOutboundOptions:
-		return group.Outbounds, true
+		return option.OutboundTagsLx(group.Outbounds), true
 	}
 	return nil, false
 }

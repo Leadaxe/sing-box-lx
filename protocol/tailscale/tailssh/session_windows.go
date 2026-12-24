@@ -10,11 +10,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/winutil"
+	"github.com/sagernet/sing-box/common/winutil/conpty"
+	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
-	"github.com/sagernet/tailscale/util/winutil"
-	"github.com/sagernet/tailscale/util/winutil/conpty"
 
 	"github.com/tailscale/go-winio"
 	"golang.org/x/sys/windows"
@@ -66,7 +68,7 @@ type windowsShellBackend struct {
 	userTokenProvider windowsUserTokenProvider
 }
 
-func (b *windowsShellBackend) OpenSession(request shellRequest) (session shellSession, err error) {
+func (b *windowsShellBackend) OpenSession(request shellRequest) (_ shellSession, err error) {
 	var (
 		userToken    windows.Token
 		userResource io.Closer
@@ -88,6 +90,7 @@ func (b *windowsShellBackend) OpenSession(request shellRequest) (session shellSe
 		request.Env = mergeWindowsEnvironment(userEnvironment, request.Env)
 	}
 	shell := request.User.Shell
+	var session *windowsShellSession
 	if request.Term != "" {
 		session, err = openConPTYSession(request, shell, userToken)
 		if err != nil && !errors.Is(err, conpty.ErrUnsupported) {
@@ -100,9 +103,9 @@ func (b *windowsShellBackend) OpenSession(request shellRequest) (session shellSe
 			return nil, err
 		}
 	}
-	if userResource != nil {
-		session = &windowsUserShellSession{shellSession: session, resource: userResource}
-	}
+	session.userResource = userResource
+	session.done = make(chan struct{})
+	go session.waitProcess()
 	return session, nil
 }
 
@@ -237,25 +240,19 @@ func createShellProcess(shell string, request shellRequest, startupInfo *windows
 	return processInfo.Process, nil
 }
 
-type windowsUserShellSession struct {
-	shellSession
-	resource io.Closer
+type windowsShellSession struct {
+	consoleAccess sync.Mutex
+	console       *conpty.PseudoConsole
+	input         io.WriteCloser
+	output        io.ReadCloser
+	stderr        *os.File
+	process       windows.Handle
+	userResource  io.Closer
+	done          chan struct{}
+	exitCode      uint32
 }
 
-func (s *windowsUserShellSession) Close() error {
-	return E.Errors(s.shellSession.Close(), s.resource.Close())
-}
-
-type conptyShellSession struct {
-	console  *conpty.PseudoConsole
-	input    io.WriteCloser
-	output   io.ReadCloser
-	process  windows.Handle
-	done     chan struct{}
-	exitCode uint32
-}
-
-func openConPTYSession(request shellRequest, shell string, userToken windows.Token) (shellSession, error) {
+func openConPTYSession(request shellRequest, shell string, userToken windows.Token) (*windowsShellSession, error) {
 	cols := request.Cols
 	rows := request.Rows
 	if cols == 0 {
@@ -289,97 +286,17 @@ func openConPTYSession(request shellRequest, shell string, userToken windows.Tok
 		console.Close()
 		return nil, err
 	}
-	session := &conptyShellSession{
+	return &windowsShellSession{
 		console: console,
 		input:   console.InputPipe(),
 		output:  console.OutputPipe(),
 		process: process,
-		done:    make(chan struct{}),
-	}
-	go session.waitProcess()
-	return session, nil
+	}, nil
 }
 
-func (s *conptyShellSession) waitProcess() {
-	windows.WaitForSingleObject(s.process, windows.INFINITE)
-	windows.GetExitCodeProcess(s.process, &s.exitCode)
-	// Close the pseudoconsole now that the child has exited so its output pipe reaches
-	// EOF and the reader in pumpSession unblocks; without this the output pipe only
-	// EOFs at handler teardown, hanging the session while the client stays connected.
-	// PseudoConsole.Close is idempotent, so the later Close() in conptyShellSession.Close
-	// is a safe no-op. The concurrent pumpSession output drain satisfies Close's
-	// requirement that the output reader keep draining until EOF.
-	s.console.Close()
-	close(s.done)
-}
-
-func (s *conptyShellSession) Read(p []byte) (int, error) {
-	n, err := s.output.Read(p)
-	if errors.Is(err, os.ErrClosed) {
-		return n, io.EOF
-	}
-	return n, err
-}
-
-func (s *conptyShellSession) Write(p []byte) (int, error) {
-	return s.input.Write(p)
-}
-
-func (s *conptyShellSession) Resize(rows, cols, _, _ uint16) error {
-	return s.console.Resize(windows.Coord{X: clampConsoleDimension(cols), Y: clampConsoleDimension(rows)})
-}
-
-func (s *conptyShellSession) Signal(sig int) error {
-	if s.process == 0 {
-		return nil
-	}
-	switch sig {
-	case 2: // SIGINT: deliver Ctrl-C through the pseudo console input
-		_, err := s.input.Write([]byte{0x03})
-		return err
-	case 9, 15:
-		return windows.TerminateProcess(s.process, 1)
-	default:
-		return nil
-	}
-}
-
-func (s *conptyShellSession) CloseWrite() error {
-	return s.input.Close()
-}
-
-func (s *conptyShellSession) Wait() (uint32, error) {
-	<-s.done
-	return s.exitCode, nil
-}
-
-func (s *conptyShellSession) Close() error {
-	if s.process == 0 {
-		return nil
-	}
-	select {
-	case <-s.done:
-	default:
-		windows.TerminateProcess(s.process, 1)
-		<-s.done
-	}
-	s.console.Close()
-	windows.CloseHandle(s.process)
-	s.process = 0
-	return nil
-}
-
-type pipeShellSession struct {
-	stdin    *os.File
-	stdout   *os.File
-	process  windows.Handle
-	done     chan struct{}
-	exitCode uint32
-}
-
-func openPipeSession(request shellRequest, shell string, userToken windows.Token) (shellSession, error) {
+func openPipeSession(request shellRequest, shell string, userToken windows.Token) (_ *windowsShellSession, err error) {
 	var stdinR, stdinW windows.Handle
-	err := windows.CreatePipe(&stdinR, &stdinW, nil, 0)
+	err = windows.CreatePipe(&stdinR, &stdinW, nil, 0)
 	if err != nil {
 		return nil, E.Cause(err, "create stdin pipe")
 	}
@@ -390,105 +307,146 @@ func openPipeSession(request shellRequest, shell string, userToken windows.Token
 		windows.CloseHandle(stdinW)
 		return nil, E.Cause(err, "create stdout pipe")
 	}
-	// Give stderr its own handle: SetStdHandles takes ownership of each handle it
-	// receives and StartupInfoBuilder.Close closes StdOutput and StdErr separately,
-	// so passing stdoutW twice would CloseHandle the same value twice.
+	var stderr *os.File
+	defer func() {
+		if err != nil {
+			windows.CloseHandle(stdinW)
+			windows.CloseHandle(stdoutR)
+			if stderr != nil {
+				stderr.Close()
+			}
+		}
+	}()
 	var stderrW windows.Handle
-	currentProcess := windows.CurrentProcess()
-	err = windows.DuplicateHandle(currentProcess, stdoutW, currentProcess, &stderrW, 0, false, windows.DUPLICATE_SAME_ACCESS)
+	if request.Term != "" {
+		// Keep terminal output merged when ConPTY is unavailable.
+		currentProcess := windows.CurrentProcess()
+		err = windows.DuplicateHandle(currentProcess, stdoutW, currentProcess, &stderrW, 0, false, windows.DUPLICATE_SAME_ACCESS)
+	} else {
+		var stderrR windows.Handle
+		err = windows.CreatePipe(&stderrR, &stderrW, nil, 0)
+		if err == nil {
+			stderr = os.NewFile(uintptr(stderrR), "pipe-stderr")
+		}
+	}
 	if err != nil {
 		windows.CloseHandle(stdinR)
-		windows.CloseHandle(stdinW)
-		windows.CloseHandle(stdoutR)
 		windows.CloseHandle(stdoutW)
-		return nil, E.Cause(err, "duplicate stderr handle")
+		return nil, E.Cause(err, "set up stderr")
 	}
 	var startupInfoBuilder winutil.StartupInfoBuilder
 	err = startupInfoBuilder.SetStdHandles(stdinR, stdoutW, stderrW)
 	if err != nil {
 		windows.CloseHandle(stdinR)
-		windows.CloseHandle(stdinW)
-		windows.CloseHandle(stdoutR)
 		windows.CloseHandle(stdoutW)
 		windows.CloseHandle(stderrW)
 		return nil, E.Cause(err, "set std handles")
 	}
+	defer startupInfoBuilder.Close()
 	startupInfo, inheritHandles, createProcessFlags, err := startupInfoBuilder.Resolve()
 	if err != nil {
-		startupInfoBuilder.Close()
-		windows.CloseHandle(stdinW)
-		windows.CloseHandle(stdoutR)
 		return nil, E.Cause(err, "resolve startup info")
 	}
 	process, err := createShellProcess(shell, request, startupInfo, inheritHandles, createProcessFlags, userToken)
-	startupInfoBuilder.Close()
 	if err != nil {
-		windows.CloseHandle(stdinW)
-		windows.CloseHandle(stdoutR)
 		return nil, err
 	}
-	session := &pipeShellSession{
-		stdin:   os.NewFile(uintptr(stdinW), "pipe-stdin"),
-		stdout:  os.NewFile(uintptr(stdoutR), "pipe-stdout"),
+	return &windowsShellSession{
+		input:   os.NewFile(uintptr(stdinW), "pipe-stdin"),
+		output:  os.NewFile(uintptr(stdoutR), "pipe-stdout"),
+		stderr:  stderr,
 		process: process,
-		done:    make(chan struct{}),
-	}
-	go session.waitProcess()
-	return session, nil
+	}, nil
 }
 
-func (s *pipeShellSession) waitProcess() {
+func (s *windowsShellSession) waitProcess() {
 	windows.WaitForSingleObject(s.process, windows.INFINITE)
 	windows.GetExitCodeProcess(s.process, &s.exitCode)
 	close(s.done)
+	s.consoleAccess.Lock()
+	console := s.console
+	s.console = nil
+	s.consoleAccess.Unlock()
+	if console != nil {
+		console.Close()
+	}
 }
 
-func (s *pipeShellSession) Read(p []byte) (int, error) {
-	return s.stdout.Read(p)
+func (s *windowsShellSession) Read(p []byte) (int, error) {
+	n, err := s.output.Read(p)
+	if errors.Is(err, os.ErrClosed) {
+		return n, io.EOF
+	}
+	return n, err
 }
 
-func (s *pipeShellSession) Write(p []byte) (int, error) {
-	return s.stdin.Write(p)
+func (s *windowsShellSession) WriteTo(w io.Writer) (int64, error) {
+	defer s.output.Close()
+	return io.Copy(w, s.output)
 }
 
-func (s *pipeShellSession) Resize(_, _, _, _ uint16) error {
+func (s *windowsShellSession) Write(p []byte) (int, error) {
+	return s.input.Write(p)
+}
+
+func (s *windowsShellSession) Stderr() *os.File {
+	return s.stderr
+}
+
+func (s *windowsShellSession) Resize(rows, cols, _, _ uint16) error {
+	s.consoleAccess.Lock()
+	defer s.consoleAccess.Unlock()
+	if s.console == nil {
+		return nil
+	}
+	return s.console.Resize(windows.Coord{X: clampConsoleDimension(cols), Y: clampConsoleDimension(rows)})
+}
+
+func (s *windowsShellSession) Signal(sig int) error {
+	switch sig {
+	case 2:
+		s.consoleAccess.Lock()
+		hasConsole := s.console != nil
+		s.consoleAccess.Unlock()
+		if hasConsole {
+			_, err := s.input.Write([]byte{0x03})
+			return err
+		}
+	case 9, 15:
+		return s.Kill()
+	}
 	return nil
 }
 
-func (s *pipeShellSession) Signal(sig int) error {
-	if s.process == 0 {
-		return nil
-	}
-	switch sig {
-	case 9, 15:
-		return windows.TerminateProcess(s.process, 1)
-	default:
-		return nil
-	}
+func (s *windowsShellSession) Kill() error {
+	return windows.TerminateProcess(s.process, 1)
 }
 
-func (s *pipeShellSession) CloseWrite() error {
-	return s.stdin.Close()
+func (s *windowsShellSession) CloseWrite() error {
+	return s.input.Close()
 }
 
-func (s *pipeShellSession) Wait() (uint32, error) {
+func (s *windowsShellSession) Wait() (uint32, error) {
 	<-s.done
 	return s.exitCode, nil
 }
 
-func (s *pipeShellSession) Close() error {
+func (s *windowsShellSession) Close() error {
 	if s.process == 0 {
 		return nil
 	}
-	s.stdin.Close()
 	select {
 	case <-s.done:
 	default:
-		windows.TerminateProcess(s.process, 1)
-		<-s.done
+		s.Kill()
 	}
-	s.stdout.Close()
+	s.output.Close()
+	if s.stderr != nil {
+		s.stderr.Close()
+	}
+	s.input.Close()
+	<-s.done
 	windows.CloseHandle(s.process)
 	s.process = 0
-	return nil
+	return common.Close(s.userResource)
 }

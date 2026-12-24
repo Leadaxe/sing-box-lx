@@ -6,23 +6,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sagernet/sing-box/adapter/endpoint"
-	C "github.com/sagernet/sing-box/constant"
-	"github.com/sagernet/sing-box/transport/wireguard"
 	E "github.com/sagernet/sing/common/exceptions"
-	"github.com/sagernet/sing/common/logger"
-	N "github.com/sagernet/sing/common/network"
 )
 
 // newIdleTestEndpoint builds an Endpoint with just enough wired up to exercise the
-// SPEC 020 idle-suspend logic: a nil-device transport endpoint (Suspend/Resume are
-// nil-safe no-ops), a NOP logger, and started=true. No real WireGuard device.
+// SPEC 020 idle-suspend logic: no tunnel behind it (Suspend and Resume only move
+// the flag), a NOP logger, and started=true.
 func newIdleTestEndpoint() *Endpoint {
-	w := &Endpoint{
-		Adapter:  endpoint.NewAdapter(C.TypeWireGuard, "wg-test", []string{N.NetworkTCP}, nil),
-		logger:   logger.NOP(),
-		endpoint: &wireguard.Endpoint{}, // nil device → Suspend/Resume no-op
-	}
+	w := newBareTestEndpoint("wg-test")
 	w.started.Store(true)
 	return w
 }
@@ -154,7 +145,7 @@ func TestResumeOnDial_wakesAndStamps(t *testing.T) {
 func TestResumeOnDial_wakeFailureKeepsAsleep(t *testing.T) {
 	w := newIdleTestEndpoint()
 	var wakeAttempts int
-	w.endpoint.SetResumeErrHookForTest(func() error {
+	w.tunnel.SetResumeErrHookForTest(func() error {
 		wakeAttempts++
 		return E.New("bind: operation not permitted")
 	})
@@ -178,7 +169,7 @@ func TestResumeOnDial_wakeFailureKeepsAsleep(t *testing.T) {
 		t.Fatalf("every dial must retry the wake, got %d attempts", wakeAttempts)
 	}
 	// Once the bind recovers, the very next dial wakes for real.
-	w.endpoint.SetResumeErrHookForTest(nil)
+	w.tunnel.SetResumeErrHookForTest(nil)
 	if !w.resumeOnDial(context.Background()) {
 		t.Fatal("a dial after the bind recovers must wake the endpoint")
 	}
@@ -357,12 +348,12 @@ func TestSuspendIfIdle_dialInFlight(t *testing.T) {
 	w.lastActivity.Store(time.Now().Add(-time.Hour).UnixNano())
 	entered := w.enterDial()
 	w.SuspendIfIdle(false, 30*time.Second, 0)
-	if w.idleAsleep.Load() || !w.started.Load() || w.endpoint.Suspended() {
+	if w.idleAsleep.Load() || !w.started.Load() || w.tunnel.Suspended() {
 		t.Fatal("the tick put the endpoint to sleep under a dial in flight")
 	}
 	w.leaveDial(entered)
 	w.SuspendIfIdle(false, 30*time.Second, 0)
-	if !w.idleAsleep.Load() || w.started.Load() || !w.endpoint.Suspended() {
+	if !w.idleAsleep.Load() || w.started.Load() || !w.tunnel.Suspended() {
 		t.Fatal("with the dial gone the endpoint must fall asleep")
 	}
 }
@@ -388,7 +379,7 @@ func TestSuspendIfIdle_racesDials(t *testing.T) {
 	for range 20000 {
 		entered := w.enterDial()
 		dialable := w.resumeOnDial(context.Background())
-		suspended := w.endpoint.Suspended()
+		suspended := w.tunnel.Suspended()
 		w.leaveDial(entered)
 		if !dialable || suspended {
 			close(stop)

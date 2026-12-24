@@ -387,7 +387,11 @@ func (d *handshakeDetourLx) resolve(ctx context.Context, destination M.Socksaddr
 func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpeningLx, tries *atomic.Int32, server netip.AddrPort, local netip.Addr) (*movableConnLx, error) {
 	tlsOptions := common.PtrValueOrDefault(d.options.TLS)
 	tlsOptions.ALPN = nil // the config may name HTTP/3 there
-	helperDialer := dialer.NewSessionDialerLx(dialer.NewDetour(d.outbounds, d.helper, true))
+	detourDialer, err := dialer.NewDetour(d.outbounds, option.OutboundReference{Tag: d.helper}, true)
+	if err != nil {
+		return nil, err
+	}
+	helperDialer := dialer.NewSessionDialerLx(detourDialer)
 	httpClient, err := transportHTTP.NewClientWithTLS(d.ctx, logger.NOP(), helperDialer, option.ServerOptions{
 		Server:     server.Addr().String(),
 		ServerPort: server.Port(),
@@ -417,7 +421,7 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 		Protocol:             d.options.Protocol,
 		Path:                 d.options.Path,
 		HTTP2ConnectMode:     d.options.HTTP2ConnectMode,
-		OmitCapsuleContextID: d.options.CapsuleIncludeContextID != nil && !*d.options.CapsuleIncludeContextID,
+		OmitCapsuleContextID: d.options.DisableCapsuleContextID,
 		Address:              d.options.Address,
 		Handler:              conn,
 		LX: masque.ClientLXOptions{SniffGuardDial: d.guardCarrier(tries, isCut.Load), AroundOpen: func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {

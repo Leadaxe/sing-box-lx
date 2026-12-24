@@ -14,12 +14,8 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/adapter/endpoint"
-	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
-	"github.com/sagernet/sing-box/transport/wireguard"
 	"github.com/sagernet/sing/common/logger"
-	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
 )
 
@@ -61,13 +57,9 @@ func (l *warnLogger) Warn(args ...any) {
 }
 
 func newBudgetEndpoint(tag string, budget *BuildBudget) *Endpoint {
-	return &Endpoint{
-		Adapter:  endpoint.NewAdapter(C.TypeWireGuard, tag, []string{N.NetworkTCP}, nil),
-		ctx:      context.Background(),
-		logger:   logger.NOP(),
-		endpoint: &wireguard.Endpoint{},
-		budget:   budget,
-	}
+	w := newBareTestEndpoint(tag)
+	w.budget = budget
+	return w
 }
 
 // builtEndpoint registers a built endpoint, awake or asleep (level 1–2), last

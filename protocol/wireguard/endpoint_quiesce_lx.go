@@ -13,5 +13,5 @@ var _ adapter.ShutdownQuiescer = (*Endpoint)(nil) // lx: SPEC 030 fast shutdown
 func (w *Endpoint) QuiesceForShutdown() {
 	w.closing.Store(true)
 	w.budget.Notify() // lx: SPEC 097 — a build waiting on the budget sees closing and gives up
-	w.endpoint.QuiesceForShutdown()
+	w.tunnel.QuiesceForShutdown()
 }

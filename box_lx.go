@@ -33,9 +33,9 @@ func applyLXOptions(ctx context.Context, options *option.Options, logger log.Log
 	var rawSniffGuard *option.LXSniffGuardOptions
 	if options.LX != nil {
 		rawSniffGuard = options.LX.SniffGuard
-		// lx: 1.15 line — read_datagram_count is accepted and does nothing
-		if wg := options.LX.WG; wg != nil && wg.Buffers != nil && wg.Buffers.ReadDatagramCount != nil {
-			deprecated.Report(ctx, deprecated.OptionLXWGReadDatagramCount)
+		// lx: 1.15 line — lx.wg.buffers is accepted and does nothing
+		if wg := options.LX.WG; wg != nil && wg.Buffers != nil {
+			deprecated.Report(ctx, deprecated.OptionLXWGBuffers)
 		}
 	}
 	resolved, err := option.ResolveLX(options)
@@ -148,7 +148,7 @@ func detourNodes(options *option.Options, detour option.LXDetourResolved) map[st
 	nodes := make(map[string]bool)
 	add := func(tag string, rawOptions any) {
 		wrapper, ok := rawOptions.(option.DialerOptionsWrapper)
-		if !ok || wrapper.TakeDialerOptions().Detour == "" || detour.Excepted(tag) {
+		if !ok || wrapper.TakeDialerOptions().Detour.Tag == "" || detour.Excepted(tag) {
 			return
 		}
 		nodes[tag] = true
@@ -288,9 +288,9 @@ func warnChainGroups(options *option.Options, logger log.Logger) {
 	for _, outbound := range options.Outbounds {
 		switch group := outbound.Options.(type) {
 		case *option.SelectorOutboundOptions:
-			members[outbound.Tag] = group.Outbounds
+			members[outbound.Tag] = option.OutboundTagsLx(group.Outbounds)
 		case *option.URLTestOutboundOptions:
-			members[outbound.Tag] = group.Outbounds
+			members[outbound.Tag] = option.OutboundTagsLx(group.Outbounds)
 		}
 	}
 	var taken []string

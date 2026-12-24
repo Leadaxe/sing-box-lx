@@ -98,7 +98,7 @@ func withoutIgnoredDialFields(typeName string, options any) (any, []option.LXCon
 		return nil, nil, nil
 	}
 	dialerOptions := wrapper.TakeDialerOptions()
-	if dialerOptions.Detour == "" {
+	if dialerOptions.Detour.Tag == "" {
 		return nil, nil, nil
 	}
 	content, err := json.Marshal(dialerOptions.AbstractDialerOptions)

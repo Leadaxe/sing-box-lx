@@ -41,7 +41,7 @@ func (w *Endpoint) setOnDemandKeepLx(keep bool) {
 		w.sleepSince.Store(time.Now().UnixNano())
 		w.idleAsleep.Store(true)
 		w.onDemandAsleep.Store(true)
-		w.endpoint.Suspend()
+		w.tunnel.Suspend()
 		w.logger.Info("lx idle: suspend ", w.Tag(), " by=on_demand")
 		w.budget.Notify()
 		return
@@ -52,23 +52,6 @@ func (w *Endpoint) setOnDemandKeepLx(keep bool) {
 	w.wakeLocked("on_demand")
 }
 
-// wakeByTrafficLx is the transport's wake hook: a dial, a listen or a packet
-// reached a suspended device. The protocol-level dial path wakes through
-// resumeOnDial before it gets here, so in practice this is the packet path —
-// routed packets never dial.
-func (w *Endpoint) wakeByTrafficLx() {
-	if w.disabled.Load() || w.closing.Load() || w.building.Load() {
-		return
-	}
-	w.resumeMu.Lock()
-	defer w.resumeMu.Unlock()
-	if w.closing.Load() {
-		return
-	}
-	w.stampActivity()
-	w.wakeLocked("traffic")
-}
-
 // wakeLocked brings an asleep device up and records it. It does nothing for a
 // disabled endpoint or one without a device (torn down, never built): those are
 // rebuilt by a dial, through the build budget. Caller holds resumeMu.
@@ -76,7 +59,7 @@ func (w *Endpoint) wakeLocked(by string) {
 	if w.disabled.Load() || !w.idleAsleep.Load() || w.torndown.Load() || w.neverBuilt.Load() {
 		return
 	}
-	if err := w.endpoint.Resume(); err != nil {
+	if err := w.tunnel.Resume(); err != nil {
 		w.logger.Error("lx idle: wake ", w.Tag(), " failed: ", err)
 		return
 	}

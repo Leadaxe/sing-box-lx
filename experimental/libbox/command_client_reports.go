@@ -25,6 +25,7 @@ type ReportEntry struct {
 	Name       string
 	RecordedAt int64
 	IsRead     bool
+	Subtype    string
 }
 
 type ReportFile struct {
@@ -82,14 +83,14 @@ func (c *CommandClient) ListReports(kind int32) ([]ReportEntry, error) {
 			return nil, err
 		}
 		return common.Map(response.Reports, func(entry *rpc.ReportEntry) ReportEntry {
-			return ReportEntry{Name: entry.Name, RecordedAt: entry.RecordedAt, IsRead: entry.IsRead}
+			return ReportEntry{Name: entry.Name, RecordedAt: entry.RecordedAt, IsRead: entry.IsRead, Subtype: entry.Subtype}
 		}), nil
 	})
 }
 
 func (c *CommandClient) ReadReport(kind int32, name string) ([]ReportFile, error) {
 	return callDesktopWithResult(c, func(ctx context.Context, client rpc.DesktopClient) ([]ReportFile, error) {
-		stream, err := client.ReadReport(ctx, &rpc.ReportRequest{Kind: kind, Name: name})
+		stream, err := client.ReadReport(ctx, &rpc.ReportRequest{Kind: kind, Name: name, FullContent: true})
 		if err != nil {
 			return nil, err
 		}
@@ -102,7 +103,11 @@ func (c *CommandClient) ReadReport(kind int32, name string) ([]ReportFile, error
 			if err != nil {
 				return nil, err
 			}
-			files = append(files, ReportFile{Name: file.Name, Content: file.Content, IsProfile: file.IsProfile})
+			if last := len(files) - 1; last >= 0 && files[last].Name == file.Name {
+				files[last].Content = append(files[last].Content, file.Content...)
+			} else {
+				files = append(files, ReportFile{Name: file.Name, Content: file.Content, IsProfile: file.IsProfile})
+			}
 		}
 	})
 }

@@ -2,7 +2,7 @@
   "version": 2,
   "name": "Libbox",
   "package": ".",
-  "exclude": ["OOMRecorderOptions", "PowerReportOptions"],
+  "exclude": ["NewLeakReporter", "OOMRecorderOptions", "PowerReportOptions"],
   "variables": {
     "VERSION": "unknown",
     "OUT": "../../build/ffi"
@@ -11,7 +11,7 @@
     "tags": [
       "with_quic", "with_wireguard", "with_utls", "with_naive_outbound",
       "with_clash_api", "with_usbip", "with_openvpn", "with_openconnect",
-      "with_ikev2", "with_sstp", "badlinkname", "tfogo_checklinkname0", "with_tailscale",
+      "with_ikev2", "with_sstp", "badlinkname", "tfogo_checklinkname0", "with_tailscale", "with_netbird",
       "ts_omit_logtail", "ts_omit_ssh", "ts_omit_drive", "ts_omit_taildrop",
       "ts_omit_webclient", "ts_omit_doctor", "ts_omit_capture", "ts_omit_kube",
       "ts_omit_aws", "ts_omit_synology", "ts_omit_bird"
@@ -57,6 +57,10 @@
         "macos/arm64", "macos/amd64"
       ],
       "tags_append": ["with_dhcp", "grpcnotrace"],
+      "overlay": {
+        "internal/cpu/cpu_arm64_other.go": "",
+        "internal/cpu/cpu_arm64_ios.go": "overlay/cpu_arm64_ios.go"
+      },
       "overrides": [
         { "match": { "os": "ios" }, "tags_append": ["with_low_memory"] },
         { "match": { "os": "tvos" }, "tags_append": ["with_low_memory"] }
@@ -71,7 +75,7 @@
       "entrypoint": "Libbox",
       "tags_append": [
         "with_purego", "with_dhcp", "with_acme", "with_ccm", "with_ocm", "with_cloudflared",
-        "with_external_windivert", "with_external_usbip_drivers"
+        "with_external_windivert", "with_external_usbip_drivers", "with_external_wintun"
       ],
       "format": "nuget",
       "package_id": "SagerNet.Libbox",

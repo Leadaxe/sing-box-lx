@@ -71,7 +71,7 @@ func (w *Endpoint) SetEnabled(enabled bool) error {
 		// device: the next dial builds it through the budget.
 		return nil
 	}
-	if err := w.endpoint.Resume(); err != nil {
+	if err := w.tunnel.Resume(); err != nil {
 		w.logger.Error("lx endpoint: wake ", w.Tag(), " failed: ", err)
 		return err
 	}

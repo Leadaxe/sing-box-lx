@@ -50,7 +50,7 @@ func (n Note) MessageForLocale(selectedLocale *locale.Locale) string {
 func (n Note) MessageWithLink() string {
 	// lx: a note may deliberately carry no ScheduledVersion — Impending() reads
 	// it as a MINOR version, so an lx-line target inside the current minor would
-	// flip the warning into a hard failure (see OptionLXWGReadDatagramCount). Say
+	// flip the warning into a hard failure (see OptionLXWGBuffers). Say
 	// "a future version" rather than emitting "removed in sing-box ." with a
 	// hole where the version should be.
 	removedIn := "a future version"
@@ -176,18 +176,19 @@ var OptionTunStack = Note{
 	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-tun-stack",
 }
 
-// lx: 1.15 line — lx.wg.buffers.read_datagram_count does nothing since upstream
-// reads a batch into one ~128 KiB buffer: the heap of an endpoint no longer
-// grows with the batch size (owner decision 2026-11-26, SPEC 160).
+// lx: 1.15 line — lx.wg.buffers does nothing: it tuned the packet buffers of
+// wireguard-go, and WireGuard is sing-wireguard since 1.15.0-beta.6, which
+// allocates per packet by its size (read_datagram_count went first, with the
+// ~128 KiB read slab; owner decision 2026-11-26, SPEC 160).
 // ⚠️ ScheduledVersion is deliberately left empty: Impending() compares MINOR
 // versions, so an lx tag scheduled inside the current minor reads as "removal
 // is imminent" and the stderr manager turns the warning into a fatal error —
 // which would break exactly the configs the note is meant to keep working.
-var OptionLXWGReadDatagramCount = Note{
-	Name:              "lx-wg-read-datagram-count",
-	Description:       "lx.wg.buffers.read_datagram_count (it has no effect: a batch is read into one buffer)",
+var OptionLXWGBuffers = Note{
+	Name:              "lx-wg-buffers",
+	Description:       "lx.wg.buffers (it has no effect: packet buffers are allocated by the size of the packet)",
 	DeprecatedVersion: "1.15.0",
-	EnvName:           "LX_WG_READ_DATAGRAM_COUNT",
+	EnvName:           "LX_WG_BUFFERS",
 }
 
 var OptionLegacyRouteOptionsFallbackDelay = Note{
@@ -216,8 +217,17 @@ var OptionNaiveQUICSessionReceiveWindow = Note{
 	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-naive-receive-windows",
 }
 
+var OptionWireGuardAllowedIPs = Note{
+	Name:              "wireguard-allowed-ips",
+	Description:       "`allowed_ips` in WireGuard peers",
+	DeprecatedVersion: "1.15.0",
+	ScheduledVersion:  "1.17.0",
+	EnvName:           "WIREGUARD_ALLOWED_IPS",
+	MigrationLink:     "https://sing-box.sagernet.org/en/docs/migration/#migrate-wireguard-allowed-ips",
+}
+
 var Options = []Note{
-	OptionLXWGReadDatagramCount,
+	OptionLXWGBuffers,
 	OptionOutboundDNSRuleItem,
 	OptionMissingDomainResolver,
 	OptionLegacyDomainStrategyOptions,
@@ -233,4 +243,5 @@ var Options = []Note{
 	OptionLegacyRouteOptionsFallbackDelay,
 	OptionLegacyTLSFragment,
 	OptionNaiveQUICSessionReceiveWindow,
+	OptionWireGuardAllowedIPs,
 }

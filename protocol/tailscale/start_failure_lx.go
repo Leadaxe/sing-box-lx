@@ -6,15 +6,15 @@ package tailscale
 // box, and a tailscaled.state that does not parse is set aside instead of
 // failing the start.
 //
-// tsnet reads Dir/tailscaled.state in Server.Start; a file that does not
+// the Tailscale client reads tailscaled.state when it starts; a file that does not
 // decode is a start error, and upstream returns it from Start, which stops the
 // whole box. The file is checked here at the Initialize stage, before anything
-// can start tsnet (the certificate provider starts it from the Start stage):
-// a file that does not decode the way the FileStore decodes it is renamed to
-// tailscaled.state.corrupt-<unix>, and tsnet starts unregistered.
+// starts the client: a file that does not decode the way the client decodes it
+// is renamed to tailscaled.state.corrupt-<unix>, and the node starts
+// unregistered.
 //
 // Any other start error is logged, the scope of the endpoint is closed (the
-// system tun, the netns hooks, the tsnet server), and the box goes on. The
+// system tun, the client), and the box goes on. The
 // endpoint stays not started: dials return the start error, the status
 // reports BackendState "Failed" with the error in Health, IdleState reports
 // "failed".
@@ -33,7 +33,6 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/lxtailscale"
 	E "github.com/sagernet/sing/common/exceptions"
-	"github.com/sagernet/tailscale/ipn"
 )
 
 const (
@@ -59,13 +58,13 @@ func (t *Endpoint) startStageLx(stage adapter.StartStage, scope *adapter.Scope) 
 	if stage == adapter.StartStateInitialize {
 		// SPEC 183 §4.3: the daemon does not let root create a state
 		// directory the config puts outside the daemon's own folders.
-		err = lxtailscale.CheckStateDirectory(t.server.Dir)
+		err = lxtailscale.CheckStateDirectory(t.stateDirectory)
 	}
 	if err == nil {
 		err = t.startStage(stage, scope)
 	}
 	if err == nil && stage == adapter.StartStateInitialize {
-		err = setAsideCorruptStateLx(t.server.Dir, time.Now(), t.logger.Warn)
+		err = setAsideCorruptStateLx(t.stateDirectory, time.Now(), t.logger.Warn)
 	}
 	if err != nil {
 		t.failStartLx(stage, err)
@@ -112,14 +111,18 @@ func (t *Endpoint) subscribeFailedStatusLx(ctx context.Context, fn func(*adapter
 	return ctx.Err()
 }
 
-// setAsideCorruptStateLx renames dir/tailscaled.state when tsnet would fail
-// to read it. A missing or empty file is left to tsnet (it starts clean), so
-// is a file it cannot read (the error stays tsnet's) and a TPM-sealed file.
+// setAsideCorruptStateLx renames dir/tailscaled.state when the client would
+// fail to read it; an empty one is removed, as the client does not start on
+// it. A missing file is left alone (the node starts clean), so is a file that
+// cannot be read (the error stays the client's) and a TPM-sealed file.
 func setAsideCorruptStateLx(dir string, now time.Time, warn func(args ...any)) error {
 	statePath := filepath.Join(dir, stateFileNameLx)
 	content, err := os.ReadFile(statePath)
-	if err != nil || len(content) == 0 {
+	if err != nil {
 		return nil
+	}
+	if len(content) == 0 {
+		return os.Remove(statePath)
 	}
 	parseErr := stateFileParseErrorLx(content)
 	if parseErr == nil {
@@ -161,11 +164,11 @@ func removeOlderCorruptStatesLx(statePath string, keep string, warn func(args ..
 	}
 }
 
-// stateFileParseErrorLx decodes the file the way ipn/store.NewFileStore does.
-// A JSON null decodes without an error into a nil map, on which the store's
-// first write panics, so it counts as broken too.
+// stateFileParseErrorLx decodes the file the way the client does. A JSON null
+// decodes without an error into a nil map, on which the first write panics, so
+// it counts as broken too.
 func stateFileParseErrorLx(content []byte) error {
-	var cache map[ipn.StateKey][]byte
+	var cache map[string][]byte
 	err := json.Unmarshal(content, &cache)
 	if err == nil {
 		if cache == nil {
@@ -179,8 +182,8 @@ func stateFileParseErrorLx(content []byte) error {
 	return err
 }
 
-// stateFileSealedLx reports the TPM-sealed shape that ipn/store migrates by
-// its keys: exactly key, nonce and data, without _machinekey.
+// stateFileSealedLx reports the TPM-sealed shape of the official client by its
+// keys: exactly key, nonce and data, without _machinekey.
 func stateFileSealedLx(content []byte) bool {
 	var keys map[string]json.RawMessage
 	if json.Unmarshal(content, &keys) != nil || len(keys) != 3 {

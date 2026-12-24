@@ -3,14 +3,15 @@
 package tailssh
 
 import (
+	"context"
 	"os"
 	"strconv"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/tailscale/util/osuser"
+	"github.com/sagernet/sing-box/common/osuser"
 )
 
-func resolveLocalUserNative(username string) (*adapter.PlatformUser, error) {
+func resolveLocalUserNative(_ context.Context, username string) (*adapter.PlatformUser, error) {
 	sysUser, shell, err := osuser.LookupByUsernameWithShell(username)
 	if err != nil {
 		return nil, err

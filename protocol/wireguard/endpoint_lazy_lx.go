@@ -126,7 +126,7 @@ func (w *Endpoint) fallAsleepLocked(busy func() bool) bool {
 	}
 	w.sleepSince.Store(time.Now().UnixNano()) // SPEC 020 — the teardown clock starts here
 	w.started.Store(false)
-	w.endpoint.Suspend() // device.Down(): recv-workers exit, their buffers are freed
+	w.tunnel.Suspend()
 	return true
 }
 
@@ -150,10 +150,10 @@ const (
 // idleSuspendTransferThreshold bytes since the budget's previous sample of this
 // endpoint. The sample is taken here, so each call opens a new window.
 func (w *Endpoint) liveFlowsLocked() evictionVerdict {
-	if w.dialsInFlight.Load() > 0 || w.endpoint.ActiveTCPFlows() > 0 {
+	if w.dialsInFlight.Load() > 0 || w.tunnel.ActiveTCPFlows() > 0 {
 		return evictionRefused
 	}
-	sum := w.endpoint.TransferTotals()
+	sum := w.tunnel.TransferTotals()
 	delta := sum - w.budgetTransferSum // uint64 wrap on anomaly → huge delta → live
 	w.budgetTransferSum = sum
 	if delta >= idleSuspendTransferThreshold {
@@ -197,7 +197,7 @@ func (w *Endpoint) TeardownForBudget() evictionVerdict {
 		return evictionRefused
 	}
 	w.torndown.Store(true)
-	w.endpoint.Teardown()
+	w.tunnel.Teardown()
 	w.logger.Info("lx idle: teardown ", w.Tag(), " by=budget")
 	w.budget.Release(w)
 	return evictionDone

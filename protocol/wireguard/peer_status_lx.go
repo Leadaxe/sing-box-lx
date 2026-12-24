@@ -4,13 +4,12 @@ package wireguard
 
 import "github.com/sagernet/sing-box/adapter"
 
-// PeerStatuses implements adapter.PeerStatusReporter. A build in progress
-// assigns the device without the transport's shutdown mutex, so the snapshot
-// is skipped for that window (the state reads "building"); an asleep device
-// still answers with the session it had before Down (SPEC 145).
+// PeerStatuses implements adapter.PeerStatusReporter. While a build is in
+// progress there is none (the state reads "building"); an asleep endpoint still
+// answers with the session it had (SPEC 145).
 func (w *Endpoint) PeerStatuses() []adapter.PeerStatus {
-	if w.endpoint == nil || w.building.Load() {
+	if w.building.Load() {
 		return nil
 	}
-	return w.endpoint.PeerStatuses()
+	return w.tunnel.PeerStatuses()
 }

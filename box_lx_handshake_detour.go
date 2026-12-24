@@ -65,9 +65,9 @@ func dialsThrough(rawOptions any) []string {
 	var tags []string
 	switch options := rawOptions.(type) {
 	case *option.SelectorOutboundOptions:
-		return options.Outbounds
+		return option.OutboundTagsLx(options.Outbounds)
 	case *option.URLTestOutboundOptions:
-		return options.Outbounds
+		return option.OutboundTagsLx(options.Outbounds)
 	case *option.ChainOutboundOptions:
 		return options.Outbounds
 	case *option.ChainHopOutboundOptions:
@@ -82,7 +82,7 @@ func dialsThrough(rawOptions any) []string {
 		}
 	}
 	if wrapper, isWrapper := rawOptions.(option.DialerOptionsWrapper); isWrapper {
-		if detour := wrapper.TakeDialerOptions().Detour; detour != "" {
+		if detour := wrapper.TakeDialerOptions().Detour.Tag; detour != "" {
 			tags = append(tags, detour)
 		}
 	}

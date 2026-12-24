@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/pem"
 	"io"
 	"net"
@@ -23,17 +22,14 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/tailscale"
+	"github.com/sagernet/sing-tailscale/derp"
+	"github.com/sagernet/sing-tailscale/key"
 	"github.com/sagernet/sing/common"
 	F "github.com/sagernet/sing/common/format"
 	"github.com/sagernet/sing/common/json/badoption"
 	M "github.com/sagernet/sing/common/metadata"
-	"github.com/sagernet/tailscale/derp"
-	"github.com/sagernet/tailscale/derp/derphttp"
-	"github.com/sagernet/tailscale/net/netmon"
-	"github.com/sagernet/tailscale/types/key"
 
 	"github.com/stretchr/testify/require"
-	"go4.org/mem"
 )
 
 func TestTailcat(t *testing.T) {
@@ -53,13 +49,15 @@ func TestTailcat(t *testing.T) {
 	var presharedKey [32]byte
 	_, err = rand.Read(presharedKey[:])
 	require.NoError(t, err)
-	derpServers := []option.TailcatDERPServer{{
-		Host:     "localhost",
-		IPv4:     loopback.String(),
-		IPv6:     "none",
-		DERPPort: derpPort,
+	derpServers := []option.DERPServerOptions{{
+		ServerOptions: option.ServerOptions{
+			Server:     loopback.String(),
+			ServerPort: derpPort,
+		},
 		STUNPort: stunPort,
-		CertName: "sha256-raw:" + hex.EncodeToString(certHash[:]),
+		OutboundTLSOptionsContainer: option.OutboundTLSOptionsContainer{
+			TLS: &option.OutboundTLSOptions{CertificateSHA256: [][]byte{certHash[:]}},
+		},
 	}}
 
 	startInstance(t, option.Options{
@@ -103,7 +101,7 @@ func TestTailcat(t *testing.T) {
 			},
 		}},
 		Outbounds: []option.Outbound{{Type: C.TypeDirect, Tag: "direct", Options: &option.DirectOutboundOptions{}}},
-		Route:     &option.RouteOptions{Final: "direct"},
+		Route:     &option.RouteOptions{Final: option.OutboundReference{Tag: "direct"}},
 	})
 	client := startInstance(t, option.Options{
 		Outbounds: []option.Outbound{{
@@ -117,7 +115,7 @@ func TestTailcat(t *testing.T) {
 				TailcatDERPOptions: option.TailcatDERPOptions{DERPServers: derpServers},
 			},
 		}},
-		Route: &option.RouteOptions{Final: "tailcat-out"},
+		Route: &option.RouteOptions{Final: option.OutboundReference{Tag: "tailcat-out"}},
 	})
 	outbound, loaded := client.Outbound().Outbound("tailcat-out")
 	require.True(t, loaded)
@@ -145,44 +143,27 @@ func TestTailcat(t *testing.T) {
 	t.Run("verify-client", func(t *testing.T) {
 		rootCAs := x509.NewCertPool()
 		rootCAs.AddCert(certificate)
-		serverURL := "https://" + net.JoinHostPort(loopback.String(), F.ToString(derpPort)) + "/derp"
+		serverAddress := net.JoinHostPort(loopback.String(), F.ToString(derpPort))
 		for _, testCase := range []struct {
 			name    string
 			key     key.NodePrivate
 			allowed bool
 		}{
-			{"listed", key.NodePrivateFromRaw32(mem.B(clientKey[:])), true},
+			{"listed", key.NodePrivate(clientKey), true},
 			{"unlisted", key.NewNode(), false},
 		} {
 			t.Run(testCase.name, func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 				defer cancel()
-				derpClient, err := derphttp.NewClient(testCase.key, serverURL, t.Logf, netmon.NewStatic())
+				tlsDialer := tls.Dialer{Config: &tls.Config{ServerName: "localhost", RootCAs: rootCAs}}
+				conn, err := tlsDialer.DialContext(ctx, "tcp", serverAddress)
 				require.NoError(t, err)
-				defer derpClient.Close()
-				derpClient.TLSConfig = &tls.Config{ServerName: "localhost", RootCAs: rootCAs}
-				err = derpClient.Connect(ctx)
-				require.NoError(t, err)
-				type recvResult struct {
-					message derp.ReceivedMessage
-					err     error
-				}
-				received := make(chan recvResult, 1)
-				go func() {
-					message, recvErr := derpClient.Recv()
-					received <- recvResult{message, recvErr}
-				}()
-				var result recvResult
-				select {
-				case result = <-received:
-				case <-ctx.Done():
-					require.FailNow(t, "DERP server did not answer")
-				}
+				defer conn.Close()
+				_, err = derp.Dial(ctx, conn, serverAddress, testCase.key)
 				if testCase.allowed {
-					require.NoError(t, result.err)
-					require.IsType(t, derp.ServerInfoMessage{}, result.message)
+					require.NoError(t, err)
 				} else {
-					require.Error(t, result.err)
+					require.Error(t, err)
 				}
 			})
 		}

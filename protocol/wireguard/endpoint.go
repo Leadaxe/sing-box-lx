@@ -2,9 +2,9 @@ package wireguard
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/netip"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,18 +14,29 @@ import (
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/iponly"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/experimental/deprecated"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/service/oomkiller"
-	"github.com/sagernet/sing-box/transport/wireguard"
+	"github.com/sagernet/sing-box/service/powerreport"
+	"github.com/sagernet/sing-box/transport/device"
+	lxwireguard "github.com/sagernet/sing-box/transport/wireguard"
 	"github.com/sagernet/sing-tun"
+	"github.com/sagernet/sing-tun/gtcpip/header"
+	"github.com/sagernet/sing-wireguard"
+	"github.com/sagernet/sing-wireguard/udp"
 	"github.com/sagernet/sing/common"
+	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/common/x/list"
 	"github.com/sagernet/sing/service"
+	"github.com/sagernet/sing/service/pause"
+
+	"go4.org/netipx"
 )
 
 var (
@@ -50,69 +61,41 @@ type Endpoint struct {
 	localAddresses []netip.Prefix
 	system         bool
 	network        adapter.NetworkManager
-	endpoint       *wireguard.Endpoint
-	// lx: SPEC 029 — the outbound dialer, retained so Start can force its detour
-	// to resolve after the dependency topo-sort has started the detour provider
-	// (see the StartStateStart case in Start).
 	outboundDialer N.Dialer
-	onDemand       bool
-	bindAccess     sync.Mutex
-	started        atomic.Bool
-	// lx:begin idle-suspend
-	// SPEC 020 idle-suspend state. lastActivity is the unix-nano timestamp of the
-	// last dial through this endpoint, stamped at PostStart and on every dial entry.
-	// idleAsleep is true while the endpoint is Down due to idle-suspend (distinct
-	// from a deliberately-stopped endpoint, which has started=false and
-	// idleAsleep=false, so it fast-paths out of resumeOnDial and is never
-	// idle-woken). resumeMu serialises the idle tick's suspend decision against a
-	// dial's wake.
-	lastActivity atomic.Int64
-	idleAsleep   atomic.Bool
-	// lx: SPEC 020 — asleep because upstream's on_demand asked (endpoint_ondemand_lx.go)
-	onDemandAsleep atomic.Bool
-	resumeMu       sync.Mutex
-	// listenMode marks an endpoint with listen_port (inbound peers may connect at
-	// any time). It has no dial path to wake it, so idle-suspend must skip it —
-	// suspending would silently drop remote peers with no recovery.
-	listenMode bool
-	// torndown is true while the endpoint is at SPEC 020 level 3: asleep AND its
-	// device + gVisor netstack released. It coexists with idleAsleep (a torn-down
-	// endpoint is still "asleep by idle"); the difference is the wake path —
-	// rebuild instead of Up. sleepSince is the unix-nano moment it fell asleep,
-	// the clock lx.wg.idle.teardown counts from (NOT the dial clock: the teardown
-	// window is "how long it has been sleeping", independent of which threshold
-	// put it to sleep). Both guarded by resumeMu.
-	torndown   atomic.Bool
-	sleepSince atomic.Int64
-	// lastTransferSum is the device rx+tx total seen by the previous suspend
-	// decision. Established flows never re-enter the dial path (traffic goes
-	// app→conn→netstack→device), so the dial-based activity clock alone would
-	// suspend an endpoint mid-transfer; any movement of this counter refreshes
-	// the clock instead. Guarded by resumeMu (only the tick reads/writes it).
-	lastTransferSum uint64
-	// SPEC 097 lazy build. lazy: the device is not built at start but by the
-	// first dial (lx.wg.idle.lazy_build, never for listen-mode). neverBuilt marks a
-	// lazy endpoint whose device has never existed; building is set while a
-	// rebuild (budget wait included) runs under resumeMu. budget is the per-box
-	// build budget, nil when neither lx.wg.idle.lazy_build nor lx.wg.idle.build_max is
-	// set. dialsInFlight counts dial entries (DialContext, ListenPacket,
-	// WritePackets) still running, so a budget eviction never tears a device out
-	// from under a dial that already passed the wake. budgetTransferSum is the
-	// rx+tx total at the budget's previous liveness sample (guarded by resumeMu).
-	lazy              bool
-	neverBuilt        atomic.Bool
-	building          atomic.Bool
-	budget            *BuildBudget
-	dialsInFlight     atomic.Int32
-	budgetTransferSum uint64
-	// SPEC 106 manual switch: while set, the endpoint is held asleep and every
-	// dial is refused. Written under resumeMu, read lock-free on the dial path.
-	disabled atomic.Bool
-	// lx:end idle-suspend
-	// closing is set at the top of Close (before resumeMu) so an in-flight
-	// resumeOnDial wake aborts instead of starting a fresh device rebuild that
-	// Close would then have to wait out. SPEC 030 fast shutdown.
-	closing atomic.Bool
+	udpDialer      *dialer.DefaultDialer
+	privateKey     [32]byte
+	listenPort     uint16
+	workers        int
+	peers          []peerConfig
+	legacyRouting  bool
+	hasDomainPeer  bool
+	deviceOptions  device.Options
+	// lx:begin tunnel (SPECS/TASKS/155) — the device, its stack and the link are
+	// built, released and rebuilt at run time (SPEC 020, 097): upstream's fields
+	// device.Device, *wireguard.Device and *udp.Link stand here as views of the
+	// tunnel that exists now (tunnel_lx.go).
+	device    tunnelDeviceLx
+	wgDevice  wgDeviceLx
+	link      tunnelLinkLx
+	amneziaWG *lxwireguard.AmneziaWG
+	lifecycleLx
+	// lx:end tunnel
+	pause         pause.Manager
+	pauseCallback *list.Element[pause.Callback]
+	stateAccess   sync.Mutex
+	active        bool
+	idle          atomic.Bool
+	onDemand      bool
+	bindAccess    sync.Mutex
+	started       atomic.Bool
+}
+
+type peerConfig struct {
+	tag      string
+	stack    *peerStack
+	options  wireguard.PeerOptions
+	address  M.Socksaddr
+	reserved [3]byte
 }
 
 func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.WireGuardEndpointOptions) (adapter.Endpoint, error) {
@@ -130,11 +113,13 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		dnsRouter:      service.FromContext[adapter.DNSRouter](ctx),
 		logger:         logger,
 		localAddresses: options.Address,
-		listenMode:     options.ListenPort != 0, // lx: SPEC 020 — no dial path, never idle-suspend
 		system:         options.System,
 		onDemand:       options.OnDemand,
+		listenPort:     options.ListenPort,
+		workers:        options.Workers,
 	}
-	if options.Detour != "" && options.ListenPort != 0 {
+	ep.initTunnelLx(ctx, options) // lx: SPEC 020, 097
+	if options.Detour.Tag != "" && options.ListenPort != 0 {
 		return nil, E.New("`listen_port` is conflict with `detour`")
 	}
 	outboundDialer, err := dialer.NewWithOptions(dialer.Options{
@@ -149,178 +134,299 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		return nil, err
 	}
 	ep.outboundDialer = outboundDialer
+	if options.Detour.Tag == "" {
+		ep.udpDialer, err = dialer.NewDefault(ctx, options.DialerOptions)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if options.PrivateKey == "" {
+		return nil, E.New("missing private key")
+	}
+	ep.privateKey, err = wireguard.ParseKey(options.PrivateKey)
+	if err != nil {
+		return nil, E.Cause(err, "parse private key")
+	}
+	// lx:begin awg
+	// AmneziaWG obfuscation. It is applied only under the `with_awg` build tag;
+	// otherwise a non-empty value is an explicit "awg support not built" error.
+	ep.amneziaWG, err = lxwireguard.NewAmneziaWG(options.AmneziaWGOptions, logger)
+	if err != nil {
+		return nil, err
+	}
+	// lx:end awg
+	ep.legacyRouting = common.Any(options.Peers, func(peer option.WireGuardPeer) bool {
+		return peer.AllowedIPs != nil
+	})
+	if ep.legacyRouting {
+		deprecated.Report(ctx, deprecated.OptionWireGuardAllowedIPs)
+	}
+	peerTags := make(map[string]bool)
+	for peerIndex, rawPeer := range options.Peers {
+		if rawPeer.Tag != "" {
+			if ep.legacyRouting {
+				return nil, E.New("peer tag is not supported with allowed_ips")
+			}
+			if peerTags[rawPeer.Tag] {
+				return nil, E.New("duplicate WireGuard peer tag: ", rawPeer.Tag)
+			}
+			peerTags[rawPeer.Tag] = true
+		}
+		peer := peerConfig{
+			tag: rawPeer.Tag,
+			options: wireguard.PeerOptions{
+				AllowedIPs: rawPeer.AllowedIPs,
+			},
+			address: M.ParseSocksaddrHostPort(rawPeer.Address, rawPeer.Port),
+		}
+		// lx: awg — a number, or a "min-max" range under AWG 3.x
+		peer.options.PersistentKeepalive, peer.options.PersistentKeepaliveMax, err = lxwireguard.Keepalive(rawPeer.PersistentKeepaliveInterval)
+		if err != nil {
+			return nil, E.Cause(err, "persistent_keepalive_interval for peer ", peerIndex)
+		}
+		peer.options.PublicKey, err = wireguard.ParseKey(rawPeer.PublicKey)
+		if err != nil {
+			return nil, E.Cause(err, "parse public key for peer ", peerIndex)
+		}
+		if rawPeer.PreSharedKey != "" {
+			peer.options.PreSharedKey, err = wireguard.ParseKey(rawPeer.PreSharedKey)
+			if err != nil {
+				return nil, E.Cause(err, "parse pre shared key for peer ", peerIndex)
+			}
+		}
+		if ep.legacyRouting {
+			if len(rawPeer.AllowedIPs) == 0 {
+				return nil, E.New("missing allowed ips for peer ", peerIndex)
+			}
+		} else if peerIndex == 0 {
+			peer.options.AllowedIPs = []netip.Prefix{
+				netip.PrefixFrom(netip.IPv4Unspecified(), 0),
+				netip.PrefixFrom(netip.IPv6Unspecified(), 0),
+			}
+		} else {
+			peer.stack = &peerStack{endpoint: ep}
+		}
+		if len(rawPeer.Reserved) > 0 {
+			if len(rawPeer.Reserved) != 3 {
+				return nil, E.New("invalid reserved value for peer ", peerIndex, ", required 3 bytes, got ", len(rawPeer.Reserved))
+			}
+			peer.reserved = [3]byte(rawPeer.Reserved)
+		}
+		if peer.address.IsDomain() {
+			ep.hasDomainPeer = true
+		}
+		ep.peers = append(ep.peers, peer)
+	}
+	var allowedPrefixBuilder netipx.IPSetBuilder
+	for _, peer := range ep.peers {
+		for _, prefix := range peer.options.AllowedIPs {
+			allowedPrefixBuilder.AddPrefix(prefix)
+		}
+	}
+	allowedIPSet, err := allowedPrefixBuilder.IPSet()
+	if err != nil {
+		return nil, err
+	}
 	var udpTimeout time.Duration
 	if options.UDPTimeout != 0 {
 		udpTimeout = time.Duration(options.UDPTimeout)
 	} else {
 		udpTimeout = C.UDPTimeout
 	}
-	ep.initLazyBuild(ctx, options) // lx: SPEC 097 — lazy build + build budget
+	mtu := lxwireguard.MTU(options.MTU, options.AmneziaWGOptions, logger) // lx: awg — s4 lowers the default MTU
+	if mtu == 0 {
+		mtu = 1408
+	}
 	networkManager := service.FromContext[adapter.NetworkManager](ctx)
 	ep.network = networkManager
-	wgEndpoint, err := wireguard.NewEndpoint(wireguard.EndpointOptions{
+	ep.deviceOptions = device.Options{
 		Context:         ctx,
 		Logger:          logger,
 		System:          options.System,
-		Handler:         ep,
+		Handler:         ep.flows.wrapHandler(ep), // lx: SPEC 020 — count the flows a peer opens; upstream: ep
 		UDPTimeout:      udpTimeout,
 		ICMPTimeout:     C.ICMPTimeout,
 		UDPMapping:      tun.NATMapping(options.UDPMapping),
 		UDPFiltering:    tun.NATFiltering(options.UDPFiltering),
 		UDPNATMax:       options.UDPNATMax,
 		InterfaceFinder: networkManager.InterfaceFinder(),
-		EgressPoolOptions: tun.UDPEgressPoolOptions{
-			Logger:           logger,
-			InterfaceFinder:  networkManager.InterfaceFinder(),
-			InterfaceMonitor: networkManager.InterfaceMonitor(),
-			IsExempt: func() bool {
-				return networkManager.AutoRedirectOutputMark() != 0
-			},
+		Name:            options.Name,
+		NamePrefix:      "wg",
+		MTU:             mtu,
+		Configuration: device.Configuration{
+			MTU:     mtu,
+			Address: options.Address,
+			Routes:  allowedIPSet.Prefixes(),
 		},
-		Dialer: outboundDialer,
-		CreateDialer: func(interfaceName string) N.Dialer {
-			return common.Must1(dialer.NewDefault(ctx, option.DialerOptions{
-				AbstractDialerOptions: option.AbstractDialerOptions{
-					BindInterface:      interfaceName,
-					UDPFragmentDefault: true, // lx: SPEC 028
-				},
-			}))
-		},
-		Tag:        tag,
-		Name:       options.Name,
-		MTU:        options.MTU,
-		Address:    options.Address,
-		PrivateKey: options.PrivateKey,
-		ListenPort: options.ListenPort,
-		ResolvePeer: func(domain string) ([]netip.Addr, error) {
-			return ep.dnsRouter.Lookup(ctx, domain, outboundDialer.(dialer.ResolveDialer).QueryOptions())
-		},
-		Peers: common.Map(options.Peers, func(it option.WireGuardPeer) wireguard.PeerOptions {
-			return wireguard.PeerOptions{
-				Endpoint:                    M.ParseSocksaddrHostPort(it.Address, it.Port),
-				PublicKey:                   it.PublicKey,
-				PreSharedKey:                it.PreSharedKey,
-				AllowedIPs:                  it.AllowedIPs,
-				PersistentKeepaliveInterval: it.PersistentKeepaliveInterval,
-				Reserved:                    it.Reserved,
-			}
-		}),
-		Workers: options.Workers,
-		// lx:begin awg
-		// Carry AmneziaWG 2.0 obfuscation params to the transport device. They are
-		// applied only under the `with_awg` build tag; otherwise a non-empty value
-		// is rejected with an explicit "awg support not built" error.
-		AmneziaWG: options.AmneziaWGOptions,
-		// lx:end awg
-		LazyDevice: ep.lazy, // lx: SPEC 097
-	})
-	if err != nil {
-		return nil, err
 	}
-	ep.endpoint = wgEndpoint
-	wgEndpoint.SetWakeHookLx(ep.wakeByTrafficLx) // lx: SPEC 020 — upstream's wake goes through the sleep state
 	return ep, nil
 }
 
+func (w *Endpoint) initialize() error {
+	var link *lxwireguard.Link                // lx: awg
+	wgOptions := wireguard.Options[struct{}]{ // lx: awg — upstream passes the literal to NewDevice
+		Logger:     w.logger,
+		PrivateKey: w.privateKey,
+		MTU:        int(w.deviceOptions.MTU),
+		Workers:    w.workers,
+		WriteInbound: func(_ *wireguard.Peer[struct{}], packetBuffers []*buf.Buffer) error {
+			return w.device.WriteInboundBuffers(packetBuffers)
+		},
+		NewOutboundQueue: func(write func(packetBuffers []*buf.Buffer)) io.Closer {
+			return w.device.NewOutboundQueue(write)
+		},
+	}
+	lxwireguard.ApplyOptions(&wgOptions, w.amneziaWG, func() *lxwireguard.Link { return link }) // lx: awg
+	wgDevice, err := wireguard.NewDevice(wgOptions)
+	if err != nil {
+		return E.Cause(err, "create WireGuard device")
+	}
+	deviceOptions := w.deviceOptions
+	deviceOptions.MemoryPressure = oomkiller.MemoryPressure(w.ctx)
+	deviceOptions.PacketFrontHeadroom = wgDevice.FrontHeadroom()
+	deviceOptions.PacketRearHeadroom = wgDevice.RearHeadroom()
+	deviceOptions.RouteByDestination = func(destination netip.Addr) *tun.OutboundQueue {
+		queue := wgDevice.OutboundQueue(destination)
+		if queue == nil {
+			return nil
+		}
+		return queue.(*tun.OutboundQueue)
+	}
+	tunnelDevice, err := newDeviceLx(deviceOptions) // lx: SPEC 097 — counted in tests; upstream: device.New
+	if err != nil {
+		wgDevice.Close()
+		return E.Cause(err, "create tunnel device")
+	}
+	tunnelDevice.SetPacketWriter(w.writePacketBuffers)
+	link = w.newLink(wgDevice)
+	peers := make([]wireguard.PeerOptions, len(w.peers))
+	for i, peer := range w.peers {
+		peers[i] = peer.options
+		peers[i].Endpoint = link.Endpoint(peer.options.PublicKey, peer.address, peer.reserved)
+		peers[i].OnSession = link.OnSession(peer.options.PublicKey) // lx: SPEC 114
+	}
+	err = wgDevice.SetPeers(peers, func(index int, peer *wireguard.Peer[struct{}]) {
+		if stack := w.peers[index].stack; stack != nil {
+			stack.openLx(peer) // lx: upstream: stack.peer = peer
+			peer.SetUnmatchedReceiver(stack.writeInbound)
+		}
+	})
+	if err != nil {
+		return E.Errors(err, link.Close(), tunnelDevice.Close())
+	}
+	w.installTunnelLx(tunnelDevice, wgDevice, link) // lx: published complete; upstream sets w.device, w.wgDevice and w.link above
+	return nil
+}
+
+func (w *Endpoint) newLink(wgDevice *wireguard.Device[struct{}]) *lxwireguard.Link { // lx: upstream: *udp.Link[struct{}]
+	options := udp.Options{
+		Logger:        w.logger,
+		FrontHeadroom: tun.MaxReturnHeadroom,
+		Lookup: func(ctx context.Context, domain string) ([]netip.Addr, error) {
+			return w.dnsRouter.Lookup(ctx, domain, w.outboundDialer.(dialer.ResolveDialer).QueryOptions())
+		},
+	}
+	if w.udpDialer == nil {
+		return w.newLinkLx(wgDevice, options, w.outboundDialer) // lx: upstream: udp.NewDetourLink
+	}
+	options.Listener = w.udpDialer
+	powerManager := service.FromContext[*powerreport.Manager](w.ctx)
+	if powerManager != nil {
+		recorder := powerManager.Recorder()
+		if recorder != nil {
+			attribution := &powerreport.Attribution{Endpoint: w.Tag()}
+			counter := recorder.TrafficCounter(powerreport.TrafficEndpoint, w.Tag())
+			options.OnActivity = func(inbound bool, firstSize int, total int64) {
+				if inbound {
+					counter.CountIn(total)
+					recorder.Touch(powerreport.DirectionInbound, firstSize, attribution)
+				} else {
+					counter.CountOut(total)
+					recorder.Touch(powerreport.DirectionOutbound, firstSize, attribution)
+				}
+			}
+		}
+	}
+	return w.newLinkLx(wgDevice, options, nil) // lx: upstream: udp.NewLink
+}
+
 func (w *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
-	// lx: SPEC 070 — serialise Start against Close. The daemon waits for the
-	// start to end before it closes the box (upstream cfddedb3d), but a program
-	// that embeds the box may still call Box.Close during Box.Start. Our Close
-	// nils the transport tun device (SPEC 020 level 3); an unserialised stage
-	// then dereferences it (field crash: SIGSEGV in transport Start at
-	// SetDevice). resumeMu makes each stage atomic with respect to Close — the
-	// same discipline every runtime transition (resumeOnDial rebuild, suspend,
-	// teardown) already follows — and the closing gate refuses to start a
-	// device the pending Close would immediately tear down again. The stage is
-	// bounded work (peer domain resolution is a deferred callback), so a Close
-	// waiting here is waiting microseconds, not on the network.
-	//
-	// lx: SPEC 097 — the Started stage has no work here, so it takes no lock.
-	// The endpoint manager runs the stage under its own lock, and by then a
-	// lazy endpoint may be waiting on the build budget under resumeMu, ranking
-	// victims through the router's walk, which resolves tags in that manager:
-	// locking here deadlocked the start (field: 50 lazy endpoints, build_max 5),
-	// and without the cycle still stalled it for the whole budget wait.
-	if stage == adapter.StartStateStarted {
-		if w.closing.Load() {
-			return os.ErrClosed
-		}
-		return nil
+	// lx:begin SPEC 070, 097 — serialised against Close; a lazy endpoint builds
+	// nothing here (endpoint_lazy_lx.go)
+	release, done, err := w.beginStartLx(stage, scope)
+	if done || err != nil {
+		return err
 	}
-	w.resumeMu.Lock()
-	defer w.resumeMu.Unlock()
-	if w.closing.Load() {
-		return os.ErrClosed
-	}
-	// lx: upstream registers device close + started=false here; Close below does
-	// both plus the SPEC 020/030/097/106 bookkeeping. Registered before the lazy
-	// branch so a never-built endpoint is closed as well.
-	if stage == adapter.StartStateInitialize {
-		scope.Add(w.Close)
-		// lx: the device recipe (and, without lazy build, the device itself) —
-		// before the lazy branch: a lazy endpoint needs the recipe for its first
-		// build. endpoint.Close is not registered here: w.Close, registered
-		// above, runs it together with the SPEC 020/030/097/106 bookkeeping.
-		err := w.endpoint.Initialize(oomkiller.MemoryPressure(w.ctx))
-		if err != nil {
-			return err
-		}
-	}
-	// lx:begin lazy-build
-	if w.lazy {
-		return w.startLazy(stage)
-	}
-	// lx:end lazy-build
+	defer release()
+	// lx:end SPEC 070, 097
 	switch stage {
-	case adapter.StartStateStart:
-		if err := w.endpoint.Start(false); err != nil {
-			return err
-		}
-		// lx: SPEC 029 — resolve the detour now, not lazily at first dial. The
-		// outbound manager's dependency topo-sort guarantees the detour provider
-		// (declared as this endpoint's Dependency) has already started at this
-		// stage, regardless of config array order — so the resolve sees the full
-		// graph and a genuine miss fails loudly here instead of being silently
-		// cached as "detour not found" forever by the dialer's sync.Once. A
-		// no-detour endpoint is a cheap no-op (InitializeDetour returns nil for a
-		// non-DetourDialer). Durable across SPEC 020 suspend/resume: the dialer is
-		// built once and its resolution is memoised.
-		return dialer.InitializeDetour(w.outboundDialer)
-	case adapter.StartStatePostStart:
-		err := w.endpoint.Start(true)
+	case adapter.StartStateInitialize:
+		err := w.initialize()
 		if err != nil {
 			return err
+		}
+		// lx: upstream registers the close of the device and of the link here;
+		// Close, registered by beginStartLx, runs both.
+	case adapter.StartStateStart:
+		// lx: SPEC 029 — resolve the detour now, not lazily at the first dial. The
+		// start order guarantees that the provider has started, so a genuine miss
+		// fails here instead of being cached by the dialer for ever.
+		if err := dialer.InitializeDetour(w.outboundDialer); err != nil {
+			return err
+		}
+		if w.system && !w.hasDomainPeer {
+			return w.start()
+		}
+	case adapter.StartStatePostStart:
+		if !w.system || w.hasDomainPeer {
+			err := w.start()
+			if err != nil {
+				return err
+			}
 		}
 		w.started.Store(true)
-		// lx: SPEC 020 — baseline idle clock so a never-dialed endpoint is "idle
-		// since start" and only suspends after a genuine idle window, not at tick 1.
-		w.stampActivity()
+		w.stampActivity()  // lx: SPEC 020 — idle since start, not since for ever
 		w.budgetRegister() // lx: SPEC 097 — a device built at start counts against lx.wg.idle.build_max
 	}
 	return nil
 }
 
-func (w *Endpoint) Close() error {
-	// lx: SPEC 030 — signal a pending close BEFORE contending for resumeMu, so an
-	// in-flight resumeOnDial wake sees it and aborts (returns not-dialable)
-	// instead of starting a full device rebuild + handshake that this Close would
-	// then block on. SPEC 030 fast shutdown.
-	w.closing.Store(true)
-	w.budget.Notify() // lx: SPEC 097 — a build of ours waiting on the budget sees closing and gives up
-	// lx: SPEC 020 — box.Close tears endpoints down BEFORE the router stops the
-	// idle tick. Take resumeMu so an in-flight tick decision (possibly inside
-	// device.Down()) finishes first, and clear both flags under it so any later
-	// tick short-circuits on !started instead of calling Suspend on a closed
-	// device.
-	w.bindAccess.Lock() // upstream: serialize with updateBind (InterfaceUpdated)
-	w.resumeMu.Lock()
-	w.started.Store(false)
-	w.idleAsleep.Store(false)
-	w.torndown.Store(false) // lx: SPEC 020 level 3 — Close is idempotent over a torn-down endpoint
-	w.budget.Release(w)     // lx: SPEC 097
-	w.resumeMu.Unlock()
-	w.bindAccess.Unlock()
-	return w.endpoint.Close()
+func (w *Endpoint) start() error {
+	err := w.device.Start()
+	if err != nil {
+		return err
+	}
+	w.stateAccess.Lock()
+	defer w.stateAccess.Unlock()
+	w.pause = service.FromContext[pause.Manager](w.ctx)
+	if w.pause != nil {
+		w.pauseCallback = w.pause.RegisterCallback(w.onPauseUpdated)
+	}
+	if w.pause == nil || !w.pause.IsNetworkPaused() {
+		err = w.link.Start()
+		if err != nil {
+			return err
+		}
+	}
+	w.active = true
+	return nil
+}
+
+func (w *Endpoint) close() error {
+	w.stateAccess.Lock()
+	w.active = false
+	if w.pauseCallback != nil {
+		w.pause.UnregisterCallback(w.pauseCallback)
+		w.pauseCallback = nil
+	}
+	w.stateAccess.Unlock()
+	err := w.link.Close()
+	for _, peer := range w.peers {
+		if peer.stack != nil {
+			err = E.Errors(err, peer.stack.close())
+		}
+	}
+	return err
 }
 
 func (w *Endpoint) MultiplexEnabled() bool {
@@ -339,7 +445,51 @@ func (w *Endpoint) OnDemand() bool {
 }
 
 func (w *Endpoint) SetKeepIdleConnections(keep bool) {
-	w.setOnDemandKeepLx(keep) // lx: SPEC 020 — through the endpoint's sleep state, not past it
+	w.setOnDemandKeepLx(keep) // lx: SPEC 020 — through the endpoint's sleep state; upstream: w.setIdle(!keep)
+}
+
+func (w *Endpoint) setIdle(idle bool) {
+	w.stateAccess.Lock()
+	defer w.stateAccess.Unlock()
+	if !w.active {
+		return
+	}
+	if idle {
+		if !w.idle.Swap(true) {
+			w.link.Suspend()
+		}
+	} else {
+		w.resumeLocked()
+	}
+}
+
+func (w *Endpoint) resume() {
+	if !w.idle.Load() {
+		return
+	}
+	w.stateAccess.Lock()
+	defer w.stateAccess.Unlock()
+	if !w.active {
+		return
+	}
+	w.resumeLocked()
+}
+
+func (w *Endpoint) resumeLocked() {
+	if !w.idle.Load() {
+		return
+	}
+	if w.pause == nil || !w.pause.IsNetworkPaused() {
+		w.startLink()
+	}
+	w.idle.Store(false)
+}
+
+func (w *Endpoint) startLink() {
+	err := w.link.Start()
+	if err != nil {
+		w.logger.Error(E.Cause(err, "start WireGuard"))
+	}
 }
 
 func (w *Endpoint) updateBind(ctx context.Context) {
@@ -348,9 +498,70 @@ func (w *Endpoint) updateBind(ctx context.Context) {
 	if ctx.Err() != nil || !w.started.Load() {
 		return
 	}
-	err := w.endpoint.BindUpdate()
+	w.stateAccess.Lock()
+	defer w.stateAccess.Unlock()
+	if !w.active {
+		return
+	}
+	err := w.link.Rebind()
 	if err != nil {
 		w.logger.Error(E.Cause(err, "update bind"))
+	}
+}
+
+func (w *Endpoint) onPauseUpdated(event int) {
+	switch event {
+	case pause.EventNetworkPause, pause.EventNetworkWake:
+		go w.updateNetworkPause(event == pause.EventNetworkPause)
+	}
+}
+
+func (w *Endpoint) updateNetworkPause(paused bool) {
+	w.stateAccess.Lock()
+	defer w.stateAccess.Unlock()
+	if !w.active || paused != w.pause.IsNetworkPaused() {
+		return
+	}
+	if paused {
+		w.link.Suspend()
+	} else if !w.idle.Load() {
+		w.startLink()
+	}
+}
+
+func (w *Endpoint) writePacketBuffers(packetBuffers []*buf.Buffer) error {
+	unmatched := w.wgDevice.WriteBuffers(packetBuffers)
+	if len(unmatched) > 0 {
+		w.writeUnmatched(unmatched)
+	}
+	return nil
+}
+
+func (w *Endpoint) writeUnmatched(packetBuffers []*buf.Buffer) {
+	headroom := w.device.FrontHeadroom()
+	inet4Address, inet6Address := w.device.PortAddresses()
+	replies := make([]*buf.Buffer, 0, len(packetBuffers))
+	for _, packetBuffer := range packetBuffers {
+		packet := packetBuffer.Bytes()
+		sourceAddress := inet4Address
+		if header.IPVersion(packet) == header.IPv6Version {
+			sourceAddress = inet6Address
+		}
+		reply, built := tun.BuildICMPError(packet, tun.ICMPErrorNoRoute, sourceAddress, 0, headroom)
+		if !built {
+			continue
+		}
+		replyBuffer := buf.As(reply)
+		replyBuffer.Advance(headroom)
+		replies = append(replies, replyBuffer)
+	}
+	buf.ReleaseMulti(packetBuffers)
+	if len(replies) == 0 {
+		return
+	}
+	err := w.device.WriteInboundBuffers(replies)
+	if err != nil {
+		w.logger.Debug(E.Cause(err, "write ICMP error"))
 	}
 }
 
@@ -359,29 +570,33 @@ func (w *Endpoint) PreMatchFlow(network string, destination netip.Addr) adapter.
 }
 
 func (w *Endpoint) PortAddresses() (netip.Addr, netip.Addr) {
-	return w.endpoint.PortAddresses()
+	return w.device.PortAddresses()
 }
 
 func (w *Endpoint) PortMTU() uint32 {
-	return w.endpoint.PortMTU()
+	return w.device.PortMTU()
 }
 
 func (w *Endpoint) UpstreamPort() any {
-	return w.endpoint
+	return w.device
 }
 
 func (w *Endpoint) AttachReturn(returnPath tun.Return) error {
-	return w.endpoint.AttachReturn(returnPath)
+	return w.device.AttachReturn(returnPath)
 }
 
 func (w *Endpoint) DetachReturn(returnPath tun.Return) error {
-	return w.endpoint.DetachReturn(returnPath)
+	return w.device.DetachReturn(returnPath)
 }
 
 func (w *Endpoint) JudgeFlow(network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
+	return w.judgeFlow(w.system, network, source, destination, firstPacket)
+}
+
+func (w *Endpoint) judgeFlow(system bool, network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
 	for _, localPrefix := range w.localAddresses {
 		if destination.Addr() == localPrefix.Addr() {
-			if w.system {
+			if system {
 				return tun.FlowVerdict{Action: tun.ActionAccept}
 			}
 			return adapter.JudgeHostFlow(w.ctx, w.network, w.logger, network, source, destination)
@@ -406,10 +621,14 @@ func (w *Endpoint) NewDNSPacket(payload []byte, source M.Socksaddr, destination 
 func (w *Endpoint) WritePackets(packets [][]byte) error {
 	// lx: SPEC 097 — in flight: the build budget must not evict us mid-write.
 	defer w.leaveDial(w.enterDial())
-	if !w.resumeOnDial(nil) { // lx: SPEC 020 — stamp activity + wake if idle-suspended; L3-forward path (established flows transit here, bypassing DialContext)
+	if !w.resumeOnDial(nil) { // lx: SPEC 020 — stamp activity and wake; routed packets never dial
 		return w.notReadyError() // lx: SPEC 106
 	}
-	return w.endpoint.WritePackets(packets)
+	unmatched := w.wgDevice.WritePackets(packets)
+	if len(unmatched) > 0 {
+		w.writeUnmatched(unmatched)
+	}
+	return nil
 }
 
 func (w *Endpoint) NewConnectionEx(ctx context.Context, conn net.Conn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
@@ -476,14 +695,14 @@ func (w *Endpoint) DialContext(ctx context.Context, network string, destination 
 		if !w.resumeOnDial(ctx) { // lx: SPEC 020 — stamp activity + wake if idle-suspended
 			return nil, w.notReadyError() // lx: SPEC 106
 		}
-		return N.DialSerial(ctx, w.netstackLx(ctx), network, destination, destinationAddresses) // lx: SPEC 139 — upstream: w.endpoint
+		return N.DialSerial(ctx, w.netstackLx(ctx), network, destination, destinationAddresses) // lx: SPEC 139 — upstream: w.device
 	} else if !destination.Addr.IsValid() {
 		return nil, E.New("invalid destination: ", destination)
 	}
 	if !w.resumeOnDial(ctx) { // lx: SPEC 020 — stamp activity + wake if idle-suspended
 		return nil, w.notReadyError() // lx: SPEC 106
 	}
-	return w.netstackLx(ctx).DialContext(ctx, network, destination) // lx: SPEC 139 — upstream: w.endpoint
+	return w.netstackLx(ctx).DialContext(ctx, network, destination) // lx: SPEC 139 — upstream: w.device
 }
 
 func (w *Endpoint) ListenPacketWithDestination(ctx context.Context, destination M.Socksaddr) (net.PacketConn, netip.Addr, error) {
@@ -499,7 +718,7 @@ func (w *Endpoint) ListenPacketWithDestination(ctx context.Context, destination 
 		if !w.resumeOnDial(ctx) { // lx: SPEC 020 — stamp activity + wake if idle-suspended
 			return nil, netip.Addr{}, w.notReadyError() // lx: SPEC 106
 		}
-		packetConn, destinationAddress, err := N.ListenSerial(ctx, w.netstackLx(ctx), destination, destinationAddresses) // lx: SPEC 139 — upstream: w.endpoint
+		packetConn, destinationAddress, err := N.ListenSerial(ctx, w.netstackLx(ctx), destination, destinationAddresses) // lx: SPEC 139 — upstream: w.device
 		if err != nil {
 			return nil, netip.Addr{}, err
 		}
@@ -508,7 +727,7 @@ func (w *Endpoint) ListenPacketWithDestination(ctx context.Context, destination 
 	if !w.resumeOnDial(ctx) { // lx: SPEC 020 — stamp activity + wake if idle-suspended
 		return nil, netip.Addr{}, w.notReadyError() // lx: SPEC 106
 	}
-	packetConn, err := w.netstackLx(ctx).ListenPacket(ctx, destination) // lx: SPEC 139 — upstream: w.endpoint
+	packetConn, err := w.netstackLx(ctx).ListenPacket(ctx, destination) // lx: SPEC 139 — upstream: w.device
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
@@ -537,5 +756,5 @@ func (w *Endpoint) PreferredAddress(metadata *adapter.InboundContext, address ne
 	if !w.started.Load() {
 		return false
 	}
-	return w.endpoint.Lookup(address) != nil
+	return w.wgDevice.Lookup(address) != nil
 }

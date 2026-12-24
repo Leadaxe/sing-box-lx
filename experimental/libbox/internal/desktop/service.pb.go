@@ -445,6 +445,7 @@ type ReportRequest struct {
 	WithConfiguration bool                   `protobuf:"varint,3,opt,name=with_configuration,json=withConfiguration,proto3" json:"with_configuration,omitempty"`
 	WithLog           bool                   `protobuf:"varint,4,opt,name=with_log,json=withLog,proto3" json:"with_log,omitempty"`
 	Encrypt           bool                   `protobuf:"varint,5,opt,name=encrypt,proto3" json:"encrypt,omitempty"`
+	FullContent       bool                   `protobuf:"varint,6,opt,name=full_content,json=fullContent,proto3" json:"full_content,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -514,6 +515,13 @@ func (x *ReportRequest) GetEncrypt() bool {
 	return false
 }
 
+func (x *ReportRequest) GetFullContent() bool {
+	if x != nil {
+		return x.FullContent
+	}
+	return false
+}
+
 type ReportList struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Reports       []*ReportEntry         `protobuf:"bytes,1,rep,name=reports,proto3" json:"reports,omitempty"`
@@ -563,6 +571,7 @@ type ReportEntry struct {
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	RecordedAt    int64                  `protobuf:"varint,2,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
 	IsRead        bool                   `protobuf:"varint,3,opt,name=is_read,json=isRead,proto3" json:"is_read,omitempty"`
+	Subtype       string                 `protobuf:"bytes,4,opt,name=subtype,proto3" json:"subtype,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -616,6 +625,13 @@ func (x *ReportEntry) GetIsRead() bool {
 		return x.IsRead
 	}
 	return false
+}
+
+func (x *ReportEntry) GetSubtype() string {
+	if x != nil {
+		return x.Subtype
+	}
+	return ""
 }
 
 type ReportFile struct {
@@ -920,21 +936,23 @@ const file_experimental_libbox_internal_desktop_service_proto_rawDesc = "" +
 	"\x12oom_killer_enabled\x18\x01 \x01(\bR\x10oomKillerEnabled\x12.\n" +
 	"\x13oom_killer_disabled\x18\x02 \x01(\bR\x11oomKillerDisabled\x12(\n" +
 	"\x10oom_memory_limit\x18\x03 \x01(\x03R\x0eoomMemoryLimit\x120\n" +
-	"\x14power_report_enabled\x18\x04 \x01(\bR\x12powerReportEnabled\"\x9b\x01\n" +
+	"\x14power_report_enabled\x18\x04 \x01(\bR\x12powerReportEnabled\"\xbe\x01\n" +
 	"\rReportRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\x05R\x04kind\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12-\n" +
 	"\x12with_configuration\x18\x03 \x01(\bR\x11withConfiguration\x12\x19\n" +
 	"\bwith_log\x18\x04 \x01(\bR\awithLog\x12\x18\n" +
-	"\aencrypt\x18\x05 \x01(\bR\aencrypt\"C\n" +
+	"\aencrypt\x18\x05 \x01(\bR\aencrypt\x12!\n" +
+	"\ffull_content\x18\x06 \x01(\bR\vfullContent\"C\n" +
 	"\n" +
 	"ReportList\x125\n" +
-	"\areports\x18\x01 \x03(\v2\x1b.libbox.desktop.ReportEntryR\areports\"[\n" +
+	"\areports\x18\x01 \x03(\v2\x1b.libbox.desktop.ReportEntryR\areports\"u\n" +
 	"\vReportEntry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
 	"\vrecorded_at\x18\x02 \x01(\x03R\n" +
 	"recordedAt\x12\x17\n" +
-	"\ais_read\x18\x03 \x01(\bR\x06isRead\"Y\n" +
+	"\ais_read\x18\x03 \x01(\bR\x06isRead\x12\x18\n" +
+	"\asubtype\x18\x04 \x01(\tR\asubtype\"Y\n" +
 	"\n" +
 	"ReportFile\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +

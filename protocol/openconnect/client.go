@@ -121,7 +121,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		cancelLoop:      cancelLoop,
 		dnsRouter:       service.FromContext[adapter.DNSRouter](ctx),
 		outboundManager: service.FromContext[adapter.OutboundManager](ctx),
-		detour:          options.Detour,
+		detour:          options.Detour.Tag,
 		statusUpdated:   make(chan struct{}),
 		onDemand:        options.OnDemand,
 	}
@@ -345,7 +345,7 @@ func (e *Endpoint) buildClientOptions(options option.OpenConnectEndpointOptions,
 		},
 		FormEntries:           formEntries,
 		Dialer:                outboundDialer,
-		ProxiedDialer:         options.Detour != "",
+		ProxiedDialer:         options.Detour.Tag != "",
 		Logger:                e.logger,
 		OnTunnelConfiguration: e.handleTunnelConfiguration,
 	}, nil
@@ -499,7 +499,6 @@ func (e *Endpoint) readLoop(ctx context.Context) {
 			return
 		}
 		err = e.device.WriteInboundBuffers(packetBuffers)
-		buf.ReleaseMulti(packetBuffers)
 		if err != nil {
 			if E.IsCanceled(err) || ctx.Err() != nil {
 				return

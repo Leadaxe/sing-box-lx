@@ -162,9 +162,9 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 		expanded.Protocol = warpProtocol
 		record("protocol", nil, expanded.Protocol, masqueProfileReason)
 	}
-	if expanded.CapsuleIncludeContextID == nil {
-		expanded.CapsuleIncludeContextID = new(bool)
-		record("capsule_include_context_id", nil, false, masqueProfileReason)
+	if !expanded.DisableCapsuleContextID {
+		expanded.DisableCapsuleContextID = true
+		record("disable_capsule_context_id", nil, true, masqueProfileReason)
 	}
 	if expanded.HTTP2ConnectMode == "" {
 		expanded.HTTP2ConnectMode = warpHTTP2ConnectMode

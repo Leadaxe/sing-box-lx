@@ -18,10 +18,10 @@ func (t *Endpoint) FastFailRoutesLx(address netip.Addr) (inside bool, known bool
 	if !t.started.Load() {
 		return false, false
 	}
-	localBackend := t.server.ExportLocalBackend()
-	if localBackend == nil || localBackend.NetMap() == nil {
+	snapshot := t.client.Snapshot()
+	if snapshot.Network == nil {
 		return false, false
 	}
-	_, found := localBackend.PeerForIP(address)
-	return found, true
+	peer, _ := snapshot.Route(address)
+	return peer != nil, true
 }

@@ -42,7 +42,13 @@ func (h *Endpoint) UnmarshalJSONContext(ctx context.Context, content []byte) err
 	}
 	err = badjson.UnmarshallExcludedContext(ctx, content, (*_Endpoint)(h), options)
 	if err != nil {
-		return err
+		return explainRenamedKeyLx(err) // lx: upstream returns err
+	}
+	if wireGuard, isWireGuard := options.(*WireGuardEndpointOptions); isWireGuard {
+		err = wireGuard.checkPeerFields(ctx, content)
+		if err != nil {
+			return err
+		}
 	}
 	h.Options = options
 	return nil

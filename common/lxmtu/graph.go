@@ -146,9 +146,9 @@ func (r *Resolver) capacityOf(tag string) capacity {
 		}
 		return capacity{value: int(mtu), reason: describeTunnel(n, mtu)}
 	case *option.SelectorOutboundOptions:
-		return r.groupCapacity(n, options.Outbounds)
+		return r.groupCapacity(n, option.OutboundTagsLx(options.Outbounds))
 	case *option.URLTestOutboundOptions:
-		return r.groupCapacity(n, options.Outbounds)
+		return r.groupCapacity(n, option.OutboundTagsLx(options.Outbounds))
 	case *option.ChainOutboundOptions:
 		// lx: SPEC 165 — a chain carries what its top hop carries.
 		if len(options.Outbounds) == 0 {
@@ -226,7 +226,7 @@ func detourOf(options any) string {
 	if !ok {
 		return ""
 	}
-	return wrapper.TakeDialerOptions().Detour
+	return wrapper.TakeDialerOptions().Detour.Tag
 }
 
 // alignNode aligns one node (memoised) and returns its effective mtu when it

@@ -79,7 +79,7 @@ func TestConnTestWake_slept(t *testing.T) {
 
 func TestConnTestWake_failure(t *testing.T) {
 	w := newIdleTestEndpoint()
-	w.endpoint.SetResumeErrHookForTest(func() error { return E.New("bind: operation not permitted") })
+	w.tunnel.SetResumeErrHookForTest(func() error { return E.New("bind: operation not permitted") })
 	asleepLx(t, w, time.Minute)
 	ctx, trace := traceCtxLx(false)
 	if w.resumeOnDial(ctx) {

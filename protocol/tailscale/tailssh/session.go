@@ -4,6 +4,7 @@ package tailssh
 
 import (
 	"io"
+	"os"
 
 	"github.com/sagernet/sing-box/adapter"
 )
@@ -26,10 +27,12 @@ type shellRequest struct {
 
 type shellSession interface {
 	io.ReadWriteCloser
+	Stderr() *os.File
 	// CloseWrite signals EOF on the child's stdin without tearing down the
 	// session, so programs that read stdin to EOF can finish normally.
 	CloseWrite() error
 	Resize(rows, cols, widthPixels, heightPixels uint16) error
 	Signal(sig int) error
+	Kill() error
 	Wait() (exitStatus uint32, err error)
 }

@@ -33,8 +33,8 @@ func (w *Endpoint) IdleSince() time.Duration {
 }
 
 // SuspendIfIdle is the idle tick's per-endpoint decision (SPEC 020). It brings
-// the endpoint Down — freeing the recv-worker bufsArrs, the dominant GC-scan
-// holder — when it is unreachable from the active routing tree AND has been idle
+// the endpoint down — its socket is closed, its timers stop — when it is
+// unreachable from the active routing tree AND has been idle
 // past the threshold. Silent on every non-transition (edge-triggered logging).
 //
 // It never touches a deliberately-stopped endpoint: that one already has
@@ -79,7 +79,7 @@ func (w *Endpoint) SuspendIfIdle(reachable bool, threshold time.Duration, reacha
 	// 1. Open TCP flows dialed through the device's stack — precise and immune
 	//    to WireGuard keepalive/rekey noise. No activity stamp: the moment the
 	//    last flow closes, the endpoint is idle again.
-	if w.endpoint.ActiveTCPFlows() > 0 {
+	if w.tunnel.ActiveTCPFlows() > 0 {
 		return
 	}
 	// 2. Transfer-counter delta for non-TCP traffic (QUIC/UDP flows). A bare
@@ -87,7 +87,7 @@ func (w *Endpoint) SuspendIfIdle(reachable bool, threshold time.Duration, reacha
 	//    (keepalive + periodic rekey move rx/tx forever), so require a real byte
 	//    volume since the last decision; keepalive/rekey noise stays well under
 	//    the threshold and the endpoint still suspends.
-	sum := w.endpoint.TransferTotals()
+	sum := w.tunnel.TransferTotals()
 	delta := sum - w.lastTransferSum // uint64 wrap on anomaly → huge delta → harmless stamp
 	w.lastTransferSum = sum
 	if delta >= idleSuspendTransferThreshold {
@@ -114,8 +114,8 @@ func (w *Endpoint) SleepSince() time.Duration {
 }
 
 // TeardownIfSlept is the idle tick's level-3 decision (SPEC 020): an endpoint
-// that has been ASLEEP longer than threshold is torn down completely — device
-// Closed, gVisor netstack (~5.9 MB) freed — leaving only its config. The next
+// that has been ASLEEP longer than threshold is torn down completely — device and
+// network stack freed — leaving only its config. The next
 // dial rebuilds it (~0.5-1 s) instead of the ~1 RTT a merely-suspended endpoint
 // pays; that trade is the whole point of the level.
 //
@@ -137,7 +137,7 @@ func (w *Endpoint) TeardownIfSlept(threshold time.Duration) {
 	}
 	if w.torndown.CompareAndSwap(false, true) {
 		slept := w.SleepSince().Truncate(time.Second)
-		w.endpoint.Teardown() // device.Close(): netstack, peers, queues all freed
+		w.tunnel.Teardown() // the network stack, the peers and the queues are freed
 		w.logger.Info("lx idle: teardown ", w.Tag(), " slept=", slept)
 		w.budget.Release(w) // SPEC 097 — the slot is free
 	}
@@ -145,9 +145,9 @@ func (w *Endpoint) TeardownIfSlept(threshold time.Duration) {
 
 // resumeOnDial is called at the top of every dial entry. It stamps activity
 // (always; see fallAsleepLocked for the race with the idle tick) and, if the
-// endpoint was idle-suspended, wakes it (device.Up()) before the dial proceeds — so the first
-// write lands on a live device. Wake pays a fresh handshake (Down zeroed the
-// session); that cost is on the first packet, as for any cold WG dial.
+// endpoint was idle-suspended, wakes it before the dial proceeds, so the first
+// write lands on a live device. The keys outlive a suspend: a wake pays a
+// handshake only when the session has expired meanwhile.
 //
 // Returns true if the endpoint is dialable (awake), false if it must stay down
 // (deliberately stopped / closed — not an idle-suspend, so we do not resurrect it).
@@ -180,7 +180,7 @@ func (w *Endpoint) resumeOnDial(ctx context.Context) bool {
 	}
 	defer w.wakeLx(ctx)() // lx: SPEC 139 — `wake` stage around the wake below
 	// lx: SPEC 020 level 3 — a torn-down endpoint needs a full rebuild (new tun
-	// device + netstack) and both Start stages, not just device.Up(). Concurrent
+	// device + netstack), not just a reopened socket. Concurrent
 	// dials serialise on resumeMu, so only the first one rebuilds.
 	if w.torndown.Load() {
 		// SPEC 097 — a rebuild adds a device, so it first takes a slot from the
@@ -192,27 +192,16 @@ func (w *Endpoint) resumeOnDial(ctx context.Context) bool {
 			w.logger.Error("lx idle: build budget: ", err)
 			return false
 		}
-		// Any failure below rolls back to a CLEAN torn-down state via Teardown()
-		// (idempotent). Leaving a half-rebuilt endpoint would be worse than the
-		// error itself: the tun device's events channel holds one buffered EventUp,
-		// so re-running Start over a device that already sent it would block
-		// forever on that channel — under resumeMu, hanging every dial.
-		rebuildFailed := func(stage string, err error) bool {
-			w.logger.Error("lx idle: rebuild ", w.Tag(), " ", stage, " failed: ", err)
-			w.endpoint.Teardown()
+		// A failure below rolls back to a clean torn-down state, so the next dial
+		// starts from scratch and not from a half-built tunnel.
+		rebuildFailed := func(err error) bool {
+			w.logger.Error("lx idle: rebuild ", w.Tag(), " failed: ", err)
+			w.tunnel.Teardown()
 			w.budget.Release(w) // SPEC 097 — give the slot back
 			return false        // flags untouched — the next dial retries from scratch
 		}
-		if err := w.endpoint.Rebuild(); err != nil {
-			return rebuildFailed("device", err)
-		}
-		// Stage 1 wires the bind/device, stage 2 resolves peer domains and brings
-		// the device up. Both are what a cold start runs.
-		if err := w.endpoint.Start(false); err != nil {
-			return rebuildFailed("start", err)
-		}
-		if err := w.endpoint.Start(true); err != nil {
-			return rebuildFailed("post-start", err)
+		if err := w.tunnel.Rebuild(); err != nil {
+			return rebuildFailed(err)
 		}
 		w.torndown.Store(false)
 		w.started.Store(true)
@@ -223,14 +212,11 @@ func (w *Endpoint) resumeOnDial(ctx context.Context) bool {
 		w.logger.Info("lx idle: rebuild ", w.Tag(), " by=dial")
 		return true
 	}
-	// A failed Up() leaves wireguard-go in deviceStateDown with the bind closed
-	// and every peer stopped. Keeping the idle-asleep flags in that case is what
-	// makes the next dial retry the wake: clearing them would mark the endpoint
-	// live over a down device, and nothing would ever call Up() again — the fast
-	// path above returns started, InterfaceUpdated's BindUpdate is a close-only
-	// no-op while down, and the handshake timers that drive the SPEC 041 self-heal
-	// are stopped along with the peers.
-	if err := w.endpoint.Resume(); err != nil {
+	// A failed Resume leaves the socket closed and every peer stopped. Keeping the
+	// asleep flags in that case is what makes the next dial retry the wake:
+	// clearing them would mark the endpoint live over a link that is down, and
+	// nothing would ever start it again.
+	if err := w.tunnel.Resume(); err != nil {
 		w.logger.Error("lx idle: wake ", w.Tag(), " failed: ", err)
 		return false
 	}
