@@ -182,7 +182,9 @@ func (w *Endpoint) LiveFlows() bool {
 func (w *Endpoint) TeardownForBudget() evictionVerdict {
 	w.resumeMu.Lock()
 	defer w.resumeMu.Unlock()
-	if w.closing.Load() || w.torndown.Load() {
+	// A listening endpoint has peers of its own to serve: after a teardown only a
+	// dial of ours would bring it back.
+	if w.closing.Load() || w.torndown.Load() || w.listenMode {
 		return evictionRefused
 	}
 	awake := w.started.Load()
