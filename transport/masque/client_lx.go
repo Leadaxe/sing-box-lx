@@ -33,6 +33,13 @@ type ClientLXOptions struct {
 	// (lx: SPEC 110 §14, lx.masque.receive_queue). 0: no queue, as
 	// upstream.
 	ReceiveQueue int
+	// AroundOpen runs one opening of the tunnel (lx: SPEC 204): it calls open
+	// and returns the stream the session gets. Its context ends early when a
+	// network change or a pause cuts the opening; after an error the
+	// connections of the HTTP client are closed. SniffGuardDial does not apply
+	// then: it guards the TLS handshake of HTTP/2, and handshake_detour has
+	// HTTP/3 only.
+	AroundOpen func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error)
 }
 
 // openTunnelLx opens the tunnel stream, under lx.sniff_guard when the
@@ -54,6 +61,9 @@ func (c *Client) openTunnelLx(ctx context.Context) (io.ReadWriteCloser, error) {
 }
 
 func (c *Client) openGuardedLx(ctx context.Context) (io.ReadWriteCloser, error) {
+	if c.lx.AroundOpen != nil {
+		return c.openAroundLx(ctx) // lx: SPEC 204
+	}
 	if c.lx.SniffGuardDial == nil {
 		return c.httpClient.OpenTunnel(ctx, c.request)
 	}
