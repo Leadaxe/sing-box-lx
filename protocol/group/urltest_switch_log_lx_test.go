@@ -52,7 +52,9 @@ func (r *infoRecorder) all() string {
 }
 
 // S2: the end of a run that moves the selection to a faster member says so.
-func TestSwitchLog_endOfRun(t *testing.T) {
+func TestSwitchLog_endOfRun(t *testing.T) { onFakeClock(t, testSwitchLog_endOfRun) }
+
+func testSwitchLog_endOfRun(t *testing.T) {
 	g, nodes, _ := newUrgentGroup(t, 2, 150*time.Millisecond, func(index int, node *urgentNode) {
 		if index == 1 {
 			node.latency = 5 * time.Millisecond
@@ -77,7 +79,9 @@ func TestSwitchLog_endOfRun(t *testing.T) {
 
 // S5: the member complained about did not answer, its record is erased and the
 // selection moves — with a line.
-func TestSwitchLog_afterComplaint(t *testing.T) {
+func TestSwitchLog_afterComplaint(t *testing.T) { onFakeClock(t, testSwitchLog_afterComplaint) }
+
+func testSwitchLog_afterComplaint(t *testing.T) {
 	g, nodes, _ := newUrgentGroup(t, 2, 5*time.Millisecond, nil)
 	recorder := newInfoRecorder()
 	g.logger = recorder

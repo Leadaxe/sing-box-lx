@@ -485,6 +485,7 @@ func (s *URLTest) networkChangedLx() {
 	if group := s.group; group != nil {
 		group.penaltyResetAll()
 		group.runs.noteSignals(signals)
+		group.rechecks.clear(signals) // SPEC 019, K6 — the run of the signal starts the series anew
 	}
 }
 

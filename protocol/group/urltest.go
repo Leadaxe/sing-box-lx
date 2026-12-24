@@ -480,6 +480,8 @@ func URLTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManag
 
 func urlTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManager, history *urltest.HistoryStorage, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, force bool) map[string]uint16 {
 	b, ctx := batch.New(ctx, batch.WithConcurrencyNum[any](10)) // lx: 050 — the probes run on the batch context, which descends from the caller's
+	// lx: SPEC 019 — when each probe of the batch failed
+	ctx = withFailedTimesLx(ctx)
 	testBatch := &urlTestBatch{
 		ctx:      ctx,
 		outbound: outboundManager,
@@ -492,7 +494,7 @@ func urlTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManag
 	}
 	testBatch.test(outbounds, link, interval, force)
 	b.Wait()
-	history.UpdateURLTestHistory(testBatch.stored, testBatch.deleted)
+	updateHistoryLx(ctx, history, testBatch.stored, testBatch.deleted) // lx: SPEC 019 — upstream's UpdateURLTestHistory; a record made after the probe failed stays
 	for _, outboundGroup := range testBatch.groups {
 		groupHistory := history.LoadURLTestHistory(RealTag(outboundGroup, N.NetworkTCP))
 		if groupHistory != nil {
@@ -554,7 +556,7 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval 
 						return nil, nil
 					}
 					b.logger.Debug("outbound ", tag, " unavailable: ", testResult.err)
-					probeFailedLx(b.ctx, tag) // lx: SPEC 019 — a round_robin batch keeps what its own probe erases
+					probeFailedLx(b.ctx, tag, testResult.err) // lx: SPEC 019 — a round_robin batch keeps what its own probe erases; a member that was not ready is rechecked
 					b.access.Lock()
 					b.deleted = append(b.deleted, tag)
 					b.access.Unlock()

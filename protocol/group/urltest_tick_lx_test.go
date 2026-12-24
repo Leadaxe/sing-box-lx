@@ -35,6 +35,10 @@ func runTick(t *testing.T, g *URLTestGroup) {
 // least_test: history written by the previous tick run never skips the next tick,
 // however little time has passed.
 func TestTick_leastTestProbesEveryTick(t *testing.T) {
+	onFakeClock(t, testTick_leastTestProbesEveryTick)
+}
+
+func testTick_leastTestProbesEveryTick(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 20*time.Millisecond)
 	g := newFailoverTestGroup(t, a, b)
@@ -49,6 +53,10 @@ func TestTick_leastTestProbesEveryTick(t *testing.T) {
 
 // failover: the held node is probed on every tick; the others are not.
 func TestTick_failoverHeldProbedEveryTick(t *testing.T) {
+	onFakeClock(t, testTick_failoverHeldProbedEveryTick)
+}
+
+func testTick_failoverHeldProbedEveryTick(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 60*time.Millisecond)
 	g := newFailoverTestGroup(t, a, b)
@@ -62,7 +70,9 @@ func TestTick_failoverHeldProbedEveryTick(t *testing.T) {
 }
 
 // A probe after the previous tick run (manual URLTest) stays fresh for the next tick.
-func TestTick_manualRunStaysFresh(t *testing.T) {
+func TestTick_manualRunStaysFresh(t *testing.T) { onFakeClock(t, testTick_manualRunStaysFresh) }
+
+func testTick_manualRunStaysFresh(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 20*time.Millisecond)
 	g := newFailoverTestGroup(t, a, b)
@@ -79,7 +89,9 @@ func TestTick_manualRunStaysFresh(t *testing.T) {
 }
 
 // Long after the previous tick run the window is capped at interval (upstream).
-func TestTick_windowCappedAtInterval(t *testing.T) {
+func TestTick_windowCappedAtInterval(t *testing.T) { onFakeClock(t, testTick_windowCappedAtInterval) }
+
+func testTick_windowCappedAtInterval(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	g := newFailoverTestGroup(t, a)
 	g.policy = nil
@@ -92,7 +104,9 @@ func TestTick_windowCappedAtInterval(t *testing.T) {
 
 // A tick less than interval/2 after the previous tick run ended (the tick the
 // ticker buffered during a long run) is skipped; manual runs are not.
-func TestTick_quietPauseAfterLongRun(t *testing.T) {
+func TestTick_quietPauseAfterLongRun(t *testing.T) { onFakeClock(t, testTick_quietPauseAfterLongRun) }
+
+func testTick_quietPauseAfterLongRun(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 20*time.Millisecond)
 	g := newFailoverTestGroup(t, a, b)
@@ -121,7 +135,9 @@ func TestTick_quietPauseAfterLongRun(t *testing.T) {
 
 // The end of a tick run is a monotonic mark (rrClock), not wall-clock UnixNano:
 // a wall clock set back does not stretch the pause.
-func TestTick_runEndMonotonic(t *testing.T) {
+func TestTick_runEndMonotonic(t *testing.T) { onFakeClock(t, testTick_runEndMonotonic) }
+
+func testTick_runEndMonotonic(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	g := newFailoverTestGroup(t, a)
 	g.policy = nil

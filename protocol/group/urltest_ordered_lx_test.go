@@ -52,6 +52,10 @@ func muteComplaints(g *URLTestGroup) {
 // F1 — before the first run a connection takes the first member of the list,
 // whatever the delays (scenario 1).
 func TestOrdered_F1_firstMemberBeforeFirstRun(t *testing.T) {
+	onFakeClock(t, testOrdered_F1_firstMemberBeforeFirstRun)
+}
+
+func testOrdered_F1_firstMemberBeforeFirstRun(t *testing.T) {
 	a := newFailoverNode("a", 60*time.Millisecond)
 	b := newFailoverNode("b", 0)
 	g, policy := newOrderedTestGroup(t, a, b)
@@ -66,6 +70,10 @@ func TestOrdered_F1_firstMemberBeforeFirstRun(t *testing.T) {
 // F2, F3 — a run probes the selected member and the members above it; the members
 // below get no probe while it lives (scenario 2).
 func TestOrdered_F2_probesCurrentAndAboveOnly(t *testing.T) {
+	onFakeClock(t, testOrdered_F2_probesCurrentAndAboveOnly)
+}
+
+func testOrdered_F2_probesCurrentAndAboveOnly(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)
@@ -80,6 +88,10 @@ func TestOrdered_F2_probesCurrentAndAboveOnly(t *testing.T) {
 // F6 — the selected member is dead: the walk probes the members below one at a
 // time and stops at the first answer (scenarios 3, 4).
 func TestOrdered_F6_walkDownStopsAtFirstAnswer(t *testing.T) {
+	onFakeClock(t, testOrdered_F6_walkDownStopsAtFirstAnswer)
+}
+
+func testOrdered_F6_walkDownStopsAtFirstAnswer(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)
@@ -109,6 +121,10 @@ func TestOrdered_F6_walkDownStopsAtFirstAnswer(t *testing.T) {
 // F4 — a member above answered: it is probed again after the pause, and the group
 // moves to the topmost member that answered twice (scenario 5).
 func TestOrdered_F4_returnAfterTwoAnswers(t *testing.T) {
+	onFakeClock(t, testOrdered_F4_returnAfterTwoAnswers)
+}
+
+func testOrdered_F4_returnAfterTwoAnswers(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)
@@ -134,6 +150,10 @@ func TestOrdered_F4_returnAfterTwoAnswers(t *testing.T) {
 // F4 — one answer of a member above is not enough: it fails the confirmation and
 // the selection stays (scenario 6).
 func TestOrdered_F4_singleAnswerDoesNotReturn(t *testing.T) {
+	onFakeClock(t, testOrdered_F4_singleAnswerDoesNotReturn)
+}
+
+func testOrdered_F4_singleAnswerDoesNotReturn(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	g, policy := newOrderedTestGroup(t, a, b)
@@ -152,6 +172,10 @@ func TestOrdered_F4_singleAnswerDoesNotReturn(t *testing.T) {
 // F5 — the selected member is dead and a member above answered: the group takes
 // it without the confirmation (scenario 7).
 func TestOrdered_F5_currentDeadTakesUpperAtOnce(t *testing.T) {
+	onFakeClock(t, testOrdered_F5_currentDeadTakesUpperAtOnce)
+}
+
+func testOrdered_F5_currentDeadTakesUpperAtOnce(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	g, _ := newOrderedTestGroup(t, a, b)
@@ -170,6 +194,10 @@ func TestOrdered_F5_currentDeadTakesUpperAtOnce(t *testing.T) {
 // F7 — nobody answered: the selection is the first member; the next run walks the
 // whole list again and finds the lower member that came back (scenario 8).
 func TestOrdered_F7_nobodyThenLowerComesBack(t *testing.T) {
+	onFakeClock(t, testOrdered_F7_nobodyThenLowerComesBack)
+}
+
+func testOrdered_F7_nobodyThenLowerComesBack(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)
@@ -188,6 +216,10 @@ func TestOrdered_F7_nobodyThenLowerComesBack(t *testing.T) {
 // F2 — a forced run is the same walk: the members below the first live one get no
 // probe, fresh history or not.
 func TestOrdered_F2_forcedRunDoesNotProbeBelow(t *testing.T) {
+	onFakeClock(t, testOrdered_F2_forcedRunDoesNotProbeBelow)
+}
+
+func testOrdered_F2_forcedRunDoesNotProbeBelow(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)
@@ -205,6 +237,10 @@ func TestOrdered_F2_forcedRunDoesNotProbeBelow(t *testing.T) {
 // whatever the error; the selection and the history of the selected member stay
 // (scenarios 9, 10, 12).
 func TestOrdered_F8_retryViaNextSelectionStays(t *testing.T) {
+	onFakeClock(t, testOrdered_F8_retryViaNextSelectionStays)
+}
+
+func testOrdered_F8_retryViaNextSelectionStays(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)
@@ -240,6 +276,10 @@ func TestOrdered_F8_retryViaNextSelectionStays(t *testing.T) {
 
 // F8 — a cancel of the client and a UDP open get no retry.
 func TestOrdered_F8_noRetryForCancelAndUDP(t *testing.T) {
+	onFakeClock(t, testOrdered_F8_noRetryForCancelAndUDP)
+}
+
+func testOrdered_F8_noRetryForCancelAndUDP(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	g, policy := newOrderedTestGroup(t, a, b)
@@ -258,6 +298,10 @@ func TestOrdered_F8_noRetryForCancelAndUDP(t *testing.T) {
 // F9 — a complaint about the selected member starts a run: a dead member is left
 // by the walk (scenario 9), a live one stays (scenario 10).
 func TestOrdered_F9_complaintStartsRun(t *testing.T) {
+	onFakeClock(t, testOrdered_F9_complaintStartsRun)
+}
+
+func testOrdered_F9_complaintStartsRun(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	g, policy := newOrderedTestGroup(t, a, b)
@@ -304,6 +348,10 @@ func TestComplaint_U3_F9_limits(t *testing.T) {
 // I1, F11 — one member for both networks, also when it cannot open UDP; the open
 // is refused before the node is asked (U2, scenario 13).
 func TestOrdered_F11_U2_memberWithoutUDP(t *testing.T) {
+	onFakeClock(t, testOrdered_F11_U2_memberWithoutUDP)
+}
+
+func testOrdered_F11_U2_memberWithoutUDP(t *testing.T) {
 	a := newFailoverNode("a", 0, N.NetworkTCP)
 	b := newFailoverNode("b", 0)
 	g, policy := newOrderedTestGroup(t, a, b)
@@ -324,6 +372,10 @@ func TestOrdered_F11_U2_memberWithoutUDP(t *testing.T) {
 
 // U1, I8 — in fastest an error of an open, UDP or TCP, erases no history.
 func TestFastest_U1_I8_openErrorErasesNothing(t *testing.T) {
+	onFakeClock(t, testFastest_U1_I8_openErrorErasesNothing)
+}
+
+func testFastest_U1_I8_openErrorErasesNothing(t *testing.T) {
 	g := newFailoverTestGroup(t, newFailoverNode("a", 0))
 	g.policy = nil
 	policy := g.pol()
@@ -341,6 +393,10 @@ func TestFastest_U1_I8_openErrorErasesNothing(t *testing.T) {
 // U1 — the run of a complaint in fastest probes the member; a dead one loses its
 // history and the selection (scenario 23).
 func TestFastest_U1_complaintRunMovesSelection(t *testing.T) {
+	onFakeClock(t, testFastest_U1_complaintRunMovesSelection)
+}
+
+func testFastest_U1_complaintRunMovesSelection(t *testing.T) {
 	a := newFailoverNode("a", 5*time.Millisecond)
 	b := newFailoverNode("b", 120*time.Millisecond)
 	g := newFailoverTestGroup(t, a, b)
@@ -426,7 +482,9 @@ func TestTolerance_numberOrFalse(t *testing.T) {
 }
 
 // H4 — the held node is kept however slowly it answers (scenario 21).
-func TestHold_H4_slowNodeIsKept(t *testing.T) {
+func TestHold_H4_slowNodeIsKept(t *testing.T) { onFakeClock(t, testHold_H4_slowNodeIsKept) }
+
+func testHold_H4_slowNodeIsKept(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 30*time.Millisecond)
 	g := newFailoverTestGroup(t, a, b)
@@ -449,6 +507,10 @@ func TestHold_H4_slowNodeIsKept(t *testing.T) {
 // fails: three silent members, the fourth alive. The member below the alternative
 // gets no probe, and the cancelled probes write nothing.
 func TestOrdered_F6_ladderFindsAlternativeWhileCurrentIsSilent(t *testing.T) {
+	onFakeClock(t, testOrdered_F6_ladderFindsAlternativeWhileCurrentIsSilent)
+}
+
+func testOrdered_F6_ladderFindsAlternativeWhileCurrentIsSilent(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)
@@ -477,7 +539,9 @@ func TestOrdered_F6_ladderFindsAlternativeWhileCurrentIsSilent(t *testing.T) {
 
 // F6 — the selected member answers after the ladder began: it stays, whatever the
 // ladder has found (its right to answer until its probe ends).
-func TestOrdered_F6_slowCurrentStays(t *testing.T) {
+func TestOrdered_F6_slowCurrentStays(t *testing.T) { onFakeClock(t, testOrdered_F6_slowCurrentStays) }
+
+func testOrdered_F6_slowCurrentStays(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	g, policy := newOrderedTestGroup(t, a, b)
@@ -493,6 +557,10 @@ func TestOrdered_F6_slowCurrentStays(t *testing.T) {
 // F6 — the order holds on the ladder: a member that answers later but inside its
 // priority wins over a faster member below it.
 func TestOrdered_F6_upperLadderMemberKeepsPriority(t *testing.T) {
+	onFakeClock(t, testOrdered_F6_upperLadderMemberKeepsPriority)
+}
+
+func testOrdered_F6_upperLadderMemberKeepsPriority(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)
@@ -510,6 +578,10 @@ func TestOrdered_F6_upperLadderMemberKeepsPriority(t *testing.T) {
 // F6 — a silent member loses its priority after the wait: the answered member
 // below it is taken without waiting for its probe to time out.
 func TestOrdered_F6_silentLadderMemberLosesPriority(t *testing.T) {
+	onFakeClock(t, testOrdered_F6_silentLadderMemberLosesPriority)
+}
+
+func testOrdered_F6_silentLadderMemberLosesPriority(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)
@@ -529,6 +601,10 @@ func TestOrdered_F6_silentLadderMemberLosesPriority(t *testing.T) {
 // F8 — the retry of a connection goes through the alternative the ladder of the
 // run in flight has found, not blindly through the next member.
 func TestOrdered_F8_retryGoesThroughTheFoundAlternative(t *testing.T) {
+	onFakeClock(t, testOrdered_F8_retryGoesThroughTheFoundAlternative)
+}
+
+func testOrdered_F8_retryGoesThroughTheFoundAlternative(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)
@@ -551,6 +627,10 @@ func TestOrdered_F8_retryGoesThroughTheFoundAlternative(t *testing.T) {
 // goes through the selection of now, not through the member below it, and the
 // new selection gets no complaint (found on the NanoPi stand).
 func TestOrdered_F8_staleConnectionRetriesThroughTheNewSelection(t *testing.T) {
+	onFakeClock(t, testOrdered_F8_staleConnectionRetriesThroughTheNewSelection)
+}
+
+func testOrdered_F8_staleConnectionRetriesThroughTheNewSelection(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	c := newFailoverNode("c", 0)

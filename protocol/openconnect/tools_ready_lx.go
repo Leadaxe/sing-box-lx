@@ -1,9 +1,9 @@
 package openconnect
 
 // lx: SPEC 198 — the OpenConnect tunnel comes up in the background after
-// post-start, and a dial before that is refused as "endpoint is not ready
-// yet". The `tools` commands start the endpoint of -o themselves and wait for
-// the tunnel here before they dial.
+// post-start. The `tools` commands start the endpoint of -o themselves and
+// wait for the tunnel here before they dial: their deadline is their own, and
+// their delay measurement is not held by the endpoint (SPEC 110 §15).
 
 import (
 	"context"
@@ -40,4 +40,17 @@ func (e *Endpoint) WaitEndpointReady(ctx context.Context) error {
 		case <-statusUpdated:
 		}
 	}
+}
+
+var _ adapter.EndpointNotReadyReporter = (*Endpoint)(nil)
+
+// EndpointNotReady reports a tunnel that is down or coming up (SPEC 019, K1): a
+// delay measurement is refused at once then, while a user connection waits for
+// it within the bring-up window (SPEC 110 §15). A terminal error, such as
+// rejected credentials, is not a tunnel that is coming up.
+func (e *Endpoint) EndpointNotReady() bool {
+	e.statusAccess.Lock()
+	terminalError := e.terminalError
+	e.statusAccess.Unlock()
+	return terminalError == "" && (!e.ready() || !e.client.Ready())
 }

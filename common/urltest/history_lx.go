@@ -1,6 +1,7 @@
 package urltest
 
 import (
+	"maps"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -38,4 +39,23 @@ func (s *HistoryStorage) RestoreURLTestHistoryLx(tag string, history *adapter.UR
 	s.delayHistory[tag] = history
 	s.notifyUpdated()
 	return true
+}
+
+// UpdateURLTestHistoryKeepNewerLx is UpdateURLTestHistory that leaves the history
+// of a deleted tag alone when it was stored after failedAt[tag], in one step
+// under the storage lock; a tag with no time in failedAt is deleted. lx: SPEC
+// 019 — a batch erases at its end what failed in it, and another group may have
+// measured the node after that.
+func (s *HistoryStorage) UpdateURLTestHistoryKeepNewerLx(stored map[string]*adapter.URLTestHistory, deleted []string, failedAt map[string]time.Time) {
+	s.access.Lock()
+	defer s.access.Unlock()
+	for _, tag := range deleted {
+		if failed, noted := failedAt[tag]; noted {
+			if history := s.delayHistory[tag]; history != nil && history.Time.After(failed) {
+				continue
+			}
+		}
+		delete(s.delayHistory, tag)
+	}
+	maps.Copy(s.delayHistory, stored)
 }

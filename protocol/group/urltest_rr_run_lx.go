@@ -319,11 +319,21 @@ func withProbeFailed(ctx context.Context, onFailed func(leaf string)) context.Co
 	return context.WithValue(ctx, probeFailedKey{}, onFailed)
 }
 
-// probeFailedLx calls the hook of ctx, if any (SPEC 019).
-func probeFailedLx(ctx context.Context, leaf string) {
+// probeFailedLx takes the failed probe of a node of the batch, whose error is err:
+// the hook of ctx, if any (SPEC 019), and the series of a member that was not
+// ready (SPEC 019, K1).
+func probeFailedLx(ctx context.Context, leaf string, err error) {
+	probeFailedMemberLx(ctx, leaf, leaf, err)
+}
+
+// probeFailedMemberLx is probeFailedLx for the member tagged member, a group or a
+// node, whose leaf was leaf.
+func probeFailedMemberLx(ctx context.Context, member string, leaf string, err error) {
+	noteFailedLx(ctx, leaf)
 	if onFailed, _ := ctx.Value(probeFailedKey{}).(func(leaf string)); onFailed != nil {
 		onFailed(leaf)
 	}
+	probeRefusedLx(ctx, member, leaf, err)
 }
 
 // manualRunKey marks the context of the manual test of a group (URLTestGroup.URLTest,

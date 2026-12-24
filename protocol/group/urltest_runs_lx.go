@@ -61,6 +61,9 @@ type runGate struct {
 // groupRun is one run of a group.
 type groupRun struct {
 	forced bool
+	// recheck marks a recheck of the members that were not ready (SPEC 019, K3):
+	// a tick that finds it in flight waits for its end.
+	recheck bool
 	// signals is the count of the network change signals known at the start.
 	signals uint64
 	// done is closed at the end of the run; whole and result are written before.
@@ -120,7 +123,7 @@ func (g *URLTestGroup) runLx(ctx context.Context, force bool) (map[string]uint16
 		}
 		run := gate.run
 		gate.access.Unlock()
-		if !force {
+		if !force && !run.recheck {
 			return make(map[string]uint16), nil // R4
 		}
 		select {
@@ -185,6 +188,13 @@ func (gate *runGate) noteSignals(signals uint64) {
 	gate.access.Lock()
 	defer gate.access.Unlock()
 	gate.signals = max(gate.signals, signals)
+}
+
+// knownSignals is the count of the network change signals the group got.
+func (gate *runGate) knownSignals() uint64 {
+	gate.access.Lock()
+	defer gate.access.Unlock()
+	return gate.signals
 }
 
 // inFlight reports whether a run of the group is in flight.
@@ -279,7 +289,7 @@ func (b *urlTestBatch) goRequestLx(tag string, detour adapter.Outbound, link str
 				return nil, nil
 			}
 			b.logger.Debug("outbound ", tag, " unavailable: ", testResult.err)
-			probeFailedLx(b.ctx, before)
+			probeFailedMemberLx(b.ctx, tag, before, testResult.err)
 			b.access.Lock()
 			b.deleted = append(b.deleted, before)
 			b.access.Unlock()
@@ -318,6 +328,51 @@ func probeOnceLx(ctx context.Context, timeout time.Duration, link string, detour
 	case <-testCtx.Done():
 		return urlTestResult{err: testCtx.Err()}
 	}
+}
+
+// --- the erasure at the end of a batch ----------------------------------------------
+//
+// The upstream batch erases the history of every node whose probe failed in it
+// when the batch ends, and a batch of a large group ends minutes after its first
+// probes. The history is one per core (A4): a record another group, or a recheck,
+// made after that probe failed is newer knowledge about the node and stays.
+
+type failedTimesKey struct{}
+
+// failedTimes keeps, per leaf, when its probe of the batch failed.
+type failedTimes struct {
+	access sync.Mutex
+	at     map[string]time.Time
+}
+
+// withFailedTimesLx attaches the failure times of a new batch.
+func withFailedTimesLx(ctx context.Context) context.Context {
+	return context.WithValue(ctx, failedTimesKey{}, &failedTimes{at: make(map[string]time.Time)})
+}
+
+// noteFailedLx records that the probe of leaf failed now.
+func noteFailedLx(ctx context.Context, leaf string) {
+	times, _ := ctx.Value(failedTimesKey{}).(*failedTimes)
+	if times == nil {
+		return
+	}
+	times.access.Lock()
+	times.at[leaf] = time.Now()
+	times.access.Unlock()
+}
+
+// updateHistoryLx writes the history of a batch that ended: stored is written,
+// deleted is erased, except the leaves whose record was made after their probe of
+// the batch failed.
+func updateHistoryLx(ctx context.Context, history *urltest.HistoryStorage, stored map[string]*adapter.URLTestHistory, deleted []string) {
+	times, _ := ctx.Value(failedTimesKey{}).(*failedTimes)
+	if times == nil {
+		history.UpdateURLTestHistory(stored, deleted)
+		return
+	}
+	times.access.Lock()
+	defer times.access.Unlock()
+	history.UpdateURLTestHistoryKeepNewerLx(stored, deleted, times.at)
 }
 
 type singleRequestKey struct{}
