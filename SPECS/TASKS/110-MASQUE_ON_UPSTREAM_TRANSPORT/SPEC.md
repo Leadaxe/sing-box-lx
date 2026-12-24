@@ -1002,9 +1002,11 @@ The packets of a forwarded flow (the `tun` inbound, no connection inside the dev
 while the tunnel is not ready they are dropped, as upstream's, and the sender repeats them itself.
 
 Code: `protocol/masque/ready_wait_lx.go` (G1–G8), `transport/masque/client_ready_lx.go` (the wait, the sign of a drop of G10 and the bound of
-G9), `transport/http/client_h3_connect_wait_lx.go` and four `// lx:` inserts in `transport/http/client_h3.go` (G11), `transport/http/handshake_lx.go` and one `// lx:` line in the same file (the HTTP/3 wait from
+G9), `transport/http/tunnel_race_lx.go` with two `// lx:` inserts in `tunnel_client.go`, `guardLowerLx` in
+`transport/masque/client_lx.go` and `openingLx` in `client_restart_lx.go` (G12), `transport/http/client_h3_connect_wait_lx.go` and five `// lx:` inserts in `transport/http/client_h3.go` (G11), `transport/http/handshake_lx.go` and one `// lx:` line in the same file (the HTTP/3 wait from
 the context of the opening, in force for its own client only: the HTTP client of a `detour` node stays on 5 s); in `protocol/masque/client.go` one marked line of the PostStart stage is changed. Tests:
-`protocol/masque/ready_wait_lx_test.go`, `TestToolsWaitEndpointReady`, `TestLXHTTP3FallbackTimeout`, `TestLXTunnelSilentAfterHandshakeFallsBack`.
+`protocol/masque/ready_wait_lx_test.go`, `TestToolsWaitEndpointReady`, `TestLXHTTP3FallbackTimeout`, `TestLXTunnelSilentAfterHandshakeFallsBack`,
+`TestLXTunnelRace*`, `TestLXLateConnectionNotTakenAgain`, `TestTunnelRace*`.
 
 **The other client endpoints of upstream.** `openvpn-client`, `openconnect`, `sstp-client` and `ikev2-client`
 without `on_demand` refused in the same way. Their tunnel clients are external libraries of upstream: outwards they

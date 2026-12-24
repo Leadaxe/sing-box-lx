@@ -995,9 +995,12 @@ Endpoint `masque-client` поднимает туннель фоном: на ст
 не готов, они отбрасываются, как у апстрима, и отправитель повторяет их сам.
 
 Код: `protocol/masque/ready_wait_lx.go` (G1–G8), `transport/masque/client_ready_lx.go` (ожидание, признак обрыва G10 и срок G9),
-`transport/http/client_h3_connect_wait_lx.go` и четыре вставки `// lx:` в `transport/http/client_h3.go` (G11), `transport/http/handshake_lx.go` и одна строка `// lx:` там же (срок HTTP/3 из контекста
+`transport/http/tunnel_race_lx.go` с двумя вставками `// lx:` в `tunnel_client.go`, `guardLowerLx` в
+`transport/masque/client_lx.go` и `openingLx` в `client_restart_lx.go` (G12),
+`transport/http/client_h3_connect_wait_lx.go` и пять вставок `// lx:` в `transport/http/client_h3.go` (G11), `transport/http/handshake_lx.go` и одна строка `// lx:` там же (срок HTTP/3 из контекста
 открытия, действует только для своего клиента: HTTP-клиент узла из `detour` остаётся на 5 с); в `protocol/masque/client.go` изменена одна помеченная строка стадии PostStart. Тесты:
-`protocol/masque/ready_wait_lx_test.go`, `TestToolsWaitEndpointReady`, `TestLXHTTP3FallbackTimeout`, `TestLXTunnelSilentAfterHandshakeFallsBack`.
+`protocol/masque/ready_wait_lx_test.go`, `TestToolsWaitEndpointReady`, `TestLXHTTP3FallbackTimeout`, `TestLXTunnelSilentAfterHandshakeFallsBack`,
+`TestLXTunnelRace*`, `TestLXLateConnectionNotTakenAgain`, `TestTunnelRace*`.
 
 **Остальные клиентские endpoint'ы апстрима.** `openvpn-client`, `openconnect`, `sstp-client` и `ikev2-client` без
 `on_demand` отказывали так же. Их клиенты туннеля — внешние библиотеки апстрима: наружу они дают одно ожидание

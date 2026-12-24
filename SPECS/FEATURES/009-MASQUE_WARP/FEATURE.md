@@ -134,9 +134,10 @@ application traffic → internal IP stack → IP packets → into the tunnel
 
 ## Boundaries
 
-- **The version fallback is upstream's.** Without the `version` key the client starts with h3; if
-  the server has not answered the tunnel request within 3 s, it brings the tunnel up over h2 (upstream's
-  wait is 5 s and leaves out the answer). After an h3 failure it
+- **The version fallback is upstream's, with a race of our own.** Without the `version` key the client starts with h3; if
+  the server has not answered the tunnel request within 3 s, it starts h2 next to h3, and the first answer
+  opens the tunnel ([110](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md), G12). Upstream's wait is 5 s, leaves
+  out the answer and drops h3 at its end. After an h3 failure it
   skips h3 for a pause that starts at 5 s and doubles up to 5 minutes; an h3 success resets it.
   With the `cloudflare` profile the descent
   stops at h2.
