@@ -1186,7 +1186,7 @@ in your own country without a word. The connection fails, the node tries again a
 | Text in the log and in `lastError` | What happened |
 |---|---|
 | `handshake detour <tag>: <cause>` | the jump server does not answer or the temporary tunnel did not open |
-| `handshake detour <tag>: the server that answered is not WARP, 3 tries: …` | over TCP another Cloudflare server stands at the address: take another jump server or another `server`; or the jump server goes by the name of the site instead of the address: turn on `lx.sniff_guard` (below) |
+| `handshake detour <tag>: the server that answered is not WARP, 6 tries: …` | over TCP another Cloudflare server stands at the address: take another jump server or another `server`; or the jump server goes by the name of the site instead of the address: turn on `lx.sniff_guard` (below) |
 | `handshake through <tag>: <cause>` | the temporary tunnel is open, the connection inside it is not |
 | `move to the direct line: no answer; UDP to the server may be blocked` | the direct line does not pass UDP to the server |
 | `move to the direct line: <cause>` | the direct socket did not open or the connection broke during the move |
@@ -1194,7 +1194,7 @@ in your own country without a word. The connection fails, the node tries again a
 **A jump server that goes by the name.** Some proxy servers read the name of the site in the first packet of
 the connection and go to it instead of the address of WARP. The tunnel then does not open: another server
 answers, or the connection ends with `EOF`. [`lx.sniff_guard`](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni)
-with a method in its `tls` section hides the name: two of the three tries of an opening split the packet, and once a split
+with a method in its `tls` section hides the name: all the tries of an opening but one split the packet, and once a split
 one has passed, the next openings through this server begin with it. Without the block there is no protection.
 
 What the key asks for and what it costs:

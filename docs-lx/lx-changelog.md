@@ -40,10 +40,13 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 - ✨ **В правиле или группе можно выбрать пира WireGuard или exit node Tailscale** (апстрим): `"outbound": {"tag": "wg", "peer": "office"}`, `{"tag": "ts", "exit_node": "<имя>"}`.
 - 🐛 **`on_demand` не усыпляет WireGuard под живым соединением.** Было: узел засыпал, как только на него пропала ссылка, и рвал закачку. Стало: он ждёт конца соединений.
 - 🐛 **WARP с `handshake_detour` открывается и тогда, когда `server` задан доменом** ([открытие туннеля WARP через другой узел](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)). Было: временный туннель называл сервер адресом. Стало: доменом, как основное соединение.
+- 🐛 **WARP с `handshake_detour` реже не открывается с первого раза** ([открытие туннеля WARP через другой узел](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)). Для jump-серверов, с выхода которых по адресу WARP часто отвечает другой сервер Cloudflare; так бывает в Швеции.
+  - Было: три попытки подряд, потом `the server that answered is not WARP, 3 tries` и пауза, на телефоне до 23 с.
+  - Стало: до шести попыток подряд, каждая около 0,3 с. С `lx.sniff_guard` имя сайта прячут все, кроме одной. Если соединение просто обрывается, попыток по-прежнему три.
 
 **Из апстрима ещё:** большие UDP-пакеты по IPv6 через TUN на macOS, зависшие соединения IPv6 и перехват DNS по IPv6 на Android в auto-redirect, обрезанные ответы после закрытия одной стороны, проверка сертификатов IKEv2, причины обрыва SSTP, вход F5 через SAML, проверка источника WebSocket в API. Имена и пути процессов на Windows и macOS сравниваются без учёта регистра. `certificate` вместе с `certificate_path` в `tls` входящего — теперь ошибка загрузки. NetBird в сборки форка не входит.
 
-**Что пропало:** `lx.wg.buffers`; переменные окружения `TS_*`, в том числе `TS_FORCE_NOISE_443` и `TS_DEBUG_ALWAYS_USE_DERP`; причина отвергнутого ключа Tailscale в статусе узла — она теперь только в логе. Строки WireGuard в логе другие.
+**Что пропало:** `lx.wg.buffers`; переменные окружения `TS_*`, в том числе `TS_FORCE_NOISE_443` и `TS_DEBUG_ALWAYS_USE_DERP`. Причина отвергнутого ключа Tailscale в статусе узла теперь в поле `health`: `auth key rejected: …`. Строки WireGuard в логе другие.
 
 **Авторам клиентов:** `apiVersion` — `7`, отправка файлов Taildrop в libbox вызывается иначе, у `AutoRedirectHandler` новый метод. Таблица «было — стало — что сделать» — [в разделе rc.12 для клиентов](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/consumers.ru.md#v1150-lx1-rc12-после-rc11).
 

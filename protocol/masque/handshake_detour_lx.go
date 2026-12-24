@@ -41,6 +41,7 @@ import (
 // The values of section 2.
 const (
 	carrierTriesLx     = 3
+	foreignTriesLx     = 6 // a server that is not WARP has answered
 	largeDatagramWait  = time.Second
 	moveTimeLx         = 5 * time.Second
 	lineCheckTimeLx    = time.Second                     // O9
@@ -333,13 +334,17 @@ func (d *handshakeDetourLx) dialCarried(ctx context.Context, opening *detourOpen
 		if err == nil {
 			return conn, nil
 		}
-		if ctx.Err() != nil || !strings.Contains(err.Error(), foreignServerError) {
+		if ctx.Err() != nil || !isForeignServer(err) {
 			return nil, err
 		}
-		if tries.Load() >= carrierTriesLx {
-			return nil, E.Cause(err, "the server that answered is not WARP, ", carrierTriesLx, " tries")
+		if count := tries.Load(); count >= foreignTriesLx {
+			return nil, E.Cause(err, "the server that answered is not WARP, ", count, " tries")
 		}
 	}
+}
+
+func isForeignServer(err error) bool {
+	return strings.Contains(err.Error(), foreignServerError)
 }
 
 // guardCarrier is O15: lx.sniff_guard gives the ClientHello of the temporary
@@ -348,8 +353,14 @@ func (d *handshakeDetourLx) dialCarried(ctx context.Context, opening *detourOpen
 // ended by us: no outcome of the path. An opening that ran out of time is one:
 // a jump server may swallow the ClientHello it does not like and say nothing.
 func (d *handshakeDetourLx) guardCarrier(tries *atomic.Int32, isCut func() bool) func(ctx context.Context, do func(ctx context.Context) error) error {
+	again := func(err error) bool {
+		if isForeignServer(err) {
+			return tries.Load() < foreignTriesLx
+		}
+		return tries.Load() < carrierTriesLx
+	}
 	return func(ctx context.Context, do func(ctx context.Context) error) error {
-		return d.guard.DialSeries(ctx, carrierTriesLx-int(tries.Load()), func(ctx context.Context) error {
+		return d.guard.DialSeries(ctx, again, func(ctx context.Context) error {
 			tries.Add(1)
 			err := do(ctx)
 			if err != nil && isCut() {

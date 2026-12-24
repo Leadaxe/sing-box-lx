@@ -15,12 +15,12 @@ type series struct {
 	failed      int  // protected handshakes that failed fast
 }
 
-// DialSeries is Dial for a node whose dial may take up to tries handshakes in
-// a row and whose protected handshake may fail by chance (lx: SPEC 204, O15).
-// The first one goes as in Dial. After a fast failure the next one is
-// protected while fewer than two protected ones have failed, and goes without
-// protection after that: clean, protected, protected on a clean path;
-// protected, protected, clean on a suspect one.
+// DialSeries is Dial for a node whose dial may take several handshakes in a row
+// and whose protected handshake may fail by chance (lx: SPEC 204, O15). again
+// tells whether there is one more after a failure. The first one goes as in
+// Dial. After a fast failure the next one is protected, but for one without
+// protection after two protected ones have failed: clean, then protected on a
+// clean path; protected, protected, clean, then protected on a suspect one.
 //
 // A label moves by the success of the opposite decision, as in Dial, but one
 // failure with protection is no evidence: a path goes to clean by the success
@@ -29,7 +29,7 @@ type series struct {
 // next dial is protected.
 //
 // An attempt without the mark ends the series, as it is not retried in Dial.
-func (n *Node) DialSeries(ctx context.Context, tries int, do func(ctx context.Context) error) error {
+func (n *Node) DialSeries(ctx context.Context, again func(err error) bool, do func(ctx context.Context) error) error {
 	if n == nil {
 		return do(ctx)
 	}
@@ -38,11 +38,10 @@ func (n *Node) DialSeries(ctx context.Context, tries int, do func(ctx context.Co
 		forced *forcedDecision
 	)
 	for {
-		tries--
 		attempt := n.newAttempt(forced)
 		err := do(contextWithAttempt(ctx, attempt))
 		forced = n.settleSeries(ctx, &run, attempt, err)
-		if forced == nil || tries <= 0 {
+		if forced == nil || !again(err) {
 			return err
 		}
 		n.guard.logger.Debug("sniff guard: ", forced.key.String(), ": node ", n.tag, " failed ", describe(attempt.protected), " (", err, "), retrying ", describe(forced.protect))
@@ -94,5 +93,5 @@ func (n *Node) settleSeries(ctx context.Context, run *series, attempt *Attempt, 
 	} else {
 		run.cleanFailed = true
 	}
-	return &forcedDecision{key: m.key, protect: run.failed < protectedTries}
+	return &forcedDecision{key: m.key, protect: run.cleanFailed || run.failed < protectedTries}
 }

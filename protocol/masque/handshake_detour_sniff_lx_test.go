@@ -109,8 +109,8 @@ func TestHandshakeDetourSniffGuardOff(t *testing.T) {
 			t.Parallel()
 			stand := newSniffStand(t, test.guard, test.tls, toForeign)
 			message := stand.requireFailed(t)
-			require.True(t, strings.HasPrefix(message, "handshake detour helper: the server that answered is not WARP, 3 tries: "), message)
-			require.Equal(t, []string{wholeName, wholeName, wholeName}, stand.helper.sniffed()[:3])
+			require.True(t, strings.HasPrefix(message, "handshake detour helper: the server that answered is not WARP, 6 tries: "), message)
+			require.Equal(t, slices.Repeat([]string{wholeName}, 6), stand.helper.sniffed()[:6])
 			require.Zero(t, stand.direct.count())
 		})
 	}
@@ -138,7 +138,7 @@ func newChanceStand(t *testing.T, label string, passes ...int) *detourStand {
 	}})
 }
 
-// A cut ClientHello gets two tries of three. The next opening tells the label.
+// All the tries but one are cut. The next opening tells the label.
 func TestHandshakeDetourSniffGuardSeries(t *testing.T) {
 	t.Parallel()
 	const clean, suspect = option.LXSniffGuardClean, option.LXSniffGuardSuspect
@@ -150,6 +150,8 @@ func TestHandshakeDetourSniffGuardSeries(t *testing.T) {
 	}{
 		{"clean, the second cut one passes", clean, []int{3, 4}, []string{wholeName, cutName, cutName, cutName}},
 		{"suspect, another server by chance", suspect, []int{2, 3}, []string{cutName, cutName, cutName}},
+		{"clean, the last cut one passes", clean, []int{6, 7}, []string{wholeName, cutName, cutName, cutName, cutName, cutName, cutName}},
+		{"suspect, a cut one after the whole", suspect, []int{4, 5}, []string{cutName, cutName, wholeName, cutName, cutName}},
 		{"suspect, only the whole one passes", suspect, []int{3, 4}, []string{cutName, cutName, wholeName, wholeName}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -178,20 +180,48 @@ func TestHandshakeDetourSwallowedClientHello(t *testing.T) {
 	require.Equal(t, []string{wholeName, cutName}, stand.helper.sniffed())
 }
 
-// The guard makes the three tries of the opening, not three for each.
+// The guard makes the six tries of the opening, not six for each.
 func TestHandshakeDetourSniffGuardTries(t *testing.T) {
 	t.Parallel()
 	for label, want := range map[string][]string{
-		option.LXSniffGuardClean:   {wholeName, cutName, cutName, wholeName},
-		option.LXSniffGuardSuspect: {cutName, cutName, wholeName, cutName},
+		option.LXSniffGuardClean:   {wholeName, cutName, cutName, cutName, cutName, cutName, wholeName},
+		option.LXSniffGuardSuspect: {cutName, cutName, wholeName, cutName, cutName, cutName, cutName},
 	} {
 		t.Run(label, func(t *testing.T) {
 			t.Parallel()
 			stand := newChanceStand(t, label)
-			require.Contains(t, stand.requireFailed(t), "not WARP, 3 tries: ")
-			// The fourth is the first one of the next opening: the label stays.
-			require.Eventually(t, func() bool { return len(stand.helper.sniffed()) >= 4 }, time.Minute, time.Millisecond)
-			require.Equal(t, want, stand.helper.sniffed()[:4])
+			require.Contains(t, stand.requireFailed(t), "not WARP, 6 tries: ")
+			// The seventh is the first one of the next opening: the label stays.
+			require.Eventually(t, func() bool { return len(stand.helper.sniffed()) >= 7 }, time.Minute, time.Millisecond)
+			require.Equal(t, want, stand.helper.sniffed()[:7])
+			require.Zero(t, stand.direct.count())
+		})
+	}
+}
+
+// A connection that breaks gets three tries, the ones another server has
+// answered among them.
+func TestHandshakeDetourSniffGuardBreaks(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		foreign int // the tries another server answers before the breaks
+		tries   int
+	}{{"from the start", 0, 3}, {"at the third", 2, 3}, {"at the fifth", 4, 5}} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			foreign := startDetourServer(t, false)
+			stand := newDetourStand(t, detourOptions{probe: true, guard: carrierGuard(option.LXSniffGuardClean), prepare: func(stand *detourStand) {
+				stand.helper.sniff = followAddress(t)
+				stand.helper.redirect = func(dial int, _ string) string {
+					if dial <= test.foreign {
+						return foreign.address.String()
+					}
+					return "127.0.0.1:1" // refused: the helper closes the connection
+				}
+			}})
+			require.NotContains(t, stand.requireFailed(t), "not WARP")
+			require.Len(t, stand.helper.sniffed(), test.tries)
 			require.Zero(t, stand.direct.count())
 		})
 	}

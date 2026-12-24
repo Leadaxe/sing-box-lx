@@ -39,7 +39,8 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
 | Value | | Source |
 |---|---|---|
 | Deadline of one opening | 15 s, as without the key | review: the window of a waiting request does not grow |
-| Tries of the carrier inside one opening when a server that is not WARP answers (O2) | 3 | stand: 4 of 10 from Frankfurt, a repeat passes |
+| Tries of the carrier inside one opening when a server that is not WARP answers (O2) | 6 | stand: 4 of 10 from Frankfurt, a repeat passes; through a Swedish jump server about half of the handshakes land on another server; a try takes about 0.3 s |
+| The same when the connection ends or breaks (O15) | 3 | as before |
 | First QUIC packet of the main connection | as without the key: `mtu` + 51 | stand: 1331 and 1351 pass the carrier; with 1252 a packet of the full `mtu` did not pass in 10 s |
 | Wait for the first large datagram before the move (O5) | up to 1 s | stand: it comes after 0.24–0.36 s, 0.7–0.8 s with a helper in the USA |
 | A large datagram, everywhere in this task | a UDP datagram from 1333 bytes, as in [197](../197-MASQUE_PATH_PROBE/ALGORITHM.md) | 197 |
@@ -87,8 +88,8 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **O1.** Open the carrier through the helper. The helper cannot be dialed, or the carrier is
   not ready before the deadline → F1.
 - **O2.** The TLS of the carrier is answered by a server that is not WARP (its key is not the
-  one of the config): open the carrier again, at most 3 TLS handshakes in one opening, the repeat of
-  O15 among them, then F1.
+  one of the config): open the carrier again, at most 6 TLS handshakes in one opening, the repeats of
+  O15 among them, then F1. All of it is inside the deadline of the opening.
 - **O3.** The tunnel of the carrier has no IPv4 address → F1.
 - **O4.** Start the main connection with every datagram going through the carrier (M4), with
   the same first packet size as without the key, and send the tunnel request on it. Packets
@@ -147,8 +148,9 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
     the ClientHello of the first try its form; the keys of the block and the split the node has chosen
     itself (`fragment`, `record_fragment`) act by the rules of 060.
   - Another server, an end of the connection, a break of the handshake: the next try goes at once. All the
-    tries of an opening are the 3 of O2, and two of them are cut: whole, cut, cut on a clean path; cut, cut,
-    whole on a suspect one. A cut ClientHello does not pass every time (section 8), and a server that is
+    tries of an opening are the 6 of O2, and one of them is whole: whole, then cut ones on a clean path;
+    cut, cut, whole, then cut ones on a suspect one. After an end or a break of the connection there is a
+    next try only while fewer than 3 were made, after a deadline there is none. A cut ClientHello does not pass every time (section 8), and a server that is
     not WARP answers by chance too.
   - So one failure of a cut ClientHello is no evidence: it does not move the label and leaves no pending
     pair. The path becomes suspect when a cut one passes after a whole one has failed, and clean only when
@@ -313,8 +315,13 @@ builds, more than 100 openings; the build with the rules as they are now is at t
   `162.159.198.2`. A VLESS server that goes by the server name: whole 0 openings of 5, cut 5 of 5; with
   `162.159.199.2` 0 of 5 and 4 of 5. With `lx.sniff_guard` and one repeat, before the order of O15 was as it
   is now: 4 of 5, one of them at the third try; from a clean label 1 of 3. Through Frankfurt, which does not
-  go by the name, another server answered the first cut ClientHello in 3 openings of 5, the cause is not
-  known; without a jump server a cut one passed 20 of 20.
+  go by the name, another server answered the first cut ClientHello in 3 openings of 5;
+  without a jump server a cut one passed 20 of 20.
+- **Single handshakes through the same servers**, 2026-12-24. The exit of the Swedish server reaches another
+  server at the address of WARP in about half of the connections, whatever the ClientHello says: 19 of 40
+  reached WARP without a server name, 95 of 200 with a cut one, 0 of 40 with a whole one. Frankfurt:
+  15 of 20 without a name, 16 of 20 with a cut one. The board's own line: 60 of 60. With three tries, two of
+  them cut, 14 openings of 20 passed through the Swedish server. Six tries were not run on the stand.
 
 ## 9. Scenarios
 
@@ -323,8 +330,8 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 1 | Helper abroad | tunnel open, traffic direct, exit country of the helper |
 | 2 | Helper down | F1, no tunnel, nothing leaves the direct line; retries by F5 |
 | 3 | Helper up, UDP to the server blocked on the direct line | F3, no tunnel |
-| 4 | The helper lands on a server that is not WARP | the carrier is opened again, up to 3 tries (O2) |
-| 4a | The jump server goes by the server name of the ClientHello, `lx.sniff_guard` is on | the second or the third try, with a cut ClientHello, reaches WARP; the next openings begin with a cut one (O15) |
+| 4 | The helper lands on a server that is not WARP | the carrier is opened again, up to 6 tries (O2) |
+| 4a | The jump server goes by the server name of the ClientHello, `lx.sniff_guard` is on | the second try or a later one, with a cut ClientHello, reaches WARP; the next openings begin with a cut one (O15) |
 | 5 | The endpoint slept and woke | a whole opening through the helper again |
 | 6 | Wi-Fi gave way to a mobile network | the same |
 | 7 | The helper died after the move | nothing changes until the next opening; then 2 |

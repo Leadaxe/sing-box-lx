@@ -76,7 +76,7 @@ reachable.
   retries by the usual rule, 1 s doubling to 1 min. In a urltest group the other nodes are used.
 - **A jump server that goes by the name.** Some proxy servers read the server name of the TLS handshake and
   go to it instead of the address of WARP. `lx.sniff_guard`, when it is on, guards the temporary tunnel as
-  any node through that server. Two of the three tries of an opening cut the ClientHello, and once a cut one
+  any node through that server. All the tries of an opening but one cut the ClientHello, and once a cut one
   has passed, the next openings begin with it (ALGORITHM, O15).
 - **HTTP/3 only.** With the key the endpoint does not go to HTTP/2 or HTTP/1.1.
 - **IPv4 only** for the address of the server; a domain is resolved to IPv4.
@@ -156,7 +156,7 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 |---|---|
 | `handshake detour <tag>: the temporary tunnel did not open in time` | the deadline of the opening ended: the helper is silent |
 | `handshake detour <tag>: the temporary tunnel broke: <error>` | it ended before the move |
-| `handshake detour <tag>: the server that answered is not WARP, 3 tries: <error>` | O2 |
+| `handshake detour <tag>: the server that answered is not WARP, 6 tries: <error>` | O2 |
 | `handshake detour <tag>: the tunnel has no IPv4 address` | O3 |
 | `handshake detour <tag>: the server has no IPv4 address: <domain>` | C4 |
 | `handshake detour <tag>: resolve the server: <error>` | C4 |
@@ -175,7 +175,7 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 5. Sleep and wake, a network change, also in the middle of an opening: a new opening goes
    through the helper again.
 6. The helper accepts the connection and says nothing: the opening fails at its deadline. A
-   server that is not WARP answers the temporary tunnel: it is opened again, up to 3 tries.
+   server that is not WARP answers the temporary tunnel: it is opened again, up to 6 tries.
 7. A large datagram before the move and one on the direct line after it: the tunnel is open, full MSS.
    Only the first: no traffic, a second opening at once in the narrow mode, small MSS, the INFO line.
    Only the second: open without the check, small MSS until the end of the connection. The next opening
