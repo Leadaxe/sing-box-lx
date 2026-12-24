@@ -984,17 +984,18 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
     HTTP/2, and when both have failed, `http3Error` is the error of HTTP/3 if it had failed by itself, otherwise
     `HTTP/3 unavailable: no answer in 3s`. A victory of HTTP/3 writes no `http3Error`, however late it is.
   - **Network change ([199](../199-MASQUE_RESTART_VERSION_MARKS/SPEC.md)).** It ends the attempt that is running,
-    once the connections of the old network are closed and the memory is cleared; the next attempt starts at once
-    with HTTP/3. Without that an HTTP/3 of the old network would hold the attempt after the reset has closed its
-    HTTP/2.
+    before the connections of the old network are closed and the memory is cleared: their closing is not taken for a
+    failure of HTTP/3. The next attempt starts right after that, with HTTP/3. Without that an HTTP/3 of the old
+    network would hold the attempt after the reset has closed its HTTP/2. This item covers every opening of
+    `masque-client`: HTTP/3 only, HTTP/2 only and the one made while HTTP/3 is remembered as failed too.
   - **`lx.sniff_guard` ([060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md)).** The versions do not share an attempt of
     the guard. HTTP/3 is judged at its UDP socket, by an attempt and a carrier record of its own. HTTP/2 started next
     to it gets its own attempt and record too: a fast error of HTTP/2 is retried with the opposite decision at once,
-    while HTTP/3 is still running, not after the end of the whole opening. A cancelled HTTP/2 says nothing about the
-    path: its attempt is withdrawn, it leaves no pending pair and does not close one. A cancelled HTTP/3 counts as
+    while HTTP/3 is still running, not after the end of the whole opening. An HTTP/2 cancelled by the victory of HTTP/3 or by a network
+    change says nothing about the path: its attempt is withdrawn, it leaves no pending pair and does not close one. A cancelled HTTP/3 counts as
     failed, as before: it was silent for 3 s.
   - **Not touched.** HTTP/3 only (`disable_version_fallback`), HTTP/2 only (`version: 2`), an attempt made while
-    HTTP/3 is remembered as failed, and every other HTTP client of the core: they open as before.
+    HTTP/3 is remembered as failed, and every other HTTP client of the core: they open as before, except for the end by a network change in `masque-client`.
   - **The price.** From the third second on a slow network carries two handshakes. If HTTP/2 is refused quickly and
     HTTP/3 is silent, the attempt lasts until HTTP/3 ends, 15 s at most, and not 3 s; the connections wait by G3.
 
@@ -1006,7 +1007,8 @@ G9), `transport/http/tunnel_race_lx.go` with two `// lx:` inserts in `tunnel_cli
 `transport/masque/client_lx.go` and `openingLx` in `client_restart_lx.go` (G12), `transport/http/client_h3_connect_wait_lx.go` and five `// lx:` inserts in `transport/http/client_h3.go` (G11), `transport/http/handshake_lx.go` and one `// lx:` line in the same file (the HTTP/3 wait from
 the context of the opening, in force for its own client only: the HTTP client of a `detour` node stays on 5 s); in `protocol/masque/client.go` one marked line of the PostStart stage is changed. Tests:
 `protocol/masque/ready_wait_lx_test.go`, `TestToolsWaitEndpointReady`, `TestLXHTTP3FallbackTimeout`, `TestLXTunnelSilentAfterHandshakeFallsBack`,
-`TestLXTunnelRace*`, `TestLXLateConnectionNotTakenAgain`, `TestTunnelRace*`.
+`TestLXTunnelRace*`, `TestLXLateConnectionNotTakenAgain`, `TestTunnelRace*`,
+`TestNetworkChangeForgetsOpeningHTTP3`.
 
 **The other client endpoints of upstream.** `openvpn-client`, `openconnect`, `sstp-client` and `ikev2-client`
 without `on_demand` refused in the same way. Their tunnel clients are external libraries of upstream: outwards they

@@ -32,7 +32,8 @@ type tunnelRaceLx struct {
 }
 
 // WithTunnelRaceLx lets the versions race in the tunnels this client opens
-// with ctx: HTTP/2 starts once HTTP/3 has run for delay. A non-nil lower runs
+// with ctx: HTTP/2 starts once HTTP/3 has run for delay, or for half of the time
+// ctx has left when that is less. A non-nil lower runs
 // the opening of the lower versions while HTTP/3 is running too; it may call
 // open more than once. Without a fallback there is nothing to race.
 func (c *Client) WithTunnelRaceLx(ctx context.Context, delay time.Duration, lower func(ctx context.Context, open func(ctx context.Context) error) error) context.Context {
@@ -82,6 +83,12 @@ func (c *Client) openTunnelRaceLx(ctx context.Context, request *ClientTunnelRequ
 	if deadline, isSet := ctx.Deadline(); isSet {
 		limit = time.Until(deadline)
 	}
+	if ctx.Err() != nil { // nothing to learn about HTTP/3
+		return nil, nil, ctx.Err()
+	}
+	if limit <= 0 { // the timer of ctx is late
+		return nil, nil, context.DeadlineExceeded
+	}
 	delay := min(race.delay, limit/2)
 	// The context of HTTP/3 has no deadline to halve (openStream) and ends
 	// only by cancelHTTP3, with a cause that tells what to do with the
@@ -102,12 +109,15 @@ func (c *Client) openTunnelRaceLx(ctx context.Context, request *ClientTunnelRequ
 			c.clearHTTP3Broken()
 			return nil, leg.stream, nil
 		}
+		if ctx.Err() != nil { // a network change, which has closed the connection
+			return nil, nil, ctx.Err()
+		}
 		c.http3FailureLx.store(leg.err)
 		switch {
 		case errors.Is(leg.err, errHTTP3ExtendedConnectUnsupported):
 			c.http3ExtendedConnectUnsupported.Store(true)
 		case errors.Is(leg.err, ErrHTTP3Unavailable):
-			c.markHTTP3Broken()
+			c.markHTTP3BrokenLx(ctx)
 		default:
 			return nil, nil, leg.err
 		}
@@ -118,7 +128,7 @@ func (c *Client) openTunnelRaceLx(ctx context.Context, request *ClientTunnelRequ
 		return nil, nil, ctx.Err()
 	case <-wait.C:
 	}
-	c.markHTTP3Broken()
+	c.markHTTP3BrokenLx(ctx)
 	http3Failure := &HTTP3FailureLx{Err: E.Cause1(ErrHTTP3Unavailable, E.New("no answer in ", delay)), At: time.Now()}
 	lowerCtx, cancelLower := context.WithCancelCause(lowerCtx)
 	lowerDone := make(chan tunnelLegLx, 1)
@@ -184,6 +194,17 @@ func (c *Client) openTunnelRaceLx(ctx context.Context, request *ClientTunnelRequ
 	loseHTTP3()
 	loseLower()
 	return nil, nil, lowerErr
+}
+
+// markHTTP3BrokenLx is markHTTP3Broken for an opening that a network change may
+// cancel at this very moment: ctx is cancelled before ResetConnections clears the
+// memory, so a mark that comes after the clearing sees that and takes itself
+// back.
+func (c *Client) markHTTP3BrokenLx(ctx context.Context) {
+	c.markHTTP3Broken()
+	if ctx.Err() != nil {
+		c.clearHTTP3Broken()
+	}
 }
 
 func (c *Client) closeIdleLowerLx() {

@@ -326,6 +326,48 @@ func TestLXTunnelRaceCallerCancel(t *testing.T) {
 	}
 }
 
+// A network change cancels the opening and then resets the client: the failure
+// of an HTTP/3 whose connection the reset has closed is not remembered.
+func TestLXTunnelRaceCancelledFailureForgotten(t *testing.T) {
+	client, accepted := startTunnelServers(t, nil, false)
+	for range 20 {
+		ctx, cancel := context.WithCancel(t.Context())
+		opened := make(chan error, 1)
+		go func() {
+			_, err := client.OpenTunnel(client.WithTunnelRaceLx(ctx, 5*time.Second, nil), testTunnelRequest(t))
+			opened <- err
+		}()
+		<-accepted
+		time.Sleep(20 * time.Millisecond)
+		cancel()
+		client.ResetConnections()
+		if err := <-opened; !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if !client.http3Available() || client.HTTP3FailureLx() != nil {
+			t.Fatal("the failure of the old network is remembered")
+		}
+	}
+}
+
+// An opening whose time is up says nothing about HTTP/3.
+func TestLXTunnelRaceExpired(t *testing.T) {
+	dialer := &tcpWatchDialer{Dialer: N.SystemDialer}
+	client, accepted := startTunnelServersVia(t, answerTunnel, answerTunnel, false, dialer)
+	for range 20 {
+		_, _, err := openTunnelRacing(t, client, -time.Second)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+		if !client.http3Available() || client.HTTP3FailureLx() != nil {
+			t.Fatal("an expired opening is remembered as a failure of HTTP/3")
+		}
+	}
+	if len(accepted) != 0 || len(dialer.dialed()) != 0 {
+		t.Fatal("an expired opening has dialed")
+	}
+}
+
 // A connection the wait has ended on is retired before its stream is released:
 // an opening that comes at that moment does not take it.
 func TestLXLateConnectionNotTakenAgain(t *testing.T) {

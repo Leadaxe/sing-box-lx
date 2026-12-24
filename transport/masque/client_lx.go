@@ -62,6 +62,7 @@ func (c *Client) openGuardedLx(ctx context.Context) (io.ReadWriteCloser, error) 
 		ctx, _ = adapter.ContextWithCarrierRecord(ctx)
 		var err error
 		stream, err = c.httpClient.OpenTunnel(ctx, c.request)
+		withdrawCancelledLx(ctx, err)
 		return err
 	})
 	return stream, err
@@ -69,16 +70,26 @@ func (c *Client) openGuardedLx(ctx context.Context) (io.ReadWriteCloser, error) 
 
 // guardLowerLx runs the HTTP/2 that has started next to a slow HTTP/3 as an
 // attempt of its own (lx: SPEC 110 §15, G12): its fast error is retried while
-// HTTP/3 is still running, and a cancel by the victory of HTTP/3 is no outcome.
+// HTTP/3 is still running.
 func (c *Client) guardLowerLx(ctx context.Context, open func(ctx context.Context) error) error {
 	return c.lx.SniffGuardDial(ctx, func(ctx context.Context) error {
 		ctx, _ = adapter.ContextWithCarrierRecord(ctx)
 		err := open(ctx)
-		if err != nil && context.Cause(ctx) == transportHTTP.ErrTunnelRaceLostLx {
-			lxsniffguard.AttemptFromContext(ctx).Withdraw()
-		}
+		withdrawCancelledLx(ctx, err)
 		return err
 	})
+}
+
+// withdrawCancelledLx drops the attempt of the guard that was cancelled by the
+// victory of HTTP/3 or by a network change: that is no outcome of the path.
+func withdrawCancelledLx(ctx context.Context, err error) {
+	if err == nil {
+		return
+	}
+	switch context.Cause(ctx) {
+	case transportHTTP.ErrTunnelRaceLostLx, errNetworkChangedLx:
+		lxsniffguard.AttemptFromContext(ctx).Withdraw()
+	}
 }
 
 // StaticAddressesLx returns the tunnel addresses the config sets (`address`).

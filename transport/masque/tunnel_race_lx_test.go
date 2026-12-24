@@ -68,3 +68,21 @@ func TestTunnelRaceGuardIgnoresLoser(t *testing.T) {
 	require.False(t, decide(context.DeadlineExceeded), "the cancel by the victory of HTTP/3 left no pending pair")
 	require.True(t, decide(nil), "a failure of HTTP/2 itself does")
 }
+
+// A network change is no outcome either: not for HTTP/2 next to HTTP/3, not for
+// an opening on HTTP/2 alone.
+func TestTunnelRaceGuardIgnoresNetworkChange(t *testing.T) {
+	client := newRaceGuardClient(t)
+	ctx, opened := client.openingLx(t.Context())
+	defer opened()
+	_ = client.guardLowerLx(ctx, func(ctx context.Context) error {
+		require.False(t, decideTLS(ctx))
+		client.holdReconnectLx()()
+		require.Error(t, ctx.Err(), "a network change ends the opening")
+		return ctx.Err()
+	})
+	_ = client.guardLowerLx(t.Context(), func(ctx context.Context) error {
+		require.False(t, decideTLS(ctx), "a network change left a pending pair")
+		return nil
+	})
+}
