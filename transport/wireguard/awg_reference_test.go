@@ -363,6 +363,7 @@ func TestAWGAgainstReference(t *testing.T) {
 				status := node.link.PeerStatuses()
 				require.Len(t, status, 1)
 				require.False(t, status[0].LastHandshake.IsZero())
+				require.Equal(t, netip.AddrPortFrom(loopback4, reference.port).String(), status[0].Endpoint, "learned from the peer when it starts")
 				require.Greater(t, status[0].RxBytes, uint64(20000))
 				require.Greater(t, status[0].TxBytes, uint64(20000))
 			})
