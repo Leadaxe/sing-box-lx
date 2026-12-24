@@ -4,10 +4,8 @@
 
 **Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
 
-Status: the rules of sections 3–7 are in the code of the branch `lx-1.15-handshake-detour`. The
-values of section 2 and the final builds were checked on the board against a live WARP on 2026-12-24
-(section 8). The check of the direct line, the narrow opening and its memory (O9, O13, O14) came after
-those series and are checked by tests on loopback only.
+Status: the rules of sections 3–7 are in the code of the branch `lx-1.15-handshake-detour` and were
+checked on the board against a live WARP on 2026-12-24 (section 8).
 
 ## 1. Model
 
@@ -49,9 +47,9 @@ those series and are checked by tests on loopback only.
 | Questions per opening | at most 12 | the time of the move at one per 450 ms |
 | Source port of the question | one of 20000–31999, random for each opening | the ports of the applications' connections begin at 32768 |
 | Time of the move | 5 s | proposed: fits the deadline of the opening |
-| Wait for a large datagram on the direct line (O9) | up to 1 s after the move is confirmed | stand: on an ordinary line it came 0.03–0.05 s after the confirmation, 10 of 10 |
+| Wait for a large datagram on the direct line (O9) | up to 1 s after the move is confirmed | stand: on an ordinary line it came 0.03–0.05 s after the confirmation, 10 of 10; with 20% of losses 6 openings of 30 did not get it |
 | Memory of a narrow line (O14) | 1 hour, or until the network changes | review: on a router the network does not change for months |
-| Full MSS (W2) | one large datagram from the direct line | stand: 22 of 22 on a line that passes everything, 0 of 276 on a narrow one |
+| Full MSS (W2) | one large datagram from the direct line | stand: 42 of 42 on a line that passes everything, 0 of 276 on a narrow one |
 
 ## 3. Config
 
@@ -198,7 +196,7 @@ more, of 1403), on a narrow line none did (0 of 276 sent). So for a connection o
 ## 8. Measurements
 
 The board, a home line in Israel, a live WARP, server `162.159.198.2:443`, 2026-12-24. Throwaway
-builds, more than 100 openings; the final builds are at the end of the section. The full record is in [HISTORY](HISTORY.md).
+builds, more than 100 openings; the build with the rules as they are now is at the end of the section. The full record is in [HISTORY](HISTORY.md).
 
 | Helper | Country and Cloudflare location through the tunnel | 10 MB over IPv4 |
 |---|---|---|
@@ -238,8 +236,8 @@ builds, more than 100 openings; the final builds are at the end of the section. 
   move, 12 of 12; on the narrow line none of 276 sent came.
 - TCP to `162.159.198.1:443` is answered by a server that is not WARP, 3 of 3: the carrier does
   not open there.
-- **The final builds**, one socket for the whole move, a helper in Milan, `mtu` 1300. They had O9 as "do
-  nothing" and gave QUIC the large datagrams of the carrier after the move too. The variants went in
+- **The builds before O9, O13 and O14**, one socket for the whole move, a helper in Milan, `mtu` 1300. They
+  did not check the direct line and gave QUIC the large datagrams of the carrier after the move too. The variants went in
   turns. The narrow line passes nothing above 1312 bytes down:
 
   | Series | Openings | Move confirmed at once | Silent after the move | IPv4 1 MB | IPv6 1 MB | Opening, median / worst |
@@ -259,11 +257,33 @@ builds, more than 100 openings; the final builds are at the end of the section. 
   acknowledged from the direct line. The build that kept such datagrams from QUIC had no such case in 30;
   a build that went on reading the carrier for 20 s after the move had large IPv4 packets in 14 openings
   of 60. O6, O9 and O13 answer this.
-- **Whole silence.** In 5 openings of 180 with the key on the narrow line nothing came from the server any
-  more after a confirmed move, not even small packets. The cause is not known. It is not the close of the
-  carrier: the silence comes while it is still open, and nothing comes through it either. The core
-  notices after about 30 s (`timeout: no recent network activity`) and opens the tunnel again, in 2 s in
-  the case that was watched to its end.
+- **Whole silence.** In 5 openings of 180 with the key on the narrow line these builds got nothing from
+  the server after a confirmed move, not even small packets. The core notices such a connection after
+  about 30 s (`timeout: no recent network activity`) and opens the tunnel again.
+- **The build with the rules as they are now**, the same helper, server and `mtu`, every opening in a new
+  process of the core, so the narrow mode is never remembered from the one before:
+
+  | Series | Openings | Went to the narrow mode | Silent after the move | 1 MB downloads, IPv4 + IPv6 | Full MSS | Until the tunnel is open, median / worst |
+  |---|---|---|---|---|---|---|
+  | narrow line, no key | 30 | — | 0 | 30 + 29 of 30 + 30 | 0 | 0.28 / 0.64 s |
+  | narrow line, key | 60 | 60 | 0 | 60 + 60 of 60 + 60 | 0 | 3.12 / 9.61 s |
+  | narrow line, key, PATH_RESPONSE padded to 1200 bytes | 150 | 150 | 0 | 150 + 150 of 150 + 150 | 0 | 3.94 / 10.76 s |
+  | ordinary line, no key | 10 | — | 0 | 10 + 9 of 10 + 10 | 10 | 0.26 / 0.28 s |
+  | ordinary line, key | 20 | 0 | 0 | 20 + 20 of 20 + 20 | 20 | 1.00 / 1.13 s |
+  | 20% of losses both ways, no key | 10 | — | 0 | 9 + 10 of 10 + 10 | 9 | 0.75 / 3.23 s |
+  | 20% of losses both ways, key | 30 | 6 | 3 | 27 + 26 of 30 + 30 | 23 | 1.41 / 3.13 s |
+
+  - Silence, whole or over IPv4 alone, on the narrow line: 0 of 210 with the key, against 5 whole of 180
+    and the cases over IPv4 before these rules.
+  - The padding of PATH_RESPONSE, which RFC 9000 §8.2.2 asks for and quic-go leaves out on the active path,
+    makes no difference: 0 of 150 with it, 0 of 60 without. It is not in the branch.
+  - The move in the narrow mode was not confirmed at the first try in 3 openings of 210: F3 after 5 s, then
+    F5, and the third opening brought the tunnel up, 9.6–10.8 s after the start.
+  - With 20% of losses 6 openings of 30 took an ordinary line for a narrow one. The server sends the only
+    large datagram once, so it is lost as often as any other on that line.
+  - "Silent" with 20% of losses means that no request in 13 s got its answer within 2 s; the datagrams of
+    the server went on coming. Requests failed in nearly every opening there, without the key too, and 10
+    openings without it are too few to compare.
 
 ## 9. Scenarios
 
@@ -282,8 +302,9 @@ builds, more than 100 openings; the final builds are at the end of the section. 
 | 11 | The core has just started | the first opening begins after the outbounds started (C5) |
 | 12 | A chain covers every node of the config | the endpoint with the key is left out and named in the list of changes (C7) |
 | 13 | The large datagram did not come through the carrier in 1 s | the move goes on, the tunnel is open without O9, TCP over IPv6 uses small segments until the end of the connection (W3); nothing is remembered |
-| 14 | The direct line passes no large datagrams | the first opening after a network change costs two openings (O9), the next ones one (O13), once an hour two again (O14); TCP over IPv6 uses small segments |
-| 15 | The only large datagram after the move was lost on an ordinary line | the line is taken for a narrow one: one more opening and small segments for an hour. An accepted price |
+| 14 | The direct line passes no large datagrams | the first opening after a network change costs two openings (O9), about 3 s, the next ones one (O13), the first after an hour two again (O14); TCP over IPv6 uses small segments |
+| 15 | The only large datagram after the move was lost on an ordinary line | the line is taken for a narrow one: one more opening and an hour without large packets. An accepted price: 6 openings of 30 with 20% of losses |
 | 16 | The helper accepts the connection and says nothing | F1 at the deadline of the opening |
 | 17 | The helper died between the two openings of a narrow line | F1, no tunnel, nothing leaves the direct line (F4); the memory stays |
-| 18 | The tunnel falls wholly silent after a confirmed move | the cause is not found; the core opens the tunnel again after about 30 s. The next step is an experiment with PATH_RESPONSE padded to 1200 bytes, as RFC 9000 §8.2.2 asks |
+| 18 | The move in the narrow mode is not confirmed | F3 after 5 s, then F5; the tunnel is up in about 10 s (3 openings of 210) |
+| 19 | The server stops answering after a confirmed move | an ordinary break (F6): the core notices after about 30 s and opens the tunnel again |

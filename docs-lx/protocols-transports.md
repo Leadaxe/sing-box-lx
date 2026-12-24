@@ -1138,14 +1138,22 @@ node:
 4. closes the temporary tunnel, waits up to 1 s for a large packet of WARP on the direct line and starts
    carrying traffic.
 
-An opening took about 1 s with a helper in Italy and 2–3 s with one in the USA; without the key, 0.28 s.
+**What the key costs when the tunnel opens:**
+
+| Line | With the key | Without it |
+|---|---|---|
+| ordinary | about 1 s (with a helper in the USA 2–3 s) | 0.3 s |
+| does not pass large packets: another VPN under the tunnel, PPPoE, some mobile networks | about 3 s, about 10 s at worst; after every network change and at most once an hour | 0.3 s |
 
 **A line that does not pass large packets.** If the packet of step 4 did not come, the node opens the
 tunnel once more, at once and in a narrow mode: without large packets and without the waits. It remembers
-the narrow mode for an hour or until the network changes, so on such a line the first opening is two
-openings long, the next ones are not, and once an hour it is two again. The log has the INFO line `the
-direct line carries no large datagrams, reopening for a narrow line; remembered for 1h`. On an ordinary
-line one lost packet can turn the narrow mode on too; what it costs is smaller segments, see below.
+the narrow mode for an hour or until the network changes; until then an opening is a single one. The log
+has the INFO line `the direct line carries no large datagrams, reopening for a narrow line; remembered for
+1h`.
+
+**A line with losses.** WARP sends the large packet once. If it is lost, the node takes an ordinary line for
+one that does not pass large packets and works without them for an hour: with 20% of losses it was so in 6
+openings of 30.
 
 **The helper is needed on every opening**: at the start, after a break, after a network change and every
 time the node wakes from sleep. Between them it may be off.
@@ -1177,8 +1185,6 @@ What the key asks for and what it costs:
   direct line after it; the log then has the same DEBUG line as in [§3.7](#37-http-version). In the
   narrow mode, and when the first packet did not come in 1 s, the segments stay small until the connection
   ends, and large UDP packets over IPv6 may not pass.
-- On a line that does not pass large packets the tunnel now and then falls silent right after an opening
-  (5 openings of 180 on the test line); the node notices after about 30 s and opens it again.
 - Inside Cloudflare the traffic goes to the helper's country, so a far helper is slower: 10 MB took
   1.5–1.8 s without the key, 1.7–2.0 s with a helper in Europe and 3.7–4.3 s with one in the USA.
 - Cloudflare may change this behaviour. The core does not check the exit country.

@@ -19,6 +19,7 @@ Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-11
   - [The API and the AAR](#the-api-and-the-aar)
   - [Building the core](#building-the-core)
 - [What changed between the 1.15 pre-releases](#what-changed-between-the-115-pre-releases)
+  - [`v1.15.0-lx.1-rc.11` after rc.10](#v1150-lx1-rc11-after-rc10)
   - [`v1.15.0-lx.1-rc.10` after rc.9](#v1150-lx1-rc10-after-rc9)
 
 ## First-party consumers
@@ -175,6 +176,31 @@ For authors of config generators and of code that calls the core's API. The 1.15
 ## What changed between the 1.15 pre-releases
 
 For those already built with one 1.15 pre-release and moving to the next.
+
+### `v1.15.0-lx.1-rc.11` after rc.10
+
+There is one new config key, `handshake_detour`; existing configs load. `apiVersion` is still `6`.
+
+| rc.10 | rc.11 | What the client does |
+|---|---|---|
+| a WARP node gives the exit country of the user's own network | with `handshake_detour` on a `masque-client` node the tunnel is opened through another node, and the exit country is that node's: [how it works and what it costs](protocols-transports.md#313-opening-through-another-node--handshake_detour) | offer a choice of a node in the settings of a WARP node; warn that this node is needed on every opening of the tunnel |
+| `GetMasqueStatus` does not tell which node opened the tunnel | the field `handshakeDetour` (in libbox `HandshakeDetour`): the tag of that node while `state` is `up`, empty otherwise and without the key | show it in the card of the node |
+| the tunnel opens in about 0.3 s | with the key about 1 s, on a line that does not pass large packets about 3 s, about 10 s at worst; `state` is `connecting` all that time, a failed attempt gives `down` | do not take a long `connecting` for a failure |
+
+**The key** `handshake_detour` is a string: the tag of an outbound, a group or an endpoint of the same config. It works only
+together with `profile: cloudflare`. The config does not load when:
+
+| Case | Text |
+|---|---|
+| no `profile: cloudflare` | `handshake_detour requires profile: cloudflare` |
+| `detour` on the same node | `handshake_detour conflicts with detour: the traffic of the node goes directly` |
+| `version` is 1 or 2 | `handshake_detour requires HTTP/3: remove version …` |
+| `server` is an IPv6 address | `handshake_detour requires an IPv4 server: …` |
+| the tag names nothing | `handshake_detour: unknown outbound/endpoint tag: …` |
+| the tag is the node itself, or the path of that node goes through it | `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp` |
+
+Whoever deletes or renames a node has to change its tag in `handshake_detour` too. The status does not show that the line
+passes no large packets; the log has an INFO line about it. The reasons of a failed opening are in `lastError`.
 
 ### `v1.15.0-lx.1-rc.10` after rc.9
 

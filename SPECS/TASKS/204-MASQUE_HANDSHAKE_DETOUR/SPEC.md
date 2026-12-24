@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — a WARP node over HTTP/3 opens its connection through another node and then carries the traffic directly; the exit country is the one of that other node |
-| Status | S (specified) — the code is in the branch `lx-1.15-handshake-detour`, not released; checked on the board against a live WARP on 2026-12-24, except the check of the direct line that was added after it ([ALGORITHM](ALGORITHM.md), section 8) |
+| Status | S (specified) — the code is in the branch `lx-1.15-handshake-detour`, not released; checked on the board against a live WARP on 2026-12-24 ([ALGORITHM](ALGORITHM.md), section 8) |
 | Source | the owner's decision of 2026-12-24 ([HISTORY](HISTORY.md)); the idea is `--handshake-via` of [Aether](https://github.com/CluvexStudio/Aether/wiki/Exit-country) |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 | Lines | 1.15 only (the `masque-client` endpoint) |
@@ -61,10 +61,10 @@ On every opening of the tunnel the endpoint:
 The narrow mode holds for 1 hour or until the network changes, then the next opening tries the usual way
 again. Until the tunnel is open `state` is `connecting` and no traffic goes.
 
-An opening took 0.95 s with a helper in Italy (1.04 s at worst) and 2–3 s with one in the USA, the wait
-of step 3 included; without the key 0.28 s. The wait of step 4 comes on top: on an ordinary line the
-packet came 0.03–0.05 s after the move. On a line that does not pass large packets the first opening
-after a network change is two openings and up to 1 s of the wait, and so is one opening an hour. The helper is used only for that time. An opening happens at the start, after a break,
+Until the tunnel was open it took 1.00 s with a helper in Italy (1.13 s at worst) on an ordinary line,
+against 0.26 s without the key; with a helper in the USA 2–3 s. On a line that does not pass large
+packets the first opening after a network change, and the first after the hour, is two openings: 3.12 s
+(9.61 s at worst) against 0.28 s. The helper is used only for that time. An opening happens at the start, after a break,
 after a network change and every time the endpoint wakes from sleep, so the helper has to stay
 reachable.
 
@@ -103,10 +103,11 @@ no `profile: cloudflare`.
   the packet of WARP did not come in 1 s, the segments stay small until the end of the connection,
   and UDP over IPv6 with large datagrams does not pass.
 - **The narrow mode lasts an hour.** On an ordinary line one lost datagram is enough to turn it on: the
-  server sends the large one once. The price is one more opening and an hour of small segments.
-- **A tunnel that falls silent.** On a line that does not pass large datagrams 5 openings of 180 with the
-  key got nothing from the server after the move, none of 30 without the key. The cause is not found. The
-  core notices after about 30 s and opens the tunnel again.
+  server sends the only large one once, so it is lost as often as any other on that line. With 20% of
+  losses 6 openings of 30 went to the narrow mode. The price is one more opening and an hour without large
+  packets.
+- In the narrow mode the move was not confirmed at the first try in 3 openings of 210; the tunnel came up
+  at the third opening, 9.6–10.8 s after the start.
 - The config the core prints with `GetEffectiveConfig` does not load back with the key: the
   short form `profile` is expanded there. It is for reading; `GetRunningConfig` gives the
   config to load.
@@ -182,10 +183,12 @@ The causes the core words itself; any other is the error of the helper, of TLS o
    in both; `loc` every 5 minutes for 30 minutes; a download through the tunnel with the helper
    stopped after the move; the helper stopped before the opening — no tunnel and no datagram to
    the server from the direct line; wake from sleep with the helper up and down.
+    Result: written here after the acceptance run.
 11. On the board, a narrow direct line: with the key no worse than without it by the silence after the
-   move.
+    move. Result: silent 0 of 60 with the key, 0 of 30 without; 1 MB downloads 60 of 60 over IPv4 and over
+    IPv6; every opening went to the narrow mode, as it should.
 12. On the board, an ordinary line with 20% of losses: the share of openings that went to the narrow mode
-   is written down as a number.
+    is written down as a number. Result: 6 of 30; without losses 0 of 20.
 
 ## Related
 

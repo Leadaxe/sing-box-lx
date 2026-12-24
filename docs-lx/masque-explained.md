@@ -327,7 +327,7 @@ The node is written in `endpoints`, not in `outbounds`. In routes, groups and `d
 | `keep_alive_period` | — | `30s` with `cloudflare`, otherwise `10s` | keepalive period (§5.2) |
 | `on_demand` | — | `false` | pause for a node nothing refers to (§5.3) |
 | `detour` | — | — | which node or group to use to reach the endpoint (§2.2) |
-| `handshake_detour` | — | — | which node or group opens the tunnel; the traffic then goes directly, the exit country is that node's ([protocols-transports §3.13](protocols-transports.md#313-opening-through-another-node--handshake_detour)) |
+| `handshake_detour` | — | — | which node or group opens the tunnel; the traffic then goes directly, the exit country is that node's. The tunnel then opens in about 1 s instead of 0.3 s, on a line that does not pass large packets in about 3 s, about 10 s at worst ([protocols-transports §3.13](protocols-transports.md#313-opening-through-another-node--handshake_detour)) |
 | `udp_fragment` | — | fragmentation allowed | `false` forbids fragmentation of outer datagrams (§4.4) |
 
 The other connection fields (`bind_interface`, `routing_mark`, `connect_timeout`, `domain_resolver` and others) work as on any node. The full list of keys is in [protocols-transports §3](protocols-transports.md#3-masque-connect-ip--warp).
