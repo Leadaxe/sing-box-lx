@@ -410,6 +410,13 @@ jobs:
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" \
             ./lxd/ ./cmd/sing-box/
+      # SPEC 069: which errors of a listen mean "no IPv6 on the adapter".
+      - name: go test (sing-wireguard fork, address families)
+        working-directory: submodules/sing-wireguard
+        run: |
+          go test -count=1 -v -run 'TestFamilyUnavailable' ./udp/ > "$RUNNER_TEMP/run.log" 2>&1 || { cat "$RUNNER_TEMP/run.log"; exit 1; }
+          cat "$RUNNER_TEMP/run.log"
+          grep -q -- '--- PASS: TestFamilyUnavailable' "$RUNNER_TEMP/run.log"
 
   build-check:
     name: build-check (native build + check + negative)

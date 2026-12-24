@@ -77,8 +77,32 @@ func (d *detourDialer) dial(ctx context.Context, destination M.Socksaddr) (*deto
 		cancel(nil)
 		return nil, err
 	}
-	return &detourSocket{PacketConn: conn, path: lxdatagram.GuardPath(conn, carrier), is6: destination.IsIPv6()}, nil
+	socket := &detourSocket{path: lxdatagram.GuardPath(conn, carrier), is6: destination.IsIPv6()}
+	if _, isSystem := conn.(*net.UDPConn); isSystem {
+		cancel(nil) // a socket of the system does not need it
+		socket.PacketConn = conn
+	} else {
+		socket.PacketConn = &detourConn{PacketConn: conn, release: cancel}
+	}
+	return socket, nil
 }
+
+// detourConn ends the context of its dial when it is closed: a link opens many
+// sockets, and the endpoint they are dialed for lives to the end of the box.
+type detourConn struct {
+	net.PacketConn
+	release context.CancelCauseFunc
+}
+
+func (c *detourConn) Close() error {
+	err := c.PacketConn.Close()
+	c.release(nil)
+	return err
+}
+
+func (c *detourConn) Upstream() any           { return c.PacketConn }
+func (c *detourConn) ReaderReplaceable() bool { return true }
+func (c *detourConn) WriterReplaceable() bool { return true }
 
 // path returns the path of the socket and the socket as its generation.
 func (d *detourDialer) path(destination M.Socksaddr) (lxsniffguard.Path, any, error) {

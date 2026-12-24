@@ -32,13 +32,14 @@ func newAWGLayer(o option.AmneziaWGOptions, _ log.ContextLogger) (*awgLayer, err
 	return nil, nil
 }
 
-func (l *awgLayer) apply(*wg.Options[struct{}]) {}
-func (l *awgLayer) padsContent() bool           { return false }
-func (l *awgLayer) receiveSize(mtu int) int     { return mtu }
-func (l *awgLayer) padContent(*buf.Buffer, int) {}
-func (l *awgLayer) burst() [][]byte             { return nil }
-func (l *awgLayer) stampsReserved(uint32) bool  { return false }
-func (l *awgLayer) decode(*buf.Buffer, func(uint32) bool) (uint32, bool) {
+func (l *awgLayer) longestRekeyTimeout() time.Duration { return 0 }
+func (l *awgLayer) apply(*wg.Options[struct{}])        {}
+func (l *awgLayer) padsContent() bool                  { return false }
+func (l *awgLayer) receiveSize(mtu int) int            { return mtu }
+func (l *awgLayer) padContent(*buf.Buffer, int)        {}
+func (l *awgLayer) burst() [][]byte                    { return nil }
+func (l *awgLayer) stampsReserved(uint32) bool         { return false }
+func (l *awgLayer) decode(*buf.Buffer, bool, func(uint32) bool) (uint32, bool) {
 	return 0, false
 }
 

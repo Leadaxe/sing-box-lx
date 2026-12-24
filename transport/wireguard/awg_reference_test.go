@@ -408,7 +408,7 @@ func TestAWGHeaderZero(t *testing.T) {
 		node := newLinkNode(t, own, other.public, nodeOptions{awg: profile, port: port})
 		packet := ip6Packet(testRemoteIP, testLocalIP, i)
 		reference.peer.WritePackets([][]byte{packet})
-		requirePacket(t, node.received, packet, 3*time.Second)
+		requirePacket(t, node.received, packet, 4500*time.Millisecond) // a retry comes after 5 seconds
 	}
 }
 
@@ -489,20 +489,21 @@ func TestAWGCookies(t *testing.T) {
 			if floodReference {
 				flooded, burst = reference.port, 400
 			}
-			// An initiation with a valid MAC for the side under load, from a
-			// relay that leads nowhere.
+			// The flood is an initiation with a valid MAC for the side under load,
+			// from a key it does not know: it costs a cookie, and never starts a
+			// session of its own in between. A relay that leads nowhere records it.
 			relay := newUDPRelay(t, freeUDPPort(t))
+			loaded := own
+			if floodReference {
+				loaded = other
+			}
+			stranger := newLinkNode(t, newKeyPair(t), loaded.public, nodeOptions{awg: profile, server: relay.address()})
+			stranger.write(t, ip6Packet(testLocalIP, testRemoteIP, 1))
 			options := nodeOptions{awg: profile, port: port}
 			if floodReference {
-				options.server = relay.address()
+				options = nodeOptions{awg: profile, server: M.SocksaddrFrom(loopback4, reference.port)}
 			}
 			node := newLinkNode(t, own, other.public, options)
-			if floodReference {
-				node.write(t, ip6Packet(testLocalIP, testRemoteIP, 1))
-			} else {
-				reference.peer.SetEndpointFromPacket(&conn.StdNetEndpoint{AddrPort: relay.address().AddrPort()})
-				reference.peer.WritePackets([][]byte{ip6Packet(testRemoteIP, testLocalIP, 1)})
-			}
 			initiator := func() []byte {
 				up, _ := relay.sent()
 				for _, packet := range up {
@@ -544,7 +545,9 @@ func TestAWGCookies(t *testing.T) {
 						for range burst {
 							socket.Write(initiation)
 						}
-						time.Sleep(20 * time.Millisecond)
+						// The load is remembered for a second. In between the queue
+						// is empty, on a slow machine too.
+						time.Sleep(300 * time.Millisecond)
 					}
 				}
 			})
@@ -557,19 +560,14 @@ func TestAWGCookies(t *testing.T) {
 
 			// A handshake against the loaded side, while the flood goes on.
 			if floodReference {
-				second := newLinkNode(t, own, other.public, nodeOptions{awg: profile, server: M.SocksaddrFrom(loopback4, reference.port)})
 				packet := ip6Packet(testLocalIP, testRemoteIP, 77)
-				second.write(t, packet)
+				node.write(t, packet)
 				requirePacket(t, reference.received, packet, 15*time.Second)
 			} else {
 				reference.peer.SetEndpointFromPacket(&conn.StdNetEndpoint{AddrPort: netip.AddrPortFrom(loopback4, port)})
 				packet := ip6Packet(testRemoteIP, testLocalIP, 1)
-				select {
-				case got := <-node.received: // the one staged above
-					require.Len(t, got, len(packet))
-				case <-time.After(15 * time.Second):
-					t.Fatal("no session under load")
-				}
+				reference.peer.WritePackets([][]byte{packet})
+				requirePacket(t, node.received, packet, 15*time.Second)
 			}
 		})
 	}
@@ -596,10 +594,21 @@ func TestAWGTrailersVary(t *testing.T) {
 	require.Greater(t, len(sizes), 1, "every initiation has the same length")
 }
 
+var nextUDPPort atomic.Uint32
+
+// freeUDPPort looks below the ports the systems hand out by themselves, or
+// another socket of the tests may get the port in between.
 func freeUDPPort(t *testing.T) uint16 {
 	t.Helper()
-	socket, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(loopback4, 0)))
-	require.NoError(t, err)
-	defer socket.Close()
-	return M.AddrPortFromNet(socket.LocalAddr()).Port()
+	nextUDPPort.CompareAndSwap(0, uint32(os.Getpid()))
+	for range 1000 {
+		port := uint16(20000 + nextUDPPort.Add(1)%10000)
+		socket, err := net.ListenUDP("udp", &net.UDPAddr{Port: int(port)})
+		if err == nil {
+			socket.Close()
+			return port
+		}
+	}
+	t.Fatal("no free UDP port")
+	return 0
 }

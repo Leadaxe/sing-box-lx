@@ -24,6 +24,7 @@ import (
 	mrand "math/rand/v2"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -293,14 +294,15 @@ func (l *awgLayer) encode(kind uint32, message *buf.Buffer, window int, source *
 
 // decode takes the obfuscation off an arrived datagram. It leaves a plain
 // WireGuard message in the buffer and returns the type word a handshake message
-// had on the wire, for its MACs. isLive tells the receiver indices of live
+// had on the wire, for its MACs. reserved: the sender puts the reserved bytes of
+// WARP into it, where the format has a place for them. isLive tells the receiver indices of live
 // sessions. False: not a message of this endpoint.
 //
 // A datagram that carries a live receiver index behind a transport type word is
 // a data packet, whatever its size (SPEC 081): the order of amneziawg-go tries
 // the handshake kinds first by size and type word, and with a wide H range or
 // random trailers takes real data packets for them.
-func (l *awgLayer) decode(datagram *buf.Buffer, isLive func(index uint32) bool) (wireType uint32, valid bool) {
+func (l *awgLayer) decode(datagram *buf.Buffer, reserved bool, isLive func(index uint32) bool) (wireType uint32, valid bool) {
 	content := datagram.Bytes()
 	var (
 		cipher    *chacha20.Cipher
@@ -319,17 +321,24 @@ func (l *awgLayer) decode(datagram *buf.Buffer, isLive func(index uint32) bool) 
 	}
 	mask := binary.LittleEndian.Uint32(keystream[:])
 	word := func(offset int) uint32 { return binary.LittleEndian.Uint32(content[offset:]) }
+	typeOf := func(kind uint32) uint32 {
+		value := word(l.padding[kind]) ^ mask
+		if reserved && l.stampsReserved(kind) {
+			value &= 0xff
+		}
+		return value
+	}
 
 	kind := uint32(0)
 	transport := l.padding[kindTransport]
-	isTransport := len(content) >= transport+transportOverhead && l.header[kindTransport].contains(word(transport)^mask)
+	isTransport := len(content) >= transport+transportOverhead && l.header[kindTransport].contains(typeOf(kindTransport))
 	if isTransport && isLive(word(transport+4)^binary.LittleEndian.Uint32(keystream[4:])) {
 		kind = kindTransport
 	} else {
 		for candidate, size := range handshakeSizes {
 			expected := l.padding[candidate] + size
 			if candidate != 0 && (len(content) == expected || l.randomTrailers && len(content) > expected) &&
-				l.header[candidate].contains(word(l.padding[candidate])^mask) {
+				l.header[candidate].contains(typeOf(uint32(candidate))) {
 				kind = uint32(candidate)
 				break
 			}
@@ -356,6 +365,9 @@ func (l *awgLayer) decode(datagram *buf.Buffer, isLive func(index uint32) bool) 
 		cipher.XORKeyStream(message[len(keystream):protected], message[len(keystream):protected])
 	}
 	wireType = binary.LittleEndian.Uint32(message)
+	if reserved && l.stampsReserved(kind) {
+		wireType = kind
+	}
 	binary.LittleEndian.PutUint32(message, kind)
 	return wireType, true
 }
@@ -391,4 +403,12 @@ func (l *awgLayer) burst() [][]byte {
 // is no place for them behind a padding or in a type word from H1–H4 (SPEC 026).
 func (l *awgLayer) stampsReserved(kind uint32) bool {
 	return l.padding[kind] == 0 && l.header[kind] == awgRange{kind, kind}
+}
+
+// longestRekeyTimeout is the longest wait for an answer to an initiation.
+func (l *awgLayer) longestRekeyTimeout() time.Duration {
+	if l == nil {
+		return 0
+	}
+	return time.Duration(l.timings.RekeyTimeout.Max) * time.Second
 }

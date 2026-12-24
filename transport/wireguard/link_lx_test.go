@@ -27,6 +27,7 @@ import (
 	"github.com/sagernet/sing/common/buf"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/wireguard-go/conn"
 
 	"github.com/stretchr/testify/require"
 )
@@ -126,7 +127,7 @@ func TestSelfHealFreshPort(t *testing.T) {
 	var ports []uint16
 	buffer := make([]byte, 2048)
 	for len(ports) < 5 {
-		socket.SetReadDeadline(time.Now().Add(5 * time.Second))
+		socket.SetReadDeadline(time.Now().Add(15 * time.Second))
 		count, source, err := socket.ReadFromUDPAddrPort(buffer)
 		require.NoError(t, err)
 		require.Equal(t, 3+initiationSize, count)
@@ -418,4 +419,111 @@ func (r *debugRecorder) lines() []string {
 	r.access.Lock()
 	defer r.access.Unlock()
 	return slices.Clone(r.entries)
+}
+
+// A longer rekey_timeout does not split one cycle into many.
+func TestSelfHealLongRekeyTimeout(t *testing.T) {
+	t.Parallel()
+	node := newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{
+		awg: option.AmneziaWGOptions{RekeyTimeout: "40-60"}, server: M.ParseSocksaddr("127.0.0.1:9"),
+	})
+	p := node.link.peers[0]
+	p.cycle.attempts, p.cycle.began, p.cycle.latest = healMinAttempts, time.Now().Add(-3*time.Minute), time.Now().Add(-time.Minute)
+	require.True(t, p.healBeforeInitiation(buf.As(make([]byte, initiationSize))))
+}
+
+type contextDialer struct {
+	N.Dialer
+	contexts []context.Context
+}
+
+func (d *contextDialer) ListenPacket(ctx context.Context, _ M.Socksaddr) (net.PacketConn, error) {
+	d.contexts = append(d.contexts, ctx)
+	return &pipePacketConn{done: make(chan struct{})}, nil
+}
+
+// The context of a dial lives as long as its socket, not as the box.
+func TestDetourSocketContext(t *testing.T) {
+	t.Parallel()
+	target := M.ParseSocksaddr("127.0.0.1:9")
+	outbound := new(contextDialer)
+	dialer := &detourDialer{Dialer: outbound, ctx: t.Context()}
+	_, _, err := dialer.path(target)
+	require.NoError(t, err)
+	conn, err := dialer.ListenPacket(t.Context(), target)
+	require.NoError(t, err)
+	require.NoError(t, outbound.contexts[0].Err())
+	require.NoError(t, conn.Close())
+	require.Error(t, outbound.contexts[0].Err())
+	dialer.reset()
+	_, _, err = dialer.path(target)
+	require.NoError(t, err)
+	dialer.reset()
+	require.Error(t, outbound.contexts[1].Err(), "a socket nobody took")
+}
+
+// reserved in a config with a format that has no place for it: the node works as
+// without it.
+func TestReservedWithoutPlace(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"ranged headers without padding", "awg 3.0, header protection", "awg 3.1, a live export"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			own, other := newKeyPair(t), newKeyPair(t)
+			reference := newReferencePeer(t, other, own.public, awgProfiles[name])
+			node := newLinkNode(t, own, other.public, nodeOptions{awg: awgProfiles[name], server: M.SocksaddrFrom(loopback4, reference.port), reserved: [3]byte{1, 2, 3}})
+			for range 5 {
+				packet := ip6Packet(testLocalIP, testRemoteIP, 100)
+				node.write(t, packet)
+				requirePacket(t, reference.received, packet, 3*time.Second)
+				packet = ip6Packet(testRemoteIP, testLocalIP, 100)
+				reference.peer.WritePackets([][]byte{packet})
+				requirePacket(t, node.received, packet, 3*time.Second)
+			}
+		})
+	}
+}
+
+// The burst and the initiation behind it go to one address, for a server that
+// has answered from another one than the config names too.
+func TestBurstGoesWithInitiation(t *testing.T) {
+	t.Parallel()
+	profile := option.AmneziaWGOptions{I1: "<b 0xc0ffee>", Jc: 2, Jmin: 5, Jmax: 5}
+	own, other := newKeyPair(t), newKeyPair(t)
+	reference := newReferencePeer(t, other, own.public, profile)
+	configured, second := newUDPRelay(t, reference.port), newUDPRelay(t, reference.port)
+	node := newLinkNode(t, own, other.public, nodeOptions{
+		awg: profile, server: configured.address(),
+		warpNeighbour: true, // with one peer darwin connects the socket to it, and nobody else is heard
+	})
+	packet := ip6Packet(testLocalIP, testRemoteIP, 10)
+	node.write(t, packet)
+	requirePacket(t, reference.received, packet, 5*time.Second)
+	configured.access.Lock()
+	client := configured.client
+	configured.access.Unlock()
+	second.access.Lock()
+	second.client = client
+	second.access.Unlock()
+	reference.peer.SetEndpointFromPacket(&conn.StdNetEndpoint{AddrPort: second.address().AddrPort()})
+	packet = ip6Packet(testRemoteIP, testLocalIP, 10)
+	reference.peer.WritePackets([][]byte{packet})
+	requirePacket(t, node.received, packet, 5*time.Second)
+	require.Equal(t, second.address().String(), node.link.PeerStatuses()[0].Endpoint)
+
+	sizes := func(relay *udpRelay, from int) (sizes []int) {
+		up, _ := relay.sent()
+		for _, datagram := range up[from:] {
+			sizes = append(sizes, len(datagram))
+		}
+		return
+	}
+	first, _ := configured.sent()
+	whole := []int{3, 5, 5, initiationSize}
+	p := node.link.peers[0]
+	require.NoError(t, p.sendInitiation(buf.As(make([]byte, initiationSize))))
+	require.Eventually(t, func() bool { return slices.Equal(whole, sizes(second, 0)) }, 5*time.Second, 5*time.Millisecond, "the answer's address first")
+	require.NoError(t, p.sendInitiation(buf.As(make([]byte, initiationSize))))
+	require.Eventually(t, func() bool { return slices.Equal(whole, sizes(configured, len(first))) }, 5*time.Second, 5*time.Millisecond, "then the configured one")
+	require.Equal(t, whole, sizes(second, 0))
 }

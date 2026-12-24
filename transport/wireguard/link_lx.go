@@ -20,7 +20,6 @@ import (
 	"encoding/binary"
 	mrand "math/rand/v2"
 	"net/netip"
-	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -95,19 +94,20 @@ type LinkOptions struct {
 // Link is udp.Link with the layer in between.
 type Link struct {
 	*udp.Link[struct{}]
-	logger    log.ContextLogger
-	device    *wg.Device[struct{}]
-	awg       *awgLayer
-	mtu       int
-	detour    *detourDialer
-	guard     func(burst [][]byte) [][]byte
-	lookup    func(ctx context.Context, domain string) ([]netip.Addr, error)
-	peers     []*linkPeer
-	byKey     map[[32]byte]*linkPeer
-	reserved  []*linkPeer // the ones with reserved bytes of Cloudflare WARP
-	heal      healState
-	session   atomic.Pointer[time.Time] // start of the current session (SPEC 145)
-	suspended atomic.Bool
+	logger     log.ContextLogger
+	device     *wg.Device[struct{}]
+	awg        *awgLayer
+	mtu        int
+	detour     *detourDialer
+	guard      func(burst [][]byte) [][]byte
+	lookup     func(ctx context.Context, domain string) ([]netip.Addr, error)
+	peers      []*linkPeer
+	byKey      map[[32]byte]*linkPeer
+	reserved   []*linkPeer // the ones with reserved bytes of Cloudflare WARP
+	heal       healState
+	cyclePause time.Duration
+	session    atomic.Pointer[time.Time] // start of the current session (SPEC 145)
+	suspended  atomic.Bool
 }
 
 // ApplyOptions puts AmneziaWG into the options the device is made with. The
@@ -133,17 +133,17 @@ func ApplyOptions(options *wg.Options[struct{}], layer *AmneziaWG, link func() *
 
 func NewLink(device *wg.Device[struct{}], mtu int, options LinkOptions) *Link {
 	l := &Link{
-		logger: options.Logger,
-		device: device,
-		awg:    options.AmneziaWG,
-		mtu:    mtu,
-		byKey:  make(map[[32]byte]*linkPeer),
+		logger:     options.Logger,
+		device:     device,
+		awg:        options.AmneziaWG,
+		mtu:        mtu,
+		byKey:      make(map[[32]byte]*linkPeer),
+		cyclePause: max(cyclePause, 3*options.AmneziaWG.longestRekeyTimeout()),
 	}
 	l.session.Store(new(time.Time))
 	l.lookup = memoLookup(options.UDP.Lookup, l.resolved)
 	options.UDP.Lookup = l.lookup
 	options.UDP.Device = (*linkDevice)(l)
-	options.UDP.AllowPartial = runtime.GOOS == "windows" // SPEC 069: IPv6 unchecked on the adapter
 	path := func(M.Socksaddr) (lxsniffguard.Path, any, error) { return lxsniffguard.Path{Direct: true}, nil, nil }
 	if options.Detour != nil {
 		l.detour = &detourDialer{Dialer: options.Detour, ctx: options.Context}
@@ -324,39 +324,34 @@ func (p *linkPeer) SendInitiation(packet *buf.Buffer) error {
 }
 
 func (p *linkPeer) sendInitiation(packet *buf.Buffer) error {
+	var burst [][]byte
 	if p.link.awg != nil {
-		burst := p.link.awg.burst()
+		burst = p.link.awg.burst()
 		if p.link.guard != nil {
 			burst = p.link.guard(burst)
 		}
-		for _, datagram := range burst {
-			err := p.sendBurst(datagram)
-			if err != nil {
-				packet.Release()
-				return err
-			}
-		}
 	}
-	return p.send(kindInitiation, []*buf.Buffer{packet}, func(packets []*buf.Buffer) error {
-		return p.inner.SendInitiation(packets[0])
+	size := 0
+	for _, datagram := range burst {
+		size += len(datagram)
+	}
+	err := p.send(kindInitiation, []*buf.Buffer{packet}, func(packets []*buf.Buffer) error {
+		handshake := make([]*buf.Buffer, 0, len(burst)+1)
+		for _, datagram := range burst {
+			handshake = append(handshake, buf.As(datagram))
+		}
+		return p.inner.(handshakeSender).SendHandshake(append(handshake, packets...))
 	})
+	if err == nil {
+		p.tx.Add(uint64(size))
+	}
+	return err
 }
 
-func (p *linkPeer) sendBurst(datagram []byte) error {
-	size := uint64(len(datagram))
-	var err error
-	if p.address.IsDomain() {
-		// To every address of the name, as the initiation behind it.
-		err = p.inner.SendInitiation(buf.As(datagram))
-	} else {
-		err = p.inner.Send([]*buf.Buffer{buf.As(datagram)})
-	}
-	if err != nil {
-		p.link.sendFailed()
-		return err
-	}
-	p.tx.Add(size)
-	return nil
+// handshakeSender is the endpoint of the UDP transport: the burst and the
+// initiation go to one address, and it is chosen anew for every attempt.
+type handshakeSender interface {
+	SendHandshake(packets []*buf.Buffer) error
 }
 
 func (p *linkPeer) send(kind uint32, packets []*buf.Buffer, send func([]*buf.Buffer) error) error {
@@ -461,10 +456,9 @@ func (d *linkDevice) Receive(datagrams []wg.Datagram) {
 			continue
 		}
 		if d.awg != nil {
-			if size >= 4 && (*Link)(d).reservedPeer(datagram.Source) != nil {
-				clear(packet.Bytes()[1:4]) // SPEC 026: only from a peer WARP's bytes are configured for
-			}
-			wireType, valid := d.awg.decode(packet, d.device.HasIndex)
+			// SPEC 026: only from a peer WARP's bytes are configured for
+			fromReserved := (*Link)(d).reservedPeer(datagram.Source) != nil
+			wireType, valid := d.awg.decode(packet, fromReserved, d.device.HasIndex)
 			if !valid {
 				packet.Release()
 				continue

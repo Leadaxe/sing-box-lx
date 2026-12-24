@@ -33,7 +33,8 @@ const (
 	// healInterval is the debounce of all triggers: one rebind per length of
 	// a handshake cycle.
 	healInterval = 90 * time.Second
-	// cyclePause is the silence between two initiations that ends a cycle.
+	// cyclePause is the silence between two initiations that ends a cycle,
+	// longer with a longer rekey_timeout of AmneziaWG (Link.cyclePause).
 	cyclePause = 30 * time.Second
 )
 
@@ -67,10 +68,10 @@ func (c *handshakeCycle) answered() {
 
 // next counts an initiation about to leave and returns how many went out
 // unanswered before it, and since when.
-func (c *handshakeCycle) next(now time.Time) (unanswered int, age time.Duration) {
+func (c *handshakeCycle) next(now time.Time, pause time.Duration) (unanswered int, age time.Duration) {
 	c.access.Lock()
 	defer c.access.Unlock()
-	if c.attempts == 0 || now.Sub(c.latest) > cyclePause {
+	if c.attempts == 0 || now.Sub(c.latest) > pause {
 		c.attempts, c.began = 0, now
 	}
 	unanswered, age = c.attempts, now.Sub(c.began)
@@ -83,7 +84,7 @@ func (c *handshakeCycle) next(now time.Time) (unanswered int, age time.Duration)
 // takes the initiation over then: one sent on the old socket as well would
 // make the peer answer to an address nobody listens on.
 func (p *linkPeer) healBeforeInitiation(packet *buf.Buffer) bool {
-	unanswered, age := p.cycle.next(time.Now())
+	unanswered, age := p.cycle.next(time.Now(), p.link.cyclePause)
 	if unanswered < healMinAttempts {
 		return false
 	}
