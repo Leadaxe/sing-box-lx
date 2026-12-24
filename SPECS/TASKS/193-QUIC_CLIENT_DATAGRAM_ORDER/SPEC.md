@@ -11,7 +11,7 @@
 | Source | issue [#97](https://github.com/Leadaxe/sing-box-lx/issues/97) by Grey0808, 2026-12-20, with a fix branch for `hysteria2`; the owner's decision of 2026-12-21: a fork of `sing-quic` with the author's fix and the same for TUIC, merged into both lines |
 | History | [HISTORY.md](HISTORY.md) |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The fork is dropped on this line: upstream `sing-quic` keeps the receive order in all three clients (`1a2916e`), judged by its code, not by our test. The 1.14 line keeps the fork until the change reaches `stable`.
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The fork is dropped on this line: upstream `sing-quic` keeps the receive order in all three clients (`1a2916e`), checked on the loopback: 1000 packets of a burst arrive in order through each of the three. The 1.14 line keeps the fork until the change reaches `stable`.
 
 ## Problem
 
