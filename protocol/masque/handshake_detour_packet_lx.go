@@ -89,10 +89,6 @@ type pathQuestionLx struct {
 	first    uint16 // the IDs in use are first to id
 	id       uint16
 	datagram []byte // with the context ID of HTTP datagrams in front
-	// syn is the TCP connection of the check, nil without it.
-	syn *pathSYNLx
-	// roundTrip is that of the last answer of O16, zero without one.
-	roundTrip time.Duration
 }
 
 func newPathQuestionLx(local netip.Addr) (*pathQuestionLx, error) {
@@ -127,9 +123,6 @@ func (q *pathQuestionLx) isAnswer(datagram []byte) bool {
 
 // isLate tells an answer to any question of the opening.
 func (q *pathQuestionLx) isLate(datagram []byte) bool {
-	if _, isTCP := q.syn.matches(datagram); isTCP {
-		return true
-	}
 	id, isAnswer := q.answerID(datagram)
 	return isAnswer && id-q.first <= q.id-q.first
 }
