@@ -109,6 +109,10 @@ app traffic → inner IP stack → IP packets → into the tunnel
   the resources of an inactive tunnel are not held.
 - **Cancelling the request that sets up the connection works**: the connection attempt
   stops together with the cancellation instead of hanging until its own timeout.
+- **A refused registration is named**: when WARP does not accept the registration (it is deleted, or
+  the key is from another one), the error says `WARP refused the registration: …`, the other HTTP
+  version is not tried, and the next connection tries again
+  ([021](../../TASKS/021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md#a-refused-registration)).
 - **A value of kind `tcp` in `vhttp` is an error**, not a silent substitution of meaning.
 - **The `h2` path uses the core's shared TLS layer** on a par with the other
   TLS outbounds, so hello fragmentation works on it — by the keys of the `tls` block and by

@@ -29,6 +29,7 @@ after a break it stays on IPv6 and the site does not open.
 - [1. The app hands tun an IP packet: address and port, no name](#1-the-app-hands-tun-an-ip-packet-address-and-port-no-name)
 - [2. The core makes two connections instead of forwarding packets](#2-the-core-makes-two-connections-instead-of-forwarding-packets)
   - [Packet mode exists only for tunnel outbounds](#packet-mode-exists-only-for-tunnel-outbounds)
+  - [While a tunnel is coming up, a connection waits](#while-a-tunnel-is-coming-up-a-connection-waits)
 - [3. The rules run twice](#3-the-rules-run-twice)
   - [What each action does in the two passes](#what-each-action-does-in-the-two-passes)
   - [When the app gets "connected"](#when-the-app-gets-connected)
@@ -60,6 +61,7 @@ after a break it stays on IPv6 and the site does not open.
 | What does the packet carry — a domain or an IP? | [1](#1-the-app-hands-tun-an-ip-packet-address-and-port-no-name) |
 | Why does the core make two connections instead of moving packets like a router? | [2](#2-the-core-makes-two-connections-instead-of-forwarding-packets) |
 | Where does the first packet go if a lower rule changes the address? | [2](#2-the-core-makes-two-connections-instead-of-forwarding-packets) |
+| Why does a connection wait, or get `endpoint is not ready yet`, right after the VPN is switched on? | [2](#while-a-tunnel-is-coming-up-a-connection-waits) |
 | Why does a refusal below sniffing turn into a break? | [3](#when-the-app-gets-connected), [4](#the-cost-of-sniffing-for-tcp-the-connection-is-already-accepted) |
 | Does sniffing replace the IP with a domain, or add to it? | [4](#4-sniffing-adds-a-name-to-the-connection-and-keeps-the-address) |
 | Can there be two `sniff` lines? | [4](#two-sniff-lines-in-one-rule-list) |
@@ -132,6 +134,25 @@ TCP on `system` — a break, on `gvisor` without sniffing — a refusal; UDP on 
 ([section 3](#when-the-app-gets-connected), [section 7](#7-a-udp-refusal-is-sent-only-by-whoever-knows-about-the-failure)).
 [`lx.fast_fail`](#8-lxfast_fail-a-refusal-from-a-tunnel-that-cannot-deliver-the-connection) covers
 this case.
+
+### While a tunnel is coming up, a connection waits
+
+The `openvpn-client` and `openconnect` endpoints bring their tunnel up in the background: after the core starts, after a
+network change and after a drop. A connection (TCP or UDP) that the core opens through such an endpoint meanwhile waits
+for the tunnel. The wait is one window of 15 s for the whole node: the first connection that finds the tunnel down opens
+it, and one that comes at the 10th second of the window waits 5 s.
+
+- **The refusal is immediate** when the window is over and there is no tunnel: `endpoint is not ready yet`, until the
+  node works again. So it is when the server rejected the login or the password.
+- **The price.** If the server is unreachable, the app does not learn of the refusal at once. Only the connections of the
+  first 15 s wait, later ones are refused immediately. The reason is in the log of the endpoint.
+- **A delay measurement does not wait**: the wait would end up in the measured number. A `urltest` group checks such a
+  node again 5, 15 and 30 seconds later ([lx-urltest §5](lx-urltest.md#5-how-a-group-checks-its-nodes)).
+- **In packet mode** nothing waits: packets that come before the tunnel is up are dropped, and the app sends them again.
+- The times are not configurable.
+
+A `masque` node opens its tunnel with the first connection, which waits for it
+([masque-explained §3](masque-explained.md#3-http3-or-http2)).
 
 ## 3. The rules run twice
 

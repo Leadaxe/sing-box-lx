@@ -288,6 +288,14 @@ live connections.
   than 5 seconds after its end takes the ready result. A recheck from the app
   obeys the same rule. A check cut short by its requester and a check started
   before a new network change signal are not handed out: one more check goes.
+- **A tunnel node that was not ready is checked again 5, 15 and 30 seconds later**.
+  A `masque-client`, `openvpn`, `openconnect`, `sstp` or `ikev2` node without `on_demand` (on line
+  1.14, `openvpn` and `openconnect`) refuses a delay measurement at once while its tunnel comes up — after a start, a network change, a wake of the
+  device. A check that falls into that window no longer leaves the node without a record until the
+  next scheduled check: the node alone is checked again, the first answer ends the series, and the
+  selection is revised by the rules of the mode. The check itself waits for nobody. Holding and the
+  balancer do not return to such a node while its replacement is alive
+  ([ALGORITHM §4.7](../../TASKS/019-URLTEST/ALGORITHM.md#47-a-member-that-is-not-ready)).
 - **Liveness is determined only by a TCP check.** A UDP open error is a
   complaint: the node's record is not erased, the node is checked over TCP, and that
   check decides. A node that cannot do UDP by type is not counted as a complaint; on UDP

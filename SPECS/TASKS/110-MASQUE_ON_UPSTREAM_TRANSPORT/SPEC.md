@@ -68,6 +68,7 @@ its later state — the short form of a WARP node — is described in the
 - [10. Open questions](#10-open-questions)
 - [11. Boundaries](#11-boundaries)
 - [12. Results of the first pass (2026-11-05, `lx-1.15`)](#12-results-of-the-first-pass-2026-11-05-lx-115)
+- [15. Waiting for the tunnel](#15-waiting-for-the-tunnel)
 
 ## 1. State of decisions
 
@@ -705,3 +706,43 @@ The old `masque` type (the 1.14 line outbound) is removed on `lx-1.15`; a config
 "removed in 1.15; use the masque-client endpoint" (`include/masque_removed_lx.go`). The owner's launcher
 config carries two such nodes and a WG endpoint with a `detour` to one of them — until the mapping in
 the launcher and LxBox is changed, the 1.15 core will not accept it.
+
+## 15. Waiting for the tunnel
+
+The number is the one of the [1.15 copy of this spec](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#15-waiting-for-the-tunnel):
+§13, §14 and the rules G1–G13 of `masque-client` are there only. Line 1.14 has the part about the other client
+endpoints of upstream, since 2026-12-24 (the owner's decision); of these it has `openvpn-client` and `openconnect`,
+without `on_demand`.
+
+They bring their tunnel up in the background and refused a connection at once meanwhile. Their tunnel clients are
+external libraries of upstream: outwards they give one wait for readiness, which runs through failed attempts, and do
+not tell whether an attempt is running now. With a bound per connection every connection to a dead server would hang for
+15 s. So a node has one **bring-up window**, shared by all connections.
+
+- **H1.** The window is opened by the first connection that finds the node not ready after the start, or after a
+  connection saw it ready. The window lasts 15 s (`C.TCPTimeout`). A connection or a packet connection that comes
+  inside the window waits for the tunnel until the window ends, not for 15 s of its own; ready — it goes on.
+- **H2.** The window is over and the node is not ready: a refusal at once, in upstream's words (`endpoint is not
+  ready yet`), until the node is ready again. A new window opens when a connection has seen the node ready and a later
+  one finds it not ready. A node that came up and went down with no connection in between opens no new window.
+- **H3.** A terminal error of the client (rejected credentials) ends the wait at once and closes the window; the
+  refusal is upstream's, as before the change.
+- **H4.** A delay measurement (`urltest.URLTest`: the automatic group, a manual measurement, the `tools` commands) does
+  not wait and opens no window: the wait would end up in the record. The state method of the node answers "not ready"
+  for as long as the tunnel is not ready, and the automatic group checks the node again after 5, 15 and 30 s
+  ([ALGORITHM 019](../019-URLTEST/ALGORITHM.md), K1–K6).
+- **H5.** Before the PostStart stage — a refusal at once, no window opens.
+- **H6.** Closing the endpoint ends the wait. The deadline of the connection itself ends it with its own error and
+  leaves the window as it is.
+
+The moment "became not ready" is taken from the dials, not from events of the library: the window is counted from the
+connection that first found the node not ready, not from the drop itself, and with a dead server the first connection
+after the start (and those that come in the 15 s after it) wait until the window ends — once. The packets of a forwarded
+flow are not touched: while the tunnel is not ready they are dropped, as upstream's.
+
+Code: the window is `common/lxready`; in each node `ready_wait_lx.go` and two marked inserts in `client.go`, in
+`DialContext` and in `ListenPacketWithDestination` (on 1.15 both go through one `waitReady`, and the insert is one).
+Tests: `common/lxready/wait_test.go` and `ready_wait_lx_test.go` in `protocol/openvpn` and `protocol/openconnect`. A
+stand on loopback, 1.14, 2026-12-24: the `openvpn-client` of the build against its own `openvpn-server` that starts 3 s
+late — the first request waits 2.1 s and passes, on `lx.60` it was refused at once; with a server 25 s late the first
+request is refused after 15.0 s, the next ones at once. Not verified on 1.14: OpenConnect with a live server.

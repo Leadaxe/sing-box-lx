@@ -146,7 +146,8 @@ win: 1 s → 10 s → 30 s → 5 min → 10 min. When the window runs out, HTTP/
 its win resets the window to the first step. One random HTTP/3 failure costs one tunnel on
 HTTP/2, and a path where QUIC is always closed converges to one HTTP/3 try every 10 minutes. If the
 remembered version stops coming up, the memory is dropped, and the other one is tried in the same
-attempt.
+attempt. A refused registration ([§9](#9-typical-failures)) says nothing about the version: the other
+one is not tried, and the memory stays.
 
 ### 3.3 When to set the version explicitly
 
@@ -427,6 +428,12 @@ carries only TCP, or the network filters UDP:443. Remove `vhttp` (it becomes `au
 **The log says `masque: no answer to CONNECT-IP within 15s`.** The server accepted the connection and
 did not answer the tunnel request; the core waits 15 s for the answer. Check the keys and `uri`, then
 try another endpoint address.
+
+**The log says `WARP refused the registration: it is deleted, or the key is not its own`.** WARP knows no registration
+with the `private_key` of the node: it was deleted, or the key is from another one. WARP does not tell the two apart.
+Register the device again and put the new keys, `ip` and `ipv6` into the node. After such a refusal the core does not try
+the other HTTP version: it would get the same answer. The next connection tries again. Just after a registration is
+deleted the tunnel can still open for up to 40 s.
 
 **Through a relay the tunnel breaks or reports "different public key".** The relay sniffs the SNI
 and sends the connection to the neutral name. On the relay — `routeOnly: true`; on the client —

@@ -41,3 +41,24 @@
 Закреплено: `TestDialSurvivesIdleWindowDuringLookup` (дайл и пакетный сокет),
 `TestEnsureSessionMarksReusedSession`,
 `TestIdleWatcherWithdrawsSessionBeforeTeardown`. Найдено инспекцией кода.
+
+## 2026-12-24 — отказ WARP в регистрации назван
+
+Решение владельца 2026-12-24: «переносим, хорошо» — смысл правила G13 линии 1.15 на свой outbound
+`masque`. Ответы WARP сняты с живого сервера для 1.15: удалённая регистрация и чужой ключ дают код
+`0x57525003` («registration-stale») по HTTP/3 и alert 46 по HTTP/2.
+
+Было. Узел писал `H3 error (0x57525003): registration-stale` или `remote error: tls: unknown
+certificate`, в `auto` шёл ещё и на другую версию HTTP, а `lx.sniff_guard` считал отказ помехой на
+пути и повторял попытку с защитой. Стало — раздел «Отказ в регистрации» спеки.
+
+Чем код отличается от 1.15:
+
+- библиотека HTTP/3 этой линии подменяет ошибку QUIC своей (`http3.Error`) и исходную не хранит,
+  поэтому код узнаётся в обоих типах;
+- открытый туннель сообщал только «use of closed network connection», причину терял свой разбор
+  CONNECT-IP; теперь она хранится в `CloseError.Cause`;
+- `lx.sniff_guard`: попытка отзывается по обеим версиям; на 1.15 по HTTP/3 она засчитывается пути
+  как успех.
+
+На 1.14 с живым WARP эта правка не проверена.

@@ -30,6 +30,7 @@ added (stateless idle), per-packet allocations removed from the hot path.
 - [Files and integration points (as implemented)](#files-and-integration-points-as-implemented)
 - [Stack (userspace gVisor) — reuse](#stack-userspace-gvisor--reuse)
 - [Lifecycle + data flow (general)](#lifecycle--data-flow-general)
+- [A refused registration](#a-refused-registration)
 - [Packet path optimization (h3)](#packet-path-optimization-h3)
 - [Key material (contract with Dart/LxBox)](#key-material-contract-with-dartlxbox)
 - [Compatibility / build](#compatibility--build)
@@ -431,6 +432,36 @@ our SETTINGS + WINDOW_UPDATE → one HEADERS frame plain CONNECT (`:method`+`:au
 `cf-connect-proto:cf-connect-ip`+`capsule-protocol:?1`, without `:protocol`) → DATA frames carry the capsule
 DATAGRAM (type 0 + varint len). `payloadLen` is limited by `maxCapsulePayload`. The TTL/checksum decrement is done by the
 client. The same `IpConn` (ReadPacket/WritePacket).
+
+---
+
+## A refused registration
+
+WARP does not accept the registration of the node: it is deleted, or `private_key` is from another one. The two cases
+get the same answer. The rule is for `profile: cloudflare`; it is the one of `masque-client` on the 1.15 line
+([SPEC 110](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#15-waiting-for-the-tunnel), G13)
+without its race of the versions.
+
+- **The sign is the type and the code, not the text.** h3: the server closes the QUIC connection with the application
+  code `0x57525003`, before or after CONNECT. h2: the TLS alert 46 (`certificate_unknown`) after the handshake. An alert
+  inside the handshake may come from anyone on the path and does not count; neither does the refusal of another WARP
+  node, the one in `detour`.
+- **The text** is one for both versions: `WARP refused the registration: it is deleted, or the key is not its own:
+  <cause>`. It is in the log, in the error of the connection and in the connection test; an open tunnel that WARP closes
+  with this code gets it too.
+- **The bring-up ends with it.** `auto` does not go to the other version. A version that is already being tried is
+  cancelled when h2 brings the refusal; when a late h3 brings it, the refusal is the whole error.
+- **The memory of `auto` does not change**: the refusal says nothing about the version.
+- **`lx.sniff_guard` does not count it**: the attempt is withdrawn, there is no retry with the opposite decision, and a
+  waiting pair stays for the next dial.
+- **The pace is the same**: the next connection tries again. A deleted registration goes on opening tunnels for up to
+  40 s, and a new one may be refused for a while, so a refusal is not final.
+
+Any other answer over h3, for example the status 403, leads to h2 as before.
+
+Code: `protocol/masque/warp_refusal_lx.go`, the calls in `outbound.go`; `CloseError.Cause` in
+`transport/masque/connectip` keeps what an open tunnel ended with. Tests: `warp_refusal_lx_test.go`; the server that
+sends the alert is `lx-test/warprefusal`.
 
 ---
 
