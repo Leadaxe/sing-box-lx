@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,13 @@ func (s *detourStand) waitMoving(t *testing.T) {
 	require.Eventually(t, func() bool { return s.direct.count() == 1 }, 5*time.Second, time.Millisecond)
 }
 
+// breakConn ends the connection in force, the next opening comes by F5.
+func (s *detourStand) breakConn(t *testing.T) {
+	t.Helper()
+	_, conn, _ := s.server.lastConn()
+	require.NoError(t, conn.CloseWithError(0x100, ""))
+}
+
 // O10: a pause while the connection moves ends the opening.
 func TestHandshakeDetourSleepWhileMoving(t *testing.T) {
 	t.Parallel()
@@ -48,6 +56,19 @@ func TestHandshakeDetourSleepWhileMoving(t *testing.T) {
 	stand.endpoint.client.Resume()
 	stand.requireUp(t)
 	require.NotContains(t, stand.journal.all(), "ERROR")
+}
+
+// F3: the end of the connection while it moves is seen before the time of the
+// move is over.
+func TestHandshakeDetourBreakWhileMoving(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{probe: true, prepare: blockedLine})
+	stand.waitMoving(t)
+	stand.breakConn(t)
+	message := stand.requireFailed(t)
+	require.True(t, strings.HasPrefix(message, "move to the direct line: "), message)
+	require.Contains(t, message, "H3_NO_ERROR")
+	require.Less(t, time.Since(stand.begun), 3*time.Second)
 }
 
 // O8, W2: the direct line stays deaf for more than a second and then works: the

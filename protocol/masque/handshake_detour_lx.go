@@ -420,8 +420,8 @@ func (c *movableConnLx) waitLarge(ctx context.Context, timeout time.Duration) bo
 func (q *pathQuestionLx) ask(ctx context.Context, conn *movableConnLx, stream transportHTTP.DatagramStream) (answered bool, err error) {
 	for ctx.Err() == nil {
 		err = stream.SendDatagram(q.datagram)
-		if errors.Is(err, transportHTTP.ErrDatagramUnsupported) {
-			return false, err
+		if errors.Is(err, transportHTTP.ErrDatagramUnsupported) || err != nil && isClosedLx(conn.closed) {
+			return false, err // a read below does not see the end of the connection
 		}
 		answerCtx, cancel := context.WithTimeout(ctx, pathQuestionIntervalLx)
 		for {
