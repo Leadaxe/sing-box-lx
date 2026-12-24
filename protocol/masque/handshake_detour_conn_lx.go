@@ -38,6 +38,7 @@ type movableConnLx struct {
 	upward      chan *buf.Buffer // to the carrier
 	released    chan struct{}    // the carrier is no longer needed
 	releaseOnce sync.Once
+	giveUp      *time.Timer // cuts a carrier that does not drain; set before released
 
 	received  chan movableDatagramLx
 	large     chan struct{} // closed with the first large datagram of the carrier
@@ -116,8 +117,7 @@ func (c *movableConnLx) loopUpward() {
 }
 
 func (c *movableConnLx) closeCarrier() {
-	giveUp := time.AfterFunc(carrierDrainLx, c.carrierHTTP.ResetConnections)
-	defer giveUp.Stop()
+	defer c.giveUp.Stop()
 	for {
 		select {
 		case packet := <-c.upward:
@@ -130,7 +130,13 @@ func (c *movableConnLx) closeCarrier() {
 }
 
 func (c *movableConnLx) releaseCarrier() {
-	c.releaseOnce.Do(func() { close(c.released) })
+	c.releaseOnce.Do(func() {
+		if c.carrierHTTP != nil {
+			// Before the writer hears of it: it may be stuck in a write.
+			c.giveUp = time.AfterFunc(carrierDrainLx, c.carrierHTTP.ResetConnections)
+		}
+		close(c.released)
+	})
 }
 
 // The carrier delivers here (masque.ClientHandler).
