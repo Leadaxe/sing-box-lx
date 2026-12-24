@@ -57,6 +57,7 @@
   - [3.10 Переход с outbound'а `masque`](#310-переход-с-outboundа-masque)
   - [3.11 Примеры](#311-примеры)
   - [3.12 Частые грабли](#312-частые-грабли)
+  - [3.13 Открытие через другой узел — `handshake_detour`](#313-открытие-через-другой-узел--handshake_detour)
 - [4. gRPC-транспорт](#4-grpc-транспорт)
   - [4.1 `service_name`: формы Xray](#41-service_name-формы-xray)
 - [5. REALITY и VLESS `encryption`](#5-reality-и-vless-encryption)
@@ -817,7 +818,7 @@ AmneziaWG делит параметры на серверные и клиент�
 
 Endpoint `masque-client` переносит целые IP-пакеты поверх HTTP/3 или HTTP/2 через CONNECT-IP
 ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), в первую очередь для Cloudflare WARP. Сам endpoint апстримный (sing-box 1.15), как
-и парный `masque-server`; форк добавляет к клиенту три ключа для WARP, меньшие сегменты TCP по IPv6 на узких путях и сон по простою. HTTP/3
+и парный `masque-server`; форк добавляет к клиенту четыре ключа для WARP, меньшие сегменты TCP по IPv6 на узких путях и сон по простою. HTTP/3
 требует `with_quic`, он есть в дефолтных `LX_TAGS`; сборка без него работает по HTTP/2 ([§3.7](#37-версия-http)). Ключи и адреса ядро берёт готовыми из конфига:
 устройство регистрирует клиент.
 
@@ -833,6 +834,7 @@ Endpoint `masque-client` переносит целые IP-пакеты пове�
 | `profile` | string | — | нет | `cloudflare` подставляет апстримные ключи, нужные WARP ([§3.4](#34-что-подставляет-профиль-cloudflare)). Без ключа поведение апстримное. Любое другое значение — ошибка загрузки |
 | `private_key` | string (base64) | с профилем | — | клиентский EC private key, DER. Из него при загрузке выпускается клиентский сертификат |
 | `public_key` | string (base64) | с профилем | — | PKIX public key сервера, DER, ECDSA. По нему проверяется подлинность сервера |
+| `handshake_detour` | string | — | нет | тег узла, через который открывается туннель; трафик потом идёт напрямую, а страна выхода — страна этого узла ([§3.13](#313-открытие-через-другой-узел--handshake_detour)). Только с `profile: cloudflare` |
 
 `private_key` и `public_key` без `profile: cloudflare` — ошибка загрузки. Сон по простою и очередь приёма задаются вне узла:
 `lx.masque.idle_timeout` ([§3.8](#38-сон-и-keepalive)) и `lx.masque.receive_queue` ([§3.7](#37-версия-http)).
@@ -992,7 +994,15 @@ ClientHello на h2 защищают узловой `tls.fragment` и секци
   with tls.client_certificate and tls.client_key: the client certificate is issued from
   private_key`;
 - `public_key` вместе с `tls.certificate_public_key_sha256` → `public_key conflicts with
-  tls.certificate_public_key_sha256: the fingerprint is computed from public_key`.
+  tls.certificate_public_key_sha256: the fingerprint is computed from public_key`;
+- `handshake_detour` ([§3.13](#313-открытие-через-другой-узел--handshake_detour)):
+  - без профиля → `handshake_detour requires profile: cloudflare`;
+  - вместе с `detour` → `handshake_detour conflicts with detour: the traffic of the node goes directly`;
+  - с `version: 1` или `2` → `handshake_detour requires HTTP/3: remove version …`;
+  - с адресом IPv6 в `server` → `handshake_detour requires an IPv4 server: …`;
+  - тег никого не называет → `handshake_detour: unknown outbound/endpoint tag: …`;
+  - тег самого узла или помощник, чей путь идёт через этот узел →
+    `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp`.
 
 ## 3.10 Переход с outbound'а `masque`
 
@@ -1081,6 +1091,78 @@ keep_alive_period=30s — всё по умолчанию.)
 
 **📖 Статус.** Проверено на живом WARP по `h3` и `h2` на роутере (OpenWrt, arm64): `warp=on`,
 сон и пробуждение работают, вложенные WireGuard и AmneziaWG с `detour` на endpoint работают.
+
+## 3.13 Открытие через другой узел — `handshake_detour`
+
+WARP даёт выход в той стране, откуда открыт туннель, и потом её не пересматривает. С `handshake_detour`
+узел открывает соединение через другой узел, помощника, а затем переводит его на прямую линию: страна
+выхода — страна помощника, а трафик через помощника уже не идёт.
+
+```jsonc
+{
+  "outbounds": [
+    { "type": "vless", "tag": "de-node", /* … */ }
+  ],
+  "endpoints": [
+    {
+      "type": "masque-client",
+      "tag": "warp",
+      "server": "162.159.198.2",
+      "server_port": 443,
+      "profile": "cloudflare",
+      "private_key": "<…>", "public_key": "<…>",
+      "address": ["172.16.0.2/32", "2606:4700:110:...::/128"],
+      "handshake_detour": "de-node"
+    }
+  ]
+}
+```
+
+Помощник — любой исходящий, группа или endpoint того же конфига, который несёт TCP. При каждом открытии
+узел:
+
+1. открывает через помощника временный туннель к тому же серверу по HTTP/2;
+2. внутри него открывает своё соединение по HTTP/3;
+3. ждёт до 1 с первый крупный пакет WARP, переводит соединение на прямую линию и ждёт там ответ на
+   DNS-запрос `cloudflare.com` к `1.1.1.1`, отправленный через туннель;
+4. закрывает временный туннель и начинает нести трафик.
+
+С помощником в Европе шаги 1, 2 и переезд заняли 0,7–1,0 с, с помощником в США — около 2 с; ожидание
+крупного пакета добавляет 0,2–1 с.
+
+**Помощник нужен при каждом открытии**: при старте, после обрыва, после смены сети и каждый раз, когда
+узел просыпается. Между открытиями он может быть выключен.
+
+**Нет помощника — нет туннеля.** Напрямую вместо этого узел не подключается: иначе выход молча оказался бы
+в вашей стране. Соединение получает отказ, узел пробует снова через 1 с, пауза удваивается до 1 минуты, а
+группа `urltest` тем временем работает на других узлах.
+
+| Текст в логе и в `lastError` | Что случилось |
+|---|---|
+| `handshake detour <тег>: <причина>` | помощник не отвечает или временный туннель не открылся |
+| `handshake detour <тег>: the server that answered is not WARP, 3 tries: …` | по TCP на этом адресе стоит другой сервер Cloudflare: возьмите другого помощника или другой `server` |
+| `handshake through <тег>: <причина>` | временный туннель открыт, а соединение внутри него — нет |
+| `move to the direct line: no answer; UDP to the server may be blocked` | прямая линия не пропускает UDP до сервера |
+
+Что ключу нужно и чего он стоит:
+
+- `profile: cloudflare`. Те же ключи, записанные полностью, без профиля, не подходят.
+- На узле нет `detour`, `version: 1` и `version: 2`: узел работает только по HTTP/3 и на HTTP/2 не
+  переходит.
+- `server` — адрес IPv4 или домен; домен разрешается в IPv4.
+- Сервер должен отвечать и по HTTP/2: `162.159.198.2` отвечает, `162.159.198.1` — нет.
+- Помощник не должен идти через этот же узел: ни по `detour`, ни в цепочке, ни как член группы.
+- [`chain`](lx-chain.ru.md) такой узел обходит: `detour` он не получает, причину называет
+  `GetOutboundConfig`.
+- TCP по IPv6 всю жизнь соединения идёт меньшими сегментами (на 12–14% больше пакетов), а крупные пакеты
+  UDP по IPv6 могут не пройти ([§3.7](#37-версия-http)).
+- Внутри Cloudflare трафик идёт в страну помощника, поэтому далёкий помощник медленнее: 10 МБ без ключа —
+  1,5–1,8 с, с помощником в Европе — 1,7–2,0 с, в США — 3,7–4,3 с.
+- Cloudflare может изменить это поведение. Страну выхода ядро не проверяет.
+
+Тег помощника, через которого открыт туннель, отдаёт `GetMasqueStatus`, поле `handshakeDetour`
+([поля](lxd-grpc-api.ru.md#справочник-полей-сообщений)). Правила открытия:
+[открытие туннеля WARP через другой узел](../SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md).
 
 ---
 

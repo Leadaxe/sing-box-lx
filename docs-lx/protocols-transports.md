@@ -57,6 +57,7 @@ examples is in [lx-config.md](lx-config.md).
   - [3.10 Migrating from the `masque` outbound](#310-migrating-from-the-masque-outbound)
   - [3.11 Examples](#311-examples)
   - [3.12 Common pitfalls](#312-common-pitfalls)
+  - [3.13 Opening through another node — `handshake_detour`](#313-opening-through-another-node--handshake_detour)
 - [4. gRPC transport](#4-grpc-transport)
   - [4.1 `service_name`: the Xray forms](#41-service_name-the-xray-forms)
 - [5. REALITY and VLESS `encryption`](#5-reality-and-vless-encryption)
@@ -830,7 +831,7 @@ Notes:
 ## 3.1 What it is
 
 The `masque-client` endpoint carries whole IP packets over HTTP/3 or HTTP/2 using CONNECT-IP
-([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), first of all for Cloudflare WARP. The endpoint itself is upstream (sing-box 1.15), as is the paired `masque-server`; the fork adds three keys to the client for WARP, smaller TCP segments over IPv6 on narrow paths and idle sleep. HTTP/3
+([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)), first of all for Cloudflare WARP. The endpoint itself is upstream (sing-box 1.15), as is the paired `masque-server`; the fork adds four keys to the client for WARP, smaller TCP segments over IPv6 on narrow paths and idle sleep. HTTP/3
 needs `with_quic`, which is in the default `LX_TAGS`; a build without it works over HTTP/2 ([§3.7](#37-http-version)). The core takes keys and addresses ready-made from the config:
 the client registers the device.
 
@@ -846,6 +847,7 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `profile` | string | — | none | `cloudflare` fills in the upstream keys that WARP needs ([§3.4](#34-what-the-cloudflare-profile-fills-in)). Without the key the behavior is upstream's. Any other value is a load error |
 | `private_key` | string (base64) | with a profile | — | the client EC private key, DER. The client certificate is issued from it at load time |
 | `public_key` | string (base64) | with a profile | — | the server PKIX public key, DER, ECDSA. The server is authenticated by it |
+| `handshake_detour` | string | — | none | the tag of the node through which the tunnel is opened; the traffic then goes directly, and the exit country is that node's ([§3.13](#313-opening-through-another-node--handshake_detour)). With `profile: cloudflare` only |
 
 `private_key` or `public_key` without `profile: cloudflare` is a load error. Idle sleep and the receive queue are set outside the node:
 `lx.masque.idle_timeout` ([§3.8](#38-sleep-and-keepalive)) and `lx.masque.receive_queue` ([§3.7](#37-http-version)).
@@ -1005,7 +1007,15 @@ The config is rejected at load time if:
   with tls.client_certificate and tls.client_key: the client certificate is issued from
   private_key`;
 - `public_key` together with `tls.certificate_public_key_sha256` → `public_key conflicts with
-  tls.certificate_public_key_sha256: the fingerprint is computed from public_key`.
+  tls.certificate_public_key_sha256: the fingerprint is computed from public_key`;
+- `handshake_detour` ([§3.13](#313-opening-through-another-node--handshake_detour)):
+  - without the profile → `handshake_detour requires profile: cloudflare`;
+  - together with `detour` → `handshake_detour conflicts with detour: the traffic of the node goes directly`;
+  - with `version: 1` or `2` → `handshake_detour requires HTTP/3: remove version …`;
+  - with an IPv6 address in `server` → `handshake_detour requires an IPv4 server: …`;
+  - the tag names nothing → `handshake_detour: unknown outbound/endpoint tag: …`;
+  - the tag is the node itself, or the path of the helper goes through it →
+    `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp`.
 
 ## 3.10 Migrating from the `masque` outbound
 
@@ -1091,6 +1101,78 @@ keep_alive_period=30s: all defaults.)
 
 **📖 Status.** Checked on live WARP over `h3` and `h2` on a router (OpenWrt, arm64): `warp=on`,
 sleep and wake-up work, and nested WireGuard and AmneziaWG with `detour` to the endpoint work.
+
+## 3.13 Opening through another node — `handshake_detour`
+
+WARP gives an exit in the country the tunnel was opened from and does not review it later. With
+`handshake_detour` the node opens its connection through another node, the helper, and then moves it to
+the direct line: the exit country is the helper's, and the traffic no longer goes through the helper.
+
+```jsonc
+{
+  "outbounds": [
+    { "type": "vless", "tag": "de-node", /* … */ }
+  ],
+  "endpoints": [
+    {
+      "type": "masque-client",
+      "tag": "warp",
+      "server": "162.159.198.2",
+      "server_port": 443,
+      "profile": "cloudflare",
+      "private_key": "<…>", "public_key": "<…>",
+      "address": ["172.16.0.2/32", "2606:4700:110:...::/128"],
+      "handshake_detour": "de-node"
+    }
+  ]
+}
+```
+
+The helper is any outbound, group or endpoint of the same config that carries TCP. On every opening the
+node:
+
+1. opens a temporary tunnel to the same server over HTTP/2 through the helper;
+2. opens its own connection over HTTP/3 inside it;
+3. waits up to 1 s for the first large packet of WARP, moves the connection to the direct line and waits
+   there for the answer to a DNS query for `cloudflare.com` sent to `1.1.1.1` through the tunnel;
+4. closes the temporary tunnel and starts carrying traffic.
+
+With a helper in Europe steps 1, 2 and the move took 0.7–1.0 s, with one in the USA about 2 s; the wait
+for the large packet adds 0.2–1 s.
+
+**The helper is needed on every opening**: at the start, after a break, after a network change and every
+time the node wakes from sleep. Between them it may be off.
+
+**Without the helper there is no tunnel.** The node never opens it directly instead: that would be an exit
+in your own country without a word. The connection fails, the node tries again after 1 s, doubling up to
+1 minute, and a `urltest` group uses its other nodes meanwhile.
+
+| Text in the log and in `lastError` | What happened |
+|---|---|
+| `handshake detour <tag>: <cause>` | the helper does not answer or the temporary tunnel did not open |
+| `handshake detour <tag>: the server that answered is not WARP, 3 tries: …` | over TCP another Cloudflare server stands at the address: take another helper or another `server` |
+| `handshake through <tag>: <cause>` | the temporary tunnel is open, the connection inside it is not |
+| `move to the direct line: no answer; UDP to the server may be blocked` | the direct line does not pass UDP to the server |
+
+What the key asks for and what it costs:
+
+- `profile: cloudflare`. The same keys written in full, without the profile, do not count.
+- No `detour` on the node, no `version: 1` or `2`: the node works over HTTP/3 alone and does not fall
+  back to HTTP/2.
+- `server` is an IPv4 address or a domain; a domain is resolved to IPv4.
+- The server has to answer over HTTP/2 too: `162.159.198.2` does, `162.159.198.1` does not.
+- The helper must not go through this node: not by `detour`, not in a chain, not as a member of a group.
+- A [`chain`](lx-chain.md) leaves such a node out: the node gets no `detour`, and `GetOutboundConfig`
+  names the reason.
+- TCP over IPv6 uses smaller segments for the whole life of the connection (12–14% more packets), and
+  large UDP packets over IPv6 may not pass ([§3.7](#37-http-version)).
+- Inside Cloudflare the traffic goes to the helper's country, so a far helper is slower: 10 MB took
+  1.5–1.8 s without the key, 1.7–2.0 s with a helper in Europe and 3.7–4.3 s with one in the USA.
+- Cloudflare may change this behaviour. The core does not check the exit country.
+
+The tag of the helper the tunnel was opened through is in `GetMasqueStatus`, the field `handshakeDetour`
+([fields](lxd-grpc-api.md#message-field-reference)). The rules of the opening:
+[opening a WARP tunnel through another node](../SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.md).
 
 ---
 

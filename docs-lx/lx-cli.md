@@ -219,6 +219,7 @@ Shows the tunnels of `masque-client` endpoints, WARP included. It opens and wake
 | `ENDPOINT`, `STATE` | the tag and the state of the tunnel: `connecting`, `up`, `down`, `asleep` |
 | `TRANSPORT` | the HTTP version carrying the tunnel: `h3`, `h2`, `h1` |
 | `CONNECTED` | how long ago the tunnel was opened |
+| `OPENED THROUGH` | the node the tunnel was opened through, with `handshake_detour` on the endpoint |
 | `LAST ERROR` | the last failed attempt or break of the tunnel and its age; it stays after the tunnel is up again |
 | `HTTP/3 ERROR` | why HTTP/3 last gave way to HTTP/2, and the age |
 

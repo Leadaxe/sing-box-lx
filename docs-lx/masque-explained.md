@@ -298,6 +298,7 @@ The fork adds:
 - a short form for WARP: `profile: cloudflare` with `private_key` and `public_key` (§1.4);
 - a ban on HTTP/1.1 with this profile: WARP has no such tunnel, and the descent to it hid the real cause of the failure (§3.1);
 - idle sleep (§5.1);
+- opening the tunnel through another node for the exit country of that node, `handshake_detour` (§7.1);
 - the receive queue over HTTP/3, off without its key (§4.7);
 - smaller TCP packets over IPv6 on narrow paths (§4.6), forgetting the failure on a network change (§3.2) and the MTU limit over HTTP/3 (§4.5);
 - protection from sniffing on the relay (§2.2), truncation of long packets and a read deadline for a stream-based `detour` (§4.3), allowed UDP fragmentation (§4.4);
@@ -326,6 +327,7 @@ The node is written in `endpoints`, not in `outbounds`. In routes, groups and `d
 | `keep_alive_period` | — | `30s` with `cloudflare`, otherwise `10s` | keepalive period (§5.2) |
 | `on_demand` | — | `false` | pause for a node nothing refers to (§5.3) |
 | `detour` | — | — | which node or group to use to reach the endpoint (§2.2) |
+| `handshake_detour` | — | — | which node or group opens the tunnel; the traffic then goes directly, the exit country is that node's ([protocols-transports §3.13](protocols-transports.md#313-opening-through-another-node--handshake_detour)) |
 | `udp_fragment` | — | fragmentation allowed | `false` forbids fragmentation of outer datagrams (§4.4) |
 
 The other connection fields (`bind_interface`, `routing_mark`, `connect_timeout`, `domain_resolver` and others) work as on any node. The full list of keys is in [protocols-transports §3](protocols-transports.md#3-masque-connect-ip--warp).

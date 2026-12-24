@@ -531,6 +531,7 @@ DNS-правила; последняя запись каждого списка 
 | `connectedSinceUnix` | int64 | Unix-секунды открытия текущего туннеля; `0`, если не `up` |
 | `lastError`, `lastErrorUnix` | string, int64 | последняя неудачная попытка или обрыв открытого туннеля; пусто и `0` = не было |
 | `http3Error`, `http3ErrorUnix` | string, int64 | почему HTTP/3 в последний раз уступил HTTP/2; пусто и `0` = не уступал |
+| `handshakeDetour` | string | тег узла, через который открыт текущий туннель ([`handshake_detour`](protocols-transports.ru.md#313-открытие-через-другой-узел--handshake_detour)); пусто без ключа и вне `up` |
 
 Успешная попытка ошибки не стирает: ошибка старше `connectedSinceUnix` уже в прошлом. Если
 туннель поднялся по HTTP/2, потому что HTTP/3 не прошёл, причина лежит в `http3Error`, а не

@@ -277,7 +277,7 @@ Pool state: `sing-box api group pool <tag>` and `GetPool` (a build with `with_lx
 
 The `masque-client` endpoint connects to Cloudflare WARP and other CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) servers:
 whole IP packets go over HTTP/3 or HTTP/2, and the core runs its own userspace stack on the tunnel,
-like a WireGuard endpoint. The endpoint itself is upstream; the fork adds three keys to it for WARP,
+like a WireGuard endpoint. The endpoint itself is upstream; the fork adds four keys to it for WARP,
 smaller TCP segments over IPv6 on narrow paths and idle sleep. Keys and addresses are taken ready-made from the config: the client registers the device with WARP.
 HTTP/3 needs the `with_quic` tag (it is in `LX_TAGS`). A build without it takes the node over HTTP/2, and with
 `version: 3` the config does not start ([protocols-transports §3.7](protocols-transports.md#37-http-version)).
@@ -291,6 +291,7 @@ The core has no `masque` outbound: a config with `"type": "masque"` does not loa
 | `profile` | no profile, upstream behavior | `cloudflare` fills in the upstream keys that WARP needs (table below). Any other value is a load error |
 | `private_key` | — | The WARP registration key, base64 of a DER EC key. At load time the core issues a self-signed client certificate from it |
 | `public_key` | — | The WARP server key, base64 of a DER PKIX key: the server is authenticated by it, not by the name in the certificate |
+| `handshake_detour` | the tunnel is opened directly | The tag of the node through which the tunnel is opened; the traffic then goes directly, and the exit country is that node's. With the profile only ([how it works and what it asks for](protocols-transports.md#313-opening-through-another-node--handshake_detour)) |
 
 With the profile, `private_key`, `public_key` and the upstream `address` are required: WARP assigns the addresses at
 registration and does not send them. `private_key` or `public_key` without the profile is an error.

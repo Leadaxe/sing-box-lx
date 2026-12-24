@@ -536,6 +536,7 @@ endpoint, WARP included. The call neither opens nor wakes the tunnel. An unknown
 | `connectedSinceUnix` | int64 | Unix seconds when the current tunnel was opened; `0` unless `up` |
 | `lastError`, `lastErrorUnix` | string, int64 | the last failed attempt or break of an open tunnel; empty and `0` = there was none |
 | `http3Error`, `http3ErrorUnix` | string, int64 | why HTTP/3 last gave way to HTTP/2; empty and `0` = it did not |
+| `handshakeDetour` | string | the tag of the node the current tunnel was opened through ([`handshake_detour`](protocols-transports.md#313-opening-through-another-node--handshake_detour)); empty without the key and unless `up` |
 
 A successful attempt does not clear the errors: an error older than `connectedSinceUnix` is
 a thing of the past. A tunnel that came up over HTTP/2 because HTTP/3 failed has the reason

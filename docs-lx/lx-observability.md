@@ -134,7 +134,8 @@ in `IdleSinceSeconds`. For other outbounds the fields are empty and 0.
   ([Tailscale peer path](../SPECS/TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.md)).
 - **`GetMasqueStatus(tag)`** — returns the state of the tunnel of one `masque-client` endpoint, WARP
   included: `connecting`, `up`, `down` or `asleep`, the HTTP version (`h3`, `h2`) and the time it was
-  opened, the last error and, apart from it, why HTTP/3 gave way to HTTP/2. The call neither opens nor
+  opened, the last error and, apart from it, why HTTP/3 gave way to HTTP/2, and the node the tunnel
+  was opened through (`handshake_detour`). The call neither opens nor
   wakes the tunnel ([fields](lxd-grpc-api.md#message-field-reference),
   [MASQUE tunnel status](../SPECS/TASKS/203-MASQUE_STATUS/SPEC.md)).
 - **`TailscaleLogin(tag, authKey)`** — logs a Tailscale endpoint in with a new key without restarting

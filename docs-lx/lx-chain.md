@@ -80,6 +80,10 @@ The chain rewrites the config at load time, before any node is created:
 - position 0 is not rewritten: its nodes go their own way. Groups are not rewritten either, only
   their leaves; the group keeps all its logic (manual selection, health check, sticky,
   penalties, `interrupt_exist_connections`).
+- leaves out a `masque-client` node with
+  [`handshake_detour`](protocols-transports.md#313-opening-through-another-node--handshake_detour): it gets neither
+  `detour` nor `rewrite`, and its traffic goes directly. `changes` in `GetOutboundConfig` has a
+  `chain` record with the reason and without a value.
 
 A node keeps one instance and one path. A route straight to a taken-over node goes the chain's
 path too, and so does a manual check of the node from a UI. A group on position ≥ 1 checks the

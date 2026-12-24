@@ -130,7 +130,8 @@ outbound или DNS-сервер финала. Туда считаются со�
   ([путь к пиру Tailscale](../SPECS/TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.ru.md)).
 - **`GetMasqueStatus(tag)`** — отдаёт состояние туннеля одного endpoint'а `masque-client`, в том числе
   WARP: `connecting`, `up`, `down` или `asleep`, версию HTTP (`h3`, `h2`) и время открытия, последнюю
-  ошибку и отдельно причину, по которой HTTP/3 уступил HTTP/2. Вызов не открывает и не будит туннель
+  ошибку, отдельно причину, по которой HTTP/3 уступил HTTP/2, и узел, через который туннель открыт
+  (`handshake_detour`). Вызов не открывает и не будит туннель
   ([поля](lxd-grpc-api.ru.md#справочник-полей-сообщений),
   [состояние туннеля MASQUE](../SPECS/TASKS/203-MASQUE_STATUS/SPEC.ru.md)).
 - **`TailscaleLogin(tag, authKey)`** — логинит Tailscale-endpoint с новым ключом без перезапуска ядра; с
