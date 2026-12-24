@@ -5,6 +5,7 @@ package masque
 import (
 	"context"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"sync"
@@ -35,8 +36,7 @@ type limitedConn struct {
 	delay  time.Duration // one way
 	deaf   int
 	lift   time.Duration // the limit ends this long after the first datagram instead
-	mute   time.Duration // after one answer to the check nothing comes for so long, then the limit is off
-	moved  func() bool   // with mute: the check has begun
+	loss   int           // percent of the datagrams of the direct lines, each way
 
 	access sync.Mutex
 	peers  map[string]*limitedPeer
@@ -49,7 +49,6 @@ type limitedPeer struct {
 	verified bool
 	padded   int
 	first    time.Time
-	muted    time.Time
 }
 
 func (c *limitedConn) peer(address string) *limitedPeer {
@@ -64,7 +63,7 @@ func (c *limitedConn) peer(address string) *limitedPeer {
 		peer = &limitedPeer{deaf: len(c.peers) < c.deaf, first: time.Now()}
 		c.peers[address] = peer
 	}
-	if c.lift > 0 && time.Since(peer.first) >= c.lift || !peer.muted.IsZero() && time.Since(peer.muted) >= c.mute {
+	if c.lift > 0 && time.Since(peer.first) >= c.lift {
 		peer.verified = true
 	}
 	return peer
@@ -78,8 +77,11 @@ func (c *limitedConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	c.access.Lock()
 	defer c.access.Unlock()
 	if peer := c.peer(address.String()); peer != nil {
+		if rand.IntN(100) < c.loss {
+			return 0, address, nil
+		}
 		peer.credit += 3 * n
-		peer.verified = peer.verified || peer.answered && !peer.deaf && c.lift == 0 && c.mute == 0
+		peer.verified = peer.verified || peer.answered && !peer.deaf && c.lift == 0
 	}
 	return n, address, nil
 }
@@ -108,17 +110,23 @@ func (c *limitedConn) limit(p []byte, address string) (packet []byte, passes boo
 	defer c.access.Unlock()
 	packet = append([]byte(nil), p...)
 	peer := c.peer(address)
-	if peer == nil || peer.verified {
+	if peer == nil {
 		return packet, true
 	}
-	if len(p) > peer.credit || !peer.muted.IsZero() {
+	if rand.IntN(100) < c.loss {
+		peer.credit = max(peer.credit-1452, 0)
 		return nil, false
 	}
-	if c.mute > 0 && peer.credit > 3*250 {
-		// The credit for a probe of the client: no large datagram from it here.
-		peer.credit = 3 * max(len(p), 100)
+	if peer.verified {
+		return packet, true
+	}
+	if len(p) > peer.credit {
+		return nil, false
 	}
 	padding := min(peer.credit, 1452) - len(p)
+	if padding < 32 && len(p) <= smallDatagramLx {
+		return nil, false // WARP has nothing so small under the limit
+	}
 	peer.credit -= len(p)
 	if padding >= 32 {
 		// A Handshake packet in front: its keys are gone, QUIC goes on to the
@@ -130,9 +138,6 @@ func (c *limitedConn) limit(p []byte, address string) (packet []byte, passes boo
 		peer.padded++
 	}
 	peer.answered = true
-	if c.mute > 0 && len(p) > 100 && c.moved() { // an answer to the question, not an ACK
-		peer.muted = time.Now()
-	}
 	return packet, true
 }
 
@@ -206,41 +211,36 @@ func TestHandshakeDetourVerifySlow(t *testing.T) {
 	}
 }
 
-// The sizes the server sent on the stand (SPEC 204, section 8).
-func TestPathWatchVerdict(t *testing.T) {
+// The proof by the sizes the server sent on the stand (SPEC 204, section 8). A
+// negative size is one of ours.
+func TestPathWatch(t *testing.T) {
 	t.Parallel()
-	const question, answer = 61, 93
 	for name, test := range map[string]struct {
-		before, sent, received []int // before: ahead of the check, sent then received
-		answer                 int
-		want                   pathVerdictLx
+		sizes    []int
+		verified bool
 	}{
-		"nothing came":                   {sent: []int{102}, answer: 0, want: pathUnknownLx},
-		"three times the question":       {sent: []int{102}, received: []int{306}, answer: answer, want: pathUnverifiedLx},
-		"with an ACK of ours":            {sent: []int{41, 102}, received: []int{429}, answer: answer, want: pathUnverifiedLx},
-		"an ACK and then the question":   {sent: []int{34, 102}, received: []int{408}, answer: answer, want: pathUnverifiedLx},
-		"an ACK as large as a question":  {sent: []int{76}, received: []int{228}, answer: answer, want: pathUnknownLx},
-		"three times an ACK alone":       {sent: []int{102, 46}, received: []int{138}, answer: answer, want: pathUnknownLx},
-		"as it is":                       {sent: []int{102}, received: []int{121}, answer: answer, want: pathVerifiedLx},
-		"after an ACK and before one":    {sent: []int{102}, received: []int{23, 121, 23}, answer: answer, want: pathVerifiedLx},
-		"in a probe of the path":         {before: []int{1391}, sent: []int{102}, received: []int{1452}, answer: answer, want: pathUnknownLx},
-		"more than the limit, no answer": {before: []int{102, 47}, sent: []int{53, 45}, received: []int{306, 141, 1452}, want: pathVerifiedLx},
-		"the limit to the byte":          {sent: []int{484}, received: []int{1452}, want: pathUnknownLx},
+		"nothing came":                       {[]int{-102}, false},
+		"under the limit":                    {[]int{-102, 306, -47, 141, -41, -41, 123, 123, -187, 561}, false},
+		"a probe of ours and its credit":     {[]int{-102, 306, -1376, 1452, 1452, 1224}, false},
+		"the limit to the byte":              {[]int{-484, 1452}, false},
+		"ours is lost, the limit is not off": {[]int{-102, -102, 306}, false},
+		"more than the limit":                {[]int{-102, 306, -47, 141, -53, -45, 1452}, true},
+		"an ACK alone":                       {[]int{-102, 306, -1376, -1421, 23}, true},
+		"an ACK of many ranges":              {[]int{-102, -1376, 34}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			watch := new(pathWatchLx)
-			for _, size := range test.before {
-				watch.noteSent(size)
+			watch := newPathWatchLx()
+			for _, size := range test.sizes {
+				if size < 0 {
+					watch.noteSent(-size)
+				} else {
+					watch.noteReceived(size)
+				}
 			}
-			watch.begin()
-			for _, size := range test.sent {
-				watch.noteSent(size)
-			}
-			for _, size := range test.received {
-				watch.noteReceived(size)
-			}
-			require.Equal(t, test.want, watch.verdict(question, test.answer))
+			require.Equal(t, test.verified, isClosedLx(watch.verified))
+			watch.noteReceived(1) // the proof comes once
+			watch.noteReceived(1)
 		})
 	}
 	var none *pathWatchLx // after the opening
@@ -268,51 +268,31 @@ func TestHandshakeDetourVerifyLift(t *testing.T) {
 	}
 }
 
-// One answer under the limit and then nothing: O9 does not take the line for a
-// narrow one, the tunnel is opened as it is and works once the server does.
-func TestHandshakeDetourVerifyDoubt(t *testing.T) {
-	t.Parallel()
-	stand := newDetourStand(t, detourOptions{probe: true, limited: &limitedConn{mute: 1500 * time.Millisecond}, prepare: func(stand *detourStand) {
-		stand.server.limited.moved = func() bool { return stand.journal.count("moved to the direct line") > 0 }
-	}})
-	require.Eventually(t, stand.endpoint.client.Ready, 10*time.Second, time.Millisecond, "%s", stand.journal.all())
-	require.Equal(t, 1, stand.journal.count(unverifiedDoubtLx), "%s", stand.journal.all())
-	require.Zero(t, stand.journal.count("large datagram on the direct line"))
-	require.Eventually(t, func() bool { return stand.journal.count(widePathLineLx) == 1 }, 5*time.Second, time.Millisecond)
-	stand.requireUp(t)
-	require.Equal(t, 1, stand.server.connCount())
-	require.Zero(t, stand.journal.count(narrowLineLx))
-	narrow, _ := stand.endpoint.handshakeDetour.remembered()
-	require.False(t, narrow)
-}
-
-// scriptedLine answers the questions of the check by a script, without QUIC.
+// scriptedLine is a server that answers the questions of the check by a script,
+// without QUIC.
 type scriptedLine struct {
 	transportHTTP.DatagramStream
 	watch     *pathWatchLx
 	question  *pathQuestionLx
 	roundTrip time.Duration
-	// reply tells the size of the datagram with the answer to a question that
-	// reaches the server at this time from the start, 0 when it is lost.
-	reply   func(number int, reached time.Duration) int
+	// lost tells of a question by its number from 1: it, its ACK, its answer.
+	lost    func(number int) (question bool, ack bool, answer bool)
+	lift    time.Duration // when the limit goes, from the start of the check; negative: never
 	begun   time.Time
 	asked   []time.Duration
-	answers chan scriptedAnswer
+	answers chan []byte
 }
-
-type scriptedAnswer struct {
-	datagram []byte
-	size     int
-}
-
-const scriptedQuestion, scriptedAnswerSize = 102, 121
 
 func (l *scriptedLine) SendDatagram(datagram []byte) error {
+	const questionSize, answerSize, ackSize = 102, 121, 23
 	now := time.Since(l.begun)
 	l.asked = append(l.asked, now)
-	l.watch.noteSent(scriptedQuestion)
-	size := l.reply(len(l.asked), now+l.roundTrip/2)
-	if size == 0 {
+	l.watch.noteSent(questionSize)
+	var noQuestion, noACK, noAnswer bool
+	if l.lost != nil {
+		noQuestion, noACK, noAnswer = l.lost(len(l.asked))
+	}
+	if noQuestion {
 		return nil
 	}
 	reply := new(dns.Msg)
@@ -322,61 +302,61 @@ func (l *scriptedLine) SendDatagram(datagram []byte) error {
 	content := make([]byte, 1+udp4HeaderSizeLx+len(payload))
 	copy(content[1+udp4HeaderSizeLx:], payload)
 	encodeUDP4Lx(content[1:], pathQuestionServerLx, l.question.local)
-	time.AfterFunc(l.roundTrip, func() { l.answers <- scriptedAnswer{datagram: content, size: size} })
+	isLimited := l.lift < 0 || now+l.roundTrip/2 < l.lift
+	time.AfterFunc(l.roundTrip, func() {
+		size := answerSize
+		if isLimited {
+			size = 3 * questionSize
+		} else if !noACK {
+			l.watch.noteReceived(ackSize)
+		}
+		if !noAnswer {
+			l.watch.noteReceived(size)
+			l.answers <- content
+		}
+	})
 	return nil
 }
 
 func (l *scriptedLine) ReceiveDatagram(ctx context.Context) ([]byte, error) {
 	select {
 	case answer := <-l.answers:
-		l.watch.noteReceived(answer.size)
-		return answer.datagram, nil
+		return answer, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 }
 
-// The verdicts by an artificial clock. The check begins a round trip after the
-// move, with the answer that has proven it.
+// The check by an artificial clock. It begins a round trip after the move, with
+// the answer that has proven it.
 func TestVerifyAddress(t *testing.T) {
 	t.Parallel()
-	const limited = 3 * scriptedQuestion
-	liftAt := func(lift time.Duration) func(int, time.Duration) int {
-		return func(_ int, reached time.Duration) int {
-			if reached < lift {
-				return limited
-			}
-			return scriptedAnswerSize
-		}
-	}
-	ever := func(int, time.Duration) int { return limited }
-	type result struct {
-		want     pathVerdictLx
-		from, to time.Duration // when the verdict comes, from the start of the check
-	}
+	const ms = time.Millisecond
 	type script struct {
-		roundTrip time.Duration
-		deadline  time.Duration
-		reply     func(int, time.Duration) int
-		result
+		roundTrip, deadline, lift time.Duration
+		lost                      func(int) (bool, bool, bool)
+		verified, expired         bool
+		from, to                  time.Duration // when it ends, from its start
 	}
+	all := func(int) (bool, bool, bool) { return true, true, true }
 	scripts := map[string]script{
-		"never verified, 60 ms":         {60 * time.Millisecond, 0, ever, result{pathUnverifiedLx, 260 * time.Millisecond, 400 * time.Millisecond}},
-		"never verified, 300 ms":        {300 * time.Millisecond, 0, ever, result{pathUnverifiedLx, 1200 * time.Millisecond, 1500 * time.Millisecond}},
-		"never verified, 600 ms":        {600 * time.Millisecond, 0, ever, result{pathUnverifiedLx, 2400 * time.Millisecond, 3 * time.Second}},
-		"never verified, 900 ms":        {900 * time.Millisecond, 0, ever, result{pathUnverifiedLx, 3600 * time.Millisecond, 4500 * time.Millisecond}},
-		"no answer":                     {60 * time.Millisecond, 0, func(int, time.Duration) int { return 0 }, result{pathUnknownLx, time.Second, time.Second}},
-		"slower than the check":         {3 * time.Second, 0, ever, result{pathUnknownLx, time.Second, time.Second}},
-		"one sign, then losses":         {60 * time.Millisecond, 0, func(n int, _ time.Duration) int { return limited * max(2-n, 0) }, result{pathDoubtfulLx, time.Second, time.Second}},
-		"a sign, a loss, then verified": {60 * time.Millisecond, 0, func(n int, _ time.Duration) int { return []int{limited, 0, scriptedAnswerSize}[min(n, 3)-1] }, result{pathVerifiedLx, 200 * time.Millisecond, 500 * time.Millisecond}},
-		"every other one is lost":       {60 * time.Millisecond, 0, func(n int, _ time.Duration) int { return limited * (n % 2) }, result{pathUnverifiedLx, 260 * time.Millisecond, time.Second}},
-		"the opening is out of time":    {600 * time.Millisecond, 700 * time.Millisecond, ever, result{pathDoubtfulLx, 700 * time.Millisecond, 700 * time.Millisecond}},
-		"out of time without an answer": {600 * time.Millisecond, 300 * time.Millisecond, ever, result{pathDoubtfulLx, 300 * time.Millisecond, 300 * time.Millisecond}},
+		"never, 60 ms":                 {roundTrip: 60 * ms, lift: -1, from: 1000 * ms, to: 1000 * ms},
+		"never, 300 ms":                {roundTrip: 300 * ms, lift: -1, from: 1500 * ms, to: 1500 * ms},
+		"never, 900 ms":                {roundTrip: 900 * ms, lift: -1, from: 4500 * ms, to: 4500 * ms},
+		"never, 1500 ms":               {roundTrip: 1500 * ms, lift: -1, from: 5000 * ms, to: 5000 * ms},
+		"silence":                      {roundTrip: 60 * ms, lost: all, from: 1000 * ms, to: 1000 * ms},
+		"silence of a slow line":       {roundTrip: 1000 * ms, lost: all, from: 3000 * ms, to: 3000 * ms},
+		"slow, not limited":            {roundTrip: 1500 * ms, verified: true, from: 1500 * ms, to: 1500 * ms},
+		"slow, the limit goes":         {roundTrip: 1500 * ms, lift: 750 * ms, verified: true, from: 1500 * ms, to: 1500 * ms},
+		"only ACKs come":               {roundTrip: 60 * ms, lost: func(int) (bool, bool, bool) { return false, false, true }, verified: true, from: 60 * ms, to: 60 * ms},
+		"three lost":                   {roundTrip: 60 * ms, lost: func(n int) (bool, bool, bool) { return n <= 3, false, false }, verified: true, from: 500 * ms, to: 999 * ms},
+		"the opening is out of time":   {roundTrip: 600 * ms, deadline: 700 * ms, lift: -1, expired: true, from: 700 * ms, to: 700 * ms},
+		"out of time without a answer": {roundTrip: 600 * ms, deadline: 300 * ms, lift: -1, expired: true, from: 300 * ms, to: 300 * ms},
 	}
-	for _, roundTrip := range []time.Duration{time.Millisecond, 10 * time.Millisecond, 60 * time.Millisecond, 200 * time.Millisecond, 600 * time.Millisecond} {
-		for _, lift := range []time.Duration{0, 150 * time.Millisecond, 200 * time.Millisecond} {
+	for _, roundTrip := range []time.Duration{ms, 10 * ms, 60 * ms, 200 * ms, 600 * ms} {
+		for _, lift := range []time.Duration{0, 150 * ms, 200 * ms} {
 			lift = max(lift-roundTrip, roundTrip/4) // by the clock of the check; not before a round trip and a half
-			scripts["lifted "+lift.String()+", "+roundTrip.String()] = script{roundTrip, 0, liftAt(lift), result{pathVerifiedLx, roundTrip, 250*time.Millisecond + 2*roundTrip}}
+			scripts["lifted "+lift.String()+", "+roundTrip.String()] = script{roundTrip: roundTrip, lift: lift, verified: true, from: roundTrip, to: lift + verifyPaceLx + 2*roundTrip}
 		}
 	}
 	for name, test := range scripts {
@@ -392,13 +372,15 @@ func TestVerifyAddress(t *testing.T) {
 				question, err := newPathQuestionLx(netip.MustParseAddr("172.16.0.2"))
 				require.NoError(t, err)
 				conn := &movableConnLx{closed: make(chan struct{})}
-				watch := new(pathWatchLx)
+				watch := newPathWatchLx()
+				watch.noteSent(1376) // a probe of the client, so that the small one alone proves
 				conn.watch.Store(watch)
-				line := &scriptedLine{watch: watch, question: question, roundTrip: test.roundTrip, reply: test.reply, begun: time.Now(), answers: make(chan scriptedAnswer, 100)}
-				verdict, err := new(handshakeDetourLx).verifyAddress(ctx, conn, line, question)
+				line := &scriptedLine{watch: watch, question: question, roundTrip: test.roundTrip, lost: test.lost, lift: test.lift, begun: time.Now(), answers: make(chan []byte, 100)}
+				verified, expired, err := new(handshakeDetourLx).verifyAddress(ctx, conn, line, question, test.roundTrip)
 				took := time.Since(line.begun)
 				require.NoError(t, err)
-				require.Equal(t, test.want, verdict)
+				require.Equal(t, test.verified, verified)
+				require.Equal(t, test.expired, expired)
 				require.GreaterOrEqual(t, took, test.from)
 				require.LessOrEqual(t, took, test.to)
 				for i := 1; i < len(line.asked); i++ {

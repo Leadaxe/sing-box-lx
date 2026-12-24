@@ -1177,9 +1177,8 @@ of this check is lost, WARP sends almost nothing for 10 seconds and more. The no
 answers, opens the tunnel again at once, at most twice, and starts carrying traffic after that. The log has the
 INFO line `the server has not verified the address of the direct line, reopening`.
 
-**A line with losses.** WARP sends the large packet once. If it is lost, the node takes an ordinary line for
-one that does not pass large packets and works without them for an hour: with 20% of losses it was so in 6
-openings of 30.
+**A line with losses.** If the large packet of WARP is lost, the node takes an ordinary line for
+one that does not pass large packets and works without them for an hour.
 
 **The jump server is needed on every opening**: at the start, after a break, after a network change and every
 time the node wakes from sleep. Between them it may be off.

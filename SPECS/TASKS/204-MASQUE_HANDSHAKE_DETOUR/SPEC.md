@@ -111,9 +111,7 @@ no `profile: cloudflare`.
   before the move and a large datagram on the direct line after it. In the narrow mode, and when
   the packet of WARP did not come in 1 s, the segments stay small until the end of the connection,
   and UDP over IPv6 with large datagrams does not pass.
-- **The narrow mode lasts an hour.** On an ordinary line one lost datagram is enough to turn it on: the
-  server sends the only large one once, so it is lost as often as any other on that line. With 20% of
-  losses 6 openings of 30 went to the narrow mode. The price is one more opening and an hour without large
+- **The narrow mode lasts an hour.** On an ordinary line the loss of the large datagram turns it on. The price is one more opening and an hour without large
   packets.
 - In the narrow mode the move was not confirmed at the first try in 3 openings of 210; the tunnel came up
   at the third opening, 9.6–10.8 s after the start.
@@ -123,7 +121,7 @@ no `profile: cloudflare`.
 - An `on_demand` helper is kept awake while the endpoint with the key exists.
 - **What the core sends by itself.** During the move, a DNS query for `cloudflare.com`, type A,
   to `1.1.1.1` through the tunnel: one at once and one every 450 ms until the answer, at most
-  12 per opening, and after the move for the check of the address, usually one, on a line with losses
+  12 per opening, and after the move for the check of the address, one or two, on a line with losses
   several within a second. The answers do not reach the applications; the source ports are 20000–31999,
   apart from the ports of connections.
 - The behaviour belongs to Cloudflare and may change without notice. Then the node fails or the
@@ -149,7 +147,6 @@ is `up`. A failed opening is in `lastError` with the texts below.
 | `the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h` | INFO |
 | `the server has not verified the address of the direct line, reopening` | INFO |
 | `the server has not verified the address of the direct line, the tunnel is opened as it is`, after two openings more | WARN |
-| `it is not clear whether the server has verified the address of the direct line, no check for large datagrams` | DEBUG |
 | `the memory of the narrow direct line is over: 1h has passed`, at the next opening | DEBUG |
 | `the memory of the narrow direct line is over: the network changed` | DEBUG |
 | `handshake detour <tag>: <cause>` — the helper or the temporary tunnel | ERROR, as any failed opening |

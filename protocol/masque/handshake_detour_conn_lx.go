@@ -205,7 +205,7 @@ func (c *movableConnLx) push(datagram movableDatagramLx) {
 func (c *movableConnLx) bind(conn net.Conn) {
 	line := &directLineLx{Conn: conn, pumped: make(chan struct{})}
 	c.boundAt = time.Now()
-	c.watch.Store(new(pathWatchLx))
+	c.watch.Store(newPathWatchLx())
 	c.line.Store(line)
 	if isClosedLx(c.closed) {
 		line.Close()

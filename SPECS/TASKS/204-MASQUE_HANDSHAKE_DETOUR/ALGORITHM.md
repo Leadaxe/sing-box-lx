@@ -49,7 +49,8 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
 | Source port of the question | one of 20000–31999, random for each opening | the ports of the applications' connections begin at 32768 |
 | Time of the move | 5 s | proposed: fits the deadline of the opening |
 | Wait for a large datagram on the direct line (O9) | up to 1 s after O16 | stand: on an ordinary line it came 0.03–0.05 s after the confirmation, 10 of 10; with 20% of losses 6 openings of 30 did not get it |
-| Questions of the check of the address (O16) | the next one at the answer, not sooner than 50 ms after the last; without an answer after 450 ms, later after 2 round trips and at least 200 ms; the whole check 1 s, or 5 round trips if that is more, 5 s at most | journals of the stand: a reply takes 60–80 ms |
+| Questions of the check of the address (O16) | the next one 50 ms after the last when an answer has come, 200 ms without one; the whole check 1 s, or 5 round trips if that is more, 5 s at most; before the first answer 3 times the length of the move stand for the round trips | stand: a reply takes 60–80 ms |
+| A small datagram (O16) | up to 40 bytes | stand: a bare ACK of WARP takes 23–34 bytes, under the limit nothing below 123 came |
 | Openings in a row that O16 may end | 2, together with the next one inside 15 s | review: the window of a waiting request does not grow |
 | Memory of a narrow line (O14) | 1 hour, or until the network changes | review: on a router the network does not change for months |
 | Full MSS (W2) | one large datagram from the direct line | stand: 42 of 42 on a line that passes everything, 0 of 276 on a narrow one |
@@ -166,29 +167,23 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **O16.** The check of the address, for every connection, between O7 and O9. After the move the server sends no
   more than three times what it has got from the new address, until its PATH_CHALLENGE is answered by our
   PATH_RESPONSE (RFC 9000, 8.1 and 9.3). When one of the two is lost, WARP repeats the challenge after ten
-  seconds and more, and the tunnel that has passed O7 and O9 carries next to nothing until then. The endpoint
-  counts the sizes of the datagrams of the direct socket since it was bound and repeats the question of O7,
-  with a new ID each time.
-  - More bytes have come than three times those sent: the address is verified. The same when the datagram with
-    an answer is as large as the answer needs. An ordinary opening ends the check at once or at the first answer.
-  - The datagram with an answer is exactly three times the question, or the question with our small datagrams
-    next to it: the server pads to its limit. One such answer proves nothing: on a line that works the limit goes
-    0.1–0.2 s after the move. The address is not verified when a second one answers a question sent at least
-    200 ms, or 2 round trips if that is more, after the first one came.
-  - Not verified: close the main connection and start the next opening at once, from O1. Nothing is remembered
-    about the line. At most 2 openings in a row end this way, and only while one more of the same length fits
-    into 15 s from the start of the first: an estimate. The next opening gets what is left of the 15 s for its
-    deadline. After the 2 the tunnel is reported as open as it is, without O9.
-  - No verdict in the time of the check and not one answer under the limit: go on to O9. A slow line is not a
-    reason to open again.
-  - No verdict, but one answer was under the limit, or the time of the opening ran out during the check: the tunnel
-    is reported as open without O9, and nothing is remembered about the line. The large datagram of O9 may be
-    held back by the limit, so its absence says nothing.
+  seconds and more, and the tunnel that has passed O7 carries next to nothing until then. The endpoint
+  watches the sizes of the datagrams of the direct socket since it was bound and repeats the question of O7,
+  with a new ID each time, for the server to have something to acknowledge.
+  - The proof that the limit is off is one of two: a small datagram, for under the limit the server pads every
+    one to all it may send; or more bytes than three times those sent, the lost ones among them. An ordinary
+    opening has the proof at the first answer or before it.
+  - No proof in the time of the check, whatever the reason: close the main connection and start the next opening
+    at once, from O1. Nothing is remembered about the line. At most 2 openings in a row end this way, and only
+    while one more of the same length fits into 15 s from the start of the first: an estimate. The next opening
+    gets what is left of the 15 s for its deadline.
+  - After the 2, and when the deadline of the opening comes during the check, the tunnel is reported as open as
+    it is, without O9: under the limit the server does not send the large datagram, and its absence says nothing.
   - More questions do not make the server repeat the challenge: under the limit it answered up to 49 datagrams
     in 25 s and sent no new one. A new local port is ruled out by O8.
-  - The count of the 2 ends with a verified address, with a tunnel reported as open, with a failure (F1–F3) and
-    with a network change; an opening begun on the network before does not count. In the status it is as in O9:
-    `state` is `connecting` through all the openings.
+  - The count of the 2 ends with the proof, with a tunnel reported as open, with a failure (F1–F3) and with a
+    network change; an opening begun on the network before does not count. In the status it is as in O9: `state`
+    is `connecting` through all the openings.
 
 ## 5. Failures
 
@@ -335,8 +330,8 @@ builds, more than 100 openings; the build with the rules as they are now is at t
     makes no difference: 0 of 150 with it, 0 of 60 without. It is not in the branch.
   - The move in the narrow mode was not confirmed at the first try in 3 openings of 210: F3 after 5 s, then
     F5, and the third opening brought the tunnel up, 9.6–10.8 s after the start.
-  - With 20% of losses 6 openings of 30 took an ordinary line for a narrow one. The server sends the only
-    large datagram once, so it is lost as often as any other on that line.
+  - With 20% of losses 6 openings of 30 took an ordinary line for a narrow one. The server had not sent them
+    the large datagram at all: it had not verified the address (O16).
   - "Silent" with 20% of losses means that no request in 13 s got its answer within 2 s; the datagrams of
     the server went on coming. Requests failed in nearly every opening there, without the key too, and 10
     openings without it are too few to compare.
@@ -356,8 +351,17 @@ builds, more than 100 openings; the build with the rules as they are now is at t
   times ours (102 → 306, 122 → 366, 187 → 561), for 9.4, 11.7, 13.9 and 24.9 s and in one to the end of the
   journal, 31 s. In 4 of them the limit went 50–60 ms after a datagram of ours of the size of a PATH_RESPONSE.
   13 openings of 90 stayed under the limit longer than usual; in all 13 the first PATH_CHALLENGE or the answer
-  to it was lost. Without losses the limit is off 0.1–0.2 s after the move. O16 answers this; it was checked on
-  loopback, not on the board yet.
+  to it was lost. Without losses the limit is off 0.1–0.2 s after the move. All 16
+  openings of the 90 that took the line for a narrow one were under the limit too: their first connection had
+  no proof of O16 and not one large datagram was sent to it.
+- **The rule of O16 against the journals**, without its questions, so the proof comes later than it would. 1.1 s
+  after the bind, the 89 openings with losses: no proof in 5 of 5 that stayed silent for 9 s and more, in 8 of 12
+  where the limit went later than that, in 0 of 72 others; without losses in 1 of 287, where the move
+  itself was confirmed after 1.42 s and the proof came 0.06 s later. On the board, 2026-12-25, 120
+  openings with 20% of losses: the 6 that were silent for 9 s and more were all under the limit, and what the relay
+  has kept of them shows no small datagram before its end. The build of that day looked for two answers of exactly
+  three times the question and caught none of its 4. The rule as it is now was run on loopback alone: 0 openings
+  too many of 320, half of them with 20% of losses, and 160 of 160 connections under the limit found.
 - **Tunnels where TCP waits.** Without losses, a jump server on the board's own line: WARP acknowledged every
   datagram in 55–80 ms and answered DNS in 60–80 ms, but a SYN over IPv4 and IPv6 after 0.6–41 s, a time of its own
   for each tunnel. First requests above 2.5 s: 9 openings of 56 and 6 of 56 in two builds. Through Milan
@@ -383,7 +387,7 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 12 | A chain covers every node of the config | the endpoint with the key is left out and named in the list of changes (C7) |
 | 13 | The large datagram did not come through the carrier in 1 s | the move goes on, the tunnel is open without O9, TCP over IPv6 uses small segments until the end of the connection (W3); nothing is remembered |
 | 14 | The direct line passes no large datagrams | the first opening after a network change costs two openings (O9), about 3 s, the next ones one (O13), the first after an hour two again (O14); TCP over IPv6 uses small segments |
-| 15 | The only large datagram after the move was lost on an ordinary line | the line is taken for a narrow one: one more opening and an hour without large packets. An accepted price: 6 openings of 30 with 20% of losses |
+| 15 | The only large datagram after the move was lost on an ordinary line | the line is taken for a narrow one: one more opening and an hour without large packets. An accepted price; most of such openings with 20% of losses had another cause, № 20 |
 | 16 | The helper accepts the connection and says nothing | F1 at the deadline of the opening |
 | 17 | The helper died between the two openings of a narrow line | F1, no tunnel, nothing leaves the direct line (F4); the memory stays |
 | 18 | The move in the narrow mode is not confirmed | F3 after 5 s, then F5; the tunnel is up in about 10 s (3 openings of 210) |
