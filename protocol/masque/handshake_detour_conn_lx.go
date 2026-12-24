@@ -23,6 +23,9 @@ const (
 	// carrierDrainLx is how long the last datagrams, the close of the
 	// connection among them, may take to leave through the carrier.
 	carrierDrainLx = time.Second
+	// carrierFlushLx is for the last of them to leave the buffer of HTTP/2,
+	// which a write does not wait for.
+	carrierFlushLx = 100 * time.Millisecond
 	// directLargeLx is how many large datagrams of the direct line are
 	// reported: the first decides (W2), the rest are for the journal.
 	directLargeLx = 5
@@ -142,6 +145,7 @@ func (c *movableConnLx) closeCarrier() {
 		case packet := <-c.upward:
 			_ = c.carrier.WritePacketBuffers([]*buf.Buffer{packet}, false)
 		default:
+			time.Sleep(carrierFlushLx)
 			c.carrier.Close()
 			return
 		}
