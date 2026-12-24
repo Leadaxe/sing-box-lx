@@ -11,10 +11,12 @@ require (
 	github.com/cretz/bine v0.2.0
 	github.com/database64128/tfo-go/v2 v2.4.2
 	github.com/dblohm7/wingoes v0.0.0-20260526185140-fb298caac7ca
+	github.com/ebitengine/purego v0.11.3
 	github.com/go-chi/chi/v5 v5.2.5
 	github.com/go-chi/render v1.0.3
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/gofrs/uuid/v5 v5.5.1
+	github.com/google/go-tpm v0.9.8
 	github.com/insomniacslk/dhcp v0.0.0-20260901064844-234b97448fae
 	github.com/jsimonetti/rtnetlink v1.4.2
 	github.com/libdns/acmedns v0.5.0
@@ -44,6 +46,7 @@ require (
 	github.com/sagernet/sing-cloudflared v0.1.4-0.20261222102955-90d26f53df6a
 	github.com/sagernet/sing-ikev2 v0.0.0-20261228091829-f5e460948da9
 	github.com/sagernet/sing-mux v0.3.10-0.20261223024355-29cb9368ad34
+	github.com/sagernet/sing-netbird v0.0.0-20261228091636-cf0849ae9cdd
 	github.com/sagernet/sing-openconnect v0.1.1-0.20261228091728-e3b3a9a14116
 	github.com/sagernet/sing-openvpn v0.1.1-0.20261228091758-432bb65cebc1
 	github.com/sagernet/sing-quic v0.7.2-0.20261228055929-c0505a53b223
@@ -95,7 +98,6 @@ require (
 	github.com/database64128/netx-go v0.1.1 // indirect
 	github.com/dgrijalva/jwt-go/v4 v4.0.0-preview1 // indirect
 	github.com/dgryski/go-camellia v0.0.0-20191119043421-69a8a13fb23d // indirect
-	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/florianl/go-nfqueue/v2 v2.1.0 // indirect
 	github.com/flynn/noise v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
@@ -154,7 +156,7 @@ require (
 	github.com/sagernet/cronet-go/lib/windows_amd64 v0.0.0-20261219120536-6931229edef8 // indirect
 	github.com/sagernet/cronet-go/lib/windows_arm64 v0.0.0-20261219120536-6931229edef8 // indirect
 	github.com/sagernet/gvisor v0.0.0-20260727.0-sing-box-mod.1 // indirect
-	github.com/sagernet/sing-ffi v0.1.0-beta.6 // indirect
+	github.com/sagernet/sing-ffi v0.1.0-beta.9 // indirect
 	github.com/smallstep/pkcs7 v0.1.1 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/tjfoc/gmsm v1.4.1 // indirect

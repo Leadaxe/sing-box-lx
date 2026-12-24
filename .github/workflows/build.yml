@@ -233,7 +233,9 @@ jobs:
             TAGS=$(cat release/DEFAULT_BUILD_TAGS_OTHERS)
           fi
           if [[ "${{ matrix.variant }}" == "purego" ]]; then
-            TAGS="${TAGS},with_purego"
+            TAGS="${TAGS},with_purego,with_pkcs11"
+          elif [[ "${{ matrix.variant }}" == "glibc" ]]; then
+            TAGS="${TAGS},with_pkcs11"
           elif [[ "${{ matrix.variant }}" == "musl" ]]; then
             TAGS="${TAGS},with_musl"
           fi
