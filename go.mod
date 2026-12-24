@@ -231,8 +231,9 @@ replace github.com/sagernet/sing-tailscale => ./submodules/sing-tailscale
 // RST until a VPN restart; LxBox §047). Also (SPECS/TASKS/173): auto-redirect puts the rp_filter
 // values it zeroed back on close (redirect_rpfilter_linux.go). Also
 // (SPECS/TASKS/186): a half-closed spliced connection of the go stack is closed
-// after 2 minutes without a byte (stack_go_splice_idle.go). Local-path
-// replace.
+// after 2 minutes without a byte (stack_go_splice_idle.go). Also
+// (SPECS/TASKS/205): the zero window probes of the go stack end when nobody
+// answers them (stack_go_persist_lx.go). Local-path replace.
 replace github.com/sagernet/sing-tun => ./submodules/sing-tun
 
 // lx:end singtun-selfheal
