@@ -20,6 +20,9 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,20 +106,68 @@ func TestToolsEndpointStart_LX(t *testing.T) {
 	require.True(t, notReady(t, instance, "wg-other"), "an endpoint outside the -o chain was started")
 }
 
-// lx: SPEC 204 — a masque-client endpoint opens its tunnel through the node of
-// handshake_detour, so that node is brought up with it, though it is not a
-// dependency of the endpoint.
-func TestToolsEndpointStartHandshakeDetour_LX(t *testing.T) {
+// handshakeDetourEndpoint is a WARP node whose server does not exist.
+func handshakeDetourEndpoint(t *testing.T, tag, helper string) option.Endpoint {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	privateKey, err := x509.MarshalECPrivateKey(key)
 	require.NoError(t, err)
 	publicKey, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	require.NoError(t, err)
-	warp := &option.MASQUEClientEndpointOptions{Address: badoption.Listable[netip.Prefix]{netip.MustParsePrefix("172.16.0.2/32")}}
-	warp.Server, warp.ServerPort = "192.0.2.1", 443
-	warp.Profile, warp.HandshakeDetour = "cloudflare", "wg-base"
-	warp.PrivateKey, warp.PublicKey = base64.StdEncoding.EncodeToString(privateKey), base64.StdEncoding.EncodeToString(publicKey)
+	options := &option.MASQUEClientEndpointOptions{Address: badoption.Listable[netip.Prefix]{netip.MustParsePrefix("172.16.0.2/32")}}
+	options.Server, options.ServerPort = "192.0.2.1", 443
+	options.Profile, options.HandshakeDetour = "cloudflare", helper
+	options.PrivateKey, options.PublicKey = base64.StdEncoding.EncodeToString(privateKey), base64.StdEncoding.EncodeToString(publicKey)
+	return option.Endpoint{Type: C.TypeMASQUEClient, Tag: tag, Options: options}
+}
+
+// lx: SPEC 204 — the core does not put to sleep the on_demand node a tunnel is
+// opened through, directly or as the pick of a group, while the endpoint with
+// handshake_detour is there. The control is a node nothing refers to.
+func TestHandshakeDetourHelperKeptAwake_LX(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "box.log")
+	onDemand := func(tag, address string, port uint16) option.Endpoint {
+		endpoint := toolsTestEndpoint(t, tag, address, "", port)
+		endpoint.Options.(*option.WireGuardEndpointOptions).OnDemand = true
+		return endpoint
+	}
+	ctx, cancel := context.WithCancel(include.Context(context.Background()))
+	defer cancel()
+	instance, err := box.New(box.Options{
+		Context: ctx,
+		Options: option.Options{
+			Log: &option.LogOptions{Level: "debug", Output: logPath},
+			Endpoints: []option.Endpoint{
+				handshakeDetourEndpoint(t, "warp", "wg-base"),
+				handshakeDetourEndpoint(t, "warp-group", "group"),
+				onDemand("wg-base", "10.81.1.2/32", 21002),
+				onDemand("wg-member", "10.81.2.2/32", 21003),
+				onDemand("wg-other", "10.81.3.2/32", 21004),
+			},
+			Outbounds: []option.Outbound{
+				{Type: C.TypeDirect, Tag: "direct"},
+				{Type: C.TypeSelector, Tag: "group", Options: &option.SelectorOutboundOptions{Outbounds: []string{"wg-member"}}},
+			},
+			Route: &option.RouteOptions{Final: "direct"},
+		},
+	})
+	require.NoError(t, err)
+	defer instance.Close()
+	require.NoError(t, instance.Start())
+	// The nodes are judged in one pass, in the order of the config.
+	var content []byte
+	require.Eventually(t, func() bool {
+		content, _ = os.ReadFile(logPath)
+		return strings.Contains(string(content), "endpoint/wireguard[wg-other] is unreferenced, suspending")
+	}, 10*time.Second, 10*time.Millisecond)
+	require.NotContains(t, string(content), "[wg-base] is unreferenced")
+	require.NotContains(t, string(content), "[wg-member] is unreferenced")
+}
+
+// lx: SPEC 204 — a masque-client endpoint opens its tunnel through the node of
+// handshake_detour, so that node is brought up with it, though it is not a
+// dependency of the endpoint.
+func TestToolsEndpointStartHandshakeDetour_LX(t *testing.T) {
 	ctx, cancel := context.WithCancel(include.Context(context.Background()))
 	defer cancel()
 	instance, err := box.New(box.Options{
@@ -124,7 +175,7 @@ func TestToolsEndpointStartHandshakeDetour_LX(t *testing.T) {
 		Options: option.Options{
 			Log: &option.LogOptions{Level: "panic"},
 			Endpoints: []option.Endpoint{
-				{Type: C.TypeMASQUEClient, Tag: "warp", Options: warp},
+				handshakeDetourEndpoint(t, "warp", "wg-base"),
 				toolsTestEndpoint(t, "wg-base", "10.81.1.2/32", "", 21002),
 				toolsTestEndpoint(t, "wg-other", "10.81.2.2/32", "", 21003),
 			},
