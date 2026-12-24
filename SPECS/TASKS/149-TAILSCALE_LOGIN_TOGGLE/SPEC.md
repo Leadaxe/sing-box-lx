@@ -76,7 +76,7 @@ Reuses `adapter.EndpointToggle` and the `SetEndpointEnabled` RPC from [SPEC 106]
 - After login the identity lives in `state_directory`; at the next start the `auth_key` from the config is ignored while the node is logged in. A profile of another control server is not used: with a new `control_url` the node registers anew, the old profile stays in the file. The client should write the new key into the config too — in case the state is lost.
 - The key is not written to the log and is not returned in any response. `KeyAuth` of the status ([SPEC 115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.md)) reflects only the config.
 - `Logout` tells the control server that the node key has expired, erases the profile of the node from the state and starts the interactive login at once. If the server does not answer, it returns an error and the node stays logged in.
-- The upstream `Logout` and `TailscaleReauthenticate` of a turned-off node are rejected with the same error as a dial: the login it starts would bring the node up past the flag.
+- The upstream `Logout` and `TailscaleReauthenticate` of a turned-off node are rejected with the same error as a dial: the login it starts would bring the node up past the flag. `TailscaleReauthenticate` holds the switch until the login has started, as `TailscaleLogin` does.
 
 ## 4. Taildrop
 
@@ -165,7 +165,7 @@ libbox for LxBox: `CommandClient.TailscaleLogin(endpointTag, authKey string) err
 
 ## 8. What to watch on merge
 
-- `protocol/tailscale/endpoint.go`: the checks in `DialContext` (right after `started`) and at the start of `ListenPacketWithDestination`; `SetKeepIdleConnections` — an order must not wake a turned-off node. A new upstream call that starts a login or wakes the client needs the check too: `Reauthenticate` has none now.
+- `protocol/tailscale/endpoint.go`: the checks in `DialContext` (right after `started`) and at the start of `ListenPacketWithDestination`; `SetKeepIdleConnections` — an order must not wake a turned-off node. A new upstream call that starts a login or wakes the client needs the check too, under the switch's lock (`holdSwitchLx`), as `Reauthenticate` has it.
 - `submodules/sing-tailscale`: `Client.change` and `node.login` — `Client.Login` stands on them; `Session.Login` — it must take the key from the session every time; `node.suspend` — §2 stands on it.
 - `daemon/started_service.proto`: the `lx_command` block is carried over by hand, `*.pb.go` — only by regeneration.
 - `TaildropFile` in the proto is an upstream message: if upstream takes number 5, our `senderID` moves to the next free one, the clients are rebuilt.

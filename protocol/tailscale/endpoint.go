@@ -452,9 +452,13 @@ func (t *Endpoint) Logout(ctx context.Context) error {
 }
 
 func (t *Endpoint) Reauthenticate(ctx context.Context) error {
-	if err := t.checkEnabled(); err != nil { // lx: SPEC 149
+	// lx:begin tailscale-toggle
+	// SPEC 149: as TailscaleLogin, the switch does not move under the login.
+	defer t.holdSwitchLx()()
+	if err := t.checkEnabled(); err != nil {
 		return err
 	}
+	// lx:end tailscale-toggle
 	err := t.client.Reauthenticate(ctx)
 	if err != nil {
 		return E.Cause(err, "start interactive login")

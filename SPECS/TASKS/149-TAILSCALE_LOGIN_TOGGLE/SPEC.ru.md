@@ -76,7 +76,7 @@
 - После входа личность живёт в `state_directory`; при следующем старте `auth_key` из конфига игнорируется, пока узел залогинен. Профиль другого сервера управления не используется: с новым `control_url` узел регистрируется заново, прежний профиль остаётся в файле. Клиенту стоит записать новый ключ и в конфиг — на случай потери state.
 - Ключ не пишется в лог и не возвращается ни в каком ответе. `KeyAuth` статуса ([SPEC 115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.ru.md)) отражает только конфиг.
 - `Logout` сообщает серверу управления, что ключ узла истёк, стирает профиль узла из state и сразу начинает интерактивный вход. Если сервер не ответил, возвращается ошибка, а узел остаётся залогиненным.
-- Апстримные `Logout` и `TailscaleReauthenticate` выключенного узла отвергаются той же ошибкой, что и дайл: начатый им вход поднял бы узел в обход флага.
+- Апстримные `Logout` и `TailscaleReauthenticate` выключенного узла отвергаются той же ошибкой, что и дайл: начатый им вход поднял бы узел в обход флага. `TailscaleReauthenticate`, как и `TailscaleLogin`, держит выключатель, пока вход не начат.
 
 ## 4. Taildrop
 
@@ -165,7 +165,7 @@ libbox для LxBox: `CommandClient.TailscaleLogin(endpointTag, authKey string) 
 
 ## 8. За чем следить на мерже
 
-- `protocol/tailscale/endpoint.go`: проверки в `DialContext` (сразу после `started`) и в начале `ListenPacketWithDestination`; `SetKeepIdleConnections` — приказ не должен будить выключенный узел. Новому апстримному вызову, который начинает вход или будит клиента, проверка тоже нужна: у `Reauthenticate` её сейчас нет.
+- `protocol/tailscale/endpoint.go`: проверки в `DialContext` (сразу после `started`) и в начале `ListenPacketWithDestination`; `SetKeepIdleConnections` — приказ не должен будить выключенный узел. Новому апстримному вызову, который начинает вход или будит клиента, проверка тоже нужна, под замком выключателя (`holdSwitchLx`), как у `Reauthenticate`.
 - `submodules/sing-tailscale`: `Client.change` и `node.login` — на них стоит `Client.Login`; `Session.Login` — ключ каждый раз берётся из сессии; `node.suspend` — на нём стоит §2.
 - `daemon/started_service.proto`: блок `lx_command` переносится руками, `*.pb.go` — только регенерацией.
 - `TaildropFile` в proto — апстримное сообщение: если апстрим займёт номер 5, наш `senderID` уходит на следующий свободный, клиенты пересобираются.
