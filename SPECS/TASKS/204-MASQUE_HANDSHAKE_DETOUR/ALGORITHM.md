@@ -144,14 +144,18 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   - The label is that of the path through the jump server, protocol TLS, the same for all nodes. It gives
     the ClientHello of the first try its form; the keys of the block and the split the node has chosen
     itself (`fragment`, `record_fragment`) act by the rules of 060.
-  - Another server, an end of the connection, a break of the handshake: the guard repeats at once with the
-    opposite decision. So a cut ClientHello is tried not later than the second time. A repeat that passed
-    moves the label, and the next opening begins with it.
-  - The repeat takes one of the 3 tries of O2: with another server behind every one of them the order on a
-    clean path is whole, cut, whole. The outcome of the third is not counted and not repeated: the pair
-    before it has said all there is.
-  - Not an outcome of the path: a registration WARP has refused (110, G13) and an opening cut by O10. An
-    opening that ran out of time is a failure: the next one goes with the opposite decision.
+  - Another server, an end of the connection, a break of the handshake: the next try goes at once. All the
+    tries of an opening are the 3 of O2, and two of them are cut: whole, cut, cut on a clean path; cut, cut,
+    whole on a suspect one. A cut ClientHello does not pass every time (section 8), and a server that is
+    not WARP answers by chance too.
+  - So one failure of a cut ClientHello is no evidence: it does not move the label and leaves no pending
+    pair. The path becomes suspect when a cut one passes after a whole one has failed, and clean only when
+    a whole one passes after two cut ones in a row have failed. This order is for the carrier alone;
+    other nodes keep the single repeat of 060.
+  - Not an outcome of the path: a registration WARP has refused (110, G13) and an opening cut by O10.
+  - An opening that ran out of time on a whole ClientHello is a failure: the next one begins with a cut one.
+    A jump server may swallow the ClientHello and say nothing, and without this rule every opening would
+    end the same way. On a cut one it leaves nothing.
   - The direct line and the main connection inside the carrier are not touched: no decoy datagram.
 
 ## 5. Failures
@@ -303,6 +307,12 @@ builds, more than 100 openings; the build with the rules as they are now is at t
   - "Silent" with 20% of losses means that no request in 13 s got its answer within 2 s; the datagrams of
     the server went on coming. Requests failed in nearly every opening there, without the key too, and 10
     openings without it are too few to compare.
+- **A cut ClientHello through jump servers**, 2026-12-24, `record_fragment` on the node, server
+  `162.159.198.2`. A VLESS server that goes by the server name: whole 0 openings of 5, cut 5 of 5; with
+  `162.159.199.2` 0 of 5 and 4 of 5. With `lx.sniff_guard` and one repeat, before the order of O15 was as it
+  is now: 4 of 5, one of them at the third try; from a clean label 1 of 3. Through Frankfurt, which does not
+  go by the name, another server answered the first cut ClientHello in 3 openings of 5, the cause is not
+  known; without a jump server a cut one passed 20 of 20.
 
 ## 9. Scenarios
 
@@ -312,7 +322,7 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 2 | Helper down | F1, no tunnel, nothing leaves the direct line; retries by F5 |
 | 3 | Helper up, UDP to the server blocked on the direct line | F3, no tunnel |
 | 4 | The helper lands on a server that is not WARP | the carrier is opened again, up to 3 tries (O2) |
-| 4a | The jump server goes by the server name of the ClientHello, `lx.sniff_guard` is on | the second try cuts the ClientHello and reaches WARP, the next openings cut it at once (O15) |
+| 4a | The jump server goes by the server name of the ClientHello, `lx.sniff_guard` is on | the second or the third try, with a cut ClientHello, reaches WARP; the next openings begin with a cut one (O15) |
 | 5 | The endpoint slept and woke | a whole opening through the helper again |
 | 6 | Wi-Fi gave way to a mobile network | the same |
 | 7 | The helper died after the move | nothing changes until the next opening; then 2 |

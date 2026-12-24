@@ -4,6 +4,7 @@ package masque
 
 import (
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,18 +122,79 @@ func TestHandshakeDetourSniffGuardOff(t *testing.T) {
 	})
 }
 
-// The repeat of the guard is one of the three tries, not one for each.
-func TestHandshakeDetourSniffGuardTries(t *testing.T) {
-	t.Parallel()
+// The jump server of the stand: every handshake but the ones in passes lands on
+// a server that is not WARP, whatever its ClientHello says.
+func newChanceStand(t *testing.T, label string, passes ...int) *detourStand {
+	t.Helper()
 	foreign := startDetourServer(t, false)
-	stand := newDetourStand(t, detourOptions{guard: carrierGuard(option.LXSniffGuardClean), prepare: func(stand *detourStand) {
-		stand.helper.redirect = func(int, string) string { return foreign.address.String() }
+	return newDetourStand(t, detourOptions{probe: true, guard: carrierGuard(label), prepare: func(stand *detourStand) {
+		stand.helper.redirect = func(dial int, to string) string {
+			if slices.Contains(passes, dial) {
+				return to
+			}
+			return foreign.address.String()
+		}
 		stand.helper.sniff = followAddress(t)
 	}})
-	message := stand.requireFailed(t)
-	require.Contains(t, message, "not WARP, 3 tries: ")
-	require.Equal(t, []string{wholeName, cutName, wholeName}, stand.helper.sniffed()[:3])
-	require.Zero(t, stand.direct.count())
+}
+
+// A cut ClientHello gets two tries of three. The next opening tells the label.
+func TestHandshakeDetourSniffGuardSeries(t *testing.T) {
+	t.Parallel()
+	const clean, suspect = option.LXSniffGuardClean, option.LXSniffGuardSuspect
+	for _, test := range []struct {
+		name   string
+		label  string
+		passes []int
+		want   []string
+	}{
+		{"clean, the second cut one passes", clean, []int{3, 4}, []string{wholeName, cutName, cutName, cutName}},
+		{"suspect, another server by chance", suspect, []int{2, 3}, []string{cutName, cutName, cutName}},
+		{"suspect, only the whole one passes", suspect, []int{3, 4}, []string{cutName, cutName, wholeName, wholeName}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			stand := newChanceStand(t, test.label, test.passes...)
+			stand.requireUp(t)
+			stand.reopen(t)
+			require.Equal(t, test.want, stand.helper.sniffed())
+			require.NotContains(t, stand.journal.all(), "ERROR")
+		})
+	}
+}
+
+// The jump server swallows a whole ClientHello and says nothing: the opening runs
+// out of time, and the next one begins with a cut one.
+func TestHandshakeDetourSwallowedClientHello(t *testing.T) {
+	t.Parallel()
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer silent.Close()
+	stand := newSniffStand(t, carrierGuard(option.LXSniffGuardClean), "", func(*testing.T) func(string) string {
+		return func(string) string { return silent.Addr().String() }
+	})
+	require.Contains(t, stand.requireFailed(t), "did not open in time")
+	stand.requireUp(t)
+	require.Equal(t, []string{wholeName, cutName}, stand.helper.sniffed())
+}
+
+// The guard makes the three tries of the opening, not three for each.
+func TestHandshakeDetourSniffGuardTries(t *testing.T) {
+	t.Parallel()
+	for label, want := range map[string][]string{
+		option.LXSniffGuardClean:   {wholeName, cutName, cutName, wholeName},
+		option.LXSniffGuardSuspect: {cutName, cutName, wholeName, cutName},
+	} {
+		t.Run(label, func(t *testing.T) {
+			t.Parallel()
+			stand := newChanceStand(t, label)
+			require.Contains(t, stand.requireFailed(t), "not WARP, 3 tries: ")
+			// The fourth is the first one of the next opening: the label stays.
+			require.Eventually(t, func() bool { return len(stand.helper.sniffed()) >= 4 }, time.Minute, time.Millisecond)
+			require.Equal(t, want, stand.helper.sniffed()[:4])
+			require.Zero(t, stand.direct.count())
+		})
+	}
 }
 
 // SPEC 110, G13: a refused registration says nothing about the path.

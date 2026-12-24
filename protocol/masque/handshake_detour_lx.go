@@ -337,15 +337,16 @@ func (d *handshakeDetourLx) dialCarried(ctx context.Context, opening *detourOpen
 }
 
 // guardCarrier is O15: lx.sniff_guard gives the ClientHello of the temporary
-// tunnel its form and learns from its outcome, as for any node with TLS through
-// this jump server. The repeat of the guard is one of the tries of O2, so the
-// last try has none. isCut tells that the opening was ended by us.
+// tunnel its form and learns from its outcome. All the handshakes of the
+// opening are one series, the tries of O2. isCut tells that the opening was
+// ended by us: no outcome of the path. An opening that ran out of time is one:
+// a jump server may swallow the ClientHello it does not like and say nothing.
 func (d *handshakeDetourLx) guardCarrier(tries *atomic.Int32, isCut func() bool) func(ctx context.Context, do func(ctx context.Context) error) error {
 	return func(ctx context.Context, do func(ctx context.Context) error) error {
-		return d.guard.Dial(ctx, func(ctx context.Context) error {
-			isLast := tries.Add(1) >= carrierTriesLx
+		return d.guard.DialSeries(ctx, carrierTriesLx-int(tries.Load()), func(ctx context.Context) error {
+			tries.Add(1)
 			err := do(ctx)
-			if err != nil && (isLast || isCut()) {
+			if err != nil && isCut() {
 				lxsniffguard.AttemptFromContext(ctx).Withdraw()
 			}
 			return err

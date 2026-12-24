@@ -1173,8 +1173,8 @@ in your own country without a word. The connection fails, the node tries again a
 **A jump server that goes by the name.** Some proxy servers read the name of the site in the first packet of
 the connection and go to it instead of the address of WARP. The tunnel then does not open: another server
 answers, or the connection ends with `EOF`. [`lx.sniff_guard`](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni)
-with a method in its `tls` section hides the name: if the first try went astray, the second one splits the packet, and
-the next openings through this server split it at once. Without the block there is no protection.
+with a method in its `tls` section hides the name: two of the three tries of an opening split the packet, and once a split
+one has passed, the next openings through this server begin with it. Without the block there is no protection.
 
 What the key asks for and what it costs:
 

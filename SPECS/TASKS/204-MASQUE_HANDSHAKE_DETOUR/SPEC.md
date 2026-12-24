@@ -76,8 +76,8 @@ reachable.
   retries by the usual rule, 1 s doubling to 1 min. In a urltest group the other nodes are used.
 - **A jump server that goes by the name.** Some proxy servers read the server name of the TLS handshake and
   go to it instead of the address of WARP. `lx.sniff_guard`, when it is on, guards the temporary tunnel as
-  any node through that server: the second try cuts the ClientHello, and the next openings cut it at once
-  (ALGORITHM, O15).
+  any node through that server. Two of the three tries of an opening cut the ClientHello, and once a cut one
+  has passed, the next openings begin with it (ALGORITHM, O15).
 - **HTTP/3 only.** With the key the endpoint does not go to HTTP/2 or HTTP/1.1.
 - **IPv4 only** for the address of the server; a domain is resolved to IPv4.
 - A chain does not put a `detour` on an endpoint with the key and names it in its list of

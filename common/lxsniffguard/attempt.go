@@ -38,6 +38,8 @@ type Attempt struct {
 	// settled it, or Withdraw dropped its mark. A later Decide answers by the
 	// label without a mark and without the pending pair.
 	closed bool
+	// protected is the decision of a settled attempt of Node.DialSeries.
+	protected bool
 }
 
 type forcedDecision struct {
