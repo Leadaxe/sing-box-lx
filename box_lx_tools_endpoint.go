@@ -86,6 +86,9 @@ func (s *Box) toolsEndpointChain(tag string) []adapter.Endpoint {
 		for _, dependency := range outbound.Dependencies() {
 			visit(dependency)
 		}
+		if detoured, isDetoured := outbound.(adapter.HandshakeDetourEndpoint); isDetoured { // lx: SPEC 204
+			visit(detoured.HandshakeDetour())
+		}
 		if endpoint, isEndpoint := s.endpoint.Get(tag); isEndpoint {
 			chain = append(chain, endpoint)
 		}
