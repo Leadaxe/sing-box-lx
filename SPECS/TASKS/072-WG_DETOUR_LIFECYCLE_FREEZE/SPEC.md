@@ -17,12 +17,14 @@ This task is the single owner of the WG-endpoint lifecycle field-fault family. I
 | Related | [050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) (conn deadlines; its dial-context guard, which cuts 3–4 were built on, was retired by [077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.md) — the dial waits for the raise), [061](../061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.md) (async download await this task keeps intact), [059](../059-XHTTP_XMUX/SPEC.md) (pooled connections; `fail` releases the slot), [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.md) (same "dead detour freezes unrelated machinery" class), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)/[041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (suspend/rebind visits multiply exposure), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md)/[047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.md) (adjacent lifecycle windows) |
 
 **Touches (code):**
-- `protocol/wireguard/endpoint.go` (`Start` under `resumeMu` + `closing` gate) — `// lx: SPEC 070`;
-- `transport/wireguard/client_bind.go` (bounded dial) — `// lx: SPEC 071`;
+- `protocol/wireguard/endpoint_start_lx.go` (`beginStartLx`: `Start` under `resumeMu` + the `closing` gate; one call in `endpoint.go`) — `// lx: SPEC 070`;
+- `transport/wireguard/link_detour_lx.go` (bounded dial of the detour socket) — SPEC 071;
 - `transport/v2rayxhttp/conn.go` (raise-failure pipe break, conn-scoped request contexts, packet-up post bound) — `// lx: SPEC 072`, fork-native package;
-- tests `protocol/wireguard/endpoint_start_close_race_lx_test.go`, `lx-test/startclose/`, `transport/wireguard/client_bind_dial_timeout_lx_test.go`, `transport/wireguard/endpoint_pause_dispatch_lx_test.go`, `transport/v2rayxhttp/raise_failure_test.go`.
+- tests `protocol/wireguard/endpoint_start_close_race_lx_test.go`, `lx-test/startclose/`, `TestDetourDialTimeout` in `transport/wireguard/link_lx_test.go`, `transport/v2rayxhttp/raise_failure_test.go`.
 
-The `sing` dependency, the wireguard-go submodule and the daemon are not touched.
+This is the 1.15 line, on `sing-wireguard` since 2026-12-24. On the 1.14 line mechanism 2 sits in
+`transport/wireguard/client_bind.go`. The `sing` dependency, the WireGuard submodule and the daemon
+are not touched.
 
 ## Contents
 
@@ -109,22 +111,25 @@ Both defects are in our fork-native transport package; [SPEC 071](../071-WG_BIND
 
 ## Fix — four mechanisms, current state
 
-1. **Start/close race gate** (`protocol/wireguard/endpoint.go` —
+1. **Start/close race gate** (`protocol/wireguard/endpoint_start_lx.go` —
    `// lx: SPEC 070`): `Start(stage)` is a `resumeMu` critical section with a
    `closing` gate. The other half, an atomic CAS in `Box.Close`, is removed:
    upstream's `Scope.Close` hands the cleanups to one caller. The daemon no
    longer closes a box that is still starting: since upstream `cfddedb3d`
    `CloseService` cancels the start and waits for its end. The gate is held for
-   programs that embed the box and call `Box.Close` themselves, and because the
-   crash it prevents is of our making: our `Close` nils the tun device
-   (`transport/wireguard/endpoint_close_lx.go`), upstream's does not.
+   programs that embed the box and call `Box.Close` themselves: a stage of `Start` that comes
+   after `Close` would build a tunnel nobody closes any more. The crash of the 2026-08-16 dump
+   itself is not possible on the 1.15 line: `Close` still removes the tunnel, but its readers
+   go through an atomic pointer and get an error instead of nil
+   ([`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)).
 
-2. **Bounded bind dial** (`transport/wireguard/client_bind.go` —
-   `// lx: SPEC 071`): `connect()` dials under
-   `WithTimeout(bindCtx, C.TCPTimeout)`, cancel released on generation death.
-   The other half, our detached dispatch of pause events, is removed: upstream
+2. **Bounded dial of the detour socket** (`transport/wireguard/link_detour_lx.go`): the module
+   dials it under a lock its own close needs, so `detourDialer.dial` ends the dial after
+   `C.TCPTimeout` (15 s). The timer ends the dial only: the context of a socket that has opened
+   lives on, a detour may keep the conn on it. Closing the tunnel cancels a dial the module has
+   started, without waiting for the timer. The other half, our detached dispatch of pause events, is removed: upstream
    `cc022098f` runs `updateNetworkPause` in a goroutine under `stateAccess` and
-   applies the current pause state, so a blocked `Down` no longer holds the
+   applies the current pause state, so a blocked suspend no longer holds the
    pause manager and a stale event changes nothing. (The `pauseOpAccess` of the
    dump above is this mutex.)
 
@@ -163,7 +168,7 @@ Both defects are in our fork-native transport package; [SPEC 071](../071-WG_BIND
 
 Mechanism 4 restores the claim that mechanism 2 rests on ("with the dial
 bounded, every wait in the chain is bounded") that hole (C) falsified, and
-removes the 15 s cycle that fed it. The pairing comment in `client_bind.go`
+removes the 15 s cycle that fed it. The comment in `link_detour_lx.go`
 names the contract from the WG side.
 
 ## What was not done, and why
@@ -174,8 +179,8 @@ names the contract from the WG side.
   bound); restructuring an upstream manager for a
   transient stall is extra merge debt. For the same reason [SPEC 070](../070-WG_START_CLOSE_RACE_CRASH/SPEC.md) does not touch
   `daemon/started_service.go`.
-- **No `sing` fork, no wireguard-go lock rework, `connAccess` still held
-  across the bounded dial** — [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md)'s rationale stands unchanged.
+- **No `sing` fork, no rework of the locks of the WireGuard library: its lock is still held
+  across the bounded dial** (`connAccess` on 1.14, `dialAccess` of `sing-wireguard` on 1.15) — [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md)'s rationale stands unchanged.
 - **No patch to sing-vmess's conn-drop-on-error dials** (external module,
   plain require): neutralised from our side — `fail()` cleans up everything
   the dropped conn owns (pipe, context, pooled slot).
@@ -206,13 +211,12 @@ names the contract from the WG side.
     on a wedged pooled connection».
   - `TestPacketUpCloseAbortsPendingDownload` — red: «pending download
     RoundTrip not aborted by Close — its context never died».
-- **Absorbed tasks' units stay green, untouched:** start/close gate
-  (`endpoint_start_close_race_lx_test.go`, `lx-test/startclose/`), dial bound
-  (`client_bind_dial_timeout_lx_test.go` — including
-  `TestConnectDialContextReleasedOnConnClose`, whose contract mechanism 4
-  leans on), pause dispatch (`endpoint_pause_dispatch_lx_test.go`).
-- **Suites:** `go test ./transport/v2rayxhttp/ -race`,
-  `go test ./transport/wireguard/ -race -tags with_gvisor`,
+- **Units of mechanisms 1–2, the 1.15 line:** the start/close gate
+  (`TestStartRefusedAfterClose` in `endpoint_start_close_race_lx_test.go`, `lx-test/startclose/`), the
+  dial bound (`TestDetourDialTimeout` in `link_lx_test.go`). The pause dispatch is upstream's.
+- **The same on the 1.14 line:** `client_bind_dial_timeout_lx_test.go` (including
+  `TestConnectDialContextReleasedOnConnClose`), `endpoint_pause_dispatch_lx_test.go`; the suites
+  `go test ./transport/v2rayxhttp/ -race`, `go test ./transport/wireguard/ -race -tags with_gvisor`,
   `go test ./protocol/wireguard/ -race` — green; `gofmt` clean.
 - **Pending (field):** a build on the 2026-08-17 reporter's profile — expect:
   no 15 s reconnect cycle on healthy detour conns; a dead pooled connection
@@ -222,13 +226,11 @@ names the contract from the WG side.
 ## Removal conditions (HOTFIXES P1)
 
 - **Mechanism 1** lifts when no caller can run `Box.Close` during `Box.Start`
-  (the daemon already cannot, upstream `cfddedb3d`; an embedding program can),
-  or together with our nil-ing of the tun device in
-  `transport/wireguard/endpoint_close_lx.go` ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) level 3).
+  (the daemon already cannot, upstream `cfddedb3d`; an embedding program can).
   The `closing` flag itself stays: [SPEC 030](../030-FAST_BOX_SHUTDOWN/SPEC.md) and
   [SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) need it.
-- **Mechanism 2** lifts when upstream bounds the `ClientBind` dial itself
-  (watch `connect()`).
+- **Mechanism 2** lifts when upstream bounds the dial of the detour socket itself
+  (watch `binding.dial` in `udp/transport.go` of `sing-wireguard`).
 - **Mechanisms 3–4** are fork-native (`transport/v2rayxhttp` exists only in
   this fork) — nothing to lift; they are the package's permanent contract.
   Any refactor of the dial/raise path must keep the invariants covered by

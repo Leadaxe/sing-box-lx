@@ -14,7 +14,10 @@ network card. The course of the investigation is in [HISTORY.md](HISTORY.md).
 | Branch | `lx`; submodule `submodules/wireguard-go`, branch `lx-awg2-v007` |
 | Related | [issue #82](https://github.com/Leadaxe/sing-box-lx/issues/82) (part 2), [issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81) and [160](../160-WG_DIRECT_SEND_COST/SPEC.md) (resending after a GSO refusal), [153](../153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) (batch composition and its filter), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (the fork's handshake paths), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md) (the same class as part 1), LxBox #95 |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The line this task is about is gone with `wireguard-go`: the module falls back from UDP GSO itself. Every datagram of the burst is still a send of its own, and the first failed one ends the burst and the attempt.
+**On the 1.15 line this code is gone** together with `wireguard-go` (since 2026-12-24, [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Below is the 1.14 line. What 1.15 has in its place:
+
+- Part 1. The module steps back from a refused UDP GSO by itself: it turns segmentation off for this socket and sends the same packets again, without an error to the caller and without a log line (`write` in [`batch_linux.go`](../../../submodules/sing-wireguard/udp/batch_linux.go)).
+- Part 2. The rule stands: every datagram of the masquerade burst and the initiation behind it leave in a send of their own, so a short junk packet never becomes a segment size; the first failed send ends the burst and the attempt (`linkPeer.sendInitiation` in [`link_lx.go`](../../../transport/wireguard/link_lx.go)). It has no guard test of its own there and was not run on the board.
 
 ## 1. How the bind handles GSO
 

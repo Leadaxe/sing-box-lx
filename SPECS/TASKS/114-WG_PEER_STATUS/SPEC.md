@@ -12,8 +12,6 @@
 | Related | [FEATURE 006](../../FEATURES/006-OBSERVABILITY/FEATURE.md), [FEATURE 008](../../FEATURES/008-ENERGY/FEATURE.md) (sleep and the toggle), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) (`endpointState`), [106](../106-WG_ENDPOINT_TOGGLE/SPEC.md) (toggle, `disabled`), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (idle suspend), [071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) (network pause), [115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) (the same pattern for Tailscale) |
 | Consolidated from | [114](HISTORY.md#task-114) (2026-10), [145](HISTORY.md#task-145) (2026-11) |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The figures come from the link ([`link_lx.go`](../../../transport/wireguard/link_lx.go)), not from a uapi dump; handshakes and keepalives are counted, as before. The keys survive a sleep, so a handshake from before it is reported while the session is valid, and is history after that; the traffic counters of the session start again with every wake (SPEC 145).
-
 This consolidated task collects everything done on WG/AWG peer status: the `GetWireGuardStatus` call itself ([114](HISTORY.md#task-114)) and per-session status after disable, sleep and network pause ([145](HISTORY.md#task-145), changes the contract of 114 §2.1–2.3). New changes in this area go here too: new behavior is an edit of this SPEC.md plus a record in [HISTORY.md](HISTORY.md), not a new number (owner's decision 2026-12-08).
 
 ## Contents
@@ -38,14 +36,16 @@ The placement principle is the owner's decision of 2026-10-07: each endpoint typ
 
 ## 2. Peer session
 
-`device.Down()` in wireguard-go destroys the key pairs but does not touch the last handshake time and the rx/tx counters. So the core computes status per session ([145 §1–2](HISTORY.md#task-145)):
+Status is computed per session, so that a node just switched on does not show the traffic of yesterday ([145 §1–2](HISTORY.md#task-145)):
 
-- a session starts when the device is built and again on every `Up` after `Down`: enabling with the toggle, waking after idle suspend (and the AWG guard), waking the network after a pause (on Android, after the screen turns off);
-- `Up` of an already running device does not start a session;
-- a handshake older than the session start is reported as `0`;
-- while the device is down (`asleep`, `disabled` over a live device), the response does not change: the handshake and counters of the previous session stay visible. A new session starts at the moment of `Up`, not `Down`;
-- a device rebuild (`torn_down` → build, lazy build [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)) starts with zero counters, and its `session*` values equal the device totals;
-- if `Up` failed, the snapshot stays: the device is down, there is no handshake, `0` is correct. A repeated `Resume` does not start a session again.
+- a session starts when the device is built and again every time the tunnel opens its socket after a sleep: enabling with the toggle, waking after idle suspend, the return of the network after a pause (on Android, after the screen turns off). A network change without a pause and a self-heal ([041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md)) reopen the socket but do not start a session;
+- the traffic counters of the session start from zero;
+- the keys survive a sleep, so a handshake made before the session start is reported while they are good (180 s, on AWG 3.x the upper bound of `reject_after_time`) and as `0` after that;
+- while the tunnel is down (`asleep`, `disabled` over a live device), the handshake and counters of the previous session stay visible. A new session starts at the wake, not at the falling asleep;
+- a device rebuild (`torn_down` → build, lazy build [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)) starts with zero counters and without a handshake, and its `session*` values equal the device totals;
+- if the wake failed because the socket did not open, a repeated one does not start a session again.
+
+On the 1.14 line (`wireguard-go`) a sleep destroys the keys, and any handshake older than the session start is reported as `0`.
 
 ## 3. RPC contract
 
@@ -86,8 +86,8 @@ In `GroupItem` number 7 is reserved (`reserved 7`): it held the `peers` field fr
 |---|---|
 | `endpointState`, `idleSinceSeconds` | Device state and idle time, as in `GroupItem` ([097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md), [106](../106-WG_ENDPOINT_TOGGLE/SPEC.md)): `never_built`, `building`, `up`, `asleep`, `torn_down`, `down`, `disabled`. They travel in the response so that an empty `peers` is explained without a second call |
 | `publicKey` | base64, the same string as the peer's `public_key` in the config; the peer identifier. Peers have no names |
-| `endpoint` | `ip:port` the device sends packets to for the peer. If `address` is set, it is that; if not (a server), it is the address of the first packet that passed verification, updated on roaming. This is the last known address, not a sign of connectivity: it stays after the peer leaves. Behind NAT it is the NAT's external address, through a detour or relay it is the address of the intermediate node. Empty while the address is unknown |
-| `lastHandshakeUnix` | Unix seconds of the last completed handshake of the current session (§2); `0` means no handshake in this session. The core reports a zero time as `0`, not as a negative Unix value |
+| `endpoint` | `ip:port` the device sends packets to for the peer. If `address` is set, it is that; if not (a server), it is the address of the first packet that passed verification, updated on roaming. With a domain in `address` it is empty until the first answer of the server, then it is the address that answered. This is the last known address, not a sign of connectivity: it stays after the peer leaves. Behind NAT it is the NAT's external address, through a detour or relay it is the address of the intermediate node. Empty while the address is unknown |
+| `lastHandshakeUnix` | Unix seconds of the last completed handshake of the current session, or of an earlier one whose keys are still good (§2); `0` means there is none. The core reports a zero time as `0`, not as a negative Unix value |
 | `rxBytes`, `txBytes` | Device counters since the build, service traffic (handshakes, keepalive) included. They reset only on a rebuild; sleep, disable and pause do not touch them |
 | `sessionRxBytes`, `sessionTxBytes` | The same since the start of the current session. Without a snapshot (a session since the build) they equal the totals. If the total is less than the snapshot, counting starts from zero instead of overflowing. On a core older than `lx.27` they are `0` |
 
@@ -106,7 +106,7 @@ There is no device: `never_built`, `torn_down`, `down`, and also `building` — 
 
 ### 3.5. Peer order
 
-Config order, stable between polls. The UAPI dump goes through a map, and the core re-sorts it by the config; a peer that is not in the config (should not happen) goes last.
+Config order, stable between polls: the link keeps its peers in this order.
 
 ### 3.6. libbox
 
@@ -114,19 +114,19 @@ Config order, stable between polls. The UAPI dump goes through a map, and the co
 
 ### 3.7. CLI
 
-`sing-box api peers [tag]` (`--url` or `BOX_API_URL`, `--secret` or `BOX_API_SECRET`). Columns: `ENDPOINT STATE PEER ADDRESS HANDSHAKE RX (TOTAL) TX (TOTAL)` — session bytes, with the device total in parentheses. Without a tag the command walks the nodes `GetOutbounds` lists with the type `wireguard` (WG and AWG; a Tailscale endpoint has an `endpointState` too, but no WG peers) and calls `GetWireGuardStatus` for each. The key in `PEER` is shortened as in the wireguard-go logs (base64 characters 0–3 and 39–42, `fIrJ…Gmz4`). No handshake — `never`. An endpoint without a device — a row with `-` in the peer column. A gRPC error for any tag aborts the command.
+`sing-box api peers [tag]` (`--url` or `BOX_API_URL`, `--secret` or `BOX_API_SECRET`). Columns: `ENDPOINT STATE PEER ADDRESS HANDSHAKE RX (TOTAL) TX (TOTAL)` — session bytes, with the device total in parentheses. Without a tag the command walks the nodes `GetOutbounds` lists with the type `wireguard` (WG and AWG; a Tailscale endpoint has an `endpointState` too, but no WG peers) and calls `GetWireGuardStatus` for each. The key in `PEER` is shortened as in the logs of WireGuard (base64 characters 0–3 and 39–42, `fIrJ…Gmz4`). No handshake — `never`. An endpoint without a device — a row with `-` in the peer column. A gRPC error for any tag aborts the command.
 
 ## 4. How it works
 
-- The source is `device.IpcGet()`; the wireguard-go submodule and the amnezia code are not changed, the change is in our `transport/wireguard` layer.
-- `transport/wireguard/peer_status_lx.go`: `PeerStatuses()` reads the dump under `stateAccess` (the same mutex `Close` and `Teardown` use to release the device), parses the peer blocks, applies the session and re-sorts by the config. Device-level lines (`private_key`, AWG knobs) come before the first `public_key` and are not read, `preshared_key` is skipped: secrets do not leak out.
-- `transport/wireguard/peer_session_lx.go`: the `down` flag and the snapshot (start moment, rx/tx per peer key). `markSessionDown` — after `Down` of a live device, `markSessionUp` — before `Up`, `resetSession` — in `Teardown`; `applySession` rewrites the parsed dump into the session view. The calls are marked `// lx: SPEC 145` in `endpoint_suspended_lx.go`, `endpoint_lazy_lx.go` and `endpoint.go`: `Suspend`, `Resume`, `Teardown` ([145 §3](HISTORY.md#task-145)); and the pause handler: both branches of upstream's `updateNetworkPause`.
-- `protocol/wireguard/peer_status_lx.go`: returns nil during `building` (while building, the transport writes `device` without a mutex), otherwise delegates to the transport.
+- The source is our link between the WireGuard module and the socket, [`link_lx.go`](../../../transport/wireguard/link_lx.go): every datagram passes through it on both ways. It counts the bytes of each peer (`rx`, `tx`: data, handshakes, keepalives, on AWG also the masquerade burst), remembers the address of the last authenticated packet and the time a session was established (`OnSession`). There is no uapi dump, and secrets never get near the status.
+- `Link.PeerStatuses()` reads this from atomics, without the locks of the life cycle; `peer.Active()` of the module tells whether the keys are still good.
+- The session: `Link.Suspend` marks the link, the next `Link.Start` takes a snapshot (the moment, rx/tx per peer). Every way down and up goes through these two — the idle tick, the toggle, `on_demand`, the network pause of upstream's `updateNetworkPause` — so there are no calls to place in upstream's code.
+- `protocol/wireguard/peer_status_lx.go`: returns nil during `building`, otherwise asks the tunnel; without a tunnel the answer is nil ([`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)).
 - `adapter/peer_status_lx.go`: the `PeerStatus` type and the `PeerStatusReporter` interface.
 - `daemon/started_service_wireguard_lx.go` — the handler and conversion; `_stub.go` — `Unimplemented` without the tag.
 - libbox: `command_types_wireguard_lx.go`, `command_client_wireguard_lx.go`; CLI: `cmd/sing-box/cmd_api_peers_lx.go`.
 
-The call neither wakes nor builds the device and does not affect the hot path: `IpcGet` runs only on request. `TransferTotals()` of the idle tick [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) reads raw counters, and the session does not touch it.
+The call neither wakes nor builds the device and adds nothing to the hot path but the counters. `TransferTotals()` of the idle tick [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) reads raw counters, and the session does not touch it.
 
 ## 5. For consumers
 
@@ -138,7 +138,7 @@ Who consumes it: LxBox (libbox), the launcher and any `lxd` client (gRPC), the s
   | Condition | Show |
   |---|---|
   | `peers` is empty | by `endpointState`: "not up" / "coming up" / "asleep" / "disabled" / "stopped" |
-  | `lastHandshakeUnix == 0` | "not connected yet" (right after enabling or waking — "connecting") |
+  | `lastHandshakeUnix == 0` | "not connected yet" (right after enabling or waking with an expired session — "connecting") |
   | `age ≤ 180 s` | "online" |
   | `age > 180 s`, rx growing | "online" |
   | `age > 180 s`, rx flat | "no active session (last handshake N min ago)" |
@@ -152,7 +152,7 @@ Who consumes it: LxBox (libbox), the launcher and any `lxd` client (gRPC), the s
 
 ## 6. Limits
 
-- The WG/AWG wire format and the `wireguard-go` submodule are not changed.
+- The WG/AWG wire format and the WireGuard module are not changed.
 - Peers have no names: a `name` field in `WireGuardPeer` would require a change to the upstream `option/wireguard.go`; deferred until clearly needed.
 - The core does not compute "alive / not alive" and keeps no history.
 - Tailscale has its own `GetTailscaleStatus` ([115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.md)).
@@ -160,19 +160,19 @@ Who consumes it: LxBox (libbox), the launcher and any `lxd` client (gRPC), the s
 
 ## 7. How it was verified
 
-- Units in `transport/wireguard/peer_status_lx_test.go`: dump parsing (base64 key, config order, zeros for a peer without a handshake, neither `private_key` nor `preshared_key` in the result); `applySession` (no snapshot, after `Resume`, handshake before the session start → `0`, subtraction by key); `markSession*` (`Up` without `Down` does not start a session, `resetSession` forgets everything) ([114 §5](HISTORY.md#task-114), [145 §4](HISTORY.md#task-145)).
-- The live unit `TestPeerStatuses_serverLearnsEndpoint` (on the 1.14 line under `with_gvisor`) on a pair of endpoints over loopback: a server peer without `address` learns the address `127.0.0.1:*`, the handshake time and rx; `Suspend` keeps the previous session, `Resume` gives handshake `0` and `sessionRxBytes == 0`, after traffic the new handshake is not earlier than `Resume`; a closed endpoint returns nil. On the 1.15 line also `TestPeerStatuses_networkWakeStartsSession` (`peer_status_pause_lx_test.go`): the same pair through the real pause manager — while the network is paused the previous session is reported, after the wake the handshake is `0` and `sessionRxBytes == 0`, after traffic the handshake is new; red without the calls in `updateNetworkPause`.
+- The 1.15 line. `TestPeerStatusSession` ([`link_lx_test.go`](../../../transport/wireguard/link_lx_test.go)): the configured address before the first packet, the counters after it, the handshake time; after a sleep and a wake the handshake is still reported and the session traffic starts from zero. `TestLiveTunnel` ([`endpoint_live_lx_test.go`](../../../protocol/wireguard/endpoint_live_lx_test.go)): the handshake time of a pair of endpoints across the toggle and across a teardown. Not covered by a test: a server that learns the address of a peer, a session started by the return of the network, a handshake that expired during the sleep.
+- The 1.14 line, units in `transport/wireguard/peer_status_lx_test.go`: dump parsing, `applySession`, `markSession*` ([114 §5](HISTORY.md#task-114), [145 §4](HISTORY.md#task-145)); the live unit `TestPeerStatuses_serverLearnsEndpoint` under `with_gvisor`: a server peer without `address` learns the address `127.0.0.1:*`, the handshake time and rx.
 - `daemon/started_service_wireguard_lx_test.go`: state and peers, an empty list for an endpoint without a device, the codes `NotFound` / `InvalidArgument` / `FailedPrecondition`. libbox `command_types_wireguard_lx_test.go`: tag passing, the peer list, an error.
 - The packages `transport/wireguard`, `protocol/wireguard`, `daemon`, `experimental/libbox` run in lx-ci.
-- A live stand on two binaries (a server with a peer without `address`, a client; the owner's AWG config in rc.1, a WG pair in rc.2): `api peers` before the client, after traffic on both sides and after the client stops — the address stays, the handshake age grows ([114, report](HISTORY.md#task-114-implementation-report)).
+- A live stand on two binaries, the 1.14 line (a server with a peer without `address`, a client; the owner's AWG config in rc.1, a WG pair in rc.2): `api peers` before the client, after traffic on both sides and after the client stops — the address stays, the handshake age grows ([114, report](HISTORY.md#task-114-implementation-report)).
 
 ## 8. Conflict zone on sync
 
 - `daemon/started_service.proto` and `started_service.pb.go` — if upstream appends messages to the end of the proto or takes number 7 in `GroupItem`; on conflict, regenerate (roll back protogen noise in other `pb.go` files and in gvisor).
-- `transport/wireguard/endpoint.go`, `endpoint_suspended_lx.go`, `endpoint_lazy_lx.go` — the `// lx: SPEC 145` calls in `Suspend`/`Resume`/`Teardown` and in the pause handler (`updateNetworkPause`); if upstream rearranges device bring-up and shutdown, check that every `Down` of a live device and every following `Up` still go through `markSessionDown`/`markSessionUp`.
+- `protocol/wireguard/endpoint.go` — if upstream rearranges how the socket is closed and opened, check that every way still goes through `Link.Suspend` and `Link.Start` of `transport/wireguard/link_lx.go`: the session snapshot lives there.
 
 ## 9. Open
 
-- A check on a device (LxBox, launcher): toggle off/on within a minute — right after enabling `lastHandshakeUnix == 0`, the session is near zero, after the handshake the time is new; the same for idle suspend and wake-up on dial ([145 §4](HISTORY.md#task-145) item 4).
-- Stale comments in the code: the headers of `transport/wireguard/peer_status_lx.go` and `protocol/wireguard/peer_status_lx.go` say "for GetOutbounds", although since rc.2 peers are returned only through `GetWireGuardStatus`. It does not affect behavior; fix on the next change in this area.
+- A check on a device (LxBox, launcher): toggle off/on within a minute — the handshake time stays, the session traffic is near zero; after more than three minutes off `lastHandshakeUnix == 0` until the new handshake; the same for idle suspend and wake-up on dial.
+- Stale comments in the code: the header of `protocol/wireguard/peer_status_lx.go` says "for GetOutbounds", although since rc.2 peers are returned only through `GetWireGuardStatus`; `adapter/peer_status_lx.go` speaks of a UAPI dump and of keys destroyed by a sleep, neither is so on the 1.15 line. It does not affect behavior; fix on the next change in this area.
 - In the consumer guide ([114 consumers §1](HISTORY.md#task-114-consumers)) the CLI columns are named `RX TX`; in the code they are `RX (TOTAL)`/`TX (TOTAL)`, as in §3.7.

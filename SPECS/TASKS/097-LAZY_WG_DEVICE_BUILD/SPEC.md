@@ -12,21 +12,23 @@
 | Build tag | `with_lx_idle_suspend` (the same as [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md): the mechanism is shared) |
 | Related | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (sleep levels, `resumeOnDial`, `Rebuild`/`Teardown` — reused as a whole), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (closing endpoints), [019](../019-URLTEST/HISTORY.md#task-019) (urltest probes wake endpoints), [096](../096-NAIVE_ENGINE_POOL/SPEC.md) (the same class for naive), LxBox 519 (a profile on the emulator 2026-09-24) |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The endpoint builds the tunnel through `newDeviceLx`; the readers go through an atomic state that is published complete ([`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)).
-
 ## 1. Problem
 
-Before this task each WG/AWG endpoint held ≈17.5 MB from the moment of start, even if no traffic went through it. In the LxBox profile on the emulator (11 endpoints, core lx.8) the wireguard-go pools took 192 MB, 93 % of the heap; there is no leak, the dependence is linear. The cause is not `PopulatePools` (WaitPool is lazy) but the start batches of the goroutines `RoutineReadFromTUN` and `RoutineReceiveIncoming`: 128 buffers of 64 KB each (on Android `MaxSegmentSize` = 64 KB for GRO, [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md)), for the v4 and v6 binds, allocated at once on `Start`. A subscription with a dozen AWG nodes in an LxBox probe session (a 150 MB limit) is an OOM candidate. Core start also pays for building all devices sequentially (0.10 s for 11 nodes on a Mac; on an overloaded host — tens of seconds, see LxBox 519).
+Measured on the 1.14 line, on `wireguard-go`. Before this task each WG/AWG endpoint held ≈17.5 MB from the moment of start, even if no traffic went through it. In the LxBox profile on the emulator (11 endpoints, core lx.8) the wireguard-go pools took 192 MB, 93 % of the heap; there is no leak, the dependence is linear. The cause is not `PopulatePools` (WaitPool is lazy) but the start batches of the goroutines `RoutineReadFromTUN` and `RoutineReceiveIncoming`: 128 buffers of 64 KB each (on Android `MaxSegmentSize` = 64 KB for GRO, [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md)), for the v4 and v6 binds, allocated at once on `Start`. A subscription with a dozen AWG nodes in an LxBox probe session (a 150 MB limit) is an OOM candidate. Core start also pays for building all devices sequentially (0.10 s for 11 nodes on a Mac; on an overloaded host — tens of seconds, see LxBox 519).
 
-The receive buffer size cannot be reduced: the datagram length is unknown before reading, and the 64 KB segments feed GRO ([SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md)). Since lx.36 the TUN read loop buffer is sized by MTU, and the number of receive buffers is set by `lx.wg.buffers.read_datagram_count` ([158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9); at the time of this task (lx.8) neither existed. A parallel start does not reduce the sum and makes the memory peak simultaneous. What remains is not to build devices nobody uses.
+A parallel start does not reduce the sum and makes the memory peak simultaneous. What remains is not to build devices nobody uses. (The 64 KB receive buffers feed GRO, [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md), and could not be made smaller; the later settings of their number are in [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9.)
+
+On the 1.15 line, on `sing-wireguard`, the start batches are gone: an open socket starts with one receive buffer ([020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), "What this is"). A built device still costs its network stack, the encryption workers and the sockets; how much a node weighs now is not measured. Building only what is used stays useful for that and for the start time.
 
 ## 2. Solution
 
 ### 2.1 A cold start in the "torn-down" state
 
-[SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) level 3 already describes an endpoint without a device: `torndown = true`, `idleAsleep = true`, and `resumeOnDial` on the first dial does `Rebuild()` + `Start(false)` + `Start(true)`. The task is to arrive in this state right at start: `Start(StartStateStart/PostStart)` for an endpoint under `with_lx_idle_suspend` does not build the device but marks the endpoint as asleep at level 3 with a "never came up" mark. The first dial (a user one or a urltest probe) builds the device the same way as a wake-up after sleep.
+[SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) level 3 already describes an endpoint without a device: `torndown = true`, `idleAsleep = true`, and `resumeOnDial` on the first dial does `Rebuild()`. The task is to arrive in this state right at start: with `lx.wg.idle.lazy_build` the start of an endpoint does not build the tunnel but marks the endpoint as asleep at level 3 with a "never came up" mark (`startLazy` in [`endpoint_lazy_lx.go`](../../../protocol/wireguard/endpoint_lazy_lx.go)). An endpoint with `listen_port` is never lazy: its peers connect without a dial. The first dial (a user one or a urltest probe) builds the tunnel the same way as a wake-up after sleep.
 
-What is kept unchanged: the `detour` resolution at the Start stage ([SPEC 029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.md) — it does not need a device), `InitializeDetour`, the registration of pause callbacks (moved to the moment of building, as in `Rebuild`), the behavior of `Close` over a torn-down endpoint (already idempotent, [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)/[070](../070-WG_START_CLOSE_RACE_CRASH/SPEC.md)).
+A rebuild is the cold start: `initialize()` makes the WireGuard device, the network stack (`newDeviceLx`) and the link, publishes them together through an atomic pointer, then `start()` opens the socket ([`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)). The dial, routing and pause paths read the pointer without a lock and see either no tunnel or a complete one.
+
+What is kept unchanged: the `detour` resolution at the Start stage ([SPEC 029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.md) — it does not need a device), `InitializeDetour`, the registration of the pause callback (it moves to the moment of building), the behavior of `Close` over a torn-down endpoint (already idempotent, [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)/[070](../070-WG_START_CLOSE_RACE_CRASH/SPEC.md)).
 
 ### 2.2 A ceiling on simultaneously built devices
 
@@ -40,14 +42,14 @@ The key: `lx.wg.idle.build_max` (an integer, 0 = no ceiling) in the root `lx` bl
 
 ## 3. Boundaries
 
-- The WG/AWG wire does not change; the wireguard-go buffers do not change.
+- The WG/AWG wire and the WireGuard library do not change.
 - Without `with_lx_idle_suspend` the behavior is the old one (devices at start).
 - `lx.wg.idle.build_max` acts only on WG/AWG endpoints; MASQUE, naive, chain hops are out of scope (naive — [SPEC 096](../096-NAIVE_ENGINE_POOL/SPEC.md)).
-- Handshake: the first dial through a freshly built device pays the build + the handshake (for domain peers the upstream fix `96b004bab` in lx.10 should remove the 5-second delay of the first handshake; verify with an lx.10 run).
+- Handshake: the first dial through a freshly built device pays the build + the handshake (on the 1.15 line the domain of a peer is resolved when the first initiation is sent).
 
 ## 4. Acceptance criteria
 
-1. Units: a start with `with_lx_idle_suspend` creates no devices (the `NewDevice` counter = 0), the first dial creates exactly one, parallel dials — one; `Close` before the first dial is clean; budget N: the (N+1)-th build tears down a victim in the order of §5; urltest probes on K nodes with budget N give no more than N live devices at once.
+1. Units: a start with `with_lx_idle_suspend` creates no devices (the counter of `newDeviceLx` calls = 0), the first dial creates exactly one, parallel dials — one; `Close` before the first dial is clean; budget N: the (N+1)-th build tears down a victim in the order of §5; urltest probes on K nodes with budget N give no more than N live devices at once.
 2. A measurement on the emulator (the config from LxBox 519, 11 endpoints): Native/Go heap after start and after "check on all servers" with `lx.wg.idle.build_max: 3` against 192 MB on lx.8; the start time up to `tunnel=connected`.
 3. A run per runbook §1.4: tunnel, DNS, urltest, WG/AWG nodes, stop/start ×3, a network change.
 4. Observability: LxBox tells "not up" from "dead" by the state field.

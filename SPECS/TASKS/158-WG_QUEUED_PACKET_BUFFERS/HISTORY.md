@@ -124,3 +124,21 @@ the normal MTU and at mtu 9000; the owner then decides the default. `receive_cop
 (`auto` | `memory` | `speed`, default `memory`). `read_datagram_count` became a no-op with a
 deprecation warning: an endpoint's heap no longer grows with the batch size. Current state:
 [SPEC.md §10](SPEC.md).
+
+## 2026-12-24. Line 1.15: `sing-wireguard`, the keys do nothing
+
+The tenth sync moved WireGuard from `wireguard-go` to `sing-wireguard`
+([SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The slab, the small buffers and the read paths
+the keys chose between are gone. From 2026-11-26 until then the keys worked on this line like this:
+
+- `send_by_mtu` (default `false` = upstream's read into the shared slab and a copy into a small buffer); `true` = a stack
+  that hands over one packet per read reads it straight into a buffer of its own, sized for the MTU plus the AmneziaWG
+  layout.
+- `receive_copy` (`auto` | `memory` | `speed`, default `memory`): whether a received message is copied out of the slab;
+  `auto` as upstream (darwin/ios only), `speed` never. A TUN that merges written packets in place kept the slab
+  regardless.
+- With an AWG layout every outbound packet had a buffer of its own behind S4.
+- `read_datagram_count` already did nothing.
+
+Now all three are accepted and do nothing. The measurement on NanoPi that was to choose the default of `send_by_mtu` is no
+longer needed. Current state: [SPEC.md §10](SPEC.md).

@@ -8,10 +8,8 @@
 |------|----------|
 | Type | B (bug/perf) — `box.Close()` hangs 10+ seconds on Android when stopping many (≈30) WG/AWG endpoints, especially freshly pinged ones |
 | Status | C (complete) — the fix is implemented; the pre-pass (step 1) was restored on 2026-10-23 after the lx.37 … lx.22 regression, units for all four steps are red/green and green, the stand is green; in the field without complaints since `v1.14.0-lx.14`. Step 5 (the close watchdog, §8) was added on 2026-10-23 for issue #50: `-race` units are green, it has not fired in the field yet |
-| Owner | The order and parallelism of closing in `box.Close()` / `endpoint.Manager` + the `closing` gate and `QuiesceForShutdown` in the `wireguard` endpoint + the close watchdog `common/lxclosewatch`. The `device.Close` drain is not touched |
+| Owner | The order and parallelism of closing in `box.Close()` / `endpoint.Manager` + the `closing` gate and `QuiesceForShutdown` in the `wireguard` endpoint + the close watchdog `common/lxclosewatch`. The wait for the workers of the WireGuard module is not touched |
 | Source of step 5 | [issue #50](https://github.com/Leadaxe/sing-box-lx/issues/50): LxBox on Android, the service stop hangs forever after ~6 h of idle; one report, no dump |
-
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The pre-pass suspends the tunnel in a goroutine of its own (`QuiesceForShutdown` in [`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)); `Close` does not depend on it.
 
 ## Contents
 
@@ -35,16 +33,16 @@ Every `Endpoint.Close()` blocked on `resumeMu`, waiting for the ping-woken `resu
 handshake (~0.5–5 s), and these waits added up sequentially over all
 endpoints.
 
-**The fix (4 steps + a watchdog; the worker drain is not touched — otherwise gVisor use-after-free):**
+**The fix (4 steps + a watchdog; the wait for the workers is not skipped, §3):**
 
-1. **Tick quiesce + sockets closed ahead of time** (`box.Close` → `Router.QuiesceForShutdown`): stop the idle tick (no new wakes), `pause.DevicePause()` (quiets the urltest pause tickers) and an explicit walk over the endpoints: `QuiesceForShutdown()` of every WG/AWG endpoint sets `closing` and calls `device.Down()` asynchronously — this closes the UDP/detour socket. (A pause broadcast has not closed sockets since lx.37 — see "State".)
+1. **Tick quiesce + sockets closed ahead of time** (`box.Close` → `Router.QuiesceForShutdown`): stop the idle tick (no new wakes), `pause.DevicePause()` (quiets the urltest pause tickers) and an explicit walk over the endpoints: `QuiesceForShutdown()` of every WG/AWG endpoint sets `closing` and suspends the tunnel in a goroutine of its own — this closes the UDP/detour socket. (A pause broadcast has not closed sockets since lx.37 — see "State".)
 2. **The `closing` gate** (`wireguard` endpoint): set in `Close()` before `resumeMu`; `resumeOnDial` sees it and refuses to wake (does not start a rebuild).
-3. **Sockets closed ahead of time** (a consequence of step 1) → every `stopping.Wait()` in `device.Close()` returns at once (the receive worker leaves `ReadFrom` immediately) instead of blocking.
+3. **Sockets closed ahead of time** (a consequence of step 1) → `Close` finds the readers of the socket gone and does not wait for them.
 4. **Parallel close** (`endpoint.Manager.Close`): `task.Group` with `Concurrency(8)` instead of a sequential loop — the sum becomes a maximum.
 5. **Close watchdog** (`common/lxclosewatch`, §8): a pass that has not returned within 20 s writes a goroutine dump with the tags of the unclosed endpoints to the log once and keeps waiting — evidence for hangs like issue #50, the close is not touched.
 
 Result: 10 s+ → fractions of a second. The teardown runs in full: workers exit on their own,
-the netstack is released, keys are zeroed, fds are closed. Only the wait for ping wakes is
+the netstack is released, keys are dropped, fds are closed. Only the wait for ping wakes is
 removed.
 
 ## State as of 2026-10-23
@@ -60,16 +58,17 @@ broadcast:
 - The protocol WG/AWG endpoint (`protocol/wireguard/endpoint_quiesce_lx.go`):
   sets `closing` (all wake paths — `resumeOnDial`, `Start`, the wait for the build
   budget — refuse from this moment), wakes the budget ([SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)) and
-  calls the transport.
-- The transport endpoint (`transport/wireguard/endpoint_quiesce_lx.go`):
-  `device.Down()` asynchronously under `stateAccess`, the way upstream's pause
-  handler `updateNetworkPause` applies an event: the walk does not block on a Down
-  hung behind a dead detour; `Close` releases the device under the same mutex, so a
-  quiesce that arrives late finds nothing to bring down, and `Close` does the Down
-  itself. The device is not closed — teardown stays with `Close`. From the call on,
-  the pause handler does not bring the device Up on a network wake (`quiescedLx`, a
-  `// lx:` insert in `updateNetworkPause`): a wake applied after the quiesce leaves
-  the released socket closed.
+  suspends the tunnel.
+- The tunnel (`tunnelOpsLx.QuiesceForShutdown` in
+  [`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)) runs `Suspend` in a goroutine: the walk
+  does not wait for a suspend hung behind a dead detour. Nothing is freed here — teardown stays
+  with `Close`. `Suspend` and `Close` take the same mutex `stateAccess`: a `Close` that comes
+  during the suspend waits for it, a suspend that comes after `Close` finds nothing to do.
+  The suspend sets the flag `idle`, so a network that returns before `Close` does not open the
+  socket again (`updateNetworkPause` in [`endpoint.go`](../../../protocol/wireguard/endpoint.go)).
+
+Until 2026-12-24 the same was done by a separate transport endpoint over `device.Down()` of
+`wireguard-go`; the text below this point speaks of it where it tells the history.
 
 **Why it is done this way.** The original pre-pass relied on `DevicePause()`: the upstream
 `onPauseUpdated` of the transport endpoint answered `EventDevicePaused` with
@@ -89,34 +88,35 @@ not the Down. Found while re-reading the close paths for issue #50.
 `EventDevicePaused → Down()` to the pause handler (three lines in an lx block of an
 upstream file) would have restored the pre-pass without new files, but it would also have brought back
 the upstream behaviour "WG goes down on device sleep", which upstream removed
-on purpose and whose absence [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) depends on (the `suspended` gate on
-wake). The explicit path costs four new lx files and zero edits of upstream files
+on purpose and whose absence [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) depends on. The explicit path costs four new lx files and zero edits of upstream files
 beyond the lx blocks that already exist: the merge cost is the same, and the pause
-semantics stay upstream's.
+semantics stay upstream's. (Counted on the 1.14 line; on 1.15 the transport file is gone.)
 
-**Verification.** `transport/wireguard/endpoint_quiesce_lx_test.go`
+**Verification.** On the 1.15 line `protocol/wireguard/endpoint_quiesce_lx_test.go`:
+`TestQuiesceForShutdown_setsClosingGate` — `closing` is set, a dial and `Start` are refused
+(`os.ErrClosed`), `Close` after the quiesce is clean; `TestQuiesceForShutdown_suspends` — the
+tunnel goes down by itself, ahead of `Close`. The tests on a live device with a port went away
+together with the transport endpoint; on 1.14 they are as follows.
+`transport/wireguard/endpoint_quiesce_lx_test.go`
 (`with_gvisor`, a live device with `listen_port` on loopback):
 `TestDevicePauseLeavesSocketOpen` pins the CONSTRAINT (after
 `DevicePause()` the socket stays open), `TestQuiesceForShutdownClosesSocket` — after
 `QuiesceForShutdown()` the port is released and the device is not closed;
 `…ThenCloseIsClean`, `…NilDevice`, `TestNetworkWakeAfterQuiesceKeepsSocketClosed` — a
-network pause and wake after the quiesce leave the port free (red without the gate: on the 1.15
-line the one in `updateNetworkPause`, checked once the handler has run; on the 1.14 line the
-`quiesced` check, the port watched for a second). "Held" counts only when three probes in a row
+network pause and wake after the quiesce leave the port free (red without the `quiesced` check,
+the port watched for a second). "Held" counts only when three probes in a row
 agree. The probe of the port does not bind it: it reads `ECONNREFUSED` from a datagram to
 `127.0.0.1`, because a probe that bound the port while the device was binding it left the device
 down (false failures of the first two tests on a run of the whole package). A temporary test "`DevicePause()` closes the
 socket" on the tree before the fix was red (`REGRESSION: DevicePause did not close
 the WireGuard socket`), which confirms the regression.
 `route/quiesce_shutdown_lx_test.go` — the walk reaches every
-`ShutdownQuiescer` exactly once, a router without managers is a no-op.
-`protocol/wireguard/endpoint_quiesce_lx_test.go` — the `closing` gate, `Start`
-after the quiesce = `os.ErrClosed`, the call reaches the transport. The stand
+`ShutdownQuiescer` exactly once, a router without managers is a no-op (both lines). The stand
 `lx-test/startclose/wireguard_fast_close_lx_test.go` (moved from `test/`):
-20 live WG endpoints, `box.Close` — 0.56–2.5 ms before the fix, 0.8–0.96 ms after: on a
+20 live WG endpoints, `box.Close` — 0.56–2.5 ms before the fix, 0.8–0.96 ms after (1.14 line): on a
 loopback stand with a cheap Down the difference is noise; the stand gates the hang and
 the deadlock of the parallel close, not the gain of the pre-pass. The gain of the pre-pass is
-where Down is expensive or sockets are many: all N Downs start in parallel
+where a suspend is expensive or sockets are many: all N suspends start in parallel
 (not 8 at a time in the closing pool) and all N endpoints are marked `closing` before
 the closing pool reaches them (urltest probes live until the outbounds are closed,
 which happens after the endpoints).
@@ -155,32 +155,34 @@ sequentially. The worker drain and the fixed teardown cost are orders of magnitu
 - While the endpoint manager went through its sequential close loop
   (one by one; `taskmonitor` only logs at 5 s, it does not interrupt), the group
   was still calling `resumeOnDial`, which holds `resumeMu` during the
-  level-3 rebuild (`Rebuild()` + `Start(false)` + `Start(true)` = a new
-  tun device + netstack (gVisor on 1.14, `tun.Go` on 1.15) + resolve of the peer domain + a fresh WG handshake).
+  level-3 rebuild (a new WireGuard device, network stack and socket, and at that time also the
+  resolve of the peer domain).
 - Every `Endpoint.Close()` blocked on `resumeMu.Lock()` until that wake
   finished — ~0.5–1 s per endpoint, or a full RekeyTimeout (~5 s) if the
   first handshake packet is lost on a flaky mobile link. Sequentially →
   tens of seconds.
-- **Secondary factors:** the worker drain (`stopping.Wait`) is *fast*, because
+- **Secondary factors:** the worker drain (`stopping.Wait` of `wireguard-go`) is *fast*, because
   `Close` closes the UDP socket and the netpoller wakes `ReadFrom` at once;
   the sequential sum of 30 `device.Close()` is a floor of tens of ms, and it dominates
   only on a clean stop without wakes.
 
 ## 3. Why the worker drain must not be dropped (the rejected "hard" variant)
 
-The receive worker touches the gVisor netstack through `unsafe.Pointer`
+On the 1.14 line, where the variant was rejected, the receive worker touches the gVisor netstack through `unsafe.Pointer`
 (`allowedips.Lookup` over the trie; `stackDevice.Write` → `DeliverNetworkPacket`).
 If the netstack is freed without waiting for the worker (skipping `stopping.Wait`), Android
 gets a use-after-free → segfault, which is worse than a hang. Skipping gains nothing: once the
 socket is closed the drain is fast anyway. So the fix changes the teardown schedule and does
 not skip a single close step.
 
-That rationale is the 1.14 line. On 1.15 there is no gVisor: the WireGuard stack device writes into the
-`memoryTun` of the `tun.Go` stack (`stackDevice.Write` → `memoryTun.WritePackets`). The rule stands: the
-`Device.Close` of wireguard-go still waits for its workers (`stopping.Wait`), and nothing of ours skips it.
-Whether skipping it would be a use-after-free on 1.15 is not verified. The place to check is the packet memory
-of `tun.Go`: on linux and darwin it lives in mmap'd regions that are unmapped on release
-(`stack_go_memory_arena.go`, `stack_go_memory.go`).
+On the 1.15 line the rule stands, and nothing of ours skips the wait. `Endpoint.Close` releases the
+tunnel in this order: `Link.Close` closes the sockets and waits for their readers (`readers.Wait` in
+`udp/transport.go`), then stops the peers, waits for their send and receive goroutines
+(`writers.Wait` in `peer.go`) and for the encryption workers (`workers.Wait` in `device.go`); only
+after that the network stack is closed. So nobody writes into a freed stack. Whether skipping the
+wait would be a use-after-free there is not verified: the packet memory of `tun.Go` lives on linux
+and darwin in mmap'd regions that are unmapped on release (`stack_go_memory_arena.go`,
+`stack_go_memory.go` of sing-tun).
 
 Only `stopSelf()` in LxBox (the client) can close safely without the drain: the OS kills the
 whole process, so use-after-free is impossible. This is a
@@ -192,10 +194,10 @@ client-side backstop on top of `box.Close`, not part of this spec.
 |---|---|---|
 | `route/reachability_common_lx.go` | 1 | `Router.QuiesceForShutdown()` — `stopIdleSuspend()` (a no-op without the idle-suspend tag) + `pauseManager.DevicePause()` (pause tickers) + a walk over `endpoint.Endpoints()` calling `adapter.ShutdownQuiescer.QuiesceForShutdown()`. In an always-compiled file → present in every build. |
 | `adapter/shutdown_quiesce_lx.go` | 1 | The interface `ShutdownQuiescer { QuiesceForShutdown() }` — the contract "return fast, start releasing the socket, do not wait". |
-| `protocol/wireguard/endpoint_quiesce_lx.go` | 1+2 | `QuiesceForShutdown()`: `closing=true`, `budget.Notify()`, a call to the transport. |
-| `transport/wireguard/endpoint_quiesce_lx.go` | 1 | `QuiesceForShutdown()`: `device.Down()` asynchronously under `stateAccess`, as upstream's pause handler; the device is not closed. Also `quiescedLx`, which `updateNetworkPause` in `endpoint.go` checks before `Up` (a `// lx:` insert). |
+| `protocol/wireguard/endpoint_quiesce_lx.go` | 1+2 | `QuiesceForShutdown()`: `closing=true`, `budget.Notify()`, a call to the tunnel. |
+| `protocol/wireguard/tunnel_lx.go` | 1 | `tunnelOpsLx.QuiesceForShutdown()`: `Suspend()` in a goroutine, nothing is freed. |
 | `box.go` (`Close`) | 1 | A call `s.router.QuiesceForShutdown()` at the start of `Close`, before the managers. |
-| `protocol/wireguard/endpoint.go` | 2 | A field `closing atomic.Bool`; set in `Close()` before `resumeMu.Lock()` |
+| `protocol/wireguard/endpoint_start_lx.go` | 2 | The field `closing atomic.Bool` and `Close()`, which sets it before `resumeMu.Lock()` |
 | `protocol/wireguard/endpoint_idle_lx.go` | 2 | `resumeOnDial` checks `closing` on the fast path and under the lock and returns `false` (do not wake). |
 | `adapter/endpoint/manager_close_lx.go` (since SPEC 117 — per-endpoint scope) | 4 | The sequential loop → `task.Group` with `Concurrency(8)`, `Run` (without FastFail: all closes are joined). |
 | `common/lxclosewatch/watchdog.go` | 5 | The watchdog: a timer for the threshold, a callback "who has not returned yet", a `runtime.Stack(all)` dump in chunks of ≤ 3 KiB at line boundaries, a `completed after` record, a process-wide cooldown. |
@@ -204,9 +206,8 @@ client-side backstop on top of `box.Close`, not part of this spec.
 
 Step 3 is a consequence of step 1 (sockets closed ahead of time) and needs no separate code.
 
-**The teardown invariants are untouched:** the full `device.Down()`+`device.Close()`
-drain, the `stopping.Wait()` joins, key zeroing (`peer.Stop → ZeroAndFlushAll`),
-fd release (`BindClose`, `EgressPool`, `rate.limiter`) — all of it runs in full.
+**The teardown invariants are untouched:** the stop of the peers, the waits listed in §3, the
+drop of the keys, the release of the sockets and of the network stack — all of it runs in full.
 The schedule changes, the set of steps is the same, so the safety analysis holds by
 construction.
 
@@ -215,14 +216,13 @@ construction.
 - **Mechanism units** (`protocol/wireguard/endpoint_fast_close_lx_test.go`,
   `with_lx_idle_suspend`): `resumeOnDial` returns `false` when `closing`
   (fast path and under the lock); `Close` sets `closing`. Red/green is proven: without
-  the edits to endpoint.go they do not compile (no `closing` field) → with the fix PASS.
-- **Pre-pass units** (step 1): `transport/wireguard/endpoint_quiesce_lx_test.go`
-  (a live device, the socket is released after `QuiesceForShutdown`, not after
-  `DevicePause`), `route/quiesce_shutdown_lx_test.go` (the walk),
-  `protocol/wireguard/endpoint_quiesce_lx_test.go` (the `closing` gate).
+  the edits they do not compile (no `closing` field) → with the fix PASS.
+- **Pre-pass units** (step 1): `route/quiesce_shutdown_lx_test.go` (the walk),
+  `protocol/wireguard/endpoint_quiesce_lx_test.go` (the `closing` gate, the tunnel goes down
+  before `Close`); on the 1.14 line also `transport/wireguard/endpoint_quiesce_lx_test.go`
+  (a live device, the socket is released after `QuiesceForShutdown`, not after `DevicePause`).
 - **e2e smoke** (`lx-test/startclose/wireguard_fast_close_lx_test.go`): 20 live
-  WG endpoints (dead peers → busy receive workers), `box.Close()` in
-    ~1 ms, no panic or deadlock in the parallel close. This is a smoke test (it does not
+  WG endpoints (dead peers), `box.Close()` in ~1 ms, no panic or deadlock in the parallel close. This is a smoke test (it does not
   reproduce the resumeMu race itself — that is in the units), it gates a hang/deadlock
   of the parallelism. In CI — an lx-ci step (see "State").
 - **Regression:** [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) idle-suspend units (protocol/wireguard + route) PASS;
@@ -244,18 +244,18 @@ speeds up the Go Close itself so it does not burn CPU/battery in the background)
 
 ## 7. Invariants (do not break)
 
-- No teardown step is skipped (no netstack use-after-free, keys
-  are zeroed, fds are closed).
+- No teardown step is skipped (the stack is freed after its writers, keys
+  are dropped, fds are closed).
 - The parallel close joins all goroutines before returning (Run without
-  FastFail); concurrency is capped (memory under the gVisor teardown).
+  FastFail); concurrency is capped (memory under the teardown of the stacks).
 - [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) suspend/resume is intact: `QuiesceForShutdown` reuses
   `stopIdleSuspend` + `DevicePause` (already existing) and does not touch the transport's
   reaction to a pause (WG lives through device sleep — upstream `6364d9a5f`);
   the `closing` abort returns `false` = "do not wake" — the same contract as
   "stopped on purpose".
-- The pre-pass does not block `box.Close`: an endpoint's `QuiesceForShutdown`
-  returns at once, Down runs asynchronously under `stateAccess`; `Close`
-  does the Down itself if the quiesce was not in time.
+- The pre-pass does not block the walk: an endpoint's `QuiesceForShutdown`
+  returns at once, the suspend runs in a goroutine under `stateAccess`. `Close` waits for a
+  suspend that is still running and does the whole work itself if there was none.
 - Safe globally (not only Android): the order and parallelism are correctness
   and speed, they do not change semantics.
 - A clean restart on desktop works (the `closing` flag is per-Close, the endpoint

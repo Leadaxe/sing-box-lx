@@ -17,12 +17,14 @@
 | Связано | [050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.ru.md) (дедлайны соединений; её страж dial-контекста, на котором строились срезы 3–4, снят задачей [077](../077-XHTTP_DIAL_CTX_CONTRACT/SPEC.ru.md) — дайл ждёт подъёма), [061](../061-XHTTP_DIAL_DOWNLOAD_DEADLOCK/SPEC.ru.md) (асинхронное ожидание download, которое эта задача оставляет нетронутым), [059](../059-XHTTP_XMUX/SPEC.ru.md) (пулированные соединения; `fail` освобождает слот), [046](../046-DNS_HIJACK_PACKET_LOOP_STALL/SPEC.ru.md) (тот же класс «мёртвый detour замораживает постороннюю машинерию»), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)/[041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) (заходы suspend/rebind умножают подверженность), [030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md)/[047](../047-EARLY_RPC_NIL_ROUTER_CRASH/SPEC.ru.md) (соседние окна жизненного цикла) |
 
 **Touches (код):**
-- `protocol/wireguard/endpoint.go` (`Start` под `resumeMu` + гейт `closing`) — `// lx: SPEC 070`;
-- `transport/wireguard/client_bind.go` (ограниченный дайл) — `// lx: SPEC 071`;
+- `protocol/wireguard/endpoint_start_lx.go` (`beginStartLx`: `Start` под `resumeMu` + гейт `closing`; один вызов в `endpoint.go`) — `// lx: SPEC 070`;
+- `transport/wireguard/link_detour_lx.go` (ограниченный дайл сокета через detour) — SPEC 071;
 - `transport/v2rayxhttp/conn.go` (разрыв pipe при сбое подъёма, контексты запросов в границах соединения, ограничение packet-up POST) — `// lx: SPEC 072`, нативный для форка пакет;
-- тесты `protocol/wireguard/endpoint_start_close_race_lx_test.go`, `lx-test/startclose/`, `transport/wireguard/client_bind_dial_timeout_lx_test.go`, `transport/wireguard/endpoint_pause_dispatch_lx_test.go`, `transport/v2rayxhttp/raise_failure_test.go`.
+- тесты `protocol/wireguard/endpoint_start_close_race_lx_test.go`, `lx-test/startclose/`, `TestDetourDialTimeout` в `transport/wireguard/link_lx_test.go`, `transport/v2rayxhttp/raise_failure_test.go`.
 
-Зависимость `sing`, сабмодуль wireguard-go и демон не затрагиваются.
+Это линия 1.15, с 2026-12-24 на `sing-wireguard`. На линии 1.14 механизм 2 лежит в
+`transport/wireguard/client_bind.go`. Зависимость `sing`, сабмодуль WireGuard и демон не
+затрагиваются.
 
 ## Оглавление
 
@@ -104,22 +106,25 @@
 
 ## Исправление — четыре механизма, текущее состояние
 
-1. **Гейт гонки старта и закрытия** (`protocol/wireguard/endpoint.go` —
+1. **Гейт гонки старта и закрытия** (`protocol/wireguard/endpoint_start_lx.go` —
    `// lx: SPEC 070`): `Start(stage)` — критическая секция под `resumeMu` с
    гейтом `closing`. Вторая половина, атомарный CAS в `Box.Close`, снята:
    апстримный `Scope.Close` отдаёт очистку одному вызывающему. Демон больше не
    закрывает box, который ещё стартует: с апстримного `cfddedb3d` `CloseService`
    прерывает старт и ждёт его конца. Гейт держим ради программ, которые
-   встраивают box и сами зовут `Box.Close`, и потому, что падение, от которого он
-   защищает, наше: наш `Close` обнуляет tun-устройство
-   (`transport/wireguard/endpoint_close_lx.go`), апстримный — нет.
+   встраивают box и сами зовут `Box.Close`: стадия `Start`, пришедшая после `Close`,
+   собрала бы туннель, который уже никто не закроет. Само падение из дампа 2026-08-16 на
+   линии 1.15 невозможно: `Close` по-прежнему убирает туннель, но его читатели идут через
+   атомарный указатель и получают ошибку, а не nil
+   ([`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)).
 
-2. **Ограниченный bind-дайл** (`transport/wireguard/client_bind.go` —
-   `// lx: SPEC 071`): `connect()` дайлит под
-   `WithTimeout(bindCtx, C.TCPTimeout)`, cancel освобождается при смерти поколения.
-   Вторая половина, наша отсоединённая рассылка событий паузы, снята: апстрим
+2. **Ограниченный дайл сокета через detour** (`transport/wireguard/link_detour_lx.go`): модуль
+   открывает его под локом, который нужен его же закрытию, поэтому `detourDialer.dial`
+   обрывает дайл через `C.TCPTimeout` (15 с). Таймер обрывает только дайл: контекст
+   открывшегося сокета живёт дальше, detour может держать соединение на нём. Закрытие туннеля
+   отменяет дайл, начатый модулем, не дожидаясь таймера. Вторая половина, наша отсоединённая рассылка событий паузы, снята: апстрим
    `cc022098f` запускает `updateNetworkPause` в горутине под `stateAccess` и
-   применяет текущее состояние паузы, поэтому зависший `Down` больше не держит
+   применяет текущее состояние паузы, поэтому зависшее усыпление больше не держит
    менеджер паузы, а устаревшее событие ничего не меняет. (`pauseOpAccess` из
    дампа выше — этот мьютекс.)
 
@@ -158,7 +163,7 @@
 
 Механизм 4 восстанавливает утверждение, на котором держится механизм 2, («при ограниченном
 дайле любое ожидание в цепочке ограничено»), которое дыра (C) опровергла, и
-убирает 15-секундный цикл, который её питал. Парный комментарий в `client_bind.go`
+убирает 15-секундный цикл, который её питал. Комментарий в `link_detour_lx.go`
 называет контракт со стороны WG.
 
 ## Что не сделано и почему
@@ -169,8 +174,8 @@
   дайла); перестраивать
   upstream-менеджер ради временной задержки — лишний долг на мержах. По той же причине [SPEC 070](../070-WG_START_CLOSE_RACE_CRASH/SPEC.ru.md) не трогает
   `daemon/started_service.go`.
-- **Никакого форка `sing`, никакой переделки блокировок wireguard-go, `connAccess` по-прежнему
-  держится на всём ограниченном дайле** — обоснование [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.ru.md) остаётся в силе.
+- **Никакого форка `sing`, никакой переделки блокировок библиотеки WireGuard: её лок по-прежнему
+  держится на всём ограниченном дайле** (`connAccess` на 1.14, `dialAccess` в `sing-wireguard` на 1.15) — обоснование [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.ru.md) остаётся в силе.
 - **Никакого патча дайлов sing-vmess, бросающих соединение при ошибке** (внешний модуль,
   обычный require): нейтрализовано с нашей стороны — `fail()` убирает всё, чем
   владеет брошенное соединение (pipe, контекст, слот пула).
@@ -201,13 +206,12 @@
     on a wedged pooled connection».
   - `TestPacketUpCloseAbortsPendingDownload` — красный: «pending download
     RoundTrip not aborted by Close — its context never died».
-- **Тесты поглощённых задач остаются зелёными, нетронутыми:** гейт старта и закрытия
-  (`endpoint_start_close_race_lx_test.go`, `lx-test/startclose/`), ограничение дайла
-  (`client_bind_dial_timeout_lx_test.go` — включая
-  `TestConnectDialContextReleasedOnConnClose`, на контракт которого опирается механизм 4),
-  рассылка паузы (`endpoint_pause_dispatch_lx_test.go`).
-- **Наборы:** `go test ./transport/v2rayxhttp/ -race`,
-  `go test ./transport/wireguard/ -race -tags with_gvisor`,
+- **Юниты механизмов 1–2, линия 1.15:** гейт старта и закрытия
+  (`TestStartRefusedAfterClose` в `endpoint_start_close_race_lx_test.go`, `lx-test/startclose/`),
+  ограничение дайла (`TestDetourDialTimeout` в `link_lx_test.go`). Рассылка паузы — апстримная.
+- **То же на линии 1.14:** `client_bind_dial_timeout_lx_test.go` (включая
+  `TestConnectDialContextReleasedOnConnClose`), `endpoint_pause_dispatch_lx_test.go`; наборы
+  `go test ./transport/v2rayxhttp/ -race`, `go test ./transport/wireguard/ -race -tags with_gvisor`,
   `go test ./protocol/wireguard/ -race` — зелёные; `gofmt` чист.
 - **Не проверено (поле):** сборка на профиле сообщившего от 2026-08-17 — ожидается:
   нет 15-секундного цикла переподключения на здоровых detour-соединениях; мёртвое пулированное
@@ -218,12 +222,11 @@
 
 - **Механизм 1** снимается, когда никто не сможет вызвать `Box.Close` во время
   `Box.Start` (демон уже не может, апстрим `cfddedb3d`; встраивающая программа
-  может), либо вместе с нашим обнулением tun-устройства в
-  `transport/wireguard/endpoint_close_lx.go` ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md), уровень 3).
+  может).
   Сам флаг `closing` остаётся: он нужен [SPEC 030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md) и
   [SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md).
-- **Механизм 2** снимается, когда upstream сам ограничит дайл `ClientBind`
-  (следить за `connect()`).
+- **Механизм 2** снимается, когда upstream сам ограничит дайл сокета через detour
+  (следить за `binding.dial` в `udp/transport.go` из `sing-wireguard`).
 - **Механизмы 3–4** нативны для форка (`transport/v2rayxhttp` существует только в
   этом форке) — снимать нечего; это постоянный контракт пакета.
   Любой рефакторинг пути дайла/подъёма обязан сохранить инварианты, покрытые

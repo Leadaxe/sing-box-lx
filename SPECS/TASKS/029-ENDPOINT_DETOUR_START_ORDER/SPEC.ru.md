@@ -39,8 +39,8 @@ detour в конструкторе `NewEndpoint`, в фазе `Create`, до т�
 нет.
 
 **Состояние:** преждевременный резолв убрал апстрим (`f39ab0e9`, lx.15):
-конструкторный каст удалён, проба egress-anchor переехала в транспортный слой в
-фазу Start.
+конструкторный каст удалён. На линии 1.15 пробы нет вовсе: без `detour` endpoint
+создаёт собственный `DefaultDialer` и отдаёт его модулю WireGuard как листенер.
 
 В форке остаётся одна правка: явный резолв detour в `Start(StartStateStart)` — за
 топосорт-барьером, где провайдер уже стартовал. Она страхует от тихого отказа:
@@ -104,21 +104,23 @@ DetourDialer.init  detour=wg-parnas loaded=false
 Первопричину — преждевременный резолв в фазе Create — устранил апстрим
 (`f39ab0e9` «Fix wg detour», приехал с мержем `4cc0aec9` в lx.15): конструкторный
 каст egress-anchor удалён из [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go)
-целиком, проба живёт в транспортном слое в фазе Start, за барьером. Симметричной правки
+целиком. Проба переехала в транспортный слой, в фазу Start, за барьер; на линии 1.15 с
+2026-12-24 её нет. Симметричной правки
 форка (гейт `if options.Detour == ""`) в дереве после этого мержа нет. Разбор — в
 [HISTORY.md](HISTORY.md).
 
 Держим одну правку в [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go):
 
 **Ранний резолв за барьером.** В `Endpoint.Start`, ветка
-`case adapter.StartStateStart`, после `w.endpoint.Start(false)`:
-`return dialer.InitializeDetour(w.outboundDialer)`. Обоснование:
+`case adapter.StartStateStart`, до запуска туннеля:
+`dialer.InitializeDetour(w.outboundDialer)`, его ошибка возвращается. Endpoint с ленивой
+сборкой ([SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md)) делает то же в `startLazy`. Обоснование:
 - WG-endpoint объявляет `detour` как `Dependencies()`
   (`adapter/endpoint/adapter.go`), endpoints вливаются в топосорт
   `startOutbounds` (`adapter/outbound/manager.go` — `append(outbounds,
   endpoints...)`), который не стартует потребителя, пока не стартовал
   провайдер. → на этой стадии `wg-parnas` уже в реестре и запущен.
-- `StartStateStart`, не `StartStateStarted`: device и его receive-воркер
+- `StartStateStart`, не `StartStateStarted`: туннель и его сокет
   поднимаются уже в Start/PostStart, `Started` был бы поздно. `StartStateStart`
   — самая ранняя безопасная точка, где топосорт уже отработал.
 - `InitializeDetour` для no-detour endpoint'а — дешёвый no-op (возвращает nil
@@ -143,7 +145,7 @@ DetourDialer.init  detour=wg-parnas loaded=false
 ## 5. Стенд (red/green)
 
 [test/wireguard_detour_order_lx_test.go](../../../test/wireguard_detour_order_lx_test.go)
-(`with_gvisor && with_wireguard`, без AWG — баг протокол-независимый). Два
+(тег `with_wireguard`, без AWG — баг протокол-независимый; прогоны ниже — линия 1.14). Два
 in-process box'а на loopback: клиент объявляет потребителя `wg-inner`
 (`detour: wg-outer`) раньше провайдера `wg-outer` в `endpoints[]` — в сломанном
 порядке. Сервер: outer-WG hairpin → inner-WG → эхо. TCP+UDP
@@ -166,7 +168,7 @@ Debug-API :9269. Повторить сломанный порядок на ус�
 ## 7. Инварианты
 
 - No-detour endpoint: поведение не изменено — ранний резолв для него дешёвый
-  no-op, а egress-anchor выводится в транспортном слое (апстрим).
+  no-op: его дайлер — не `DetourDialer`.
 - Прочие протоколы (DNS-транспорты, обычные outbounds): не затронуты.
 - Механизм упорядочивания старта (топосорт) не изменён: он работал и до фикса,
   резолв его обходил.
@@ -176,5 +178,5 @@ Debug-API :9269. Повторить сломанный порядок на ус�
 ## 8. Ссылки
 
 - [SPEC 028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.ru.md) — вложенные туннели (тот же класс конфигов; DF-фикс не пересекается)
-- [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) — idle-suspend (egress-pool + suspend/resume, durability фикса)
+- [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) — idle-suspend (suspend/resume и пересборка, durability фикса)
 - [SPEC 007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) — снятый guard AWG-over-WG (без него вложение не стартовало вовсе)

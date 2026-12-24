@@ -14,14 +14,12 @@
 | Base | superproject `53a0a51d7`, submodule `wireguard-go` `334cad0` (`lx-awg2-v005`) |
 | Related | [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (its give-up/early/nudge triggers multiply the exposure of this bug), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) (same file, both bind paths), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) (prior `conn/` hotfix, since removed) |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The rule is the option `AllowPartial` of our `sing-wireguard` fork, set on Windows only: the tunnel listens on the address family that opens.
-
-**Touches (code):** fork submodule `submodules/wireguard-go` only —
-`conn/bind_std.go` (`Open`, marker `// lx: SPEC 069`), new
-`conn/lx_family_default.go` + `conn/lx_family_windows.go` (platform
-predicate), tests `conn/lx_family_test.go`,
-`conn/lx_family_default_test.go`, `conn/lx_family_windows_test.go`.
-The sing-box tree and the `sing` submodule are not touched.
+**Touches (code), the 1.15 line:** the option `AllowPartial` in our fork `submodules/sing-wireguard`
+([`udp/listen.go`](../../../submodules/sing-wireguard/udp/listen.go), `udp/transport.go`), turned on for
+Windows in [`link_lx.go`](../../../transport/wireguard/link_lx.go). The 1.14 line: fork submodule
+`submodules/wireguard-go` only — `conn/bind_std.go` (`Open`, marker `// lx: SPEC 069`), new
+`conn/lx_family_default.go` + `conn/lx_family_windows.go` (platform predicate) with tests.
+The rest of the sing-box tree and `sing` are not touched.
 
 ## Contents
 
@@ -86,6 +84,11 @@ tied the failure to the first route event, before `sing-box started`:
 
 ## Root cause (full chain)
 
+This is the analysis of the 1.14 line, on `wireguard-go`. The 1.15 line has the same weak spot:
+the interface bind of step 1 is there (`UDPListenerControl` of the endpoint's dialer), upstream's
+`ListenPair` tolerates only `EAFNOSUPPORT`, and `Transport.Bind` closes the old sockets before it
+opens the new ones.
+
 1. **sing-box wires an interface-bind control into the WG listener.**
    `DefaultDialer.UDPListenerControl()` (upstream-identical code) hands the
    dialer's listener control — which includes
@@ -136,6 +139,20 @@ Secondary latent defects found in the same block while fixing:
 
 ## Fix
 
+On the 1.15 line (`sing-wireguard`) the tunnel on Windows listens on the family that opened:
+
+- with `AllowPartial` the failure of one family — any failure, not only the three codes of the
+  1.14 predicate — leaves the other one working; an error comes back only when both have failed;
+- the port is taken from the socket that exists;
+- on other systems the option is off, and `ListenPair` is upstream's: only `EAFNOSUPPORT` is
+  tolerated;
+- the degradation is silent. It shows at the point of use: a send towards the missing family
+  gives `no UDP socket for <address>`.
+
+A tunnel with `detour` does not listen and is not affected.
+
+### The 1.14 line
+
 One mechanism: a platform predicate deciding "this error means the address
 family is unavailable here", used symmetrically for both families.
 
@@ -184,14 +201,17 @@ exist — the same state as on a host with no v6 stack, and WireGuard works with
   An invalid argument` is a correct "no v6 through this interface" signal
   on this machine; masking it belongs to DNS strategy (`ipv4_only`), not
   to the dialer.
-- **No retry-on-failed-`BindUpdate` hardening** (both `InterfaceUpdated`
-  and [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md)'s `selfHealRebind` log and give up, leaving the device
-  socketless until the next trigger). A separate problem, out of scope: a retry
+- **No retry of a failed socket reopening** (both `InterfaceUpdated`
+  and the self-heal of [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) log and give up, leaving the tunnel
+  without a socket until the next trigger; the same on both lines). A separate problem, out of scope: a retry
   goroutine has to negotiate the `resumeMu` idle-suspend machine
   ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)/[030](../030-FAST_BOX_SHUTDOWN/SPEC.md)) and deserves its own design. This fix removes the known
-  deterministic cause of `BindUpdate` failure.
+  deterministic cause of that failure.
 
 ## Verification
+
+On the 1.15 line `AllowPartial` has no test of its own and has not been run on such a machine. The
+list below is the 1.14 line.
 
 - **Unit, cross-platform** (`conn/lx_family_test.go`, darwin `-race`
   green):
@@ -226,11 +246,10 @@ exist — the same state as on a host with no v6 stack, and WireGuard works with
 
 ## Removal condition (P1)
 
-Upstream `wireguard-go` makes `StdNetBind.Open` survive a per-family bind
-failure beyond `EAFNOSUPPORT` (or stops closing the sibling socket on
-per-family errors) — watch the error handling around `listenNet` calls in
-`conn/bind_std.go` on every submodule bump; an upstream rewrite of that
-block silently drops this patch (three-way merge, our authorship). The
-`sing`-side asymmetry healing (`"[::]"` treated like `""`) would also
-defuse the reported case but does not by itself lift the predicate: any
+Upstream `sing-wireguard` makes `ListenPair` survive the failure of one family beyond
+`EAFNOSUPPORT`: then `AllowPartial` and the line that sets it are removed. Watch the error handling
+in `udp/listen.go` on every submodule bump. On the 1.14 line the same place is the `listenNet` calls in
+`conn/bind_std.go`: an upstream rewrite of that block silently drops the patch (three-way merge, our
+authorship). The `sing`-side asymmetry healing (`"[::]"` treated like `""`) would also
+defuse the reported case but does not by itself lift the fix: any
 other stable per-family error would recreate the same socketless device.

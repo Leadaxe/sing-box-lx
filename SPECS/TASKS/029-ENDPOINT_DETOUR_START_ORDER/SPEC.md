@@ -38,8 +38,8 @@ start until all its `Dependencies()` have started, and `detour` is declared as a
 but the resolve bypassed this barrier: it ran in the `Create` phase, where there is no ordering.
 
 **The state:** the premature resolve was removed by upstream (`f39ab0e9`, lx.15): the
-constructor cast was deleted, the egress-anchor probe moved into the transport layer, into the
-Start phase.
+constructor cast was deleted. On the 1.15 line there is no probe at all: without `detour` the
+endpoint makes a `DefaultDialer` of its own and gives it to the WireGuard module as the listener.
 
 The fork keeps one change: an explicit detour resolve in `Start(StartStateStart)` — behind the
 topological-sort barrier, where the provider has already started. It insures against a silent
@@ -103,21 +103,23 @@ before the topological-sort barrier, where the order is guaranteed.
 The root cause — the premature resolve in the Create phase — was removed by upstream
 (`f39ab0e9` "Fix wg detour", came with the merge `4cc0aec9` in lx.15): the constructor
 egress-anchor cast was deleted from [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go)
-entirely, the probe lives in the transport layer in the Start phase, behind the barrier.
+entirely. The probe moved into the transport layer, into the Start phase, behind the barrier; the
+1.15 line has none since 2026-12-24.
 The symmetric change of the fork (the `if options.Detour == ""` gate) is absent from the tree
 after this merge. The analysis is in [HISTORY.md](HISTORY.md).
 
 We keep one change in [protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go):
 
 **An early resolve behind the barrier.** In `Endpoint.Start`, the branch
-`case adapter.StartStateStart`, after `w.endpoint.Start(false)`:
-`return dialer.InitializeDetour(w.outboundDialer)`. The rationale:
+`case adapter.StartStateStart`, before the tunnel is started:
+`dialer.InitializeDetour(w.outboundDialer)`, its error is returned. An endpoint built lazily
+([SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)) does the same in `startLazy`. The rationale:
 - A WG endpoint declares `detour` as `Dependencies()`
   (`adapter/endpoint/adapter.go`), endpoints are merged into the `startOutbounds`
   topological sort (`adapter/outbound/manager.go` — `append(outbounds,
   endpoints...)`), which does not start the consumer until the provider has
   started. → at this stage `wg-parnas` is already in the registry and running.
-- `StartStateStart`, not `StartStateStarted`: the device and its receive worker
+- `StartStateStart`, not `StartStateStarted`: the tunnel and its socket
   come up already in Start/PostStart, `Started` would be too late. `StartStateStart`
   is the earliest safe point where the topological sort has already run.
 - `InitializeDetour` for a no-detour endpoint is a cheap no-op (it returns nil
@@ -143,7 +145,8 @@ answer, and it can be cached forever.
 ## 5. The stand (red/green)
 
 [test/wireguard_detour_order_lx_test.go](../../../test/wireguard_detour_order_lx_test.go)
-(`with_gvisor && with_wireguard`, no AWG — the bug is protocol-independent). Two
+(tag `with_wireguard`, no AWG — the bug is protocol-independent; the runs below are of the 1.14
+line). Two
 in-process boxes on loopback: the client declares the consumer `wg-inner`
 (`detour: wg-outer`) before the provider `wg-outer` in `endpoints[]` — in the broken order. The server: outer-WG hairpin → inner-WG → echo. TCP+UDP
 ping-pong + large-data through the double tunnel.
@@ -165,7 +168,7 @@ of the order. Also check AWG-over-AWG (`WARP AWG 1.5` through `awg2-home`).
 ## 7. Invariants
 
 - A no-detour endpoint: the behavior is unchanged — the early resolve for it is a cheap
-  no-op, and the egress anchor is derived in the transport layer (upstream).
+  no-op: its dialer is not a `DetourDialer`.
 - The other protocols (DNS transports, regular outbounds): not affected.
 - The start-ordering mechanism (the topological sort) is unchanged: it worked before the fix
   too, the resolve bypassed it.
@@ -175,5 +178,5 @@ of the order. Also check AWG-over-AWG (`WARP AWG 1.5` through `awg2-home`).
 ## 8. References
 
 - [SPEC 028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) — nested tunnels (the same class of configs; the DF fix does not overlap)
-- [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) — idle-suspend (the egress pool + suspend/resume, the durability of the fix)
+- [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) — idle-suspend (suspend/resume and rebuild, the durability of the fix)
 - [SPEC 007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) — the removed AWG-over-WG guard (without that removal nesting did not start at all)

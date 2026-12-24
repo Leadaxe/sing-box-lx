@@ -9,14 +9,13 @@
 | Type | B (bug) |
 | Status | C (complete) — shipped in `v1.14.0-lx.27-rc.2`; merged into [SPEC 072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) on 2026-08-18, further changes go there |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The dial of a detour socket is bounded by `C.TCPTimeout` in [`link_detour_lx.go`](../../../transport/wireguard/link_detour_lx.go).
-
 This task is merged into [072-WG_DETOUR_LIFECYCLE_FREEZE](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md),
 the single owner of the family of field failures in the WG endpoint lifecycle
 (owner's decision 2026-08-18, see [HISTORY](../072-WG_DETOUR_LIFECYCLE_FREEZE/HISTORY.md)).
 
-The bounded dial in `ClientBind.connect()`
-(`transport/wireguard/client_bind.go`, the `// lx: SPEC 071` marker) is in force. The detached
+The bound on the dial of a detour socket (`C.TCPTimeout`, 15 s) is in force: `detourDialer.dial` in
+[`link_detour_lx.go`](../../../transport/wireguard/link_detour_lx.go); on the 1.14 line it is
+`ClientBind.connect()` in `transport/wireguard/client_bind.go`. The detached
 dispatch of pause events is removed: upstream `cc022098f` runs the handler in a goroutine
 itself. The field dump of 2026-08-17 showed two holes that made the dial
 bound ineffective (the [SPEC 050](../050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md) watchdog being removed when the raise failed, without breaking the pipe;

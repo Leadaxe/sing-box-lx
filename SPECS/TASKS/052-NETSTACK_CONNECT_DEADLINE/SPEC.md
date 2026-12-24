@@ -18,12 +18,10 @@
 
 Before this task TCP dials through an endpoint's own network stack were the only class of dial
 paths in the core without a timeout. On the 1.15 line every such stack is the
-sing-tun `tun.Go` stack (upstream removed gVisor). The paths: the WG/AWG endpoint
-(`transport/wireguard/device_stack.go`), the shared stack device of
-`transport/device/stack.go` (openvpn, openconnect, the MASQUE endpoints),
-tailscale (`protocol/tailscale/endpoint.go`) and the tailcat outbound
-(`protocol/tailscale/tailcat_outbound.go`); all of them end in `DialTCP` of the
-stack.
+sing-tun `tun.Go` stack (upstream removed gVisor), and since 2026-12-24 all endpoints take it from one
+place, the shared stack device [`transport/device/stack.go`](../../../transport/device/stack.go):
+WireGuard and AmneziaWG, Tailscale and tailcat, the MASQUE endpoints, OpenVPN, OpenConnect, IKEv2, SSTP.
+Their dials end in `DialTCP` of the stack.
 `C.TCPConnectTimeout` (5s) lives in one place — in the system
 `net.Dialer`; the stack paths do not go through it, and no layer above
 (route, groups, detour, the tun inbound) sets a deadline on the ctx of the user
@@ -55,29 +53,16 @@ The budget and the rationale live in one place — the lx file
 [transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go)
 (`ConnectContextLx`). In upstream files the seam is an insertion of 2 lines (on a merge it gives an
 explicit conflict instead of a silent auto-merge, the lesson of [SPEC 051](../051-UPSTREAM_MERGES/SPEC.md)).
-The seams:
 
-- **The shared stack device** — the TCP branch of `stackDevice.DialContext` in
-  [transport/device/stack.go](../../../transport/device/stack.go). Every user
-  of `device.New` in the default stack mode is covered by it: openvpn,
-  openconnect and the upstream MASQUE endpoints (`protocol/masque/client.go`,
-  `protocol/masque/server.go`). With `system` on, TCP goes through the
-  system dialer, which carries `C.TCPConnectTimeout` itself.
-- **WireGuard/AWG** — the TCP branch of `stackDevice.DialContext` in
-  [transport/device/stack.go](../../../transport/device/stack.go),
-  through the forwarder `connectContextLx`
-  ([transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go)).
-- **Tailscale** — the TCP branch before `t.stack.DialTCP` in
-  [protocol/tailscale/endpoint.go](../../../protocol/tailscale/endpoint.go) and
-  the TCP branch of `tailcatDialer.DialContext` in
-  [protocol/tailscale/tailcat_outbound.go](../../../protocol/tailscale/tailcat_outbound.go)
-  (after `acquire`: bringing the tunnel up is not part of the budget), through
-  the forwarder `connectContextLx`
-  ([transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go)).
+There is one seam, marked `// lx: SPEC 052`: the TCP branch of `stackDevice.DialContext` in
+[transport/device/stack.go](../../../transport/device/stack.go). Every user of `device.New` in the
+default stack mode is covered by it, the stack of a selected WireGuard peer
+([`peer.go`](../../../protocol/wireguard/peer.go)) and of a Tailscale exit node included. With `system`
+on, TCP goes through the system dialer, which carries `C.TCPConnectTimeout` itself. Waking an
+endpoint and bringing up a tailcat node come before the dial and are not part of the budget.
 
-All seams carry the marker `// lx: SPEC 052`. At each site the ctx is used only
-by the dial call itself (the sing-tun `GoConn` does not hold it: `DialTCP` uses
-it only in `awaitHandshake`), so the deadline cannot outlive the connect.
+The ctx is used only by the dial call itself (the sing-tun `GoConn` does not hold it: `DialTCP`
+uses it only in `awaitHandshake`), so the deadline cannot outlive the connect.
 
 The decisions, each an answer to a verified trap (the register S1–S6 in
 [RESEARCH.md](RESEARCH.md)):
@@ -120,8 +105,7 @@ SPEC gives that reaction its input: the error appears within 15s.
   impossibility of extending an earlier parent. `TestStackDeviceDialBlackhole`
   dials through the shared stack device whose outgoing packets are dropped: the
   dial ends with `context.DeadlineExceeded` after ~15s; without the seam it is
-  still pending at 20s. The WireGuard and tailscale seams have no blackhole test
-  of their own: they call the same function on the same `tun.Go` stack.
+  still pending at 20s. All endpoints dial through this same device.
 - **Stand** (on the 1.14 line, gVisor stack; a desktop binary + a local WG peer, the method in RESEARCH.md):
   a blackhole dial (peer → TEST-NET-1) — it was `2m7.065s`, now **`15.050s`**;
   a control after the fix without regressions: warm dials 0.007–0.05s, wake from
@@ -138,6 +122,5 @@ SPEC gives that reaction its input: the error appears within 15s.
 
 - [transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go) — the budget + rationale (lx-owned)
 - [transport/device/connect_deadline_lx_test.go](../../../transport/device/connect_deadline_lx_test.go) — the budget test and the blackhole test
-- [transport/device/stack.go](../../../transport/device/stack.go), [transport/device/stack.go](../../../transport/device/stack.go), [protocol/tailscale/endpoint.go](../../../protocol/tailscale/endpoint.go), [protocol/tailscale/tailcat_outbound.go](../../../protocol/tailscale/tailcat_outbound.go) — the 2-line seams (upstream files)
-- [transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go), [transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go) — forwarders to `ConnectContextLx` (lx-owned)
+- [transport/device/stack.go](../../../transport/device/stack.go) — the 2-line seam (an upstream file)
 - [transport/wireguard/link_detour_lx.go](../../../transport/wireguard/link_detour_lx.go) — not a call site: the [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) detour-dial timeout takes the same `C.TCPTimeout` budget and refers here

@@ -13,7 +13,7 @@
 | Source | Measurement in [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §6.1: upload over a tunnel without `detour` is about 22 % slower (120 vs 154 Mbit/s) and about 29 % costlier in CPU per byte than over the same tunnel through `detour` → `direct`. Analysis of 2026-11-23, raw data — `.work/spec158/send-cost-findings.md` and `.work/spec158/sendcost/` |
 | Related | [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) (WireGuard buffers; its second part, the buffer settings, changes the same read line), [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (layout of `lx.wg`), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (self-recovery with a new socket) |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). `lx.wg.connected_socket` sets the option of the same meaning in the module; the work on the send path is upstream's now.
+**On the 1.15 line** WireGuard is `sing-wireguard` since 2026-12-24 ([SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The code of the first cause is gone together with `wireguard-go`; the key `lx.wg.connected_socket` is in force, but the module connects the socket its own way — §4.1. Sections 1–3 and 5–7 describe the 1.14 line, the measurements were taken there.
 
 ## Contents
 
@@ -22,6 +22,7 @@
 - [2. First cause: cleanup of all prepared messages](#2-first-cause-cleanup-of-all-prepared-messages)
 - [3. Second cause: unconnected socket](#3-second-cause-unconnected-socket)
 - [4. Setting](#4-setting)
+  - [4.1 On the 1.15 line](#41-on-the-115-line)
 - [5. Decisions and rationale](#5-decisions-and-rationale)
 - [6. Verification](#6-verification)
 - [7. Boundaries](#7-boundaries)
@@ -169,14 +170,13 @@ hardware. It has its own record: [issue #81](https://github.com/Leadaxe/sing-box
 Upstream (`sagernet/wireguard-go`) stops zeroing the whole set on return — or the socket layer is
 replaced by another one.
 
-**Met on the 1.15 line.** `sagernet/wireguard-go` `dev` has it since `983dd16` (tailscale/wireguard-go
+**Met on the 1.15 line:** since 2026-12-24 the socket layer is another one, it prepares and clears only the messages of the packets being sent. Before that upstream had fixed its own: `sagernet/wireguard-go` `dev` has it since `983dd16` (tailscale/wireguard-go
 PR #87, 2026-08-18): `messagePool.putMessages(msgs, usedMsgs)` zeroes only `(*msgs)[:usedMsgs]`. By
-owner decision of 2026-11-26, the merge of the fork's `lx-1.15` with that `dev` takes upstream's form
-and removes ours: the condition in `StdNetBind.putMessages` (`messageUntouched`) and `lx_messages.go`
-with their tests. Whether upstream's retry without coalescing still carries the segment list of the
-failed attempt ([issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81)) is checked in that
-merge. The `lx` line keeps the insertion: its pin `afd160a` does not have the change.
-`lx.wg.connected_socket` (§3) stays ours on both lines: upstream has no counterpart.
+owner decision of 2026-11-26, the merge of the fork's `lx-1.15` with that `dev` took upstream's form
+and removed ours: the condition in `StdNetBind.putMessages` (`messageUntouched`) and `lx_messages.go`
+with their tests. In `sing-wireguard` a retry without coalescing builds its messages anew, without the
+segment list of the failed attempt ([issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81)). The `lx` line keeps the insertion: its pin `afd160a` does not have the change.
+`lx.wg.connected_socket` (§3) stays on both lines; on 1.15 the option itself is upstream's (`Options.Connected`), the key that sets it is ours.
 
 ## 3. Second cause: unconnected socket
 
@@ -268,7 +268,7 @@ Because of the first two points the fix goes behind a switch and is off by defau
   mode. On Windows it is accepted and changes nothing.
 - Works in any build: only the `lx.wg.idle` block requires the mobile build ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §2.1).
 - `false` is normalised to an absent key.
-- With the key on, every connect and disconnect goes to the endpoint's **debug** log with its
+- On the 1.14 line, with the key on, every connect and disconnect goes to the endpoint's **debug** log with its
   reason, prefixed `connected socket:` — `ipv4 connected to <server>`; `ipv4 disconnected from
   <server>:` then `path reset (handshake unanswered or route change), listening to any address
   for 3s`, `send: <error>, retry in 1s`, `read: <error>, retry in 1s` or `a second destination
@@ -277,9 +277,29 @@ Because of the first two points the fix goes behind a switch and is off by defau
   A server that does not answer handshakes gives a disconnect line every few seconds, hence the
   debug level.
 
-- On line 1.15 `lx.wg.buffers.read_datagram_count` is deprecated and has no effect: upstream
-  reads a batch into one ~128 KiB buffer. Loading a config with it prints a deprecation warning
-  (`lx-wg-read-datagram-count`). The `read_datagram_count: 8` row in §1.1 describes the 1.14 line.
+### 4.1 On the 1.15 line
+
+The key sets the option `Connected` of `sing-wireguard`
+([`link_lx.go`](../../../transport/wireguard/link_lx.go); the logic is in
+[`udp/transport.go`](../../../submodules/sing-wireguard/udp/transport.go)).
+
+- **When it applies.** Linux and Android with the key, macOS always: one peer, its address is an IP
+  and not a domain, no `listen_port`, no `detour`. Otherwise the tunnel listens as without the key.
+- **What it does.** The socket is opened and connected with the first datagram, there is one instead
+  of the IPv4 and IPv6 pair. Datagrams go without an address, coalescing (UDP GSO) stays.
+- **On an error of a send or a read** the socket is closed, and the next send opens a new one, from
+  another port. The batch the send failed on is lost. There is no fallback to an unconnected socket,
+  no pause of a second and no three-second window of §3.2.
+- **Only the address from the config is heard.** An answer from another address does not reach the
+  tunnel.
+- **The source address** changes only with a new socket: on a network change, on an error, on the
+  self-heal of [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) or on a wake.
+- **The log** at the debug level: `using connected UDP transport` when the tunnel starts, instead of
+  `listening on UDP port N`.
+- Neither the gain nor a network change on a phone has been measured.
+
+`lx.wg.buffers.read_datagram_count` of §1.1 does nothing on this line
+([158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §10).
 
 ## 5. Decisions and rationale
 
@@ -391,13 +411,16 @@ Not done:
 - Everything is measured on loopback. Cleanup is CPU spent in Go and does not depend on the
   network card; the gain of the connected socket on a real card may differ.
 - The most expensive spot of the client in any mode is ACK processing in the gVisor inner TCP:
-  25–37 % of CPU (measured on the 1.14 line; on 1.15 the inner TCP is `tun.Go`, not measured). Not part of this task; it was noticed that the freer the CPU, the less often
+  25–37 % of CPU (on 1.15 the inner TCP is `tun.Go`, not measured). Not part of this task; it was noticed that the freer the CPU, the less often
   the server sends ACKs (0.136 per packet now, 0.092 with both fixes).
 - A tunnel through `detour`, a tunnel with `listen_port` and the Tailscale endpoint are not
   affected.
 - iOS: the layer there does not use its connect mode, the key has no effect.
 
 ## 8. Files
+
+The 1.15 line: `option/lx.go` (the key) and one line in `transport/wireguard/link_lx.go`; the module is
+not changed for this task. The 1.14 line follows.
 
 Fork `wireguard-go` (branch `lx-awg2-v007`, [PR #7](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/7), commits `34269a2` and `012c2e9`):
 

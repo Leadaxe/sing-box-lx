@@ -8,10 +8,8 @@
 |------|----------|
 | Тип | B (bug/perf) — `box.Close()` виснет 10+ секунд на Android при остановке множества (≈30) WG/AWG-endpoint'ов, особенно только что пропинганных |
 | Статус | C (complete) — фикс реализован; пре-пасс (шаг 1) восстановлен 2026-10-23 после регресса lx.37 … lx.22, юниты всех четырёх шагов red/green зелёные, стенд зелёный; в поле без жалоб с `v1.14.0-lx.14`. Шаг 5 (сторож закрытия, §8) добавлен 2026-10-23 по issue #50: юниты `-race` зелёные, в поле ещё не срабатывал |
-| Владелец | Порядок и параллелизм закрытия в `box.Close()` / `endpoint.Manager` + гейт `closing` и `QuiesceForShutdown` в `wireguard`-endpoint + сторож закрытия `common/lxclosewatch`. `device.Close`-drain не трогаем |
+| Владелец | Порядок и параллелизм закрытия в `box.Close()` / `endpoint.Manager` + гейт `closing` и `QuiesceForShutdown` в `wireguard`-endpoint + сторож закрытия `common/lxclosewatch`. Ожидание воркеров модуля WireGuard не трогаем |
 | Источник шага 5 | [issue #50](https://github.com/Leadaxe/sing-box-lx/issues/50): LxBox на Android, остановка сервиса зависает навсегда после ~6 ч простоя; один репорт, дампа нет |
-
-> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Предварительный проход усыпляет туннель в своей горутине (`QuiesceForShutdown` в [`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)); `Close` от него не зависит.
 
 ## Оглавление
 
@@ -36,16 +34,16 @@
 handshake (~0.5–5с), и эти ожидания суммировались последовательно по всем
 endpoint'ам.
 
-**Фикс (4 шага + сторож; drain воркеров не трогается — иначе use-after-free gVisor):**
+**Фикс (4 шага + сторож; ожидание воркеров не пропускается, §3):**
 
-1. **Квиз тика + закрытие сокетов вперёд** (`box.Close` → `Router.QuiesceForShutdown`): стоп idle-тика (нет новых wake), `pause.DevicePause()` (глушит pause-тикеры urltest) и явный обход endpoint'ов: `QuiesceForShutdown()` каждого WG/AWG-endpoint'а ставит `closing` и асинхронно делает `device.Down()` — закрывает UDP/detour-сокет. (Broadcast паузы сокеты не закрывает с lx.37 — см. «Состояние».)
+1. **Квиз тика + закрытие сокетов вперёд** (`box.Close` → `Router.QuiesceForShutdown`): стоп idle-тика (нет новых wake), `pause.DevicePause()` (глушит pause-тикеры urltest) и явный обход endpoint'ов: `QuiesceForShutdown()` каждого WG/AWG-endpoint'а ставит `closing` и усыпляет туннель в своей горутине — закрывает UDP/detour-сокет. (Broadcast паузы сокеты не закрывает с lx.37 — см. «Состояние».)
 2. **Гейт `closing`** (`wireguard`-endpoint): ставится в `Close()` до `resumeMu`; `resumeOnDial` видит его и отказывается будить (не начинает rebuild).
-3. **Сокеты закрыты вперёд** (следствие шага 1) → каждый `stopping.Wait()` в `device.Close()` возвращается мгновенно (receive-воркер выходит из `ReadFrom` сразу), а не блокирует.
+3. **Сокеты закрыты вперёд** (следствие шага 1) → `Close` уже не застаёт читателей сокета и не ждёт их.
 4. **Параллельное закрытие** (`endpoint.Manager.Close`): `task.Group` c `Concurrency(8)` вместо последовательного цикла — сумма превращается в максимум.
 5. **Сторож закрытия** (`common/lxclosewatch`, §8): проход, не вернувшийся за 20 с, один раз пишет в лог дамп горутин с тегами незакрытых endpoint'ов и ждёт дальше — улика для зависаний вида issue #50, закрытие не трогает.
 
 Результат: 10с+ → доли секунды. Teardown выполняется полностью: воркеры
-выходят сами, netstack освобождается, ключи зануляются, fd закрываются. Убрано
+выходят сами, netstack освобождается, ключи сбрасываются, fd закрываются. Убрано
 только ожидание пинг-wake.
 
 ## Состояние на 2026-10-23
@@ -60,16 +58,17 @@ endpoint'ам.
 - Протокольный WG/AWG-endpoint (`protocol/wireguard/endpoint_quiesce_lx.go`):
   ставит `closing` (все wake-пути — `resumeOnDial`, `Start`, ожидание
   бюджета сборки — отказываются с этого момента), будит бюджет ([SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md)) и
-  зовёт транспорт.
-- Транспортный endpoint (`transport/wireguard/endpoint_quiesce_lx.go`):
-  `device.Down()` асинхронно под `stateAccess`, так же, как применяет событие
-  апстримный обработчик паузы `updateNetworkPause`: обход не блокируется на Down,
-  повисшем за мёртвым detour; `Close` освобождает устройство под тем же мьютексом,
-  так что опоздавший квиз не находит, что гасить, а `Close` делает Down сам.
-  Устройство не закрывается — teardown остаётся за `Close`. С этого вызова
-  обработчик паузы не поднимает устройство по пробуждению сети (`quiescedLx`, вставка
-  `// lx:` в `updateNetworkPause`): пробуждение, применённое после квиза, оставляет
-  освобождённый сокет закрытым.
+  усыпляет туннель.
+- Туннель (`tunnelOpsLx.QuiesceForShutdown` в
+  [`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)) выполняет `Suspend` в горутине: обход
+  не ждёт усыпления, повисшего за мёртвым detour. Здесь ничего не освобождается — teardown остаётся
+  за `Close`. `Suspend` и `Close` берут один мьютекс `stateAccess`: `Close`, пришедший во
+  время усыпления, ждёт его, а усыпление, пришедшее после `Close`, не находит работы.
+  Усыпление ставит флаг `idle`, поэтому сеть, вернувшаяся до `Close`, сокет заново не
+  открывает (`updateNetworkPause` в [`endpoint.go`](../../../protocol/wireguard/endpoint.go)).
+
+До 2026-12-24 то же делал отдельный транспортный endpoint поверх `device.Down()` из
+`wireguard-go`; ниже он упоминается там, где рассказана история.
 
 **Почему так.** Исходный пре-пасс опирался на `DevicePause()`: апстримный
 `onPauseUpdated` транспортного endpoint'а отвечал на `EventDevicePaused`
@@ -89,34 +88,35 @@ stopping on device sleep» (2026-09-08, у нас с `v1.14.0-lx.37`) убрал
 `EventDevicePaused → Down()` в обработчик паузы (три строки в lx-блоке
 upstream-файла) восстановило бы пре-пасс без новых файлов, но вернуло бы и
 апстримное поведение «WG гаснет на сне устройства», которое апстрим убрал
-осознанно и от отсутствия которого зависит [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) (гейт `suspended` на
-wake). Явный путь стоит четыре новых lx-файла и ноль правок upstream-файлов
+осознанно и от отсутствия которого зависит [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md). Явный путь стоит четыре новых lx-файла и ноль правок upstream-файлов
 сверх уже существующих lx-блоков: мерж-стоимость такая же, семантика
-паузы — апстримная.
+паузы — апстримная. (Подсчёт линии 1.14; на 1.15 транспортного файла нет.)
 
-**Проверка.** `transport/wireguard/endpoint_quiesce_lx_test.go`
+**Проверка.** На линии 1.15 — `protocol/wireguard/endpoint_quiesce_lx_test.go`:
+`TestQuiesceForShutdown_setsClosingGate` — `closing` стоит, дайл и `Start` получают отказ
+(`os.ErrClosed`), `Close` после квиза чист; `TestQuiesceForShutdown_suspends` — туннель
+опускается сам, раньше `Close`. Тесты на живом устройстве с портом ушли вместе с
+транспортным endpoint'ом; на 1.14 они такие.
+`transport/wireguard/endpoint_quiesce_lx_test.go`
 (`with_gvisor`, живое устройство с `listen_port` на loopback):
 `TestDevicePauseLeavesSocketOpen` пинит CONSTRAINT (после
 `DevicePause()` сокет держится), `TestQuiesceForShutdownClosesSocket` — после
 `QuiesceForShutdown()` порт освобождается, устройство не закрыто;
 `…ThenCloseIsClean`, `…NilDevice`, `TestNetworkWakeAfterQuiesceKeepsSocketClosed` — пауза
-и пробуждение сети после квиза оставляют порт свободным (красный без гейта: на линии 1.15 —
-в `updateNetworkPause`, проверка после того, как обработчик отработал; на линии 1.14 — проверки
-`quiesced`, порт под наблюдением секунду). «Занят» засчитывается, только когда три пробы подряд
+и пробуждение сети после квиза оставляют порт свободным (красный без проверки `quiesced`,
+порт под наблюдением секунду). «Занят» засчитывается, только когда три пробы подряд
 сходятся. Проба порта его не занимает: она читает `ECONNREFUSED` на датаграмму в `127.0.0.1`,
 потому что проба, занявшая порт в момент, когда его занимало устройство, оставляла устройство
 опущенным (ложные провалы первых двух тестов при прогоне всего пакета). Временный тест «`DevicePause()` закрывает
 сокет» на дереве до правки — красный (`REGRESSION: DevicePause did not close
  the WireGuard socket`) и подтверждает регресс.
 `route/quiesce_shutdown_lx_test.go` — обход доходит до каждого
-`ShutdownQuiescer` ровно один раз, роутер без менеджеров — no-op.
-`protocol/wireguard/endpoint_quiesce_lx_test.go` — гейт `closing`, `Start`
-после квиза = `os.ErrClosed`, вызов доходит до транспорта. Стенд
+`ShutdownQuiescer` ровно один раз, роутер без менеджеров — no-op (обе линии). Стенд
 `lx-test/startclose/wireguard_fast_close_lx_test.go` (перенесён из `test/`):
-20 живых WG, `box.Close` — до правки 0.56–2.5 мс, после 0.8–0.96 мс: на
+20 живых WG, `box.Close` — до правки 0.56–2.5 мс, после 0.8–0.96 мс (линия 1.14): на
 loopback-стенде с дешёвым Down разница в шуме, стенд гейтит зависание и
 дедлок параллельного закрытия, не выигрыш пре-пасса. Выигрыш пре-пасса —
-там, где Down дорог или сокетов много: все N Down стартуют параллельно
+там, где усыпление дорого или сокетов много: все N усыплений стартуют параллельно
 (а не по 8 в закрывающем пуле) и все N endpoint'ов отмечены `closing` до
 того, как закрывающий пул дошёл до них (urltest-пробы живут до закрытия outbound'ов, которое идёт после endpoint'ов).
 
@@ -155,32 +155,34 @@ Android, ~30 WG/AWG-endpoint'ов, только что пропинганы (url
 - Пока endpoint-менеджер шёл своим последовательным циклом закрытия
   (по одному; `taskmonitor` на 5-й секунде только логирует, не прерывает), группа
   всё ещё звала `resumeOnDial`, который держит `resumeMu` во время
-  level-3 rebuild (`Rebuild()` + `Start(false)` + `Start(true)` = новый
-  tun-device + netstack (gVisor на 1.14, `tun.Go` на 1.15) + resolve peer-домена + свежий WG-handshake).
+  level-3 rebuild (новые устройство WireGuard, сетевой стек и сокет, а в то время ещё и
+  резолв peer-домена).
 - Каждый `Endpoint.Close()` блокировался на `resumeMu.Lock()`, пока этот wake
   не завершится — ~0.5–1с на endpoint, или полный RekeyTimeout (~5с), если
   первый handshake-пакет потерян на нестабильном мобильном линке. Последовательно →
   десятки секунд.
-- **Подчинённые факторы:** worker-drain (`stopping.Wait`) — *быстрый*, т.к.
+- **Подчинённые факторы:** worker-drain (`stopping.Wait` в `wireguard-go`) — *быстрый*, т.к.
   `Close` закрывает UDP-сокет и netpoller будит `ReadFrom` мгновенно;
   последовательная сумма 30 `device.Close()` — пол в десятки мс, доминирует
   только при чистом стопе без wake.
 
 ## 3. Почему drain воркеров нельзя дропать (отвергнутый «жёсткий» вариант)
 
-Receive-воркер трогает gVisor-netstack через `unsafe.Pointer`
+На линии 1.14, где вариант отвергнут, receive-воркер трогает gVisor-netstack через `unsafe.Pointer`
 (`allowedips.Lookup` по trie; `stackDevice.Write` → `DeliverNetworkPacket`).
 Если освободить netstack, не дождавшись воркера (скип `stopping.Wait`), на
 Android будет use-after-free → segfault, а это хуже зависания. Выигрыша от скипа
 нет: после закрытия сокета drain и так быстрый. Поэтому фикс меняет расписание
 teardown и не пропускает ни одного шага закрытия.
 
-Это обоснование линии 1.14. На 1.15 gVisor нет: stack-устройство WireGuard пишет в `memoryTun`
-стека `tun.Go` (`stackDevice.Write` → `memoryTun.WritePackets`). Правило в силе: `Device.Close`
-wireguard-go по-прежнему ждёт своих воркеров (`stopping.Wait`), и наш код это ожидание не пропускает.
-Был бы пропуск на 1.15 use-after-free, не проверено. Проверять — память пакетов `tun.Go`: на linux
-и darwin она лежит в mmap-регионах, которые снимаются при освобождении
-(`stack_go_memory_arena.go`, `stack_go_memory.go`).
+На линии 1.15 правило в силе, и наш код ожидание не пропускает. `Endpoint.Close` освобождает
+туннель в таком порядке: `Link.Close` закрывает сокеты и ждёт их читателей (`readers.Wait` в
+`udp/transport.go`), затем останавливает пиров, ждёт их горутины отправки и приёма
+(`writers.Wait` в `peer.go`) и воркеры шифрования (`workers.Wait` в `device.go`); только
+после этого закрывается сетевой стек. Поэтому в освобождённый стек никто не пишет. Был бы
+пропуск ожидания там use-after-free, не проверено: память пакетов `tun.Go` на linux и darwin
+лежит в mmap-регионах, которые снимаются при освобождении (`stack_go_memory_arena.go`,
+`stack_go_memory.go` в sing-tun).
 
 Закрыть без drain безопасно может только `stopSelf()` в LxBox (клиент): OS
 убивает процесс целиком, use-after-free невозможен. Это
@@ -192,10 +194,10 @@ wireguard-go по-прежнему ждёт своих воркеров (`stoppi
 |---|---|---|
 | `route/reachability_common_lx.go` | 1 | `Router.QuiesceForShutdown()` — `stopIdleSuspend()` (no-op без тега idle-suspend) + `pauseManager.DevicePause()` (pause-тикеры) + обход `endpoint.Endpoints()` с вызовом `adapter.ShutdownQuiescer.QuiesceForShutdown()`. В always-compiled файле → есть в любой сборке. |
 | `adapter/shutdown_quiesce_lx.go` | 1 | Интерфейс `ShutdownQuiescer { QuiesceForShutdown() }` — контракт «быстро вернуться, запустить освобождение сокета, не ждать». |
-| `protocol/wireguard/endpoint_quiesce_lx.go` | 1+2 | `QuiesceForShutdown()`: `closing=true`, `budget.Notify()`, вызов транспорта. |
-| `transport/wireguard/endpoint_quiesce_lx.go` | 1 | `QuiesceForShutdown()`: `device.Down()` асинхронно под `stateAccess`, как апстримный обработчик паузы; устройство не закрывается. Ещё `quiescedLx`, который `updateNetworkPause` в `endpoint.go` проверяет перед `Up` (вставка `// lx:`). |
+| `protocol/wireguard/endpoint_quiesce_lx.go` | 1+2 | `QuiesceForShutdown()`: `closing=true`, `budget.Notify()`, вызов туннеля. |
+| `protocol/wireguard/tunnel_lx.go` | 1 | `tunnelOpsLx.QuiesceForShutdown()`: `Suspend()` в горутине, ничего не освобождается. |
 | `box.go` (`Close`) | 1 | Вызов `s.router.QuiesceForShutdown()` в начале `Close`, до менеджеров. |
-| `protocol/wireguard/endpoint.go` | 2 | Поле `closing atomic.Bool`; ставится в `Close()` до `resumeMu.Lock()` |
+| `protocol/wireguard/endpoint_start_lx.go` | 2 | Поле `closing atomic.Bool` и `Close()`, который ставит его до `resumeMu.Lock()` |
 | `protocol/wireguard/endpoint_idle_lx.go` | 2 | `resumeOnDial` проверяет `closing` на fast-path и под lock, возвращает `false` (не будить). |
 | `adapter/endpoint/manager_close_lx.go` (с SPEC 117 — per-endpoint scope) | 4 | Последовательный цикл → `task.Group` с `Concurrency(8)`, `Run` (без FastFail: все closes джойнятся). |
 | `common/lxclosewatch/watchdog.go` | 5 | Сторож: таймер на порог, коллбэк «кто ещё не вернулся», дамп `runtime.Stack(all)` кусками ≤ 3 КиБ по границам строк, запись `completed after`, процессный кулдаун. |
@@ -204,24 +206,22 @@ wireguard-go по-прежнему ждёт своих воркеров (`stoppi
 
 Шаг 3 — следствие шага 1 (сокеты закрыты вперёд), отдельного кода не требует.
 
-**Инварианты teardown не тронуты:** полный `device.Down()`+`device.Close()`
-drain, `stopping.Wait()` джойны, зануление ключей (`peer.Stop → ZeroAndFlushAll`),
-освобождение fd (`BindClose`, `EgressPool`, `rate.limiter`) — всё это выполняется
-полностью. Меняется расписание, набор шагов тот же, поэтому анализ безопасности
-держится по построению.
+**Инварианты teardown не тронуты:** остановка пиров, ожидания из §3, сброс ключей,
+освобождение сокетов и сетевого стека — всё это выполняется полностью. Меняется расписание,
+набор шагов тот же, поэтому анализ безопасности держится по построению.
 
 ## 5. Верификация
 
 - **Юниты механизма** (`protocol/wireguard/endpoint_fast_close_lx_test.go`,
   `with_lx_idle_suspend`): `resumeOnDial` возвращает `false` при `closing`
   (fast-path и под lock); `Close` ставит `closing`. Red/green доказан: без
-  правок endpoint.go не компилируются (нет поля `closing`) → с фиксом PASS.
-- **Юниты пре-пасса** (шаг 1): `transport/wireguard/endpoint_quiesce_lx_test.go`
-  (живое устройство, сокет освобождается после `QuiesceForShutdown`, не после
-  `DevicePause`), `route/quiesce_shutdown_lx_test.go` (обход),
-  `protocol/wireguard/endpoint_quiesce_lx_test.go` (гейт `closing`).
+  правок не компилируются (нет поля `closing`) → с фиксом PASS.
+- **Юниты пре-пасса** (шаг 1): `route/quiesce_shutdown_lx_test.go` (обход),
+  `protocol/wireguard/endpoint_quiesce_lx_test.go` (гейт `closing`, туннель опускается раньше
+  `Close`); на линии 1.14 ещё `transport/wireguard/endpoint_quiesce_lx_test.go`
+  (живое устройство, сокет освобождается после `QuiesceForShutdown`, не после `DevicePause`).
 - **e2e-smoke** (`lx-test/startclose/wireguard_fast_close_lx_test.go`): 20 живых
-  WG-endpoint'ов (мёртвые peer'ы → busy receive-воркеры), `box.Close()` за
+  WG-endpoint'ов (мёртвые peer'ы), `box.Close()` за
   ~1 мс, без паники и дедлока параллельного закрытия. Это smoke (resumeMu-гонку
   он не воспроизводит — она в юнитах), гейтит hang/deadlock
   параллели. В CI — шаг lx-ci (см. «Состояние»).
@@ -244,18 +244,18 @@ Debug-API :9269. На устройстве: ~30 WG/AWG-нод, пропинго�
 
 ## 7. Инварианты (не сломать)
 
-- Ни один шаг teardown не пропускается (нет use-after-free netstack, ключи
-  зануляются, fd закрываются).
+- Ни один шаг teardown не пропускается (стек освобождается после тех, кто в него
+  пишет, ключи сбрасываются, fd закрываются).
 - Параллельное закрытие джойнит все горутины перед возвратом (Run без
-  FastFail); concurrency ограничен (память под gVisor-teardown).
+  FastFail); concurrency ограничен (память под teardown стеков).
 - [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) suspend/resume цел: `QuiesceForShutdown` переиспользует
   `stopIdleSuspend` + `DevicePause` (уже существующие) и не трогает реакцию
   транспорта на паузу (WG живёт через сон устройства — апстрим `6364d9a5f`);
   `closing`-abort возвращает `false` = «не будить» — тот же контракт, что
   «намеренно остановлен».
-- Пре-пасс не блокирует `box.Close`: `QuiesceForShutdown` endpoint'а
-  возвращается сразу, Down идёт асинхронно под `stateAccess`; `Close`
-  делает Down сам, если квиз не успел.
+- Пре-пасс не блокирует обход: `QuiesceForShutdown` endpoint'а
+  возвращается сразу, усыпление идёт в горутине под `stateAccess`. `Close` ждёт
+  усыпление, которое ещё идёт, и делает всю работу сам, если его не было.
 - Глобально безопасно (не только Android): порядок и параллелизм — корректность
   и скорость, семантику не меняют.
 - Чистый рестарт на desktop работает (флаг `closing` — per-Close, endpoint

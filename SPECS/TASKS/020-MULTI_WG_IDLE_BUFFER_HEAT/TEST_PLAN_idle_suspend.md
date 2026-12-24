@@ -7,6 +7,20 @@ Branch: `lx-spec020-idle-suspend`. This validates the **shipped** idle-suspend
 real run, confirm an idle + unreachable WG/AWG endpoint is brought `Down`
 (freeing its recv-worker `bufsArrs`), logged, and woken on the next dial.
 
+**All runs in this file are of the 1.14 line**, on `wireguard-go` and gVisor. On the 1.15 line WireGuard is
+`sing-wireguard` (since 2026-12-24), and nothing here has been repeated on it. What to change when
+repeating the plan there:
+
+- the core tags have no `with_gvisor`; the tick needs `with_lx_idle_suspend`; the keys are
+  `lx.wg.idle.suspend`, `suspend_reachable`, `teardown` instead of `route.lx_idle_*`;
+- a wake costs a handshake only when the session is older than 180 s: the keys survive the sleep.
+  Check both cases;
+- there are no `RoutineReceiveIncoming`, `PopulatePools` and `bufsArrs`. A sleeping endpoint has no
+  goroutines of the socket (`(*binding).receive` in `udp/transport.go`), its encryption workers
+  (`(*Device).encrypt`, `decrypt`, `runHandshakes`) stay until the teardown;
+- on Linux and Android the memory freed by a sleep is the UDP GRO receive buffers, 1 to 16 of
+  64 KiB per socket, not ~8 MB per worker.
+
 Companion design: [SPEC.md](SPEC.md).
 Authoritative root-cause: [RESEARCH.md](RESEARCH.md) (heap A/B: holder = `bufsArrs`).
 
@@ -182,8 +196,8 @@ endpoint — was found by this very run and fixed; see SPEC.md §11.**
 
 ## Known expectations / caveats
 
-- **Handshake on wake is EXPECTED** (Down zeroes the crypto session — see §13.2).
-  A small latency on the first packet after wake is correct, not a bug.
+- **Handshake on wake is EXPECTED** (1.14: Down zeroes the crypto session — see §13.2; on 1.15 only
+  for a session older than 180 s). A small latency on the first packet after wake is correct, not a bug.
 - **WARP nodes may not complete a handshake** without the right client identity;
   that does NOT affect the suspend test — an endpoint that never handshakes is
   still `Up` with live recv-workers/bufsArrs until suspended, which is exactly the

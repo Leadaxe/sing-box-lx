@@ -64,3 +64,7 @@ WireGuard не менялся; в `protocol/tailscale/endpoint.go` inline
 (`TestStackDeviceDialBlackhole`): исходящие пакеты выбрасываются, дайл к
 192.0.2.1:443 кончается `context.DeadlineExceeded` через 15.00 с. Без шва в
 рабочем дереве тест падал: дайл висел и на 20-й секунде.
+
+## 2026-12-24: шов остался один
+
+С десятым синком линии 1.15 апстрим перевёл WireGuard, Tailscale и tailcat на общий стековый девайс `transport/device/stack.go`. Отдельные швы в `transport/wireguard/device_stack.go`, `protocol/tailscale/endpoint.go` и `tailcat_outbound.go` и пересылки `connectContextLx` ушли вместе с тем кодом; `ConnectContextLx` зовётся из одного места.

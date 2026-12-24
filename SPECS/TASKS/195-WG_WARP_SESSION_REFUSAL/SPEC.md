@@ -9,9 +9,7 @@
 | Type | B (bug) — a WARP node over WireGuard is silent for 15–20 seconds after the device returns from the mobile network to Wi-Fi |
 | Status | I (implemented) — in `lx` and `lx-1.15`, released in `v1.14.10-lx.59` and `v1.15.0-lx.1-rc.8`. Checked: the fork's tests under `-race` on both lines (acceptance 1–5); a live WARP with the probe on the 1.14 library (acceptance 6): after a port change the answer comes in 0.27 s in 7 changes of 8, was silence for more than 4 s in 6 of 8. Not checked: on the emulator through the application (acceptance 7), a live ordinary WireGuard server (acceptance 8), a phone on a mobile network, WARP through AmneziaWG |
 | Source | an L×Box emulator check 2026-12-20 (cores v1.14.9-lx.54 and v1.14.10-lx.57); probe runs against a live WARP 2026-12-20 and 2026-12-21 ([HISTORY](HISTORY.md)). The owner's decisions of 2026-12-21: the core learns to read WARP's refusal; the first byte `cf` stays a condition; the unknown byte of the session number is not compared; the packet counter is compared softly; the old keys are not wiped; the log shows the bytes |
-| Lines | 1.14 (`lx`) and 1.15 (`lx-1.15`); the change sits in the fork submodule `submodules/wireguard-go`: `device/lx_warp_refusal.go`, an insertion in `device/receive.go` and a field in `device/peer.go` |
-
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The code is [`link_refusal_lx.go`](../../../transport/wireguard/link_refusal_lx.go); the handshake that keeps the session is `Peer.RequestHandshake` of our `sing-wireguard` fork.
+| Lines | 1.15 (`lx-1.15`), on `sing-wireguard` since 2026-12-24: [`link_refusal_lx.go`](../../../transport/wireguard/link_refusal_lx.go) in our link and `Peer.RequestHandshake` in the fork `submodules/sing-wireguard`. 1.14 (`lx`): the fork `submodules/wireguard-go` — `device/lx_warp_refusal.go`, an insertion in `device/receive.go` and a field in `device/peer.go`. The rule of the match is the same; the condition "the peer is WARP" is of the 1.15 line only |
 
 ## Contents
 
@@ -36,7 +34,8 @@ the WARP node hangs for 15–20 seconds and then comes back by itself.
 | 5 | 15 seconds after the first unanswered packet the library's own timer (keepalive timeout 10 s + rekey timeout 5 s) starts a new handshake. It takes 60–200 ms, and the traffic is back |
 
 Leaving Wi-Fi does not show the pause: the network disappears for a moment, the
-core drops the keys and starts a new session at once.
+core dropped the keys and started a new session at once. (Measured on the 1.14 line. On 1.15 a
+pause of the network keeps the keys, so there the refusal may come after this move too.)
 
 Measured on the emulator, through the application, against a live WARP: a pause
 of 15–20 seconds in 5 returns to Wi-Fi of 7 on lx.54 and in 7 of 7 on lx.57; in
@@ -105,7 +104,8 @@ A datagram is taken for the refusal when all of this holds:
 - it is exactly 16 bytes long and its first byte is `cf`;
 - the peer is WARP: it has the public key every WARP registration gets, or `reserved` bytes in the
   config. `reserved` alone is not the sign, WARP takes a node without it;
-- it came from the address and port of a peer that has a current session;
+- it came from the address and port of a peer. "Our current session" is the one our last data
+  packet to this peer went out in;
 - its bytes 5–6 equal bytes 5–6 of that session's number as we send it, and its
   byte 7 equals our byte 4 (the counter of sessions). Byte 4 of the refusal is
   not compared. A refusal that repeats our four bytes unchanged is accepted too;
@@ -116,23 +116,23 @@ What the core does then:
 
 - starts a handshake with that peer. The current keys stay: if the refusal was
   false, or the old session is still good on the server, nothing is lost;
-- does not start it more often than the handshake limits already allow: once
-  per rekey timeout (5 seconds), and not while a handshake is already in flight;
-- sends it from a goroutine of its own, one at a time per peer. The receive
-  routine must not send: reopening the socket waits for that routine under the
-  lock the send needs, and both would wait forever.
+- does not start it more often than the handshake limits already allow: not
+  while a handshake is already in flight, and not sooner than 5 seconds after the
+  previous initiation — a refusal that comes earlier arms the handshake for that moment;
+- does not send it from the receive routine: `RequestHandshake` only arms the
+  timer of the peer, and the initiation leaves from the timer's goroutine.
 
 Anything else shorter than 32 bytes is dropped as before.
 
-The log, at the debug level of the WireGuard device:
+The log, at the debug level of the endpoint:
 
-- when a refusal is taken: one line per handshake it starts, with the 16 bytes
-  of the refusal and our session number. This is also how the unknown byte will
-  be learned from the field: a line where byte 4 of the refusal or our byte 7 is
-  not zero answers the open question above;
-- when a 16-byte datagram from a peer's address is not taken, whatever its
-  first byte: one line with its bytes and the session number it was compared
-  with, not more often than once in 5 seconds per peer. Without it a change of the format on Cloudflare's side
+- when a refusal is taken: one line per handshake it starts —
+  `WARP refused the session (refusal <16 bytes>), handshake started`. A line where byte 4 of
+  the refusal is not zero answers the open question above. Our session number is not in the
+  line; the 1.14 line writes it;
+- when a 16-byte datagram from the address of a WARP peer is not taken, whatever its
+  first byte: `16-byte datagram <16 bytes> is not a refusal of the current session`, not more
+  often than once in 5 seconds per peer. Without it a change of the format on Cloudflare's side
   would look like the old silent pause.
 
 What a user notices: a WARP node over WireGuard comes back within 0.2–0.4
@@ -158,16 +158,21 @@ There is no option.
 
 Not checked:
 
-- WARP through AmneziaWG. Nothing was captured with it. The rule reads the
-  datagram as it arrives; with AmneziaWG header protection on, a datagram from
-  the server is unmasked first, and whether WARP's refusal survives that is not
-  known.
+- WARP through AmneziaWG. Nothing was captured with it. On the 1.15 line the rule
+  reads the datagram as it arrives, before AmneziaWG looks at it.
+- The 1.15 line on `sing-wireguard` against a live WARP.
 - A phone on a real mobile network. Everything was taken on the emulator and on
   a Mac.
 - A change of the external address, not only of the port.
 - A long idle before the return.
 
 ## Acceptance
+
+The numbers in the status are of the 1.14 library. The tests of the 1.15 line on `sing-wireguard`:
+`TestWarpRefusalStartsHandshake` (items 1 and 2, over a socket and over a detour) and
+`TestWarpRefusalMatches` (items 2 and 4), `TestWarpRefusalOfAnotherServer` and `TestIsWARP` (another
+server's 16 bytes start nothing and are not logged) in [`link_lx_test.go`](../../../transport/wireguard/link_lx_test.go), `TestRequestHandshakeKeepsSession` in the
+fork. Items 3, 5 and 9 have no test there.
 
 1. A test in the fork: a server that answers a transport packet with the refusal makes the peer start a handshake; the current keypair is still there until the new one arrives.
 2. In the same test: a 16-byte datagram with another first byte, from another address, with another session number or with a packet counter above what was sent starts nothing.
@@ -181,13 +186,13 @@ Not checked:
 
 ## Removal condition
 
-Cloudflare accepts a session from a new address, or upstream `wireguard-go`
-handles the refusal itself. Then `device/lx_warp_refusal.go`, its insertion in
-the receive path of the fork and the field of the peer are removed. On every merge of the fork look at the size check at the top of
-`RoutineReceiveIncoming` in `device/receive.go`.
+Cloudflare accepts a session from a new address, or upstream `sing-wireguard`
+handles the refusal itself. Then `link_refusal_lx.go`, its call in `linkDevice.Receive`, the
+fields `sent` and `refusal` of `linkPeer` and `RequestHandshake` in the fork are removed. On every merge of
+the fork look at the size checks in `Device.Receive` (`receive.go`).
 
 ## Related
 
-- [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) — the handshake retry timer and the self-heal on a dead path; the limit on handshake starts used here.
+- [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) — the self-heal on a dead path when nobody answers at all.
 - [081](../081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md) — how the receive path tells a data packet by our session number.
 - [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) — the `reserved` bytes of WARP in outgoing packets.

@@ -14,7 +14,7 @@
 | Source | [wireguard-go-awg2-lx#5](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/5) — KeenProxy: about 300 MiB on a router at 300–400 Mbit/s |
 | Related | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (permanent buffers of the receive routines), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) (batched socket reads), [148](../148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md) (runtime memory limit — these buffers count toward it), [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (layout of the `lx.wg` block), [160](../160-WG_DIRECT_SEND_COST/SPEC.md) (send cost on the direct path; done before part 2, edits the same read line) |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The buffers this task tuned are gone: the module allocates by the size of the packet. `lx.wg.buffers` is accepted and does nothing; loading a config with it logs a deprecation warning.
+**On the 1.15 line this code is gone** together with `wireguard-go` (since 2026-12-24, [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)): `sing-wireguard` queues a packet in a buffer of its own size, so there is nothing to tune, and the keys `lx.wg.buffers` do nothing. What is there now is in §10; §0–§9 describe the 1.14 line.
 
 Every packet waiting in the queues of a WireGuard tunnel held a 64 KiB buffer: about 300 MiB on a
 router at 300–400 Mbit/s. The change shrinks the queued buffer to the size of the packet and adds a
@@ -174,8 +174,7 @@ The fork asks TUN for an optional method `MergesWrites() bool` before every pack
 wrapper in the core answers "yes" when a return path is attached and that path requests room in
 front of the packet beyond `tun.PacketOffset`: among the writing sides of sing-tun only the Linux
 TUN with the virtio header does so; the write through gVisor and the return path of ICMP forwarding
-request no room and copy the data. On the 1.15 line there is no gVisor writeback; which of the `tun.Go` writebacks
-request room was not re-checked. The method lives in a new lx file
+request no room and copy the data. The method lives in a new lx file
 `transport/wireguard/port_merge_lx.go`; the core's upstream files are untouched.
 
 **Receive stays in slots while the return path is attached.** The path is attached at the very first
@@ -1005,22 +1004,25 @@ insertions in `transport/wireguard/endpoint.go`; the `submodules/wireguard-go` g
 
 ## 10. Line 1.15
 
-On the 1.15 line the fork sits on upstream wireguard-go `5825d80`, which reads a TUN or socket
-batch into one shared slab of about 128 KiB and copies packets that fit into 2 KiB small
-buffers. The old `device/lx_packet_sized.go` mechanism is replaced by the settings below.
+Since 2026-12-24 WireGuard is `sing-wireguard`, and packets are buffered like this:
 
-- `lx.wg.buffers.send_by_mtu`, default `false` = upstream's algorithm (read into the shared slab,
-  then copy into a small buffer). `true` = a stack that hands over one packet per read reads it
-  straight into a buffer of its own, sized for the MTU plus the AmneziaWG layout (S4 in front,
-  AWG 3.x tail behind), no copy. The default is chosen by measurement on NanoPi at the normal MTU
-  and at mtu 9000.
-- `lx.wg.buffers.receive_copy`: `auto` | `memory` | `speed`, default `memory`. `auto` is as
-  upstream (a received transport message is copied into a small buffer on darwin/ios only),
-  `memory` copies on every platform, `speed` never copies. A TUN that merges written packets in
-  place keeps the slab regardless. Any other value: `lx.wg.buffers.receive_copy must be auto,
-  memory or speed`.
-- While an AWG layout is in use (`s4 > 0`, `content_padding_addition` or `random_trailers`),
-  every outbound packet sits in a buffer of its own laid out behind S4 with room for the tail (a
-  small buffer when it fits, otherwise a sized one), because packets in the shared slab are only
-  64 bytes apart. Plain WireGuard keeps upstream's path.
-- `read_datagram_count` is deprecated and has no effect (see SPEC 160 §4).
+- **Receive, Linux and Android with UDP GRO.** The socket reads into 64 KiB buffers, one at first
+  and up to 16 after a burst, and every datagram is copied out into a buffer of its own size before
+  it is queued. The read buffers stay with the socket until it is closed, their number does not go
+  down ([`batch_linux.go`](../../../submodules/sing-wireguard/udp/batch_linux.go)). An endpoint that falls
+  asleep closes its socket and frees them ([020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)).
+- **Receive without GRO.** The socket reads straight into buffers sized for the MTU of the tunnel
+  (at least 1500) plus the headers; the buffer goes on with the packet.
+- **Send.** The stack hands over packets in buffers with room for the headers, and they are
+  encrypted in place.
+- **Queues.** Once 1024 packets of a peer wait to be sent, the writer waits. While there is no
+  session at most 128 packets per peer and 1024 per device are kept, the oldest are dropped.
+
+This is read from the code; memory at 300–400 Mbit/s has not been measured on this library.
+
+**The keys.** `read_datagram_count`, `send_by_mtu` and `receive_copy` are accepted and checked for
+allowed values, so that old configs load, and do nothing. A config with the block `lx.wg.buffers` logs a
+warning:
+`lx.wg.buffers (it has no effect: packet buffers are allocated by the size of the packet) is deprecated …`.
+
+How the keys worked on this line from 2026-11-26 to 2026-12-24 is in [HISTORY.md](HISTORY.md).
