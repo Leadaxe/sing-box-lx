@@ -60,6 +60,8 @@ type ClientEndpoint struct {
 	state         atomic.Pointer[clientState]
 	idleLx        *idleLx       // lx: SPEC 110
 	tunnelMTU     atomic.Uint32 // lx: SPEC 196
+
+	handshakeDetour *handshakeDetourLx // lx: SPEC 204 — nil without handshake_detour
 }
 
 type clientState struct {
@@ -116,6 +118,15 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 			}
 		}
 	}
+	// lx:begin SPEC 204
+	handshakeDetour, err := newHandshakeDetourLx(ctx, logger, options, authority, headers, outboundDialer)
+	if err != nil {
+		return nil, err
+	}
+	if handshakeDetour != nil {
+		outboundDialer, pathWidth, options.DisableVersionFallback = handshakeDetour, &handshakeDetour.wide, true
+	}
+	// lx:end SPEC 204
 	httpClient, err := http.NewClientWithTLS(ctx, logger, outboundDialer, options.ServerOptions, common.PtrValueOrDefault(options.TLS), options.DomainResolver, http.ClientOptions{
 		Authority:                  authority,
 		Username:                   options.Username,
@@ -142,6 +153,8 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		dnsRouter: service.FromContext[adapter.DNSRouter](ctx),
 		mtu:       options.MTU,
 		onDemand:  options.OnDemand,
+
+		handshakeDetour: handshakeDetour, // lx: SPEC 204
 	}
 	clientEndpoint.state.Store(&clientState{})
 	clientEndpoint.deviceOptions = newDeviceOptions(ctx, logger, clientEndpoint, options.MASQUEEndpointOptions, time.Duration(options.UDPTimeout), nil)
@@ -156,7 +169,7 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		Address:              options.Address,
 		AdvertiseRoutes:      options.AdvertiseRoutes,
 		Handler:              clientEndpoint,
-		LX:                   masque.ClientLXOptions{WidePath: pathWidth}, // lx: SPEC 197
+		LX:                   masque.ClientLXOptions{WidePath: pathWidth, AroundOpen: handshakeDetour.around()}, // lx: SPEC 197, 204
 	}))
 	if err != nil {
 		httpClient.Close()

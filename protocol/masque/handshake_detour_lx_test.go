@@ -1,0 +1,900 @@
+//go:build with_quic
+
+package masque
+
+import (
+	"bufio"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	stdtls "crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/sagernet/quic-go"
+	"github.com/sagernet/quic-go/http3"
+	"github.com/sagernet/quic-go/quicvarint"
+	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/option"
+	transportHTTP "github.com/sagernet/sing-box/transport/http"
+	"github.com/sagernet/sing-tun/gtcpip/header"
+	"github.com/sagernet/sing/common/buf"
+	F "github.com/sagernet/sing/common/format"
+	"github.com/sagernet/sing/common/json"
+	"github.com/sagernet/sing/common/json/badoption"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/protocol/socks"
+	"github.com/sagernet/sing/service"
+
+	"github.com/miekg/dns"
+	"github.com/stretchr/testify/require"
+)
+
+// lx: SPEC 204 — an endpoint with handshake_detour on loopback: a server that
+// speaks the tunnel over HTTP/2 and HTTP/3 on one port, and a socks5 helper.
+// The letters in the comments are those of the ALGORITHM.
+
+const (
+	detourHelperTag = "helper"
+	detourMoveError = "move to the direct line: no answer; UDP to the server may be blocked"
+)
+
+// detourServer is WARP as far as an opening sees it. Over HTTP/2 it forwards
+// the UDP packets of the tunnel from a socket of its own, which stands for the
+// exit address of the temporary tunnel. Over HTTP/3 it answers DNS, echoes UDP
+// to port 7 and hands out the rest.
+type detourServer struct {
+	address     M.Socksaddr
+	publicKey   string // base64 of the SHA-256 of the certificate's public key
+	dropCarried atomic.Bool
+	probe       bool // sends a large datagram after the reply, as WARP does
+	transport   *quic.Transport
+
+	access  sync.Mutex
+	exits   map[string]bool // addresses of the forwarding sockets
+	openers []string        // address each HTTP/3 connection was opened from
+	conns   []*quic.Conn
+	packets chan []byte
+}
+
+func detourCertificate(t *testing.T) (stdtls.Certificate, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour), DNSNames: []string{"example.com"}}
+	certificate, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	publicKey, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	require.NoError(t, err)
+	hash := sha256.Sum256(publicKey)
+	return stdtls.Certificate{Certificate: [][]byte{certificate}, PrivateKey: key}, base64.StdEncoding.EncodeToString(hash[:])
+}
+
+func startDetourServer(t *testing.T, probe bool) *detourServer {
+	t.Helper()
+	server := &detourServer{probe: probe, exits: make(map[string]bool), packets: make(chan []byte, 4096)}
+	var (
+		listener   net.Listener
+		packetConn net.PacketConn
+		err        error
+	)
+	for range 20 { // a port free for TCP may be taken for UDP
+		listener, err = net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		packetConn, err = net.ListenPacket("udp", listener.Addr().String())
+		if err == nil {
+			break
+		}
+		listener.Close()
+	}
+	require.NoError(t, err)
+	server.address = M.SocksaddrFromNet(listener.Addr())
+	certificate, publicKey := detourCertificate(t)
+	server.publicKey = publicKey
+	tlsConfig := &stdtls.Config{Certificates: []stdtls.Certificate{certificate}, NextProtos: []string{"h2"}}
+	http2Server := &http.Server{Handler: http.HandlerFunc(server.serveCarrier), ErrorLog: nil}
+	go http2Server.Serve(stdtls.NewListener(listener, tlsConfig))
+	http3Server := &http3.Server{
+		Handler:         http.HandlerFunc(server.serveTunnel),
+		EnableDatagrams: true,
+		ConnContext: func(ctx context.Context, conn *quic.Conn) context.Context {
+			server.access.Lock()
+			defer server.access.Unlock()
+			server.conns = append(server.conns, conn)
+			server.openers = append(server.openers, conn.RemoteAddr().String())
+			return ctx
+		},
+	}
+	transport := &quic.Transport{Conn: packetConn, ConnectionIDLength: 20}
+	server.transport = transport
+	// The server does not measure the path itself: the large datagrams are the
+	// test's.
+	quicConfig := &quic.Config{EnableDatagrams: true, InitialPacketSize: 1200, DisablePathMTUDiscovery: true}
+	quicListener, err := transport.ListenEarly(http3.ConfigureTLSConfig(&stdtls.Config{Certificates: tlsConfig.Certificates}), quicConfig)
+	require.NoError(t, err)
+	go http3Server.ServeListener(quicListener)
+	t.Cleanup(func() {
+		http2Server.Close()
+		http3Server.Close()
+		quicListener.Close()
+		transport.Close()
+		packetConn.Close()
+	})
+	return server
+}
+
+func (s *detourServer) serveCarrier(writer http.ResponseWriter, request *http.Request) {
+	writer.WriteHeader(http.StatusOK)
+	_ = http.NewResponseController(writer).Flush()
+	exit, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		return
+	}
+	defer exit.Close()
+	s.access.Lock()
+	s.exits[exit.LocalAddr().String()] = true
+	s.access.Unlock()
+	var client atomic.Pointer[netip.AddrPort]
+	var down sync.WaitGroup
+	defer down.Wait()
+	defer exit.Close()
+	down.Go(func() {
+		buffer := make([]byte, 2048)
+		for {
+			n, source, err := exit.ReadFromUDPAddrPort(buffer)
+			if err != nil {
+				return
+			}
+			packet := make([]byte, udp4HeaderSizeLx+n)
+			copy(packet[udp4HeaderSizeLx:], buffer[:n])
+			encodeUDP4Lx(packet, netip.AddrPortFrom(source.Addr().Unmap(), source.Port()), *client.Load())
+			capsule := quicvarint.Append(nil, uint64(transportHTTP.CapsuleTypeDatagram))
+			capsule = quicvarint.Append(capsule, uint64(len(packet)))
+			_, _ = writer.Write(append(capsule, packet...))
+			_ = http.NewResponseController(writer).Flush()
+		}
+	})
+	reader := bufio.NewReader(request.Body)
+	for {
+		if _, _, err = transportHTTP.ReadVarint(reader); err != nil {
+			return
+		}
+		length, _, err := transportHTTP.ReadVarint(reader)
+		if err != nil {
+			return
+		}
+		packet := make([]byte, length)
+		if _, err = io.ReadFull(reader, packet); err != nil {
+			return
+		}
+		ipHdr := header.IPv4(packet)
+		udpHdr := header.UDP(ipHdr.Payload())
+		if !ipHdr.IsChecksumValid() || s.dropCarried.Load() {
+			continue
+		}
+		source := netip.AddrPortFrom(ipHdr.SourceAddr(), udpHdr.SourcePort())
+		client.Store(&source)
+		_, _ = exit.WriteToUDPAddrPort(udpHdr.Payload(), netip.AddrPortFrom(ipHdr.DestinationAddr(), udpHdr.DestinationPort()))
+	}
+}
+
+func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Request) {
+	writer.WriteHeader(http.StatusOK)
+	writer.(http.Flusher).Flush()
+	stream := writer.(http3.HTTPStreamer).HTTPStream()
+	defer stream.Close()
+	defer stream.CancelRead(0)
+	if s.probe {
+		opener, _, _ := s.lastConn()
+		time.AfterFunc(50*time.Millisecond, func() { s.sendLarge(opener, 1350) })
+	}
+	for {
+		datagram, err := stream.ReceiveDatagram(request.Context())
+		if err != nil {
+			return
+		}
+		packet := append([]byte(nil), datagram[1:]...)
+		if header.IPVersion(packet) == header.IPv4Version && header.IPv4(packet).Protocol() == uint8(header.UDPProtocolNumber) {
+			ipHdr := header.IPv4(packet)
+			udpHdr := header.UDP(ipHdr.Payload())
+			payload := append([]byte(nil), udpHdr.Payload()...)
+			switch udpHdr.DestinationPort() {
+			case 53:
+				question := new(dns.Msg)
+				if question.Unpack(payload) != nil {
+					continue
+				}
+				answer := new(dns.Msg).SetReply(question)
+				answer.Answer = append(answer.Answer, &dns.A{Hdr: dns.RR_Header{Name: question.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.IPv4(104, 16, 0, 1)})
+				payload, _ = answer.Pack()
+			case 7:
+			default:
+				continue
+			}
+			reply := make([]byte, 1+udp4HeaderSizeLx+len(payload))
+			copy(reply[1+udp4HeaderSizeLx:], payload)
+			encodeUDP4Lx(reply[1:], netip.AddrPortFrom(ipHdr.DestinationAddr(), udpHdr.DestinationPort()), netip.AddrPortFrom(ipHdr.SourceAddr(), udpHdr.SourcePort()))
+			_ = stream.SendDatagram(reply)
+			continue
+		}
+		select {
+		case s.packets <- packet:
+		default:
+		}
+	}
+}
+
+// sendLarge sends a datagram QUIC drops: the size is all that matters here.
+func (s *detourServer) sendLarge(to string, size int) {
+	_, _ = s.transport.WriteTo(make([]byte, size), M.ParseSocksaddr(to).UDPAddr())
+}
+
+func (s *detourServer) lastConn() (opener string, conn *quic.Conn, isExit bool) {
+	s.access.Lock()
+	defer s.access.Unlock()
+	if len(s.conns) == 0 {
+		return "", nil, false
+	}
+	opener = s.openers[len(s.openers)-1]
+	return opener, s.conns[len(s.conns)-1], s.exits[opener]
+}
+
+func (s *detourServer) connCount() int {
+	s.access.Lock()
+	defer s.access.Unlock()
+	return len(s.conns)
+}
+
+// socksHelper is a socks5 proxy for TCP.
+type socksHelper struct {
+	listener net.Listener
+	silent   atomic.Bool                      // accepts and says nothing
+	redirect func(dial int, to string) string // nil: where it is asked to
+	dials    atomic.Int64
+
+	access sync.Mutex
+	conns  map[net.Conn]bool
+}
+
+func startSocksHelper(t *testing.T) *socksHelper {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	helper := &socksHelper{listener: listener, conns: make(map[net.Conn]bool)}
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			helper.dials.Add(1)
+			helper.access.Lock()
+			helper.conns[conn] = true
+			helper.access.Unlock()
+			go helper.serve(conn, int(helper.dials.Load()))
+		}
+	}()
+	t.Cleanup(helper.stop)
+	return helper
+}
+
+func (h *socksHelper) serve(conn net.Conn, dial int) {
+	defer func() {
+		conn.Close()
+		h.access.Lock()
+		delete(h.conns, conn)
+		h.access.Unlock()
+	}()
+	if h.silent.Load() {
+		_, _ = io.Copy(io.Discard, conn)
+		return
+	}
+	request := make([]byte, 262)
+	if _, err := io.ReadFull(conn, request[:2]); err != nil {
+		return
+	}
+	if _, err := io.ReadFull(conn, request[:request[1]]); err != nil {
+		return
+	}
+	_, _ = conn.Write([]byte{5, 0})
+	if _, err := io.ReadFull(conn, request[:10]); err != nil || request[3] != 1 {
+		return // C4: an IPv4 address is what the helper is given
+	}
+	to := netip.AddrPortFrom(netip.AddrFrom4([4]byte(request[4:8])), uint16(request[8])<<8|uint16(request[9])).String()
+	if h.redirect != nil {
+		to = h.redirect(dial, to)
+	}
+	upstream, err := net.Dial("tcp", to)
+	if err != nil {
+		return
+	}
+	defer upstream.Close()
+	_, _ = conn.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+	go func() {
+		defer conn.Close()
+		_, _ = io.Copy(conn, upstream)
+	}()
+	_, _ = io.Copy(upstream, conn)
+}
+
+func (h *socksHelper) open() int {
+	h.access.Lock()
+	defer h.access.Unlock()
+	return len(h.conns)
+}
+
+func (h *socksHelper) breakAll() {
+	h.access.Lock()
+	defer h.access.Unlock()
+	for conn := range h.conns {
+		conn.Close()
+	}
+}
+
+func (h *socksHelper) stop() {
+	h.listener.Close()
+	h.breakAll()
+}
+
+type detourOutbound struct {
+	N.Dialer
+	adapter.Outbound
+}
+
+func (o *detourOutbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	return o.Dialer.DialContext(ctx, network, destination)
+}
+
+func (o *detourOutbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	return o.Dialer.ListenPacket(ctx, destination)
+}
+
+func (o *detourOutbound) Type() string { return "socks" }
+func (o *detourOutbound) Tag() string  { return detourHelperTag }
+
+type detourOutbounds struct {
+	adapter.OutboundManager
+	helper adapter.Outbound
+}
+
+func (m *detourOutbounds) Outbound(tag string) (adapter.Outbound, bool) {
+	return m.helper, tag == detourHelperTag
+}
+
+// directLines is the direct line of the endpoint: it counts what leaves it and
+// may be deaf.
+type directLines struct {
+	N.Dialer
+	blocked atomic.Bool
+	sent    atomic.Int64
+
+	access sync.Mutex
+	ports  []string
+	wide   []bool // what the opening knew at the move (O5)
+}
+
+func (d *directLines) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	conn, err := d.Dialer.DialContext(ctx, network, destination)
+	if err != nil {
+		return nil, err
+	}
+	d.access.Lock()
+	defer d.access.Unlock()
+	d.ports = append(d.ports, conn.LocalAddr().String())
+	d.wide = append(d.wide, ctx.Value(detourOpeningKeyLx{}).(*detourOpeningLx).conn.wide)
+	return &directLinesConn{Conn: conn, lines: d}, nil
+}
+
+func (d *directLines) last() (port string, wide bool) {
+	d.access.Lock()
+	defer d.access.Unlock()
+	if len(d.ports) == 0 {
+		return "", false
+	}
+	return d.ports[len(d.ports)-1], d.wide[len(d.wide)-1]
+}
+
+func (d *directLines) count() int {
+	d.access.Lock()
+	defer d.access.Unlock()
+	return len(d.ports)
+}
+
+type directLinesConn struct {
+	net.Conn
+	lines *directLines
+}
+
+func (c *directLinesConn) Write(p []byte) (int, error) {
+	c.lines.sent.Add(1)
+	if c.lines.blocked.Load() {
+		return len(p), nil
+	}
+	return c.Conn.Write(p)
+}
+
+// detourJournal keeps the lines of the endpoint.
+type detourJournal struct {
+	log.ContextLogger
+	access sync.Mutex
+	lines  []string
+}
+
+func (j *detourJournal) add(level string, args ...any) {
+	j.access.Lock()
+	defer j.access.Unlock()
+	j.lines = append(j.lines, level+" "+F.ToString(args...))
+}
+
+func (j *detourJournal) Debug(args ...any) { j.add("DEBUG", args...) }
+func (j *detourJournal) Info(args ...any)  { j.add("INFO", args...) }
+func (j *detourJournal) Warn(args ...any)  { j.add("WARN", args...) }
+func (j *detourJournal) Error(args ...any) { j.add("ERROR", args...) }
+
+func (j *detourJournal) all() string {
+	j.access.Lock()
+	defer j.access.Unlock()
+	return strings.Join(j.lines, "\n")
+}
+
+type detourStand struct {
+	*widthStand
+	server  *detourServer
+	helper  *socksHelper
+	direct  *directLines
+	journal *detourJournal
+	begun   time.Time
+}
+
+type detourOptions struct {
+	probe   bool   // the server sends a large datagram before the move
+	node    string // more keys of the endpoint
+	tls     string // more keys of its tls
+	idle    time.Duration
+	prepare func(stand *detourStand)
+}
+
+func newDetourStand(t *testing.T, options detourOptions) *detourStand {
+	t.Helper()
+	stand := &detourStand{
+		server:  startDetourServer(t, options.probe),
+		helper:  startSocksHelper(t),
+		journal: &detourJournal{ContextLogger: log.NewNOPFactory().Logger()},
+	}
+	stand.direct = &directLines{}
+	if options.prepare != nil {
+		options.prepare(stand)
+	}
+	ctx := service.ContextWith[adapter.NetworkManager](context.Background(), keepAliveTestNetwork{})
+	ctx = service.ContextWith[adapter.OutboundManager](ctx, &detourOutbounds{helper: &detourOutbound{
+		Dialer: socks.NewClient(N.SystemDialer, M.SocksaddrFromNet(stand.helper.listener.Addr()), socks.Version5, "", ""),
+	}})
+	resolved, err := option.ResolveLX(&option.Options{LX: &option.LXOptions{MASQUE: &option.LXMASQUEOptions{IdleTimeout: badoption.Duration(options.idle)}}})
+	require.NoError(t, err)
+	ctx = service.ContextWithPtr(ctx, resolved)
+	tlsKeys := options.tls
+	if tlsKeys == "" {
+		tlsKeys = `"certificate_public_key_sha256": "` + stand.server.publicKey + `"`
+	}
+	var endpointOptions option.MASQUEClientEndpointOptions
+	require.NoError(t, json.UnmarshalContext(ctx, []byte(`{"server": "127.0.0.1", "server_port": `+strconv.Itoa(int(stand.server.address.Port))+`,
+		"address": ["172.16.0.2/32", "2606:4700:110::2/128"], "http2_connect_mode": "plain", "mtu": 1280,
+		"handshake_detour": "`+detourHelperTag+`",
+		"tls": {"enabled": true, "server_name": "example.com", `+tlsKeys+`}`+warpNodeLx+options.node+`}`), &endpointOptions))
+	created, err := NewClientEndpoint(ctx, nil, stand.journal, "warp", endpointOptions)
+	require.NoError(t, err)
+	stand.widthStand = &widthStand{endpoint: created.(*ClientEndpoint), packets: stand.server.packets}
+	stand.direct.Dialer = stand.endpoint.handshakeDetour.direct
+	stand.endpoint.handshakeDetour.direct = stand.direct
+	scope := adapter.NewScope(ctx, stand.journal)
+	t.Cleanup(func() { scope.Close() })
+	require.NoError(t, stand.endpoint.Start(adapter.StartStateInitialize, scope))
+	stand.begun = time.Now()
+	require.NoError(t, stand.endpoint.Start(adapter.StartStatePostStart, scope))
+	return stand
+}
+
+// requireUp waits for the tunnel and checks an opening from the outside: the
+// server saw the connection opened from the exit of the temporary tunnel and
+// then on the direct line; the temporary tunnel is closed; traffic passes both
+// ways; the small MSS is in force.
+func (s *detourStand) requireUp(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	require.NoError(t, s.endpoint.client.WaitSessionLx(ctx, false), "%s", s.journal.all())
+	opener, conn, isExit := s.server.lastConn()
+	require.True(t, isExit, "opened from %s", opener)
+	port, _ := s.direct.last()
+	require.NotEqual(t, opener, port)
+	require.Eventually(t, func() bool { return conn.RemoteAddr().String() == port }, 5*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return s.helper.open() == 0 }, 5*time.Second, 5*time.Millisecond, "the temporary tunnel is closed")
+	s.requireEcho(t)
+	require.Equal(t, uint16(narrowMSSLx), s.forward(t, header.TCPFlagSyn, 1220))
+	status := s.endpoint.MASQUEStatus()
+	require.Equal(t, adapter.EndpointStateUp, status.State)
+	require.Equal(t, "h3", status.Transport)
+	require.Equal(t, detourHelperTag, status.HandshakeDetour)
+}
+
+func (s *detourStand) requireEcho(t *testing.T) {
+	t.Helper()
+	conn, err := s.endpoint.DialContext(t.Context(), N.NetworkUDP, M.ParseSocksaddr("192.0.2.1:7"))
+	require.NoError(t, err)
+	defer conn.Close()
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+	for _, size := range []int{10, 1000} {
+		_, err = conn.Write(make([]byte, size))
+		require.NoError(t, err)
+		n, err := conn.Read(make([]byte, 2048))
+		require.NoError(t, err)
+		require.Equal(t, size, n)
+	}
+}
+
+// requireFailed waits for the first failed opening and returns its error.
+func (s *detourStand) requireFailed(t *testing.T) string {
+	t.Helper()
+	require.Eventually(t, func() bool { return s.endpoint.MASQUEStatus().LastError != "" }, 20*time.Second, 5*time.Millisecond, "%s", s.journal.all())
+	status := s.endpoint.MASQUEStatus()
+	require.Empty(t, status.HandshakeDetour)
+	require.Empty(t, status.Transport)
+	require.Contains(t, s.journal.all(), "ERROR connection closed: "+status.LastError)
+	return status.LastError
+}
+
+// Scenarios 1 and 7, acceptance 2: the opening, the traffic after the helper is
+// gone, and the journal.
+func TestHandshakeDetour(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{probe: true})
+	stand.requireUp(t)
+	stand.helper.stop()
+	stand.requireEcho(t)
+	port, _ := stand.direct.last()
+	require.Equal(t, strings.Join([]string{
+		"DEBUG handshake detour helper: carrier open",
+		"DEBUG handshake through helper done, moving to the direct line",
+		"INFO moved to the direct line, " + port + " -> " + stand.server.address.String(),
+		"INFO tunnel established over h3",
+	}, "\n"), strings.Join(strings.Split(stand.journal.all(), "\n")[:4], "\n"))
+}
+
+// O5: the result of the wait for a large datagram is known at the move; without
+// one the move waits a second and goes on.
+func TestHandshakeDetourLargeDatagram(t *testing.T) {
+	t.Parallel()
+	for _, probe := range []bool{true, false} {
+		t.Run(strconv.FormatBool(probe), func(t *testing.T) {
+			t.Parallel()
+			stand := newDetourStand(t, detourOptions{probe: probe})
+			stand.requireUp(t)
+			port, wide := stand.direct.last()
+			require.Equal(t, probe, wide)
+			if !probe {
+				require.GreaterOrEqual(t, stand.endpoint.MASQUEStatus().ConnectedSince.Sub(stand.begun), time.Second)
+			}
+			// Section 6: whatever comes to the direct line changes nothing.
+			for range 5 {
+				stand.server.sendLarge(port, 1452)
+			}
+			stand.requireEcho(t)
+			require.Equal(t, uint16(narrowMSSLx), stand.forward(t, header.TCPFlagSyn, 1220))
+			require.NotContains(t, stand.journal.all(), widePathLineLx)
+		})
+	}
+}
+
+// F1, F4, scenario 2: the helper refuses, nothing leaves the direct line.
+func TestHandshakeDetourHelperRefuses(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{prepare: func(stand *detourStand) { stand.helper.stop() }})
+	message := stand.requireFailed(t)
+	require.True(t, strings.HasPrefix(message, "handshake detour helper: "), message)
+	require.Contains(t, message, "connection refused")
+	require.Equal(t, adapter.EndpointStateDown, stand.endpoint.MASQUEStatus().State)
+	time.Sleep(1500 * time.Millisecond) // the next attempt
+	require.Zero(t, stand.direct.count())
+	require.Zero(t, stand.server.connCount())
+}
+
+// F1, scenario 15: the helper accepts and says nothing.
+func TestHandshakeDetourHelperSilent(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{prepare: func(stand *detourStand) { stand.helper.silent.Store(true) }})
+	require.Equal(t, "handshake detour helper: the temporary tunnel did not open in time", stand.requireFailed(t))
+	require.InDelta(t, 15, time.Since(stand.begun).Seconds(), 2)
+	require.Zero(t, stand.direct.count())
+	require.Eventually(t, func() bool { return stand.helper.open() == 0 || stand.helper.dials.Load() > 1 }, 5*time.Second, 5*time.Millisecond)
+}
+
+// O2, scenario 4: a server that is not WARP answers the temporary tunnel.
+func TestHandshakeDetourForeignServer(t *testing.T) {
+	t.Parallel()
+	t.Run("once", func(t *testing.T) {
+		t.Parallel()
+		foreign := startDetourServer(t, false)
+		stand := newDetourStand(t, detourOptions{probe: true, prepare: func(stand *detourStand) {
+			stand.helper.redirect = func(dial int, to string) string {
+				if dial == 1 {
+					return foreign.address.String()
+				}
+				return to
+			}
+		}})
+		stand.requireUp(t)
+		require.Equal(t, int64(2), stand.helper.dials.Load())
+		require.NotContains(t, stand.journal.all(), "ERROR")
+	})
+	t.Run("always", func(t *testing.T) {
+		t.Parallel()
+		_, otherKey := detourCertificate(t)
+		stand := newDetourStand(t, detourOptions{tls: `"certificate_public_key_sha256": "` + otherKey + `"`})
+		message := stand.requireFailed(t)
+		require.Equal(t, int64(3), stand.helper.dials.Load())
+		require.True(t, strings.HasPrefix(message, "handshake detour helper: the server that answered is not WARP, 3 tries: "), message)
+		require.Contains(t, message, foreignServerError)
+		require.Zero(t, stand.direct.count())
+	})
+}
+
+// F2: the temporary tunnel is open, the server does not answer inside it.
+func TestHandshakeDetourServerSilent(t *testing.T) {
+	t.Parallel()
+	drop := func(stand *detourStand) { stand.server.dropCarried.Store(true) }
+	t.Run("timeout", func(t *testing.T) {
+		t.Parallel()
+		stand := newDetourStand(t, detourOptions{prepare: drop})
+		message := stand.requireFailed(t)
+		require.True(t, strings.HasPrefix(message, "handshake through helper: "), message)
+		require.NotContains(t, message, "HTTP/3 unavailable")
+		require.Zero(t, stand.direct.count())
+		require.Eventually(t, func() bool { return stand.helper.open() == 0 }, 5*time.Second, 5*time.Millisecond)
+	})
+	t.Run("the carrier breaks", func(t *testing.T) {
+		t.Parallel()
+		stand := newDetourStand(t, detourOptions{prepare: drop})
+		require.Eventually(t, func() bool { return strings.Contains(stand.journal.all(), "carrier open") }, 5*time.Second, time.Millisecond)
+		stand.helper.breakAll()
+		message := stand.requireFailed(t)
+		require.True(t, strings.HasPrefix(message, "handshake detour helper: the temporary tunnel broke: "), message)
+		require.Less(t, time.Since(stand.begun), 4*time.Second)
+	})
+}
+
+// F3, O8, scenario 3: UDP is blocked on the direct line. Every attempt is from
+// another port, and both the connection and the temporary tunnel end.
+func TestHandshakeDetourDirectLineBlocked(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{probe: true, prepare: func(stand *detourStand) { stand.direct.blocked.Store(true) }})
+	require.Equal(t, detourMoveError, stand.requireFailed(t))
+	require.Less(t, time.Since(stand.begun), 8*time.Second)
+	_, conn, _ := stand.server.lastConn()
+	require.GreaterOrEqual(t, stand.direct.count(), 3)
+	stand.direct.access.Lock()
+	require.NotEqual(t, stand.direct.ports[0], stand.direct.ports[1])
+	stand.direct.access.Unlock()
+	require.Eventually(t, func() bool { return conn.Context().Err() != nil }, 2*time.Second, 5*time.Millisecond, "the server is told")
+	stand.direct.blocked.Store(false)
+	stand.requireUp(t)
+}
+
+// O10, S3, scenarios 5, 6 and 10: a wake and a network change open the tunnel
+// through the helper again.
+func TestHandshakeDetourReopens(t *testing.T) {
+	t.Parallel()
+	t.Run("network change", func(t *testing.T) {
+		t.Parallel()
+		stand := newDetourStand(t, detourOptions{probe: true})
+		stand.requireUp(t)
+		stand.endpoint.InterfaceUpdated(t.Context())
+		stand.requireUp(t)
+		require.Equal(t, int64(2), stand.helper.dials.Load())
+		require.Equal(t, 2, stand.server.connCount())
+		require.NotContains(t, stand.journal.all(), "ERROR")
+	})
+	t.Run("sleep", func(t *testing.T) {
+		t.Parallel()
+		stand := newDetourStand(t, detourOptions{probe: true, idle: 3 * time.Second})
+		stand.requireUp(t)
+		require.Eventually(t, func() bool { return stand.endpoint.MASQUEStatus().State == adapter.EndpointStateAsleep }, 10*time.Second, 5*time.Millisecond)
+		require.Empty(t, stand.endpoint.MASQUEStatus().HandshakeDetour)
+		_, conn, _ := stand.server.lastConn()
+		require.Eventually(t, func() bool { return conn.Context().Err() != nil }, 5*time.Second, 5*time.Millisecond)
+		stand.requireEcho(t) // the dial wakes it
+		require.Equal(t, int64(2), stand.helper.dials.Load())
+	})
+	t.Run("network change in the middle", func(t *testing.T) {
+		t.Parallel()
+		stand := newDetourStand(t, detourOptions{probe: true, prepare: func(stand *detourStand) { stand.helper.silent.Store(true) }})
+		require.Eventually(t, func() bool { return stand.helper.open() == 1 }, 5*time.Second, time.Millisecond)
+		stand.helper.silent.Store(false)
+		changed := time.Now()
+		stand.endpoint.InterfaceUpdated(t.Context())
+		stand.requireUp(t)
+		require.Less(t, time.Since(changed), 5*time.Second)
+		require.NotContains(t, stand.journal.all(), "ERROR")
+	})
+	t.Run("network change while moving", func(t *testing.T) {
+		t.Parallel()
+		stand := newDetourStand(t, detourOptions{probe: true, prepare: func(stand *detourStand) { stand.direct.blocked.Store(true) }})
+		require.Eventually(t, func() bool { return stand.direct.count() == 1 }, 5*time.Second, time.Millisecond)
+		stand.direct.blocked.Store(false)
+		stand.endpoint.InterfaceUpdated(t.Context())
+		stand.requireUp(t)
+		require.NotContains(t, stand.journal.all(), "ERROR")
+	})
+	t.Run("sleep in the middle", func(t *testing.T) {
+		t.Parallel()
+		stand := newDetourStand(t, detourOptions{prepare: func(stand *detourStand) { stand.helper.silent.Store(true) }})
+		require.Eventually(t, func() bool { return stand.helper.open() == 1 }, 5*time.Second, time.Millisecond)
+		stand.endpoint.client.Suspend()
+		require.Eventually(t, func() bool { return stand.helper.open() == 0 }, 5*time.Second, time.Millisecond)
+		require.Zero(t, stand.direct.count())
+	})
+}
+
+// detourDNS answers the lookup of the server.
+type detourDNS struct {
+	adapter.DNSRouter
+	strategy  C.DomainStrategy
+	addresses []netip.Addr
+}
+
+type detourDNSTransports struct{ adapter.DNSTransportManager }
+
+func (detourDNSTransports) Transports() []adapter.DNSTransport { return nil }
+func (detourDNSTransports) Default() adapter.DNSTransport      { return nil }
+
+func (d *detourDNS) Lookup(ctx context.Context, domain string, options adapter.DNSQueryOptions) ([]netip.Addr, error) {
+	d.strategy = options.Strategy
+	return d.addresses, nil
+}
+
+// C4: a domain is looked up to IPv4 alone.
+func TestHandshakeDetourResolve(t *testing.T) {
+	t.Parallel()
+	resolver := &detourDNS{addresses: []netip.Addr{netip.MustParseAddr("2001:db8::1"), netip.MustParseAddr("192.0.2.7")}}
+	ctx := service.ContextWith[adapter.NetworkManager](context.Background(), keepAliveTestNetwork{})
+	ctx = service.ContextWith[adapter.DNSRouter](ctx, resolver)
+	ctx = service.ContextWith[adapter.DNSTransportManager](ctx, detourDNSTransports{})
+	detour := &handshakeDetourLx{ctx: ctx}
+	server, err := detour.resolve(t.Context(), M.ParseSocksaddrHostPort("engage.example", 443))
+	require.NoError(t, err)
+	require.Equal(t, "192.0.2.7:443", server.String())
+	require.Equal(t, C.DomainStrategyIPv4Only, resolver.strategy)
+	resolver.addresses = resolver.addresses[:1]
+	_, err = detour.resolve(t.Context(), M.ParseSocksaddrHostPort("engage.example", 443))
+	require.EqualError(t, err, "the server has no IPv4 address: engage.example")
+	server, err = detour.resolve(t.Context(), M.ParseSocksaddr("192.0.2.8:443"))
+	require.NoError(t, err)
+	require.Equal(t, "192.0.2.8:443", server.String())
+}
+
+// O3 and C3: no IPv4 address in the tunnel, no way around the helper.
+func TestHandshakeDetourNoIPv4Address(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{node: `, "address": ["2606:4700:110::2/128"]`})
+	require.Equal(t, "handshake detour helper: the tunnel has no IPv4 address", stand.requireFailed(t))
+	require.Zero(t, stand.helper.dials.Load())
+	require.Zero(t, stand.direct.count())
+}
+
+// The question and the filter of its late answers: only the answer is taken
+// out, and only for a while. Its port is not one of the user's connections.
+func TestPathQuestion(t *testing.T) {
+	t.Parallel()
+	local := netip.MustParseAddr("172.16.0.2")
+	question, err := newPathQuestionLx(local)
+	require.NoError(t, err)
+	require.Len(t, question.datagram, pathAnswerSizeLx)
+	require.Less(t, question.local.Port(), uint16(32768))
+	require.False(t, question.isAnswer(question.datagram), "the question itself")
+	payload, matched := decodeUDP4Lx(question.datagram[1:], question.local, pathQuestionServerLx)
+	require.True(t, matched)
+	message := new(dns.Msg)
+	require.NoError(t, message.Unpack(payload))
+	require.Equal(t, "cloudflare.com.", message.Question[0].Name)
+	require.Equal(t, dns.TypeA, message.Question[0].Qtype)
+	answer := func(source netip.AddrPort, destination netip.AddrPort, id uint16) []byte {
+		reply := new(dns.Msg).SetReply(message)
+		reply.Id = id
+		content, err := reply.Pack()
+		require.NoError(t, err)
+		datagram := make([]byte, 1+udp4HeaderSizeLx+len(content))
+		copy(datagram[1+udp4HeaderSizeLx:], content)
+		encodeUDP4Lx(datagram[1:], source, destination)
+		return datagram
+	}
+	own := answer(pathQuestionServerLx, question.local, question.id)
+	require.True(t, question.isAnswer(own))
+	others := [][]byte{
+		answer(pathQuestionServerLx, netip.AddrPortFrom(local, 40000), question.id),
+		answer(netip.MustParseAddrPort("8.8.8.8:53"), question.local, question.id),
+		answer(pathQuestionServerLx, question.local, question.id+1),
+		{0}, {}, own[:20],
+	}
+	stream := &pathQuestionStreamLx{DatagramStream: &datagramList{list: append([][]byte{own}, append(others, own)...)}, question: question, until: time.Now().Add(time.Minute)}
+	for _, other := range others {
+		got, err := stream.ReceiveDatagram(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, other, got)
+	}
+	_, err = stream.ReceiveDatagram(t.Context())
+	require.ErrorIs(t, err, io.EOF)
+	stream = &pathQuestionStreamLx{DatagramStream: &datagramList{list: [][]byte{own}}, question: question}
+	got, err := stream.ReceiveDatagram(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, own, got)
+	require.Nil(t, stream.question)
+}
+
+type datagramList struct {
+	transportHTTP.DatagramStream
+	list [][]byte
+}
+
+func (l *datagramList) ReceiveDatagram(context.Context) ([]byte, error) {
+	if len(l.list) == 0 {
+		return nil, io.EOF
+	}
+	datagram := l.list[0]
+	l.list = l.list[1:]
+	return datagram, nil
+}
+
+// The socket under QUIC keeps its read deadline over the move, and what the pump
+// took comes before what is read from the line itself.
+func TestMovableConnDeadline(t *testing.T) {
+	t.Parallel()
+	peer, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	defer peer.Close()
+	conn := newMovableConnLx(M.SocksaddrFromNet(peer.LocalAddr()).AddrPort(), netip.MustParseAddrPort("172.16.0.2:20000"))
+	defer conn.Close()
+	require.NoError(t, conn.WriteInboundBuffers([]*buf.Buffer{buf.As(make([]byte, 5))}), "not a packet")
+	read := func() (int, error) { return conn.Read(make([]byte, 100)) }
+	require.NoError(t, conn.SetReadDeadline(time.Now()))
+	_, err = read()
+	require.True(t, err.(net.Error).Timeout())
+	require.NoError(t, conn.SetReadDeadline(time.Time{}))
+
+	line, err := net.DialUDP("udp4", nil, peer.LocalAddr().(*net.UDPAddr))
+	require.NoError(t, err)
+	conn.bind(line)
+	send := func(size int) {
+		_, err := peer.WriteToUDP(make([]byte, size), line.LocalAddr().(*net.UDPAddr))
+		require.NoError(t, err)
+	}
+	send(10)
+	require.Eventually(t, func() bool { return len(conn.received) == 1 }, 5*time.Second, time.Millisecond)
+	conn.settle()
+	send(20)
+	for _, want := range []int{10, 20} {
+		n, err := read()
+		require.NoError(t, err)
+		require.Equal(t, want, n)
+	}
+	require.NoError(t, conn.SetReadDeadline(time.Now()))
+	_, err = read()
+	require.True(t, err.(net.Error).Timeout())
+	require.NoError(t, conn.Close())
+	_, err = conn.Write(nil)
+	require.ErrorIs(t, err, net.ErrClosed)
+}
