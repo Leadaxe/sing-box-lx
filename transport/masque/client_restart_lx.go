@@ -1,6 +1,9 @@
 package masque
 
-import "sync"
+import (
+	"context"
+	"sync"
+)
 
 // lx: SPEC 199 — after a network change the reconnect loop waits until the
 // connections of the old network are closed and the HTTP client has forgotten
@@ -12,9 +15,29 @@ import "sync"
 type connectionResetLx struct {
 	restart sync.Mutex    // one RestartSession at a time
 	done    chan struct{} // guarded by Client.access; nil when no reset is running
+	// opening cancels the opening of a tunnel that is running; guarded by
+	// Client.access.
+	opening context.CancelFunc
 }
 
-// holdReconnectLx keeps the loop from opening a tunnel until release is called.
+// openingLx makes the opening of a tunnel end with a network change (lx: SPEC
+// 110 §15, G12): the reset closes its HTTP/2, and an HTTP/3 handshake of the
+// old network would hold the attempt until its own end.
+func (c *Client) openingLx(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	c.access.Lock()
+	c.lxReset.opening = cancel
+	c.access.Unlock()
+	return ctx, func() {
+		c.access.Lock()
+		c.lxReset.opening = nil
+		c.access.Unlock()
+		cancel()
+	}
+}
+
+// holdReconnectLx keeps the loop from opening a tunnel until release is called;
+// release ends the opening that was running.
 func (c *Client) holdReconnectLx() (release func()) {
 	c.lxReset.restart.Lock()
 	done := make(chan struct{})
@@ -24,6 +47,9 @@ func (c *Client) holdReconnectLx() (release func()) {
 	return func() {
 		c.access.Lock()
 		c.lxReset.done = nil
+		if c.lxReset.opening != nil {
+			c.lxReset.opening()
+		}
 		c.access.Unlock()
 		close(done)
 		c.lxReset.restart.Unlock()

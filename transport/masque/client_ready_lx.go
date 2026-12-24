@@ -10,7 +10,7 @@ import (
 )
 
 // http3FallbackTimeoutLx is how long the opening of a tunnel waits for HTTP/3
-// before it falls back to HTTP/2 (G9): the value of the fork's masque
+// before HTTP/2 starts next to it (G9, G12): the value of the fork's masque
 // outbound, removed in 1.15.0-lx.1-rc.9. Upstream's is C.TCPConnectTimeout,
 // 5 s; a user connection waits for the tunnel all that time.
 const http3FallbackTimeoutLx = 3 * time.Second

@@ -59,7 +59,10 @@ func (c *Client) OpenTunnel(ctx context.Context, request *ClientTunnelRequest) (
 }
 
 func (c *Client) openTunnel(ctx context.Context, request *ClientTunnelRequest) (net.Conn, DatagramStream, error) {
-	if c.http3Available() && !c.http3ExtendedConnectUnsupported.Load() {
+	if c.racesHTTP3Lx(ctx) { // lx: SPEC 110
+		return c.openTunnelRaceLx(ctx, request)
+	}
+	if !c.skipsHTTP3Lx(ctx) && c.http3Available() && !c.http3ExtendedConnectUnsupported.Load() { // lx: SPEC 110
 		stream, err := c.http3.OpenTunnel(ctx, request)
 		if err == nil {
 			c.clearHTTP3Broken()

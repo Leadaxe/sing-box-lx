@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/lxsniffguard"
+	transportHTTP "github.com/sagernet/sing-box/transport/http"
 )
 
 // ClientLXOptions are set by the masque-client endpoint.
@@ -37,7 +39,13 @@ type ClientLXOptions struct {
 // endpoint is covered. The carrier record lets the TLS hook tell which
 // outbound carries the attempt.
 func (c *Client) openTunnelLx(ctx context.Context) (io.ReadWriteCloser, error) {
-	ctx = c.httpClient.WithHTTP3FallbackTimeoutLx(ctx, http3FallbackTimeoutLx) // lx: SPEC 110 §15, G9
+	ctx, opened := c.openingLx(ctx) // lx: SPEC 110 §15, G12
+	defer opened()
+	var guardLower func(ctx context.Context, open func(ctx context.Context) error) error
+	if c.lx.SniffGuardDial != nil {
+		guardLower = c.guardLowerLx
+	}
+	ctx = c.httpClient.WithTunnelRaceLx(ctx, http3FallbackTimeoutLx, guardLower) // lx: SPEC 110 §15, G9, G12
 	stream, err := c.openGuardedLx(ctx)
 	if err != nil {
 		c.openFailedLx() // lx: SPEC 203
@@ -57,6 +65,20 @@ func (c *Client) openGuardedLx(ctx context.Context) (io.ReadWriteCloser, error) 
 		return err
 	})
 	return stream, err
+}
+
+// guardLowerLx runs the HTTP/2 that has started next to a slow HTTP/3 as an
+// attempt of its own (lx: SPEC 110 §15, G12): its fast error is retried while
+// HTTP/3 is still running, and a cancel by the victory of HTTP/3 is no outcome.
+func (c *Client) guardLowerLx(ctx context.Context, open func(ctx context.Context) error) error {
+	return c.lx.SniffGuardDial(ctx, func(ctx context.Context) error {
+		ctx, _ = adapter.ContextWithCarrierRecord(ctx)
+		err := open(ctx)
+		if err != nil && context.Cause(ctx) == transportHTTP.ErrTunnelRaceLostLx {
+			lxsniffguard.AttemptFromContext(ctx).Withdraw()
+		}
+		return err
+	})
 }
 
 // StaticAddressesLx returns the tunnel addresses the config sets (`address`).

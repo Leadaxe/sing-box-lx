@@ -43,16 +43,32 @@ func (c *http3ClientImpl) limitTunnelAnswerLx(openCtx context.Context, stream *h
 
 // retireLateLx retires a connection the wait has ended on before the tunnel
 // request was sent: no SETTINGS, or no room for a stream. The end of the
-// caller's context is not the end of the wait.
+// caller's context is not the end of the wait, unless HTTP/3 has lost to
+// another version (openTunnelRaceLx, G12).
 func (c *http3ClientImpl) retireLateLx(openCtx context.Context, conn *http3Conn, extendedConnect bool, err error) {
-	if extendedConnect && errors.Is(err, context.DeadlineExceeded) && context.Cause(openCtx) == errHTTP3WaitLx {
-		c.retireConnLx(conn)
+	if !extendedConnect {
+		return
+	}
+	switch context.Cause(openCtx) {
+	case errHTTP3WaitLx:
+		if errors.Is(err, context.DeadlineExceeded) {
+			c.retireConnLx(conn)
+		}
+	case ErrTunnelRaceLostLx:
+		if errors.Is(err, context.Canceled) {
+			c.retireConnLx(conn)
+		}
 	}
 }
 
 // lateAnswerLx reports a tunnel request the wait has ended on, as an error the
-// client falls back from, and retires its connection.
-func (c *http3ClientImpl) lateAnswerLx(conn *http3Conn, err error) error {
+// client falls back from, and retires its connection; a request that has lost
+// to another version (G12) likewise, with the error of its context.
+func (c *http3ClientImpl) lateAnswerLx(ctx context.Context, conn *http3Conn, err error) error {
+	if context.Cause(ctx) == ErrTunnelRaceLostLx {
+		c.retireConnLx(conn)
+		return ctx.Err()
+	}
 	if !errors.Is(err, os.ErrDeadlineExceeded) { // only limitTunnelAnswerLx sets a deadline
 		return nil
 	}

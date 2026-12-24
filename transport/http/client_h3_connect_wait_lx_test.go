@@ -46,7 +46,12 @@ func (d udpPortDialer) DialContext(ctx context.Context, network string, destinat
 // after it, not even SETTINGS.
 func startTunnelServers(t *testing.T, http3Handler http.HandlerFunc, disableFallback bool) (*Client, <-chan *quic.Conn) {
 	t.Helper()
-	server := httptest.NewUnstartedServer(http.HandlerFunc(answerTunnel))
+	return startTunnelServersVia(t, http3Handler, answerTunnel, disableFallback, N.SystemDialer)
+}
+
+func startTunnelServersVia(t *testing.T, http3Handler, http2Handler http.HandlerFunc, disableFallback bool, base N.Dialer) (*Client, <-chan *quic.Conn) {
+	t.Helper()
+	server := httptest.NewUnstartedServer(http2Handler)
 	server.EnableHTTP2 = true
 	server.StartTLS()
 	t.Cleanup(func() {
@@ -76,7 +81,7 @@ func startTunnelServers(t *testing.T, http3Handler http.HandlerFunc, disableFall
 		http3Server.Close()
 		listener.Close()
 	})
-	dialer := udpPortDialer{N.SystemDialer, M.SocksaddrFromNet(listener.Addr())}
+	dialer := udpPortDialer{base, M.SocksaddrFromNet(listener.Addr())}
 	client, err := NewClientWithTLS(t.Context(), log.NewNOPFactory().Logger(), dialer,
 		option.ServerOptions{Server: address.AddrString(), ServerPort: address.Port},
 		option.OutboundTLSOptions{Enabled: true, ServerName: "example.com", Insecure: true},

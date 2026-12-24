@@ -271,10 +271,11 @@ func (c *http3ClientImpl) openStream(ctx context.Context, request *http.Request,
 		err = ctx.Err()
 	}
 	if err != nil {
+		lateErr := c.lateAnswerLx(ctx, conn, err) // lx: SPEC 110 — before release: a retired connection is not taken again
 		stream.CancelRead(0)
 		stream.Close()
 		c.release(conn, keepSession)
-		if lateErr := c.lateAnswerLx(conn, err); lateErr != nil { // lx: SPEC 110
+		if lateErr != nil { // lx: SPEC 110
 			return nil, nil, lateErr
 		}
 		if ctx.Err() != nil {
