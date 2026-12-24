@@ -23,6 +23,9 @@ const (
 	// carrierDrainLx is how long the last datagrams, the close of the
 	// connection among them, may take to leave through the carrier.
 	carrierDrainLx = time.Second
+	// directLargeLx is how many large datagrams of the direct line are
+	// reported: the first decides (W2), the rest are for the journal.
+	directLargeLx = 5
 	// quicMinimumPacketLx is what QUIC takes for a smaller initial_packet_size.
 	quicMinimumPacketLx = 1200
 )
@@ -50,9 +53,15 @@ type movableConnLx struct {
 	received  chan movableDatagramLx
 	large     chan struct{} // closed with the first large datagram of the carrier
 	largeOnce sync.Once
-	// wide is the result of the wait for it (O5): the path was measured by
-	// WARP before the move. Section 6 of the ALGORITHM will read it.
+	// wide is the result of the wait for it (O5): WARP has measured the path
+	// before the move and chose large packets.
 	wide bool
+
+	// directLarge takes the size of the first large datagrams read from the
+	// direct line (W2). The count belongs to the pump and then to the reader,
+	// one after the other.
+	directLarge      func(size int)
+	directLargeCount int
 
 	// line is the direct line in use, nil while the carrier is.
 	line atomic.Pointer[directLineLx]
@@ -66,8 +75,10 @@ type movableConnLx struct {
 	readDeadline time.Time
 	deadline     pipe.Deadline
 
+	boundAt   time.Time // set by bind
 	closed    chan struct{}
 	closeOnce sync.Once
+	onClose   func()
 }
 
 type movableDatagramLx struct {
@@ -178,14 +189,11 @@ func (c *movableConnLx) push(datagram movableDatagramLx) {
 	}
 }
 
-// bind sends from conn from now on and reads it next to the carrier (O6). The
-// line before it, if any, is closed (O8).
+// bind sends from conn from now on and reads it next to the carrier (O6).
 func (c *movableConnLx) bind(conn net.Conn) {
 	line := &directLineLx{Conn: conn, pumped: make(chan struct{})}
-	previous := c.line.Swap(line)
-	if previous != nil {
-		previous.Close()
-	}
+	c.boundAt = time.Now()
+	c.line.Store(line)
 	if isClosedLx(c.closed) {
 		line.Close()
 	}
@@ -203,8 +211,26 @@ func (c *movableConnLx) pump(line *directLineLx) {
 			}
 			return
 		}
+		c.countDirect(n)
 		c.push(movableDatagramLx{payload: append([]byte(nil), buffer[:n]...), direct: true})
 	}
+}
+
+func (c *movableConnLx) countDirect(size int) {
+	if size < lxmss.WideDatagram || c.directLargeCount == directLargeLx {
+		return
+	}
+	c.directLargeCount++
+	if c.directLarge != nil {
+		c.directLarge(size)
+	}
+}
+
+// readLine is Read once the conn is the direct line alone.
+func (c *movableConnLx) readLine(p []byte) (int, error) {
+	n, err := c.reading.Read(p)
+	c.countDirect(n)
+	return n, err
 }
 
 // unbind goes back to the carrier after a move that failed: the close of the
@@ -233,7 +259,7 @@ func (c *movableConnLx) settle() {
 
 func (c *movableConnLx) Read(p []byte) (int, error) {
 	if c.reading != nil {
-		return c.reading.Read(p)
+		return c.readLine(p)
 	}
 	select {
 	case datagram := <-c.received:
@@ -251,7 +277,7 @@ func (c *movableConnLx) Read(p []byte) (int, error) {
 		default:
 		}
 		c.reading = c.line.Load()
-		return c.reading.Read(p)
+		return c.readLine(p)
 	case <-c.closed:
 		return 0, net.ErrClosed
 	case <-c.deadline.Wait():
@@ -289,8 +315,8 @@ func (c *movableConnLx) Write(p []byte) (int, error) {
 	}
 	n, err := line.Write(p)
 	if err != nil && !isClosedLx(c.settled) {
-		// The direct line is not proven yet: a refusal ends the attempt by
-		// its time, not the connection.
+		// The direct line is not proven yet: a refusal ends the move by its
+		// time, not the connection.
 		return len(p), nil
 	}
 	return n, err
@@ -299,6 +325,9 @@ func (c *movableConnLx) Write(p []byte) (int, error) {
 func (c *movableConnLx) Close() error {
 	c.closeOnce.Do(func() {
 		close(c.closed)
+		if c.onClose != nil {
+			c.onClose()
+		}
 		if line := c.line.Load(); line != nil {
 			line.Close()
 		}

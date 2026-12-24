@@ -42,12 +42,52 @@ func TestHandshakeDetourSleepWhileMoving(t *testing.T) {
 	stand.endpoint.client.Suspend()
 	require.Eventually(t, func() bool { return stand.through.open.Load() == 0 && conn.Context().Err() != nil }, 2*time.Second, time.Millisecond)
 	require.Equal(t, adapter.EndpointStateAsleep, stand.endpoint.MASQUEStatus().State)
-	time.Sleep(moveAttemptLx)
-	require.Equal(t, 1, stand.direct.count(), "no more attempts")
+	time.Sleep(time.Second)
+	require.Equal(t, 1, stand.direct.count())
 	stand.direct.blocked.Store(false)
 	stand.endpoint.client.Resume()
 	stand.requireUp(t)
 	require.NotContains(t, stand.journal.all(), "ERROR")
+}
+
+// O8, W2: the direct line stays deaf for more than a second and then works: the
+// port has not changed. A large datagram the carrier brings meanwhile is not one
+// of the direct line.
+func TestHandshakeDetourLateMove(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{probe: true, prepare: blockedLine})
+	stand.waitMoving(t)
+	opener, _, _ := stand.server.lastConn()
+	stand.server.sendLarge(opener, 1452)
+	time.Sleep(2 * time.Second)
+	stand.direct.blocked.Store(false)
+	stand.requireUp(t)
+	require.Equal(t, 1, stand.direct.count())
+	require.NotContains(t, stand.journal.all(), "large datagram on the direct line")
+	port, wide := stand.direct.last()
+	require.True(t, wide)
+	stand.server.sendLarge(port, 1452)
+	require.Eventually(t, func() bool { return stand.endpoint.handshakeDetour.wide.Load() }, 5*time.Second, time.Millisecond)
+}
+
+// The sign belongs to the connection in force: the one before it closes its
+// socket late and changes nothing.
+func TestHandshakeDetourWidthInForce(t *testing.T) {
+	t.Parallel()
+	detour := &handshakeDetourLx{logger: log.NewNOPFactory().Logger()}
+	old, next := &movableConnLx{wide: true}, &movableConnLx{wide: true}
+	detour.begin(old)
+	detour.directLarge(old, 1452)
+	require.True(t, detour.wide.Load())
+	detour.begin(next)
+	require.False(t, detour.wide.Load())
+	detour.directLarge(old, 1452)
+	require.False(t, detour.wide.Load())
+	detour.directLarge(next, 1333)
+	detour.ended(old)
+	require.True(t, detour.wide.Load())
+	detour.ended(next)
+	require.False(t, detour.wide.Load())
 }
 
 // Closing the endpoint ends an opening at once, whatever its stage.

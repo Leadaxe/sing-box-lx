@@ -26,6 +26,7 @@ const (
 	// (M4): after one alone WARP may have lost the acknowledgement of its probe
 	// and stayed on a smaller size.
 	pathWidthDatagramsLx = 2
+	pathWidthLineLx      = "path carries full-size packets, new TCP connections over IPv6 use them" // S8
 )
 
 // pathWidthLx is the dialer that watches the UDP sockets of one endpoint.
@@ -81,7 +82,7 @@ func (w *pathWidthLx) widened(socket *pathWidthConnLx) {
 	isInForce := len(w.sockets) > 0 && w.sockets[len(w.sockets)-1] == socket
 	w.access.Unlock()
 	if isInForce {
-		w.logger.Debug("path carries full-size packets, new TCP connections over IPv6 use them")
+		w.logger.Debug(pathWidthLineLx)
 	}
 }
 

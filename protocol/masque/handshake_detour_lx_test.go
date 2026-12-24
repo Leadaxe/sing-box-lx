@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -626,10 +627,11 @@ func TestHandshakeDetour(t *testing.T) {
 	port, _ := stand.direct.last()
 	require.Equal(t, strings.Join([]string{
 		"DEBUG handshake detour helper: carrier open",
+		"DEBUG handshake through helper: large packet of WARP before the move: true, waited N ms",
 		"DEBUG handshake through helper done, moving to the direct line",
 		"INFO moved to the direct line, " + port + " -> " + stand.server.address.String(),
 		"INFO tunnel established over h3",
-	}, "\n"), strings.Join(strings.Split(stand.journal.all(), "\n")[:4], "\n"))
+	}, "\n"), regexp.MustCompile(`waited \d+ ms`).ReplaceAllString(strings.Join(strings.Split(stand.journal.all(), "\n")[:5], "\n"), "waited N ms"))
 }
 
 // O5: the result of the wait for a large datagram is known at the move; without
@@ -646,13 +648,29 @@ func TestHandshakeDetourLargeDatagram(t *testing.T) {
 			if !probe {
 				require.GreaterOrEqual(t, stand.endpoint.MASQUEStatus().ConnectedSince.Sub(stand.begun), time.Second)
 			}
-			// Section 6: whatever comes to the direct line changes nothing.
-			for range 5 {
-				stand.server.sendLarge(port, 1452)
-			}
+			// W2, W3: one large datagram on the direct line makes the wide
+			// connection use the full size and changes nothing on the narrow one.
+			stand.server.sendLarge(port, 1332)
 			stand.requireEcho(t)
 			require.Equal(t, uint16(narrowMSSLx), stand.forward(t, header.TCPFlagSyn, 1220))
-			require.NotContains(t, stand.journal.all(), widePathLineLx)
+			for range 10 {
+				stand.server.sendLarge(port, 1333)
+			}
+			require.Eventually(t, func() bool {
+				return strings.Count(stand.journal.all(), "large datagram on the direct line: 1333 bytes") == directLargeLx
+			}, 5*time.Second, time.Millisecond)
+			want, lines := uint16(narrowMSSLx), 0
+			if probe {
+				want, lines = 1220, 1
+			}
+			require.Equal(t, want, stand.forward(t, header.TCPFlagSyn, 1220))
+			require.Equal(t, want, stand.dial(t))
+			require.Equal(t, lines, strings.Count(stand.journal.all(), widePathLineLx))
+			require.Contains(t, stand.journal.all(), "large packet of WARP before the move: "+strconv.FormatBool(probe))
+			// W1: the next connection starts with the small one.
+			stand.endpoint.InterfaceUpdated(t.Context())
+			require.Eventually(t, func() bool { return stand.server.connCount() == 2 }, 5*time.Second, time.Millisecond)
+			stand.requireUp(t)
 		})
 	}
 }
@@ -734,18 +752,15 @@ func TestHandshakeDetourServerSilent(t *testing.T) {
 	})
 }
 
-// F3, O8, scenario 3: UDP is blocked on the direct line. Every attempt is from
-// another port, and both the connection and the temporary tunnel end.
+// F3, O8, scenario 3: UDP is blocked on the direct line. The whole move is on one
+// socket, then both the connection and the temporary tunnel end.
 func TestHandshakeDetourDirectLineBlocked(t *testing.T) {
 	t.Parallel()
 	stand := newDetourStand(t, detourOptions{probe: true, prepare: func(stand *detourStand) { stand.direct.blocked.Store(true) }})
 	require.Equal(t, detourMoveError, stand.requireFailed(t))
-	require.Less(t, time.Since(stand.begun), 8*time.Second)
+	require.InDelta(t, 5, time.Since(stand.begun).Seconds(), 1)
 	_, conn, _ := stand.server.lastConn()
-	require.GreaterOrEqual(t, stand.direct.count(), 3)
-	stand.direct.access.Lock()
-	require.NotEqual(t, stand.direct.ports[0], stand.direct.ports[1])
-	stand.direct.access.Unlock()
+	require.Equal(t, 1, stand.direct.count())
 	require.Eventually(t, func() bool { return conn.Context().Err() != nil }, 2*time.Second, 5*time.Millisecond, "the server is told")
 	stand.direct.blocked.Store(false)
 	stand.requireUp(t)

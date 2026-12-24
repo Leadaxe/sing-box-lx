@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -38,8 +39,7 @@ import (
 const (
 	carrierTriesLx     = 3
 	largeDatagramWait  = time.Second
-	moveAttemptLx      = 1600 * time.Millisecond
-	moveAllAttemptsLx  = 5 * time.Second
+	moveTimeLx         = 5 * time.Second
 	foreignServerError = "unrecognized peer certificate" // common/tls.VerifyPinnedCertificate
 )
 
@@ -55,11 +55,42 @@ type handshakeDetourLx struct {
 	options   option.MASQUEClientEndpointOptions
 	authority string
 	headers   http.Header
-	// wide is the sign of SPEC 197 for the connection in force. It stays
-	// unset: a connection opened through a helper keeps the small MSS until its
-	// end, and the datagrams of the direct line are not counted. Section 6 (W1)
-	// will set it in open from movableConnLx.wide.
-	wide atomic.Bool
+	// wide is the sign of SPEC 197 for main, set by the rules of section 6
+	// instead of its own (W1–W4). The packet path only loads it.
+	wide   atomic.Bool
+	access sync.Mutex
+	main   *movableConnLx // the last main connection, nil once it is closed
+}
+
+// begin puts conn in force: with the small MSS (W1).
+func (d *handshakeDetourLx) begin(conn *movableConnLx) {
+	d.access.Lock()
+	defer d.access.Unlock()
+	d.main = conn
+	d.wide.Store(false)
+}
+
+// ended takes conn out of force. QUIC closes its socket on its own time, the
+// next connection may be in force already.
+func (d *handshakeDetourLx) ended(conn *movableConnLx) {
+	d.access.Lock()
+	defer d.access.Unlock()
+	if d.main == conn {
+		d.main = nil
+		d.wide.Store(false)
+	}
+}
+
+// directLarge is W2 and W3: a large datagram came to the direct line, and WARP
+// had chosen large packets before the move (O5).
+func (d *handshakeDetourLx) directLarge(conn *movableConnLx, size int) {
+	d.logger.Debug("large datagram on the direct line: ", size, " bytes, ", time.Since(conn.boundAt).Milliseconds(), " ms after the move began")
+	d.access.Lock()
+	widened := conn.wide && d.main == conn && d.wide.CompareAndSwap(false, true)
+	d.access.Unlock()
+	if widened {
+		d.logger.Debug(pathWidthLineLx)
+	}
 }
 
 // newHandshakeDetourLx returns nil without the key. direct is the dialer the
@@ -76,7 +107,7 @@ func newHandshakeDetourLx(ctx context.Context, logger log.ContextLogger, options
 		return nil, E.New("missing outbound manager")
 	}
 	if width, isWidth := direct.(*pathWidthLx); isWidth {
-		direct = width.Dialer // the counting of SPEC 197 does not run here (W3)
+		direct = width.Dialer // the counting of SPEC 197 does not run here (W4)
 	}
 	return &handshakeDetourLx{
 		ctx:       ctx,
@@ -202,6 +233,9 @@ func (d *handshakeDetourLx) DialContext(ctx context.Context, network string, des
 	}
 	d.logger.Debug("handshake detour ", d.helper, ": carrier open")
 	opening.conn = conn
+	conn.directLarge = func(size int) { d.directLarge(conn, size) }
+	conn.onClose = func() { d.ended(conn) }
+	d.begin(conn)
 	return conn, nil
 }
 
@@ -337,22 +371,17 @@ func (d *handshakeDetourLx) move(ctx context.Context, conn *movableConnLx, strea
 	if err != nil {
 		return nil, err
 	}
+	replied := time.Now()
 	conn.wide = conn.waitLarge(ctx, largeDatagramWait)
+	d.logger.Debug("handshake through ", d.helper, ": large packet of WARP before the move: ", conn.wide, ", waited ", time.Since(replied).Milliseconds(), " ms")
 	d.logger.Debug("handshake through ", d.helper, " done, moving to the direct line")
-	moveCtx, cancel := context.WithTimeout(ctx, moveAllAttemptsLx)
+	moveCtx, cancel := context.WithTimeout(ctx, moveTimeLx)
 	defer cancel()
-	for moveCtx.Err() == nil {
-		line, dialErr := d.direct.DialContext(moveCtx, N.NetworkUDP, M.SocksaddrFromNetIP(conn.server))
-		if dialErr != nil {
-			err = dialErr
-			break
-		}
+	line, err := d.direct.DialContext(moveCtx, N.NetworkUDP, M.SocksaddrFromNetIP(conn.server))
+	if err == nil {
 		conn.bind(line)
 		var answered bool
 		answered, err = question.ask(moveCtx, conn, datagrams)
-		if err != nil {
-			break
-		}
 		if answered {
 			conn.settle()
 			d.logger.Info("moved to the direct line, ", line.LocalAddr(), " -> ", conn.server)
@@ -383,19 +412,18 @@ func (c *movableConnLx) waitLarge(ctx context.Context, timeout time.Duration) bo
 	return false
 }
 
-// ask is one attempt of the move from one local port. The answer counts when
-// the direct line brought it: until the server has checked the new address it
-// may answer through the carrier, then the next question decides. An error is
-// the end of the connection.
-func (q *pathQuestionLx) ask(ctx context.Context, conn *movableConnLx, stream transportHTTP.DatagramStream) (bool, error) {
-	attemptCtx, cancelAttempt := context.WithTimeout(ctx, moveAttemptLx)
-	defer cancelAttempt()
-	for attemptCtx.Err() == nil {
-		err := stream.SendDatagram(q.datagram)
+// ask repeats the question until its answer, for the time of ctx, from one
+// socket: a new local port is a new address for the server (O8). The answer
+// counts when the last datagram before it that could hold one came to the
+// direct line (O7); otherwise the next question decides. An error is the end of
+// the connection.
+func (q *pathQuestionLx) ask(ctx context.Context, conn *movableConnLx, stream transportHTTP.DatagramStream) (answered bool, err error) {
+	for ctx.Err() == nil {
+		err = stream.SendDatagram(q.datagram)
 		if errors.Is(err, transportHTTP.ErrDatagramUnsupported) {
 			return false, err
 		}
-		answerCtx, cancel := context.WithTimeout(attemptCtx, pathQuestionIntervalLx)
+		answerCtx, cancel := context.WithTimeout(ctx, pathQuestionIntervalLx)
 		for {
 			var datagram []byte
 			datagram, err = stream.ReceiveDatagram(answerCtx)
@@ -407,9 +435,9 @@ func (q *pathQuestionLx) ask(ctx context.Context, conn *movableConnLx, stream tr
 				return true, nil
 			}
 		}
-		ended := answerCtx.Err() == nil
+		isBroken := answerCtx.Err() == nil
 		cancel()
-		if ended {
+		if isBroken {
 			return false, err
 		}
 	}
