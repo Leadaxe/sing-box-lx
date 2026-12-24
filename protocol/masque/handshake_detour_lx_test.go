@@ -953,6 +953,22 @@ func (d *detourDNS) Lookup(ctx context.Context, domain string, options adapter.D
 	return d.addresses, nil
 }
 
+// pastDeadline is a context in the moment between its deadline and its end.
+type pastDeadline struct{ context.Context }
+
+func (pastDeadline) Deadline() (time.Time, bool) { return time.Now().Add(-time.Millisecond), true }
+
+// F1: a socket that ends on the deadline a moment before the context does gives
+// the same error.
+func TestHandshakeDetourDeadlineFirst(t *testing.T) {
+	t.Parallel()
+	opening := new(detourOpeningLx)
+	ctx := pastDeadline{context.WithValue(t.Context(), detourOpeningKeyLx{}, opening)}
+	_, err := (&handshakeDetourLx{helper: "jump"}).DialContext(ctx, N.NetworkUDP, M.ParseSocksaddr("192.0.2.1:443"))
+	require.EqualError(t, err, "handshake detour jump: the temporary tunnel did not open in time")
+	require.Equal(t, err, opening.err)
+}
+
 // The temporary tunnel dials the address of the server, but names it as the main
 // one does: by its domain, in the request and in the TLS.
 func TestHandshakeDetourDomainServer(t *testing.T) {

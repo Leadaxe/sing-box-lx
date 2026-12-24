@@ -291,7 +291,11 @@ func (d *handshakeDetourLx) DialContext(ctx context.Context, network string, des
 	}
 	conn, err := d.dialCarried(ctx, opening, destination)
 	if err != nil {
-		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+		// A socket with the deadline of the context may end a moment before the
+		// context itself does.
+		deadline, limited := ctx.Deadline()
+		cause := context.Cause(ctx)
+		if errors.Is(cause, context.DeadlineExceeded) || cause == nil && limited && !time.Now().Before(deadline) {
 			err = E.New("the temporary tunnel did not open in time")
 		}
 		opening.err = d.carrierError(err)
