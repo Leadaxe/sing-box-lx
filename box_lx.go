@@ -55,6 +55,9 @@ func applyLXOptions(ctx context.Context, options *option.Options, logger log.Log
 	if err := expandMASQUEProfiles(options, changes); err != nil {
 		return ctx, err
 	}
+	if err := checkHandshakeDetours(options); err != nil { // lx: SPEC 204
+		return ctx, err
+	}
 	warnChainGroups(options, logger)
 	if err := checkDetourExcept(options, resolved.Detour); err != nil {
 		return ctx, err
