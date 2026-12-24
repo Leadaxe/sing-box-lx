@@ -20,6 +20,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -183,11 +184,17 @@ type nodeOptions struct {
 	detour    N.Dialer
 	keepalive time.Duration
 	context   context.Context
+	// warpNeighbour adds a peer with reserved bytes at another address.
+	warpNeighbour bool
+	logger        log.ContextLogger
 }
 
 func newLinkNode(t *testing.T, own keyPair, remote [32]byte, o nodeOptions) *linkNode {
 	t.Helper()
-	logger := log.NewNOPFactory().Logger()
+	logger := o.logger
+	if logger == nil {
+		logger = log.NewNOPFactory().Logger()
+	}
 	layer, err := NewAmneziaWG(o.awg, logger)
 	require.NoError(t, err)
 	n := &linkNode{remote: remote, received: make(chan []byte, 256)}
@@ -210,16 +217,26 @@ func newLinkNode(t *testing.T, own keyPair, remote [32]byte, o nodeOptions) *lin
 	}
 	n.link = NewLink(n.device, mtu, LinkOptions{
 		Context: o.context, Logger: logger, Tag: "awg", AmneziaWG: layer, Port: o.port, Detour: o.detour,
-		UDP: udp.Options{Logger: logger},
+		UDP: udp.Options{Logger: logger, Lookup: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{loopback4}, nil
+		}},
 	})
 	t.Cleanup(func() { n.link.Close() })
-	require.NoError(t, n.device.SetPeers([]wg.PeerOptions{{
+	peers := []wg.PeerOptions{{
 		PublicKey:           remote,
 		AllowedIPs:          []netip.Prefix{netip.PrefixFrom(testRemoteIP, 128)},
 		Endpoint:            n.link.Endpoint(remote, o.server, o.reserved),
 		OnSession:           n.link.OnSession(remote),
 		PersistentKeepalive: o.keepalive,
-	}}, nil))
+	}}
+	if o.warpNeighbour {
+		neighbour := newKeyPair(t).public
+		peers = append(peers, wg.PeerOptions{
+			PublicKey: neighbour,
+			Endpoint:  n.link.Endpoint(neighbour, M.ParseSocksaddr("192.0.2.1:2408"), [3]byte{1, 2, 3}),
+		})
+	}
+	require.NoError(t, n.device.SetPeers(peers, nil))
 	require.NoError(t, n.link.Start())
 	return n
 }
@@ -246,6 +263,8 @@ type udpRelay struct {
 	client netip.AddrPort
 	up     [][]byte
 	down   [][]byte
+	// reserved are put into the answers, as WARP does.
+	reserved atomic.Pointer[[3]byte]
 }
 
 func newUDPRelay(t *testing.T, serverPort uint16) *udpRelay {
@@ -267,10 +286,16 @@ func newUDPRelay(t *testing.T, serverPort uint16) *udpRelay {
 			r.access.Lock()
 			destination := server
 			if source == server {
+				if reserved := r.reserved.Load(); reserved != nil {
+					copy(packet[1:4], reserved[:])
+				}
 				r.down = append(r.down, packet)
 				destination = r.client
 			} else {
-				r.up = append(r.up, packet)
+				r.up = append(r.up, bytes.Clone(packet))
+				if r.reserved.Load() != nil && packet[0] <= kindTransport {
+					clear(packet[1:4])
+				}
 				r.client = source
 			}
 			r.access.Unlock()
@@ -368,6 +393,22 @@ func TestAWGAgainstReference(t *testing.T) {
 				require.Greater(t, status[0].TxBytes, uint64(20000))
 			})
 		}
+	}
+}
+
+// A range of headers may contain 0, which the old core took as any other number.
+func TestAWGHeaderZero(t *testing.T) {
+	t.Parallel()
+	profile := option.AmneziaWGOptions{H1: "0-1", H2: "2", H3: "3", H4: "4"}
+	for i := range 12 { // each of them picks 0 or 1
+		own, other := newKeyPair(t), newKeyPair(t)
+		reference := newReferencePeer(t, other, own.public, profile)
+		port := freeUDPPort(t)
+		reference.peer.SetEndpointFromPacket(&conn.StdNetEndpoint{AddrPort: netip.AddrPortFrom(loopback4, port)})
+		node := newLinkNode(t, own, other.public, nodeOptions{awg: profile, port: port})
+		packet := ip6Packet(testRemoteIP, testLocalIP, i)
+		reference.peer.WritePackets([][]byte{packet})
+		requirePacket(t, node.received, packet, 3*time.Second)
 	}
 }
 

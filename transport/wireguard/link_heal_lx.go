@@ -99,7 +99,10 @@ func (p *linkPeer) healBeforeInitiation(packet *buf.Buffer) bool {
 	}
 	// Not here: Rebind waits for a Suspend, and a Suspend for this send.
 	go func() {
-		p.link.rebind(trigger)
+		if !p.link.rebind(trigger) {
+			packet.Release()
+			return
+		}
 		err := p.sendInitiation(packet)
 		if err != nil && !E.IsClosedOrCanceled(err) && !E.IsMulti(err, net.ErrClosed) {
 			p.link.logger.Debug(E.Cause(err, "send handshake initiation"))
@@ -108,13 +111,20 @@ func (p *linkPeer) healBeforeInitiation(packet *buf.Buffer) bool {
 	return true
 }
 
-func (l *Link) rebind(trigger string) {
+// rebind reports whether the link is up afterwards. It is not when it has been
+// suspended or closed meanwhile: Rebind does nothing then, and a send would dial
+// a detour socket nobody closes.
+func (l *Link) rebind(trigger string) bool {
 	err := l.Rebind()
+	if l.suspended.Load() || l.heal.closed.Load() {
+		return false
+	}
 	if err != nil {
 		l.logger.Error(E.Cause(err, "rebind for self-heal (trigger=", trigger, ")"))
-		return
+		return false
 	}
 	l.logger.Debug("rebound socket for self-heal (trigger=", trigger, ", fresh port=", l.heal.freshPort, ")")
+	return true
 }
 
 // RebindIfSessionStale is the nudge: when a peer has no valid session the
@@ -132,8 +142,7 @@ func (l *Link) RebindIfSessionStale() bool {
 		return false
 	}
 	go func() {
-		l.rebind("nudge")
-		if l.suspended.Load() || l.heal.closed.Load() {
+		if !l.rebind("nudge") {
 			return
 		}
 		for _, p := range stale {

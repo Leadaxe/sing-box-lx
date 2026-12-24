@@ -6,16 +6,25 @@ package wireguard
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
+	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sagernet/sing-box/common/lxsniffguard"
+	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	wg "github.com/sagernet/sing-wireguard"
+	"github.com/sagernet/sing/common"
+	"github.com/sagernet/sing/common/buf"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 
@@ -154,6 +163,7 @@ func TestWarpRefusalStartsHandshake(t *testing.T) {
 			reference := newReferencePeer(t, other, own.public, option.AmneziaWGOptions{})
 			relay := newUDPRelay(t, reference.port)
 			node := newLinkNode(t, own, other.public, nodeOptions{server: relay.address(), detour: detour})
+			node.link.peers[0].warp = true
 			packet := ip6Packet(testLocalIP, testRemoteIP, 1)
 			node.write(t, packet)
 			requirePacket(t, reference.received, packet, 5*time.Second)
@@ -194,6 +204,28 @@ func TestWarpRefusalStartsHandshake(t *testing.T) {
 			requirePacket(t, reference.received, packet, 5*time.Second)
 		})
 	}
+}
+
+// Only WARP refuses a session this way: 16 bytes from any other server are
+// nothing, not even a line in the log.
+func TestWarpRefusalOfAnotherServer(t *testing.T) {
+	t.Parallel()
+	own, other := newKeyPair(t), newKeyPair(t)
+	recorder := &debugRecorder{ContextLogger: log.NewNOPFactory().Logger()}
+	server := M.ParseSocksaddr("127.0.0.1:9")
+	node := newLinkNode(t, own, other.public, nodeOptions{server: server, logger: recorder})
+	packet := make([]byte, warpRefusalSize)
+	packet[0] = warpRefusalType
+	node.link.receiveRefusal(&replySource{address: server.AddrPort()}, packet)
+	require.NotContains(t, strings.Join(recorder.lines(), "\n"), "16-byte datagram")
+}
+
+func TestIsWARP(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=", base64.StdEncoding.EncodeToString(warpPublicKey[:]))
+	require.True(t, isWARP(warpPublicKey, [3]byte{}), "a config without reserved")
+	require.True(t, isWARP([32]byte{1}, [3]byte{1, 2, 3}))
+	require.False(t, isWARP([32]byte{1}, [3]byte{}))
 }
 
 func TestWarpRefusalMatches(t *testing.T) {
@@ -274,4 +306,116 @@ func (d *suspectDetour) ListenPacket(ctx context.Context, destination M.Socksadd
 	pipeDialer{}.ListenPacket(ctx, destination) // records the carrier
 	conn, err := d.loopbackDetour.ListenPacket(ctx, destination)
 	return notKernelConn{conn}, err
+}
+
+// SPEC 026 — reserved bytes are of one peer. Those of another node hold the type
+// word or the padding, the nonce of the header cipher with it.
+func TestReservedOfAnotherPeer(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"ranged headers without padding", "awg 3.0, header protection"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			own, other := newKeyPair(t), newKeyPair(t)
+			reference := newReferencePeer(t, other, own.public, awgProfiles[name])
+			node := newLinkNode(t, own, other.public, nodeOptions{awg: awgProfiles[name], server: M.SocksaddrFrom(loopback4, reference.port), warpNeighbour: true})
+			for range 5 {
+				packet := ip6Packet(testLocalIP, testRemoteIP, 100)
+				node.write(t, packet)
+				requirePacket(t, reference.received, packet, 3*time.Second)
+				packet = ip6Packet(testRemoteIP, testLocalIP, 100)
+				reference.peer.WritePackets([][]byte{packet})
+				requirePacket(t, node.received, packet, 3*time.Second)
+			}
+		})
+	}
+}
+
+// The bytes WARP puts into its answers are taken off, for a server named by a
+// domain too, which has answered nothing yet.
+func TestReservedInAnswers(t *testing.T) {
+	t.Parallel()
+	for _, server := range []string{"", "engage.example"} {
+		t.Run("server "+server, func(t *testing.T) {
+			t.Parallel()
+			own, other := newKeyPair(t), newKeyPair(t)
+			profile := option.AmneziaWGOptions{Jc: 2, Jmin: 40, Jmax: 70}
+			reference := newReferencePeer(t, other, own.public, profile)
+			relay := newUDPRelay(t, reference.port)
+			relay.reserved.Store(&[3]byte{7, 8, 9})
+			address := relay.address()
+			if server != "" {
+				address = M.Socksaddr{Fqdn: server, Port: address.Port}
+			}
+			node := newLinkNode(t, own, other.public, nodeOptions{awg: profile, server: address, reserved: [3]byte{7, 8, 9}})
+			packet := ip6Packet(testLocalIP, testRemoteIP, 100)
+			node.write(t, packet)
+			requirePacket(t, reference.received, packet, 3*time.Second)
+		})
+	}
+}
+
+type replySource struct {
+	wg.Source
+	address netip.AddrPort
+	reply   []byte
+}
+
+func (s *replySource) Identity() []byte { return common.Must1(s.address.MarshalBinary()) }
+func (s *replySource) Reply(packet *buf.Buffer) error {
+	s.reply = packet.Bytes()
+	return nil
+}
+
+// A cookie to the peer with reserved bytes carries them, one to anybody else
+// does not.
+func TestReservedInCookieReply(t *testing.T) {
+	t.Parallel()
+	server := netip.MustParseAddrPort("192.0.2.1:2408")
+	node := newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{
+		awg: option.AmneziaWGOptions{Jc: 1, Jmin: 1, Jmax: 1}, server: M.SocksaddrFromNetIP(server), reserved: [3]byte{7, 8, 9},
+	})
+	for address, want := range map[netip.AddrPort][]byte{server: {3, 7, 8, 9}, netip.MustParseAddrPort("192.0.2.2:1"): {3, 0, 0, 0}} {
+		source := &replySource{address: address}
+		cookie := make([]byte, cookieReplySize)
+		cookie[0] = kindCookie
+		require.NoError(t, (&linkSource{Source: source, link: node.link}).Reply(buf.As(cookie)))
+		require.Equal(t, want, source.reply[:4])
+	}
+}
+
+// A self-heal that meets a link just suspended leaves it alone: no line about a
+// socket that was not reopened, no detour socket nobody would close.
+func TestSelfHealSuspended(t *testing.T) {
+	t.Parallel()
+	detour := new(suspectDetour)
+	recorder := &debugRecorder{ContextLogger: log.NewNOPFactory().Logger()}
+	node := newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{
+		context: lxsniffguard.ContextWith(t.Context(), testBurstGuard(t, option.LXSniffGuardQUICDecoy)),
+		awg:     option.AmneziaWGOptions{I1: "<b 0xc0000000010811>"}, server: M.ParseSocksaddr("127.0.0.1:9"), detour: detour, logger: recorder,
+	})
+	node.link.Suspend()
+	p := node.link.peers[0]
+	p.cycle.attempts, p.cycle.began, p.cycle.latest = healMinAttempts, time.Now(), time.Now()
+	require.True(t, p.healBeforeInitiation(buf.As(make([]byte, initiationSize))))
+	time.Sleep(300 * time.Millisecond)
+	require.Zero(t, detour.dials.Load())
+	require.NotContains(t, strings.Join(recorder.lines(), "\n"), "self-heal")
+}
+
+type debugRecorder struct {
+	log.ContextLogger
+	access  sync.Mutex
+	entries []string
+}
+
+func (r *debugRecorder) Debug(args ...any) {
+	r.access.Lock()
+	defer r.access.Unlock()
+	r.entries = append(r.entries, fmt.Sprint(args...))
+}
+
+func (r *debugRecorder) lines() []string {
+	r.access.Lock()
+	defer r.access.Unlock()
+	return slices.Clone(r.entries)
 }

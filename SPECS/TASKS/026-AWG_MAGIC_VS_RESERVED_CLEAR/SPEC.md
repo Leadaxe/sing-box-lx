@@ -9,7 +9,7 @@
 | Type | B (bug) |
 | Status | C (complete) |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). For an AmneziaWG endpoint the layer stamps the reserved bytes itself, on WireGuard messages without a padding or a type word of their own, never on the junk or the templates; on receive it clears them only when a peer has `reserved`. Plain WireGuard leaves them to the module. Code: [`link_lx.go`](../../../transport/wireguard/link_lx.go), test `TestReservedOnMessagesOnly`.
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). For an AmneziaWG endpoint the layer stamps the reserved bytes itself, on WireGuard messages without a padding or a type word of their own, never on the junk or the templates; on receive it clears them only in the datagrams of the peer that has `reserved`. Plain WireGuard leaves them to the module. Code: [`link_lx.go`](../../../transport/wireguard/link_lx.go), test `TestReservedOnMessagesOnly`.
 
 An AWG endpoint with small padding (`s1`/`s2`/`s4` = 0..3) and ranged `h1..h4` did not come
 up: the core silently dropped all its packets, including the handshake. The cause: every bind

@@ -37,6 +37,19 @@ const (
 	warpRefusalLogInterval = 5 * time.Second
 )
 
+// warpPublicKey is the key of Cloudflare WARP, the same for every registration:
+// bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=.
+var warpPublicKey = [32]byte{
+	0x6e, 0x65, 0xce, 0x0b, 0xe1, 0x75, 0x17, 0x11, 0x0c, 0x17, 0xd7, 0x72, 0x88, 0xad, 0x87, 0xe7,
+	0xfd, 0x52, 0x52, 0xdc, 0xc7, 0xd0, 0x9b, 0x95, 0xa3, 0x9d, 0x61, 0xdb, 0x03, 0xdf, 0x83, 0x2a,
+}
+
+// isWARP: only WARP refuses a session this way. The reserved bytes alone do not
+// tell: WARP takes a node without them, and generated configs leave them out.
+func isWARP(publicKey [32]byte, reserved [3]byte) bool {
+	return publicKey == warpPublicKey || reserved != [3]byte{}
+}
+
 // sentSession is the session the last data packet went out in.
 type sentSession struct {
 	known   atomic.Bool
@@ -76,7 +89,7 @@ func warpRefusalMatches(packet []byte, remoteIndex uint32, sent uint64) bool {
 func (l *Link) receiveRefusal(source wg.Source, packet []byte) {
 	address := (&linkSource{Source: source}).address()
 	for _, p := range l.peers {
-		if remote := p.remote.Load(); remote != nil && *remote == address {
+		if p.warp && p.isAt(address) {
 			p.receiveRefusal(packet)
 		}
 	}

@@ -103,6 +103,8 @@ server, one per packet. It is not signed.
 A datagram is taken for the refusal when all of this holds:
 
 - it is exactly 16 bytes long and its first byte is `cf`;
+- the peer is WARP: it has the public key every WARP registration gets, or `reserved` bytes in the
+  config. `reserved` alone is not the sign, WARP takes a node without it;
 - it came from the address and port of a peer that has a current session;
 - its bytes 5–6 equal bytes 5–6 of that session's number as we send it, and its
   byte 7 equals our byte 4 (the counter of sessions). Byte 4 of the refusal is

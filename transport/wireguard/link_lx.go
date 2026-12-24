@@ -21,6 +21,7 @@ import (
 	mrand "math/rand/v2"
 	"net/netip"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -94,19 +95,19 @@ type LinkOptions struct {
 // Link is udp.Link with the layer in between.
 type Link struct {
 	*udp.Link[struct{}]
-	logger      log.ContextLogger
-	device      *wg.Device[struct{}]
-	awg         *awgLayer
-	mtu         int
-	detour      *detourDialer
-	guard       func(burst [][]byte) [][]byte
-	lookup      func(ctx context.Context, domain string) ([]netip.Addr, error)
-	peers       []*linkPeer
-	byKey       map[[32]byte]*linkPeer
-	hasReserved bool
-	heal        healState
-	session     atomic.Pointer[time.Time] // start of the current session (SPEC 145)
-	suspended   atomic.Bool
+	logger    log.ContextLogger
+	device    *wg.Device[struct{}]
+	awg       *awgLayer
+	mtu       int
+	detour    *detourDialer
+	guard     func(burst [][]byte) [][]byte
+	lookup    func(ctx context.Context, domain string) ([]netip.Addr, error)
+	peers     []*linkPeer
+	byKey     map[[32]byte]*linkPeer
+	reserved  []*linkPeer // the ones with reserved bytes of Cloudflare WARP
+	heal      healState
+	session   atomic.Pointer[time.Time] // start of the current session (SPEC 145)
+	suspended atomic.Bool
 }
 
 // ApplyOptions puts AmneziaWG into the options the device is made with. The
@@ -139,7 +140,7 @@ func NewLink(device *wg.Device[struct{}], mtu int, options LinkOptions) *Link {
 		byKey:  make(map[[32]byte]*linkPeer),
 	}
 	l.session.Store(new(time.Time))
-	l.lookup = memoLookup(options.UDP.Lookup)
+	l.lookup = memoLookup(options.UDP.Lookup, l.resolved)
 	options.UDP.Lookup = l.lookup
 	options.UDP.Device = (*linkDevice)(l)
 	options.UDP.AllowPartial = runtime.GOOS == "windows" // SPEC 069: IPv6 unchecked on the adapter
@@ -165,10 +166,12 @@ func NewLink(device *wg.Device[struct{}], mtu int, options LinkOptions) *Link {
 // Endpoint makes the way to one peer. All of them are made before the peers
 // are given to the device.
 func (l *Link) Endpoint(publicKey [32]byte, address M.Socksaddr, reserved [3]byte) wg.Endpoint {
-	p := &linkPeer{link: l, publicKey: publicKey, address: address, reserved: reserved}
+	p := &linkPeer{link: l, publicKey: publicKey, address: address, reserved: reserved, warp: isWARP(publicKey, reserved)}
 	if l.awg != nil {
 		// The layer stamps them itself: the burst goes out verbatim (SPEC 026).
-		l.hasReserved = l.hasReserved || reserved != [3]byte{}
+		if reserved != [3]byte{} {
+			l.reserved = append(l.reserved, p)
+		}
 		reserved = [3]byte{}
 	}
 	p.inner = l.Link.Endpoint(address, reserved)
@@ -271,8 +274,10 @@ type linkPeer struct {
 	publicKey [32]byte
 	address   M.Socksaddr
 	reserved  [3]byte
+	warp      bool
 
 	remote               atomic.Pointer[netip.AddrPort]
+	resolved             atomic.Pointer[[]netip.Addr] // of a domain, until the peer has answered
 	rx, tx               atomic.Uint64
 	sessionRx, sessionTx atomic.Uint64
 	handshake            atomic.Int64 // unix nanoseconds
@@ -424,6 +429,9 @@ func (s *linkSource) Reply(packet *buf.Buffer) error {
 		source := paddingSources.Get().(*mrand.ChaCha8)
 		packet = layer.encode(kindCookie, packet, defaultPathWindow, source)
 		paddingSources.Put(source)
+		if p := s.link.reservedPeer(s.Source); p != nil && layer.stampsReserved(kindCookie) {
+			copy(packet.Bytes()[1:4], p.reserved[:])
+		}
 	}
 	return s.Source.Reply(packet)
 }
@@ -453,8 +461,8 @@ func (d *linkDevice) Receive(datagrams []wg.Datagram) {
 			continue
 		}
 		if d.awg != nil {
-			if d.hasReserved && size >= 4 {
-				clear(packet.Bytes()[1:4]) // SPEC 026: only where WARP's bytes are configured
+			if size >= 4 && (*Link)(d).reservedPeer(datagram.Source) != nil {
+				clear(packet.Bytes()[1:4]) // SPEC 026: only from a peer WARP's bytes are configured for
 			}
 			wireType, valid := d.awg.decode(packet, d.device.HasIndex)
 			if !valid {
@@ -484,6 +492,42 @@ func (d *linkDevice) Receive(datagrams []wg.Datagram) {
 	}
 }
 
+// reservedPeer returns the peer with reserved bytes the datagram came from, nil
+// for any other sender: those bytes are padding or the type word there.
+func (l *Link) reservedPeer(source wg.Source) *linkPeer {
+	if len(l.reserved) == 0 {
+		return nil
+	}
+	address := (&linkSource{Source: source}).address()
+	for _, p := range l.reserved {
+		if p.isAt(address) {
+			return p
+		}
+	}
+	return nil
+}
+
+func (p *linkPeer) isAt(address netip.AddrPort) bool {
+	if remote := p.remote.Load(); remote != nil {
+		return *remote == address
+	}
+	resolved := p.resolved.Load()
+	return resolved != nil && p.address.Port == address.Port() && slices.Contains(*resolved, address.Addr())
+}
+
+// resolved notes the addresses the first datagrams to a domain go to.
+func (l *Link) resolved(domain string, addresses []netip.Addr) {
+	unmapped := make([]netip.Addr, 0, len(addresses))
+	for _, address := range addresses {
+		unmapped = append(unmapped, address.Unmap())
+	}
+	for _, p := range l.peers {
+		if p.address.Fqdn == domain {
+			p.resolved.Store(&unmapped)
+		}
+	}
+}
+
 // burstDestination is where the first peer is reached: the burst guard asks for
 // the path of the socket before the first datagram has opened it.
 func (l *Link) burstDestination(ctx context.Context) M.Socksaddr {
@@ -505,8 +549,8 @@ func (l *Link) burstDestination(ctx context.Context) M.Socksaddr {
 }
 
 // memoLookup keeps the last answer for a moment: a burst asks for the name of
-// the peer once per datagram.
-func memoLookup(lookup func(context.Context, string) ([]netip.Addr, error)) func(context.Context, string) ([]netip.Addr, error) {
+// the peer once per datagram. onResult gets every new one.
+func memoLookup(lookup func(context.Context, string) ([]netip.Addr, error), onResult func(domain string, addresses []netip.Addr)) func(context.Context, string) ([]netip.Addr, error) {
 	if lookup == nil {
 		return nil
 	}
@@ -530,6 +574,7 @@ func memoLookup(lookup func(context.Context, string) ([]netip.Addr, error)) func
 		access.Lock()
 		name, addresses, until = domain, result, time.Now().Add(2*time.Second)
 		access.Unlock()
+		onResult(domain, result)
 		return result, nil
 	}
 }

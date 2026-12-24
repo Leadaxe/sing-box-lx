@@ -9,7 +9,7 @@
 | Тип | B (bug) |
 | Статус | C (complete) |
 
-> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). У endpoint AmneziaWG байты reserved ставит сам слой, и только на сообщения WireGuard без добивки и без своего слова типа, никогда на мусор и шаблоны; на приёме он их обнуляет, только если у пира задан `reserved`. Обычный WireGuard отдаёт их модулю. Код: [`link_lx.go`](../../../transport/wireguard/link_lx.go), тест `TestReservedOnMessagesOnly`.
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). У endpoint AmneziaWG байты reserved ставит сам слой, и только на сообщения WireGuard без добивки и без своего слова типа, никогда на мусор и шаблоны; на приёме он обнуляет их только в датаграммах того пира, у которого задан `reserved`. Обычный WireGuard отдаёт их модулю. Код: [`link_lx.go`](../../../transport/wireguard/link_lx.go), тест `TestReservedOnMessagesOnly`.
 
 AWG-endpoint с малым padding (`s1`/`s2`/`s4` = 0..3) и ranged `h1..h4` не
 поднимался: ядро молча отбрасывало все его пакеты, включая handshake. Причина:
