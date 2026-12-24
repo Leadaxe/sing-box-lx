@@ -788,14 +788,19 @@ key, the same as for the `masque` outbound. Rules:
 2. The profile fills in the keys of the table below. It does not touch the HTTP version:
    upstream's default applies.
 3. A key written in the config wins; the profile fills in only what is not set, `headers` — each
-   header on its own, whatever the case of its name. `tls.enabled` is always turned on.
+   header on its own, whatever the case of its name. `tls.enabled` and
+   `disable_capsule_context_id` are always turned on: they are booleans, and an explicit `false`
+   cannot be told apart from an absent key.
 4. Load errors: `profile` without `private_key`, `public_key` or `address` (WARP assigns the
    addresses at registration and does not send them); `private_key` or `public_key` without
    `profile`; `private_key` with a client certificate or key in `tls` (`client_certificate`,
    `client_key` or their `_path`); `public_key` with `tls.certificate_public_key_sha256`; `profile`
    with `version: 1`, WARP has no tunnel over HTTP/1.1 (§12): "masque profile cloudflare has no
    HTTP/1.1 tunnel: use version 3 or 2".
-5. A node written with upstream keys in full works as before.
+5. A node written with upstream keys in full works as before. Until 2026-12-24 upstream called one of
+   them `capsule_include_context_id`, with the opposite meaning. The old name is a load error that says
+   what to write: `disable_capsule_context_id: true` instead of `false`, and no key instead of `true`
+   (`option/renamed_keys_lx.go`).
 
 | Upstream key | What the profile sets |
 |---|---|

@@ -31,10 +31,6 @@
       "build_max": 4,
       "build_overflow": "wait"
     },
-    "buffers": {
-      "read_datagram_count": 8,
-      "send_by_mtu": true
-    },
     "connected_socket": true
   },
   "masque": {
@@ -53,12 +49,12 @@
 ### 2.1 `lx.wg` — WG/AWG-endpoint'ы
 
 Правило раскладки одно: подблок `idle` требует мобильной сборки (`with_lx_idle_suspend`),
-всё остальное в `lx.wg` работает в любой сборке.
+всё остальное в `lx.wg` от сборки не зависит.
 
 | Что | Сборка | Чья задача |
 |---|---|---|
 | `lx.wg.idle.*` — усыпление, ленивая сборка, потолок устройств | только с `with_lx_idle_suspend` | [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) и [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md); раскладка — эта |
-| `lx.wg.buffers.*` — буферы приёма и отправки | любая | [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) §9 |
+| `lx.wg.buffers.*` — буферы приёма и отправки | на линии 1.15 никакая: ключи принимаются и проверяются, ничего не делают и дают одно предупреждение об устаревании; на 1.14 любая | [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) §9 |
 | `lx.wg.connected_socket` — подключённый сокет туннеля | любая | [160](../160-WG_DIRECT_SEND_COST/SPEC.ru.md) |
 
 Смысл ключей `buffers` и `connected_socket` описан в их задачах; здесь — только место в блоке.
@@ -67,9 +63,9 @@
 
 | Ключ | Тип | Дефолт | Значение | Откуда |
 |---|---|---|---|---|
-| `suspend` | длительность | выкл | Порог простоя endpoint'а, которого нет в активном дереве маршрутизации: после него устройство уводится в Down (сокеты закрыты, приёмные буферы свободны), следующий дайл будит. `0`/отсутствие выключает механизм, тик не стартует | `lx.wg.idle_suspend` |
+| `suspend` | длительность | выкл | Порог простоя endpoint'а, которого нет в активном дереве маршрутизации: после него endpoint спит (сокеты закрыты, их приёмные буферы свободны, таймеры стоят), следующий дайл будит. `0`/отсутствие выключает механизм, тик не стартует | `lx.wg.idle_suspend` |
 | `suspend_reachable` | длительность | выкл | Второй, более длинный порог для endpoint'ов в дереве (член urltest-пула, выбранный узел, final); по умолчанию они не спят. Обязан быть ≥ `suspend`, требует его | `lx.wg.idle_suspend_reachable` |
-| `teardown` | длительность, явный `"0"` допустим | наследует `suspend_reachable` | Третий уровень: сколько уже спящий endpoint спит до полной разборки устройства и netstack'а; считается от засыпания. Явный `"0"` запрещает разборку. Требует `suspend` | `lx.wg.idle_teardown` |
+| `teardown` | длительность, явный `"0"` допустим | наследует `suspend_reachable` | Третий уровень: сколько уже спящий endpoint спит до полной разборки устройства WireGuard и сетевого стека; считается от засыпания. Явный `"0"` запрещает разборку. Требует `suspend` | `lx.wg.idle_teardown` |
 | `lazy_build` | bool | `false` | Старт ядра не собирает устройство: endpoint начинает в состоянии третьего уровня, устройство собирается при первом дайле ([SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md) §2.1). Требует `suspend` | `lx.wg.lazy_build` |
 | `build_max` | целое ≥ 0 | `0` = без потолка | Не больше N собранных устройств одновременно; (N+1)-я сборка сначала разбирает узел без живых соединений: меньше ссылок, затем дольше без обращений ([SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md) §2.2, §5) | `lx.wg.build_max` |
 | `build_overflow` | `wait` \| `build` | `wait` | Когда все N держат живые соединения: ждать освобождения в пределах дедлайна дайла или собрать сверх потолка с предупреждением. Ключ остаётся: решение владельца, [SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md) §5 | `lx.wg.build_overflow` |
@@ -96,7 +92,7 @@
 ## 3. Правила
 
 - **Валидация на загрузке**, тексты ошибок называют полный путь ключа (`lx.wg.idle.suspend_reachable must be >= lx.wg.idle.suspend`). Опечатка в имени ключа — ошибка, не молчаливый дефолт (принцип [SPEC 089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089)/[091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.ru.md)).
-- **Гейт сборки** относится только к подблоку `idle`: действующий ключ в `lx.wg.idle` в сборке без `with_lx_idle_suspend` пропускается с одним `WARN` на старте: `lx.wg.idle.* is ignored: this build lacks idle-suspend support (mobile-only feature), WireGuard endpoints stay up`. Endpoint'ы собираются на старте и не усыпляются: `lazy_build` и `build_max` тоже не действуют, ленивой сборки и лимита туннелей нет (`protocol/wireguard/lazy_build_stub_lx.go`). `build_overflow: "wait"` (значение по умолчанию) не считается. `lx.wg.buffers` и `lx.wg.connected_socket` действуют в любой сборке и в гейте не участвуют. До 2026-12-13 гейт был ошибкой старта (`lx.wg.idle.* is set but this build lacks idle-suspend support; …`): конфиг с телефона, куда L×Box по умолчанию пишет `lx.wg.idle`, не стартовал на десктопном ядре; решение владельца 2026-12-13 — предупреждение вместо отказа.
+- **Гейт сборки** относится только к подблоку `idle`: действующий ключ в `lx.wg.idle` в сборке без `with_lx_idle_suspend` пропускается с одним `WARN` на старте: `lx.wg.idle.* is ignored: this build lacks idle-suspend support (mobile-only feature), WireGuard endpoints stay up`. Endpoint'ы собираются на старте и не усыпляются: `lazy_build` и `build_max` тоже не действуют, ленивой сборки и лимита туннелей нет (`protocol/wireguard/lazy_build_stub_lx.go`). `build_overflow: "wait"` (значение по умолчанию) не считается. `lx.wg.buffers` и `lx.wg.connected_socket` в гейте не участвуют. До 2026-12-13 гейт был ошибкой старта (`lx.wg.idle.* is set but this build lacks idle-suspend support; …`): конфиг с телефона, куда L×Box по умолчанию пишет `lx.wg.idle`, не стартовал на десктопном ядре; решение владельца 2026-12-13 — предупреждение вместо отказа.
 - **Прежние плоские имена** (`lx.wg.idle_suspend`, `idle_suspend_reachable`, `idle_teardown`, `lazy_build`, `build_max`, `build_overflow`) не принимаются: конфиг с любым из них не загружается, ошибка называет новое имя (`lx.wg.idle_suspend is moved to lx.wg.idle.suspend`). Периода, когда действуют оба написания, нет.
 - **Приоритет** для masque: у `lx.masque.idle_timeout` и `lx.masque.receive_queue` ключей в узле нет.
 - **Алиасы `route.lx_idle_*` удалены** (владелец 2026-11-02). Они принимались с v1.14.1-lx.13 с предупреждением на каждый ключ; поля сняты из `option/route.go` (файл вернулся к апстримному виду), конфиг с ними не загружается с ошибкой неизвестного поля, `ResolveLX` больше не возвращает предупреждений.

@@ -193,7 +193,7 @@ implementation:
   | trusttunnel with QUIC, XHTTP h3 | own seams when the session comes up | in the seam, its own `Node.Dial` | QUIC handshake error |
   | XHTTP h2 and HTTP/1.1 | when a pooled connection comes up; in `packet-up` after the node's dial has returned | in the seam (`sniffGuardTLSDialer`), its own `Node.Dial` around TCP and TLS | TCP or TLS error, without the first stream |
   | hysteria2, tuic | inside `sing-quic`, with the context of outbound construction, not of the dial; the result is not visible | no | the dialer seam takes the node by tag (`Node.Begin`) and reports: success — by a timer, when the connection has lived 30 s or survived a port hop; failure (closed earlier than 30 s) — at the next new connection. The report goes with the mark of the same attempt, with its network epoch |
-  | wireguard (AmneziaWG) | the masquerade packet before the WG handshake | no | does not move the label; the decision (`Peek`) — once per socket generation, on `StdNetBind` — at every handshake (the same stream) |
+  | wireguard (AmneziaWG) | the masquerade packet before the WG handshake | no | does not move the label; the decision (`Peek`): through a `detour` once per socket generation, without one at every handshake (the same stream; `transport/wireguard/handshake_burst_lx.go`) |
 
   A node protected by its own seam leaves no mark in the outbound wrapper: the inner `Node.Dial`
   replaces the attempt in the context. The hysteria2 port hop is recognized by the hop context

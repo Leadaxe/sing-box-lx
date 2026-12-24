@@ -240,7 +240,9 @@ receives a dialer and dials inside a library (`sing-quic`).
 ### 2.2 `masque`
 
 On the 1.15 line the client is upstream's `masque-client`: its UDP dialer is wrapped as
-`ReadDeadlineDialer(Dialer(…))` in `protocol/masque/client.go`, in the same order ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §12).
+`ReadDeadlineDialer(Dialer(…))` in `protocol/masque/client.go` (with `handshake_detour`,
+[204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.md), `UnguardedDialer` stands for `Dialer`: the same
+truncation without `lx.sniff_guard`), in the same order ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §12).
 Below is the outbound of the 1.14 line.
 
 `connectH3WithBudget` (`protocol/masque/outbound.go`, `// lx: SPEC 150`): the conn from
@@ -436,8 +438,9 @@ the second Initial past 200 ms makes masque h3 pass an Xray sniffing relay.
 
 - `common/lxdatagram/truncate.go` — `TruncateReads`, `Dialer` (new)
 - `common/lxdatagram/truncate_test.go` (new)
-- `protocol/masque/outbound.go` — `connectH3WithBudget` (`// lx: SPEC 150`, one line before the [SPEC 146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) block)
-- `protocol/masque/oversize_datagram_lx_test.go` (new)
+- `protocol/masque/client.go` — the UDP dialer of `masque-client` (the 1.15 line)
+- `protocol/masque/outbound.go` — the 1.14 line, `connectH3WithBudget` (`// lx: SPEC 150`, one line before the [SPEC 146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) block)
+- `protocol/masque/oversize_datagram_lx_test.go` (new, the 1.14 line)
 - `protocol/hysteria2/outbound.go` — `Dialer:` in `hysteria2.NewClient` (`// lx: SPEC 150`)
 - `protocol/tuic/outbound.go` — `Dialer:` in `tuic.NewClient` (`// lx: SPEC 150`)
 - `.github/workflows/lx-ci.yml` — test list

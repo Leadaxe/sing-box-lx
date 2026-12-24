@@ -29,9 +29,9 @@
 
 - **HTTP, 1.14:** исправления нет (решение владельца 2026-11-25: [162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.ru.md) исправлена только на линии 1.15).
 - **HTTP, 1.15:** наше `transport/http/forward_watch_lx.go` с тестом ([162](../162-HTTP_FORWARD_CLIENT_GONE/SPEC.ru.md)) ловит и EOF, и сброс.
-- **WireGuard, пробуждение из сна по простою:** наш `Resume` отдаёт ошибку `device.Up()` на обеих линиях.
+- **WireGuard, пробуждение из сна по простою:** наш `Resume` отдаёт ошибку подъёма на обеих линиях (`device.Up()` на 1.14, `Link.Start` в `protocol/wireguard/tunnel_lx.go` на 1.15); endpoint остаётся спящим, следующее соединение пробует снова.
 - **WireGuard, пауза сети, 1.14:** после отката пробуждение вызывает `device.Up()` и игнорирует ошибку; ни запомненной ошибки, ни повтора при соединении или на `BindUpdate`.
-- **WireGuard, пауза сети, 1.15:** пробуждение (`updateNetworkPause`) тоже игнорирует ошибку. `DialContext` и `ListenPacket` вызывают `resume()`, а он поднимает устройство только пока endpoint в простое (апстримный `SetIdle`, флаг `idle`); устройство, не поднявшееся при пробуждении, в простое не числится, поэтому соединение его не поднимает. Ошибка на соединение не отдаётся.
+- **WireGuard, пауза сети, 1.15:** пробуждение (`updateNetworkPause` в `protocol/wireguard/endpoint.go`) пишет ошибку в лог, `start WireGuard: <ошибка>` на уровне `error`, и не запоминает её. Повтора нет: соединение будит только спящий endpoint, а `Rebind` при смене сети ничего не делает, пока сокет не открыт (`Link.Rebind` в `submodules/sing-wireguard/udp/link.go`). Следующая попытка — следующие пауза и пробуждение сети или пробуждение из сна по простою. Ошибка на соединение не отдаётся.
 
 ## 3. Решение
 
@@ -41,12 +41,12 @@
 
 **Признаки в поле.**
 
-- WireGuard: после смены сети в debug-логе `Unable to update bind: <ошибка>` от `wireguard-go` и `Interface state was Down, requested Up, now Down`; дальше соединения через узел кончаются таймаутом без рукопожатия, до следующей смены сети или пробуждения из сна. Пользователь видит «туннель умер после переключения Wi-Fi/LTE и потом сам ожил» или «помогает только перезапуск».
+- WireGuard: после смены сети в debug-логе 1.14 `Unable to update bind: <ошибка>` от `wireguard-go` и `Interface state was Down, requested Up, now Down`, в логе 1.15 `start WireGuard: <ошибка>`; дальше соединения через узел кончаются таймаутом без рукопожатия, до следующей смены сети или пробуждения из сна. Пользователь видит «туннель умер после переключения Wi-Fi/LTE и потом сам ожил» или «помогает только перезапуск».
 - HTTP: в режиме прокси соединения через узел к обычным `http://`-сайтам остаются в списке соединений после того, как программа сдалась; их число растёт, пока молчит узел или сайт.
 
 **На каждом синке `upstream/stable`** проверять, не вернул ли апстрим поведение:
 
-- `transport/wireguard/endpoint.go`: `DialContext`, `ListenPacket`, `BindUpdate`, `updateNetworkPause`, хранимая ошибка подъёма; `transport/wireguard/port.go`: `WritePackets`; в `wireguard-go`: `Device.Up`, `changeState`.
+- Файлы линии 1.14: `transport/wireguard/endpoint.go`: `DialContext`, `ListenPacket`, `BindUpdate`, `updateNetworkPause`, хранимая ошибка подъёма; `transport/wireguard/port.go`: `WritePackets`; в `wireguard-go`: `Device.Up`, `changeState`.
 - `sagernet/sing` по версии из `go.mod`: `protocol/http/handshake.go` (`handleHTTPConnection`), `common/bufio` (сторож ошибки чтения).
 
 Вернул — записать в запись синка и закрыть эту часть.

@@ -584,8 +584,9 @@ cause of the failure.
   `uid` stays 0 and `user_id` rules do not match.
 - **`source_port` rules are not covered:** the test's source port is
   ephemeral.
-- **Inside a WG/AWG endpoint.** Its outer UDP is dialed by `wireguard-go`
-  on the endpoint's own context and its peer domains resolve at start, so
+- **Inside a WG/AWG endpoint.** Its outer UDP is dialed by the link of
+  `sing-wireguard` on the endpoint's own context, and the domains of its peers
+  are resolved there too, at the start of a handshake, so
   the endpoint's own detour and peer lookup never show in a trace: `wake`
   is a leaf, `wg_handshake` its sibling. `wg_handshake` names the detour
   (`detour`), so a handshake that times out points at the detour to test
@@ -600,9 +601,8 @@ cause of the failure.
   the client keeps that connection alive, so a test usually runs through an
   existing one with nothing to trace; the error classification answers
   the two common questions (wrong password, QUIC blocked); and seeing
-  inside would mean forking sing-quic as a fifth submodule for the trace
-  alone. To be revisited if field cases show the classification naming
-  the wrong cause.
+  inside would mean forking sing-quic for the trace alone. To be revisited
+  if field cases show the classification naming the wrong cause.
 - **Approximate findings.** `quic_rejected` for a TCP test matches the
   rules against `udp/443` without sniffing or resolving; `fakeip_pool_wrapped`
   compares with the default answer TTL (600 s), not `rewrite_ttl`.

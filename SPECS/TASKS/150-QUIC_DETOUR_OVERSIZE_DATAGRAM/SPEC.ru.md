@@ -236,7 +236,9 @@ connection», `masque` сносит туннель. С `vhttp: auto` ([SPEC 074]
 ### 2.2 `masque`
 
 На линии 1.15 клиент — апстримный `masque-client`: его UDP-диалер обёрнут как
-`ReadDeadlineDialer(Dialer(…))` в `protocol/masque/client.go`, порядок тот же ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) §12).
+`ReadDeadlineDialer(Dialer(…))` в `protocol/masque/client.go` (с `handshake_detour`,
+[204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md), вместо `Dialer` стоит `UnguardedDialer`: то же
+усечение без `lx.sniff_guard`), порядок тот же ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) §12).
 Ниже — outbound линии 1.14.
 
 `connectH3WithBudget` (`protocol/masque/outbound.go`, `// lx: SPEC 150`): conn от
@@ -431,8 +433,9 @@ QUIC-сниффер Xray собирает ClientHello из нескольких 
 
 - `common/lxdatagram/truncate.go` — `TruncateReads`, `Dialer` (новый)
 - `common/lxdatagram/truncate_test.go` (новый)
-- `protocol/masque/outbound.go` — `connectH3WithBudget` (`// lx: SPEC 150`, одна строка перед блоком [SPEC 146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.ru.md))
-- `protocol/masque/oversize_datagram_lx_test.go` (новый)
+- `protocol/masque/client.go` — UDP-диалер `masque-client` (линия 1.15)
+- `protocol/masque/outbound.go` — линия 1.14, `connectH3WithBudget` (`// lx: SPEC 150`, одна строка перед блоком [SPEC 146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.ru.md))
+- `protocol/masque/oversize_datagram_lx_test.go` (новый, линия 1.14)
 - `protocol/hysteria2/outbound.go` — `Dialer:` в `hysteria2.NewClient` (`// lx: SPEC 150`)
 - `protocol/tuic/outbound.go` — `Dialer:` в `tuic.NewClient` (`// lx: SPEC 150`)
 - `.github/workflows/lx-ci.yml` — список тестов

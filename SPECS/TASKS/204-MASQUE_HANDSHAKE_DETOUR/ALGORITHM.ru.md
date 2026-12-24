@@ -4,7 +4,7 @@
 
 **Фича:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md)
 
-Статус: правила разделов 3–7 — в коде ветки `lx-1.15-handshake-detour`, проверены на плате против
+Статус: правила разделов 3–7 — в коде `lx-1.15` (`protocol/masque/handshake_detour*_lx.go`), проверены на плате против
 живого WARP 2026-12-24 (раздел 8).
 
 ## 1. Модель

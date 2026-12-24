@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — a WARP node over HTTP/3 opens its connection through another node and then carries the traffic directly; the exit country is the one of that other node |
-| Status | S (specified) — the code is in the branch `lx-1.15-handshake-detour`, not released; checked on the board against a live WARP on 2026-12-24 ([ALGORITHM](ALGORITHM.md), section 8) |
+| Status | S (specified) — the code is in `lx-1.15`, released since `v1.15.0-lx.1-rc.10`, O15 since `rc.11`; checked on the board against a live WARP on 2026-12-24 ([ALGORITHM](ALGORITHM.md), section 8) |
 | Source | the owner's decision of 2026-12-24 ([HISTORY](HISTORY.md)); the idea is `--handshake-via` of [Aether](https://github.com/CluvexStudio/Aether/wiki/Exit-country) |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 | Lines | 1.15 only (the `masque-client` endpoint) |

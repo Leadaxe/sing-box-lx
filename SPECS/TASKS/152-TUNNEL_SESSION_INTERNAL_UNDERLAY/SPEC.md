@@ -41,8 +41,8 @@ Upstream closed the same bug for its multiplexing clients (mux, anytls, ssh,
 snell, gRPC/HTTP transports) through `adapter.ContextForMultiplexSession`:
 the session underlay is dialed in an internal context. On hysteria2 and tuic
 this was not carried over, and our masque and trusttunnel repeated the
-upstream pattern. WireGuard/AWG did not have this problem: the bind dials
-from its own `bindCtx`, there is no external-connection flag there, the
+upstream pattern. WireGuard/AWG did not have this problem: the link dials its
+socket from the endpoint's own context, there is no external-connection flag there, the
 socket is always cut.
 
 The fix: the same mark for the session underlay of all four protocols.
@@ -59,7 +59,7 @@ cannot be moved.
 | `trusttunnel` | `getSession(ctx)` → `connectQUIC`/`connectHTTP2` → `c.dialer.DialContext(ctx, …)` | the user's, external |
 | `hysteria2` | sing-quic `offerNew(ctx)` → `c.dialer.ListenPacket(ctx, …)` | the user's, external |
 | `tuic` | sing-quic `offerNew(ctx)` → `c.dialer.ListenPacket(ctx, …)` | the user's, external |
-| `wireguard`/AWG endpoint | `ClientBind.connect` from `bindCtx` | internal — no problem |
+| `wireguard`/AWG endpoint | `detourDialer` of the link (`transport/wireguard/link_detour_lx.go`) from the endpoint's context | internal — no problem |
 
 `Selector.DialContext`/`ListenPacket` register the conn with the flag
 `interrupt.IsExternalConnectionFromContext(ctx)`;
@@ -77,7 +77,7 @@ reset, `InboundContext` is new with a single `Outbound`). Four seams:
 | File | Seam |
 |---|---|
 | `common/lxdatagram/truncate.go` | `Dialer(...)` wraps the input dialer with the helper — hysteria2 and tuic get the fix through their [SPEC 150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) line, there are no new edits in the upstream `outbound.go` |
-| `protocol/masque/outbound.go` | `dialer: dialer.NewSessionDialerLx(outboundDialer)` in the constructor (the 1.14 line; on 1.15 `masque-client` gets the fix through `lxdatagram.Dialer`, the first row) |
+| `protocol/masque/outbound.go` | `dialer: dialer.NewSessionDialerLx(outboundDialer)` in the constructor (the 1.14 line; on 1.15 the file is gone and `masque-client` gets the fix through `lxdatagram.Dialer`, the first row) |
 | `protocol/trusttunnel/outbound.go` | `Dialer: dialer.NewSessionDialerLx(outboundDialer)` in the client options |
 
 The other dials of these outbounds (the DNS resolution of the destination
@@ -114,7 +114,7 @@ and register the conn in the interrupt group after it. A `SelectOutbound`
 that arrives in the dial window calls `Interrupt` before the registration —
 nobody closes this conn, the tunnel comes up through the old node. The window
 = the dial duration: for WG/AWG up to `C.TCPTimeout`
-(`clientBindDialTimeout`), for masque/trusttunnel — the underlay dial plus
+(`detourDialTimeout`), for masque/trusttunnel — the underlay dial plus
 the handshake. The window is real exactly when switching happens: the old
 node answers intermittently, the dial through it is long. The same in `urltest.go` and
 `chain.go` (the same registration pattern).
@@ -135,19 +135,21 @@ where the session after a node change lives through the old one.
 
 ### 4.2. Tailscale: the direct path bypassing `detour`
 
-**Established from the code.** Only the control connection and DERP (TCP) go
-through the endpoint's dialer (and so through `detour`). The magicsock direct
-UDP path listens through `net.ListenConfig` in `listenPacket`
-(`protocol/tailscale/endpoint.go`, the hook `netns.SetListenPacketFunc`; on the 1.15 line
-`systemBinding.listenPacket` in `protocol/tailscale/system_binding.go`, the `ListenPacket` of `netmon.Hooks`) —
-`detour` does not affect it by architecture. DERP and control reconnect by
-themselves (`derphttp`, `controlclient`), they need no manual restart.
+**Established from the code.** On the 1.15 line `detour` of the endpoint
+carries only the connection to the control server and the requests for
+certificates. DERP and the direct UDP have dial fields of their own,
+`derp_dialer` and `wireguard_dialer`; without them both go directly, past
+`detour` (`newEnvironment` in `protocol/tailscale/environment.go`). On the 1.14
+line DERP goes through `detour` too, the direct UDP path does not: magicsock
+listens through `net.ListenConfig` (the hook `netns.SetListenPacketFunc`). DERP
+and control reconnect by themselves on both lines, they need no manual restart.
 
 **What to check.** What exactly the user expects from `detour` on Tailscale:
-if "all node traffic through Direction", the expectation is never met, and
+if "all node traffic through Direction", `detour` alone does not give it, and
 this must be stated in the endpoint documentation (the FEATURE boundaries),
-not fixed. If only control/DERP — after a node change they will move by
-themselves, check on a live tailnet from the `derphttp` logs.
+not fixed; on 1.15 it takes `detour` in `wireguard_dialer` and in `derp_dialer`
+(there together with `derp_region` or `derp_servers`). If only control/DERP — after
+a node change they will move by themselves, check on a live tailnet from the log.
 
 **Decision: we do not do it.** The direct path bypassing `detour` is a
 property of Tailscale, there is nothing to fix; a check on a tailnet is not

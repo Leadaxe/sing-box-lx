@@ -31,10 +31,6 @@ What does not go into the block: everything that describes a specific node stays
       "build_max": 4,
       "build_overflow": "wait"
     },
-    "buffers": {
-      "read_datagram_count": 8,
-      "send_by_mtu": true
-    },
     "connected_socket": true
   },
   "masque": {
@@ -53,12 +49,12 @@ All sub-blocks and keys are optional; an empty `lx` and a missing `lx` are equiv
 ### 2.1 `lx.wg` — WG/AWG endpoints
 
 There is one layout rule: the `idle` sub-block requires a mobile build (`with_lx_idle_suspend`),
-everything else in `lx.wg` works in any build.
+everything else in `lx.wg` does not depend on the build.
 
 | What | Build | Whose task |
 |---|---|---|
 | `lx.wg.idle.*` — idle suspend, lazy build, device cap | only with `with_lx_idle_suspend` | [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) and [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md); the layout — this one |
-| `lx.wg.buffers.*` — receive and send buffers | any | [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9 |
+| `lx.wg.buffers.*` — receive and send buffers | on the 1.15 line none: the keys are accepted and checked, do nothing and give one deprecation warning; on 1.14 any | [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) §9 |
 | `lx.wg.connected_socket` — the tunnel's connected socket | any | [160](../160-WG_DIRECT_SEND_COST/SPEC.md) |
 
 The meaning of the `buffers` and `connected_socket` keys is described in their tasks; here is only their place in the block.
@@ -67,9 +63,9 @@ The meaning of the `buffers` and `connected_socket` keys is described in their t
 
 | Key | Type | Default | Meaning | Was |
 |---|---|---|---|---|
-| `suspend` | duration | off | Idle threshold of an endpoint that is not in the active routing tree: after it the device goes Down (sockets closed, receive buffers freed), the next dial wakes it. `0`/absence turns the mechanism off, the tick does not start | `lx.wg.idle_suspend` |
+| `suspend` | duration | off | Idle threshold of an endpoint that is not in the active routing tree: after it the endpoint sleeps (the sockets are closed, their receive buffers are freed, the timers stand), the next dial wakes it. `0`/absence turns the mechanism off, the tick does not start | `lx.wg.idle_suspend` |
 | `suspend_reachable` | duration | off | A second, longer threshold for endpoints in the tree (a member of a urltest pool, the selected node, final); by default they do not sleep. Must be ≥ `suspend`, requires it | `lx.wg.idle_suspend_reachable` |
-| `teardown` | duration, explicit `"0"` allowed | inherits `suspend_reachable` | The third level: how long an already sleeping endpoint sleeps before the device and the netstack are fully torn down; counted from falling asleep. An explicit `"0"` forbids teardown. Requires `suspend` | `lx.wg.idle_teardown` |
+| `teardown` | duration, explicit `"0"` allowed | inherits `suspend_reachable` | The third level: how long an already sleeping endpoint sleeps before the WireGuard device and the network stack are fully torn down; counted from falling asleep. An explicit `"0"` forbids teardown. Requires `suspend` | `lx.wg.idle_teardown` |
 | `lazy_build` | bool | `false` | Core start does not build the device: the endpoint starts in the third-level state, the device is built at the first dial ([SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) §2.1). Requires `suspend` | `lx.wg.lazy_build` |
 | `build_max` | integer ≥ 0 | `0` = no cap | No more than N built devices at a time; the (N+1)-th build first tears down a node without live connections: fewer references, then longer without access ([SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) §2.2, §5) | `lx.wg.build_max` |
 | `build_overflow` | `wait` \| `build` | `wait` | When all N hold live connections: wait for one to free up within the dial deadline, or build above the cap with a warning. The key stays: the owner's decision, [SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) §5 | `lx.wg.build_overflow` |
@@ -96,7 +92,7 @@ On the 1.14 line the block belongs to the `masque` outbound: `idle_timeout` is t
 ## 3. Rules
 
 - **Validation on load**, error texts name the full key path (`lx.wg.idle.suspend_reachable must be >= lx.wg.idle.suspend`). A typo in a key name is an error, not a silent default (the principle of [SPEC 089](../083-REALITY_KEY_SHARE/HISTORY.md#task-089)/[091](../091-CONFIG_VALIDATION_TUIC_MASQUE/SPEC.md)).
-- **The build gate** applies only to the `idle` sub-block: an effective key in `lx.wg.idle` in a build without `with_lx_idle_suspend` is ignored with one `WARN` at start: `lx.wg.idle.* is ignored: this build lacks idle-suspend support (mobile-only feature), WireGuard endpoints stay up`. The endpoints are built at start and never suspended: `lazy_build` and `build_max` do not act either, there is no lazy build and no build budget (`protocol/wireguard/lazy_build_stub_lx.go`). `build_overflow: "wait"` (the default value) does not count. `lx.wg.buffers` and `lx.wg.connected_socket` act in every build and do not take part in the gate. Until 2026-12-13 the gate was a start error (`lx.wg.idle.* is set but this build lacks idle-suspend support; …`): a phone config, where L×Box writes `lx.wg.idle` by default, did not start on a desktop core; owner's decision 2026-12-13 — a warning instead.
+- **The build gate** applies only to the `idle` sub-block: an effective key in `lx.wg.idle` in a build without `with_lx_idle_suspend` is ignored with one `WARN` at start: `lx.wg.idle.* is ignored: this build lacks idle-suspend support (mobile-only feature), WireGuard endpoints stay up`. The endpoints are built at start and never suspended: `lazy_build` and `build_max` do not act either, there is no lazy build and no build budget (`protocol/wireguard/lazy_build_stub_lx.go`). `build_overflow: "wait"` (the default value) does not count. `lx.wg.buffers` and `lx.wg.connected_socket` do not take part in the gate. Until 2026-12-13 the gate was a start error (`lx.wg.idle.* is set but this build lacks idle-suspend support; …`): a phone config, where L×Box writes `lx.wg.idle` by default, did not start on a desktop core; owner's decision 2026-12-13 — a warning instead.
 - **The previous flat names** (`lx.wg.idle_suspend`, `idle_suspend_reachable`, `idle_teardown`, `lazy_build`, `build_max`, `build_overflow`) are not accepted: a config with any of them does not load, the error names the new name (`lx.wg.idle_suspend is moved to lx.wg.idle.suspend`). There is no period when both spellings work.
 - **Priority** for masque: `lx.masque.idle_timeout` and `lx.masque.receive_queue` have no node keys.
 - **The `route.lx_idle_*` aliases are removed** (owner 2026-11-02). They were accepted since v1.14.1-lx.13 with a warning per key; the fields are removed from `option/route.go` (the file is back to its upstream form), a config with them does not load, with an unknown-field error, and `ResolveLX` no longer returns warnings.

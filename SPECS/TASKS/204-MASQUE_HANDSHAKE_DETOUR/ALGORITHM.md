@@ -4,7 +4,7 @@
 
 **Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
 
-Status: the rules of sections 3–7 are in the code of the branch `lx-1.15-handshake-detour` and were
+Status: the rules of sections 3–7 are in the code of `lx-1.15` (`protocol/masque/handshake_detour*_lx.go`) and were
 checked on the board against a live WARP on 2026-12-24 (section 8).
 
 ## 1. Model

@@ -5,6 +5,16 @@
 How [SPEC 139](SPEC.md) changed and what was rejected. The current state is
 in SPEC.md.
 
+## 2026-12-24 — the 1.15 line: WireGuard is `sing-wireguard`
+
+**Before.** The outer UDP of a WG/AWG endpoint was dialed by `wireguard-go`, and
+the domains of the peers were resolved at start.
+
+**Now.** The link of `sing-wireguard` dials it, and a domain is resolved at the
+start of a handshake. Both run on the endpoint's own context, so the stages of
+the trace are the same (§7). The keys survive the idle sleep now, so after
+`wake` the `wg_handshake` stage can be `existing`.
+
 ## 2026-12-01 — a manual group on the `outboundTag` path is unfolded to the node
 
 **Before.** A connection test with the tag of a manual group wrote the

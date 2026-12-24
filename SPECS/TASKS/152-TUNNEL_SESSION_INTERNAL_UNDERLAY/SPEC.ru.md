@@ -39,8 +39,8 @@
 Апстрим ту же ошибку у своих мультиплексных клиентов (mux, anytls, ssh, snell,
 gRPC/HTTP-транспорты) закрыл через `adapter.ContextForMultiplexSession`: подложка сессии
 дайлится во внутреннем контексте. На hysteria2 и tuic это не перенесено, а наши masque и
-trusttunnel повторили апстримный паттерн. WireGuard/AWG этой проблемы не имели: bind
-дайлит из собственного `bindCtx`, флага внешнего соединения там нет, сокет рвётся всегда.
+trusttunnel повторили апстримный паттерн. WireGuard/AWG этой проблемы не имели: link
+дайлит сокет из собственного контекста endpoint'а, флага внешнего соединения там нет, сокет рвётся всегда.
 
 Фикс: та же пометка для подложки сессии всех четырёх протоколов. При смене узла селектор
 рвёт подложку независимо от `interrupt_exist_connections`, сессия умирает, следующий дайл поднимает её
@@ -55,7 +55,7 @@ trusttunnel повторили апстримный паттерн. WireGuard/AW
 | `trusttunnel` | `getSession(ctx)` → `connectQUIC`/`connectHTTP2` → `c.dialer.DialContext(ctx, …)` | пользовательский, внешний |
 | `hysteria2` | sing-quic `offerNew(ctx)` → `c.dialer.ListenPacket(ctx, …)` | пользовательский, внешний |
 | `tuic` | sing-quic `offerNew(ctx)` → `c.dialer.ListenPacket(ctx, …)` | пользовательский, внешний |
-| `wireguard`/AWG endpoint | `ClientBind.connect` из `bindCtx` | внутренний — проблемы нет |
+| `wireguard`/AWG endpoint | `detourDialer` у link (`transport/wireguard/link_detour_lx.go`) из контекста endpoint'а | внутренний — проблемы нет |
 
 `Selector.DialContext`/`ListenPacket` регистрируют conn с флагом
 `interrupt.IsExternalConnectionFromContext(ctx)`; `Interrupt(interruptExternalConnections)`
@@ -71,7 +71,7 @@ trusttunnel повторили апстримный паттерн. WireGuard/AW
 | Файл | Шов |
 |---|---|
 | `common/lxdatagram/truncate.go` | `Dialer(...)` оборачивает входной дайлер хелпером — hysteria2 и tuic получают фикс через свою строку [SPEC 150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md), новых правок в апстримных `outbound.go` нет |
-| `protocol/masque/outbound.go` | `dialer: dialer.NewSessionDialerLx(outboundDialer)` в конструкторе (линия 1.14; на 1.15 `masque-client` получает фикс через `lxdatagram.Dialer`, первая строка) |
+| `protocol/masque/outbound.go` | `dialer: dialer.NewSessionDialerLx(outboundDialer)` в конструкторе (линия 1.14; на 1.15 файла нет, `masque-client` получает фикс через `lxdatagram.Dialer`, первая строка) |
 | `protocol/trusttunnel/outbound.go` | `Dialer: dialer.NewSessionDialerLx(outboundDialer)` в опциях клиента |
 
 Остальные дайлы этих outbound'ов (DNS-резолв назначения через `dnsRouter`, стримы
@@ -101,7 +101,7 @@ trusttunnel повторили апстримный паттерн. WireGuard/AW
 interrupt-группе после него. `SelectOutbound`, пришедший в окно дайла, вызывает
 `Interrupt` до регистрации — этот conn никто не закрывает, туннель поднимается через
 старый узел. Окно = длительность дайла: у WG/AWG до `C.TCPTimeout`
-(`clientBindDialTimeout`), у masque/trusttunnel — дайл подложки плюс хендшейк. Окно
+(`detourDialTimeout`), у masque/trusttunnel — дайл подложки плюс хендшейк. Окно
 реально именно тогда, когда переключают: старый узел отвечает с перебоями, дайл через него долгий.
 То же в `urltest.go` и `chain.go` (тот же паттерн регистрации).
 
@@ -118,18 +118,20 @@ interrupt-группе после него. `SelectOutbound`, пришедший
 
 ### 4.2. Tailscale: прямой путь мимо `detour`
 
-**Установлено по коду.** Через дайлер endpoint'а (и значит через `detour`) идут только
-control-соединение и DERP (TCP). Прямой UDP-путь magicsock слушает через
-`net.ListenConfig` в `listenPacket` (`protocol/tailscale/endpoint.go`, хук
-`netns.SetListenPacketFunc`; на линии 1.15 `systemBinding.listenPacket` в
-`protocol/tailscale/system_binding.go`, `ListenPacket` из `netmon.Hooks`) — `detour` на него не влияет по архитектуре. DERP и control
-переподключаются сами (`derphttp`, `controlclient`), ручной перезапуск им не нужен.
+**Установлено по коду.** На линии 1.15 через `detour` endpoint'а идут только соединение с
+сервером управления и запросы сертификатов. У DERP и прямого UDP свои поля дозвона,
+`derp_dialer` и `wireguard_dialer`; без них оба идут напрямую, мимо `detour`
+(`newEnvironment` в `protocol/tailscale/environment.go`). На линии 1.14 через `detour` идёт
+и DERP, а прямой UDP-путь — нет: magicsock слушает через `net.ListenConfig` (хук
+`netns.SetListenPacketFunc`). DERP и control на обеих линиях переподключаются сами, ручной
+перезапуск им не нужен.
 
 **Что проверить.** Что именно ожидает пользователь от `detour` у Tailscale: если
-«весь трафик узла через Направление», то ожидание не выполняется никогда, и это надо
-описать в документации endpoint'а (границы FEATURE), а не чинить. Если только
-control/DERP — после смены узла они переедут сами, проверить на живом tailnet по логам
-`derphttp`.
+«весь трафик узла через Направление», то один `detour` этого не даёт, и это надо
+описать в документации endpoint'а (границы FEATURE), а не чинить; на 1.15 для этого нужен
+`detour` в `wireguard_dialer` и в `derp_dialer` (там вместе с `derp_region` или
+`derp_servers`). Если только control/DERP — после смены узла они переедут сами, проверить
+на живом tailnet по логу.
 
 **Решение: не делаем.** Прямой путь мимо `detour` — свойство Tailscale, править нечего;
 проверка на tailnet не планируется, пока нет жалобы именно на control/DERP после смены
