@@ -4,9 +4,10 @@
 
 **Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
 
-Status: the rules of sections 3–7 are in the code of the branch `lx-1.15-handshake-detour`; O9 is
-not decided. The mechanism and the values of section 2 were checked by throwaway builds on the board
-against a live WARP on 2026-12-24 (section 8); the final build was not.
+Status: the rules of sections 3–7 are in the code of the branch `lx-1.15-handshake-detour`. The
+values of section 2 and the final builds were checked on the board against a live WARP on 2026-12-24
+(section 8). The check of the direct line, the narrow opening and its memory (O9, O13, O14) came after
+those series and are checked by tests on loopback only.
 
 ## 1. Model
 
@@ -43,12 +44,14 @@ against a live WARP on 2026-12-24 (section 8); the final build was not.
 | Tries of the carrier inside one opening when a server that is not WARP answers (O2) | 3 | stand: 4 of 10 from Frankfurt, a repeat passes |
 | First QUIC packet of the main connection | as without the key: `mtu` + 51 | stand: 1331 and 1351 pass the carrier; with 1252 a packet of the full `mtu` did not pass in 10 s |
 | Wait for the first large datagram before the move (O5) | up to 1 s | stand: it comes after 0.24–0.36 s, 0.7–0.8 s with a helper in the USA |
-| A large datagram | a UDP datagram from 1333 bytes, as in [197](../197-MASQUE_PATH_PROBE/ALGORITHM.md) | 197 |
+| A large datagram, everywhere in this task | a UDP datagram from 1333 bytes, as in [197](../197-MASQUE_PATH_PROBE/ALGORITHM.md) | 197 |
 | The question that proves the move | a DNS query for `cloudflare.com`, type A, to `1.1.1.1` through the tunnel, at once and every 450 ms | stand; as in Aether |
 | Questions per opening | at most 12 | the time of the move at one per 450 ms |
 | Source port of the question | one of 20000–31999, random for each opening | the ports of the applications' connections begin at 32768 |
 | Time of the move | 5 s | proposed: fits the deadline of the opening |
-| Full MSS (W2) | one large datagram from the direct line | stand: 12 of 12 on a line that passes everything, 0 of 276 on a narrow one |
+| Wait for a large datagram on the direct line (O9) | up to 1 s after the move is confirmed | stand: on an ordinary line it came 0.03–0.05 s after the confirmation, 10 of 10 |
+| Memory of a narrow line (O14) | 1 hour, or until the network changes | review: on a router the network does not change for months |
+| Full MSS (W2) | one large datagram from the direct line | stand: 22 of 22 on a line that passes everything, 0 of 276 on a narrow one |
 
 ## 3. Config
 
@@ -93,32 +96,47 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   or no 2xx reply before the deadline → F2.
 - **O5.** After the 2xx reply wait until the first large datagram of the main connection comes
   through the carrier, at most 1 s. It came: the connection is **wide**. It did not: **narrow**.
+  In an opening for a narrow line there is no wait (O13).
 - **O6.** Then the stage becomes `moving`: bind the direct line (M3), send from it, and send the
   question of section 2 through the tunnel. Reading continues from both the carrier and the
-  direct line.
+  direct line. From here on the large datagrams of the main connection that come through the
+  carrier are not given to QUIC, whatever the connection is: QUIC would acknowledge them from the
+  direct line, and the server would take their size for one that line carries (section 8).
 - **O7.** The move is confirmed when the answer to the question has come and the last datagram
   read before it that could hold an answer (from 61 bytes) came through the direct line. When it
   came through the carrier, the next question decides. The content of a datagram is encrypted, so
-  the answer itself is not tied to the socket it came through. Then:
-  stage `direct`, close the carrier, report the tunnel as open. Only now does the endpoint
-  carry traffic. In the status ([203](../203-MASQUE_STATUS/SPEC.md)) `state` is `connecting`
-  and `transport` is empty until then.
+  the answer itself is not tied to the socket it came through. Then: stage `direct`, close the
+  carrier. A narrow connection is reported as open at once, a wide one after O9.
 - **O8.** The direct line stays on one socket for the whole move: the question is repeated
   every 450 ms, the local port does not change. A new local port is a new address for the
   server, and it starts its check of the address from the largest packet again. No confirmation
   within the time of the move → F3.
-- **O9.** Not decided: what the endpoint does when the connection is wide by O5 and no large
-  datagram comes to the direct line after the move (section 8, the narrow line). Until the
-  series on the final build it does nothing more than W2.
-- **O10.** A network change or the endpoint going to sleep in the stages `carried` and `moving`
-  ends the opening: the carrier and the main connection are closed, the next opening starts
-  from O1.
+- **O9.** The check of the direct line, for a wide connection only: wait until a large datagram has
+  come to the direct socket since it was bound, at most 1 s from the confirmation and not longer than
+  the opening may last. It is the same datagram as the second proof of W2.
+  - It came: report the tunnel as open.
+  - It did not: the direct line is narrow. Remember it (O14), close the main connection and start the
+    next opening at once, for a narrow line (O13).
+
+  Only an open tunnel carries traffic. In the status ([203](../203-MASQUE_STATUS/SPEC.md)) `state` is
+  `connecting` and `transport` is empty until then, through both openings.
+- **O10.** A network change or the endpoint going to sleep in the stages `carried` and `moving` or
+  during O9 ends the opening: the carrier and the main connection are closed, the next opening
+  starts from O1. A check that was cut says nothing about the line and is not remembered.
 - **O11.** A request waits for the tunnel as without the key, up to 15 s
   ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md), §15). A request whose wait ends during an
   opening gets the usual refusal "not ready" with the cause.
 - **O12.** The way of the move: the socket under the main connection is replaced, and QUIC on
   the side of the endpoint does not know about it. The migration of quic-go is not used: the
   server forbids it (section 8).
+- **O13.** An **opening for a narrow line** is the one that begins while O14 holds. It differs in
+  three things: the large datagrams of the main connection that come through the carrier are not
+  given to QUIC from the stage `carried` on; there is no wait of O5, the connection is narrow; O9
+  does not run. The rest, F4 included, is the same.
+- **O14.** The endpoint remembers "the direct line is narrow" for 1 hour or until the network
+  changes, whichever comes first. Then the next opening tries a wide connection again. Sleep does not
+  end the memory. It is set by O9 alone: a connection that is narrow by O5 is not remembered. The
+  status does not show it.
 
 ## 5. Failures
 
@@ -127,35 +145,38 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   `handshake through <tag>: <cause>`.
 - **F3.** Move. The main connection is closed, the opening fails with
   `move to the direct line: no answer; UDP to the server may be blocked`, or with
-  `move to the direct line: <cause>` when the socket could not be bound or the connection broke.
+  `move to the direct line: <cause>` when the socket could not be bound or the connection broke,
+  during O9 too.
 - **F4.** In every failure the carrier and the main connection are closed, and **the endpoint
   never opens the tunnel without the helper**: not over HTTP/3 from the direct line, not over
   HTTP/2. No datagram of the main connection leaves the direct line before O6.
 - **F5.** After a failure the endpoint retries by its usual rule: 1 s, doubling, at most 1 min,
-  from the start of section 4. A network change and a wake start at once, as today.
+  from the start of section 4. A network change and a wake start at once, as today. A narrow line
+  found by O9 is not a failure: the next opening starts at once and has 15 s of its own.
 - **F6.** A main connection that reached `direct` and broke later is an ordinary break: F5.
 - **F7.** F1–F3 are failed attempts in the terms of 203: `down` between attempts, the text in
-  `lastError`.
+  `lastError`. An opening ended by O9 leaves nothing there, `state` stays `connecting`.
 
 ## 6. The size of TCP segments over IPv6
 
 The rule of [197](../197-MASQUE_PATH_PROBE/ALGORITHM.md) decides by two large datagrams read
 from the socket. After a move there are not two: on a line that passes everything exactly one
-datagram of 1452 bytes comes to the direct line (12 of 12), on a narrow line none did (0 of 276
-sent). So for a connection opened with the key the sign is set another way:
+datagram of 1452 bytes comes to the direct line (12 of 12; one opening of 10 in the last series had one
+more, of 1403), on a narrow line none did (0 of 276 sent). So for a connection opened with the key the sign is set another way:
 
 - **W1.** A connection starts with the small MSS (1087).
 - **W2.** It gets the full MSS when both hold: it is **wide** by O5 (WARP chose large packets),
   and one large datagram has been read from the direct socket after it was bound in O6 (the direct
-  line carries them). What came through the carrier does not count. A large datagram is the one of
-  197: from 1333 bytes. The journal line about it is the one of 197, at most once per connection.
-- **W3.** A **narrow** connection keeps the small MSS until its end, whatever comes to the
-  direct line.
+  line carries them). What came through the carrier does not count. By O9 a wide connection
+  carries traffic only after that datagram, so its first TCP connection has the full MSS already. The
+  journal line about it is the one of 197, at most once per connection.
+- **W3.** A **narrow** connection, by O5 or by O13, keeps the small MSS until its end, whatever comes
+  to the direct line.
 - **W4.** The counting of 197 (two datagrams) does not run on a connection opened with the key.
 
 ## 7. What stays as it is
 
-- **S1.** After O7 the main connection is the endpoint's ordinary HTTP/3 connection: the MTU
+- **S1.** Once reported as open the main connection is the endpoint's ordinary HTTP/3 connection: the MTU
   limit ([196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md)), sleep (110).
 - **S2.** The helper counts as referenced by the endpoint: an `on_demand` helper is not put to
   sleep, and a group that is only a helper is not held back, while the endpoint exists.
@@ -176,8 +197,8 @@ sent). So for a connection opened with the key the sign is set another way:
 
 ## 8. Measurements
 
-The board, a home line in Israel, a live WARP, server `162.159.198.2:443`, a throwaway build,
-2026-12-24; more than 100 openings. The full record is in [HISTORY](HISTORY.md).
+The board, a home line in Israel, a live WARP, server `162.159.198.2:443`, 2026-12-24. Throwaway
+builds, more than 100 openings; the final builds are at the end of the section. The full record is in [HISTORY](HISTORY.md).
 
 | Helper | Country and Cloudflare location through the tunnel | 10 MB over IPv4 |
 |---|---|---|
@@ -217,6 +238,32 @@ The board, a home line in Israel, a live WARP, server `162.159.198.2:443`, a thr
   move, 12 of 12; on the narrow line none of 276 sent came.
 - TCP to `162.159.198.1:443` is answered by a server that is not WARP, 3 of 3: the carrier does
   not open there.
+- **The final builds**, one socket for the whole move, a helper in Milan, `mtu` 1300. They had O9 as "do
+  nothing" and gave QUIC the large datagrams of the carrier after the move too. The variants went in
+  turns. The narrow line passes nothing above 1312 bytes down:
+
+  | Series | Openings | Move confirmed at once | Silent after the move | IPv4 1 MB | IPv6 1 MB | Opening, median / worst |
+  |---|---|---|---|---|---|---|
+  | narrow line, no key | 30 | — | 0 | 30 | 29 | 0.25 / 0.34 s |
+  | narrow line, key | 30 | 30 | 2: one wholly, one over IPv4 | 28 | 29 | 0.96 / 1.10 s |
+  | narrow line, key, no wait of O5 | 30 | 30 | 1, over IPv4 | 29 | 30 | 1.15 / 1.66 s |
+  | narrow line, key, no large datagrams of the carrier for QUIC | 30 | 30 | 2, both wholly | 28 | 28 | 2.15 / 3.07 s |
+  | ordinary line, no key | 10 | — | 0 | 8 | 9 | 0.28 / 0.31 s |
+  | ordinary line, key | 10 | 10 | 0 | 10 | 10 | 0.95 / 1.04 s |
+
+  The move on one socket was confirmed at once in 90 of 90 openings on the narrow line and in 10 of 10
+  on the ordinary one, where the full MSS came in 10 of 10. The three downloads without the key that did
+  not pass on the ordinary line lost nothing at the relay; the cause is not known.
+- **Silence over IPv4 alone.** The server sends packets of 1316–1329 bytes over the direct line, and the
+  line loses them. It takes that size from a large datagram that came through the carrier and was
+  acknowledged from the direct line. The build that kept such datagrams from QUIC had no such case in 30;
+  a build that went on reading the carrier for 20 s after the move had large IPv4 packets in 14 openings
+  of 60. O6, O9 and O13 answer this.
+- **Whole silence.** In 5 openings of 180 with the key on the narrow line nothing came from the server any
+  more after a confirmed move, not even small packets. The cause is not known. It is not the close of the
+  carrier: the silence comes while it is still open, and nothing comes through it either. The core
+  notices after about 30 s (`timeout: no recent network activity`) and opens the tunnel again, in 2 s in
+  the case that was watched to its end.
 
 ## 9. Scenarios
 
@@ -234,7 +281,9 @@ The board, a home line in Israel, a live WARP, server `162.159.198.2:443`, a thr
 | 10 | The network changes while the connection is `carried` or `moving` | the opening ends, a new one starts from the helper (O10) |
 | 11 | The core has just started | the first opening begins after the outbounds started (C5) |
 | 12 | A chain covers every node of the config | the endpoint with the key is left out and named in the list of changes (C7) |
-| 13 | The large datagram did not come in 1 s | the move goes on, TCP over IPv6 uses small segments until the end of the connection (W3) |
-| 14 | The direct line passes no large datagrams | the tunnel works, TCP over IPv6 uses small segments (W2) |
-| 15 | The only large datagram after the move was lost on a wide line | small segments until the end of the connection; an accepted price, nothing is repeated (W2) |
+| 13 | The large datagram did not come through the carrier in 1 s | the move goes on, the tunnel is open without O9, TCP over IPv6 uses small segments until the end of the connection (W3); nothing is remembered |
+| 14 | The direct line passes no large datagrams | the first opening after a network change costs two openings (O9), the next ones one (O13), once an hour two again (O14); TCP over IPv6 uses small segments |
+| 15 | The only large datagram after the move was lost on an ordinary line | the line is taken for a narrow one: one more opening and small segments for an hour. An accepted price |
 | 16 | The helper accepts the connection and says nothing | F1 at the deadline of the opening |
+| 17 | The helper died between the two openings of a narrow line | F1, no tunnel, nothing leaves the direct line (F4); the memory stays |
+| 18 | The tunnel falls wholly silent after a confirmed move | the cause is not found; the core opens the tunnel again after about 30 s. The next step is an experiment with PATH_RESPONSE padded to 1200 bytes, as RFC 9000 §8.2.2 asks |

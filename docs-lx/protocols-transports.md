@@ -1135,10 +1135,17 @@ node:
 2. opens its own connection over HTTP/3 inside it;
 3. waits up to 1 s for the first large packet of WARP, moves the connection to the direct line and waits
    there for the answer to a DNS query for `cloudflare.com` sent to `1.1.1.1` through the tunnel;
-4. closes the temporary tunnel and starts carrying traffic.
+4. closes the temporary tunnel, waits up to 1 s for a large packet of WARP on the direct line and starts
+   carrying traffic.
 
-With a helper in Europe steps 1, 2 and the move took 0.7–1.0 s, with one in the USA about 2 s; the wait
-for the large packet adds 0.2–1 s.
+An opening took about 1 s with a helper in Italy and 2–3 s with one in the USA; without the key, 0.28 s.
+
+**A line that does not pass large packets.** If the packet of step 4 did not come, the node opens the
+tunnel once more, at once and in a narrow mode: without large packets and without the waits. It remembers
+the narrow mode for an hour or until the network changes, so on such a line the first opening is two
+openings long, the next ones are not, and once an hour it is two again. The log has the INFO line `the
+direct line carries no large datagrams, reopening for a narrow line; remembered for 1h`. On an ordinary
+line one lost packet can turn the narrow mode on too; what it costs is smaller segments, see below.
 
 **The helper is needed on every opening**: at the start, after a break, after a network change and every
 time the node wakes from sleep. Between them it may be off.
@@ -1167,10 +1174,11 @@ What the key asks for and what it costs:
   names the reason.
 - TCP over IPv6 starts with smaller segments (12–14% more packets). New connections use the full size
   after two signs: the large packet of WARP came before the move, and one more large packet came to the
-  direct line after it; the log then has the same DEBUG line as in [§3.7](#37-http-version). Without
-  either sign the segments stay small until the connection ends, and large UDP packets over IPv6 may not
-  pass. On a line that does not pass large packets it is always so.
-- On such a line the tunnel now and then takes 10–20 s to start working after an opening.
+  direct line after it; the log then has the same DEBUG line as in [§3.7](#37-http-version). In the
+  narrow mode, and when the first packet did not come in 1 s, the segments stay small until the connection
+  ends, and large UDP packets over IPv6 may not pass.
+- On a line that does not pass large packets the tunnel now and then falls silent right after an opening
+  (5 openings of 180 on the test line); the node notices after about 30 s and opens it again.
 - Inside Cloudflare the traffic goes to the helper's country, so a far helper is slower: 10 MB took
   1.5–1.8 s without the key, 1.7–2.0 s with a helper in Europe and 3.7–4.3 s with one in the USA.
 - Cloudflare may change this behaviour. The core does not check the exit country.

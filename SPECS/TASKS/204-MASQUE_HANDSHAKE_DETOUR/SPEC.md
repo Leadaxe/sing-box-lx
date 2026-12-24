@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — a WARP node over HTTP/3 opens its connection through another node and then carries the traffic directly; the exit country is the one of that other node |
-| Status | S (specified) — the code is in the branch `lx-1.15-handshake-detour`, the final build is not checked against a live WARP, not released; the mechanism and the country were checked by throwaway builds on the board on 2026-12-24 ([ALGORITHM](ALGORITHM.md), section 8) |
+| Status | S (specified) — the code is in the branch `lx-1.15-handshake-detour`, not released; checked on the board against a live WARP on 2026-12-24, except the check of the direct line that was added after it ([ALGORITHM](ALGORITHM.md), section 8) |
 | Source | the owner's decision of 2026-12-24 ([HISTORY](HISTORY.md)); the idea is `--handshake-via` of [Aether](https://github.com/CluvexStudio/Aether/wiki/Exit-country) |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 | Lines | 1.15 only (the `masque-client` endpoint) |
@@ -52,10 +52,19 @@ On every opening of the tunnel the endpoint:
 3. waits up to 1 s for the first large packet of WARP, moves this connection to the direct line
    and waits there for the answer to a DNS query sent through the tunnel (`cloudflare.com` to
    `1.1.1.1`);
-4. closes the temporary tunnel and starts carrying traffic.
+4. closes the temporary tunnel and waits up to 1 s for a large packet of WARP on the direct line. It
+   came: the tunnel is open and carries traffic. It did not: the direct line does not pass large
+   packets. The endpoint remembers that, closes the connection and opens the tunnel once more, at once
+   and in the narrow mode: no large packets, no waits of steps 3 and 4. When the packet of step 3 did
+   not come, step 4 has no wait either, and nothing is remembered.
 
-An opening took 0.7–1.0 s with a helper in Europe and about 2 s with one in the USA, plus the
-wait of step 3. The helper is used only for that time. An opening happens at the start, after a break,
+The narrow mode holds for 1 hour or until the network changes, then the next opening tries the usual way
+again. Until the tunnel is open `state` is `connecting` and no traffic goes.
+
+An opening took 0.95 s with a helper in Italy (1.04 s at worst) and 2–3 s with one in the USA, the wait
+of step 3 included; without the key 0.28 s. The wait of step 4 comes on top: on an ordinary line the
+packet came 0.03–0.05 s after the move. On a line that does not pass large packets the first opening
+after a network change is two openings and up to 1 s of the wait, and so is one opening an hour. The helper is used only for that time. An opening happens at the start, after a break,
 after a network change and every time the endpoint wakes from sleep, so the helper has to stay
 reachable.
 
@@ -90,12 +99,14 @@ no `profile: cloudflare`.
   too: `162.159.198.1` does not, `162.159.198.2` does.
 - TCP over IPv6 uses small segments (12–14% more packets, as in
   [197](../197-MASQUE_PATH_PROBE/SPEC.md)) until two things are seen: the large packet of WARP
-  before the move and a large datagram on the direct line after it. On a line that does not
-  pass large datagrams, when the packet of WARP did not come in 1 s, and when the only large
-  datagram after the move was lost, the segments stay small until the end of the connection, and UDP over IPv6 with large datagrams does not pass.
-- On a line that does not pass large datagrams an opening with the key now and then gives a pause
-  of 10–20 s: 2 tunnels of 50 were silent after the move and 1 move of 50 was not confirmed, on
-  throwaway builds. The rule for this case is not decided ([ALGORITHM](ALGORITHM.md), O9).
+  before the move and a large datagram on the direct line after it. In the narrow mode, and when
+  the packet of WARP did not come in 1 s, the segments stay small until the end of the connection,
+  and UDP over IPv6 with large datagrams does not pass.
+- **The narrow mode lasts an hour.** On an ordinary line one lost datagram is enough to turn it on: the
+  server sends the large one once. The price is one more opening and an hour of small segments.
+- **A tunnel that falls silent.** On a line that does not pass large datagrams 5 openings of 180 with the
+  key got nothing from the server after the move, none of 30 without the key. The cause is not found. The
+  core notices after about 30 s and opens the tunnel again.
 - The config the core prints with `GetEffectiveConfig` does not load back with the key: the
   short form `profile` is expanded there. It is for reading; `GetRunningConfig` gives the
   config to load.
@@ -119,10 +130,14 @@ is `up`. A failed opening is in `lastError` with the texts below.
 |---|---|
 | `handshake detour <tag>: carrier open` | DEBUG |
 | `handshake through <tag>: large packet of WARP before the move: <true or false>, waited <N> ms` | DEBUG |
+| `handshake through <tag>: opening for a narrow line, no wait for the large packet of WARP`, instead of the line above | DEBUG |
 | `handshake through <tag> done, moving to the direct line` | DEBUG |
 | `moved to the direct line, <local> -> <server>` | INFO |
 | `large datagram on the direct line: <N> bytes, <N> ms after the move began`, the first five of a connection | DEBUG |
 | `path carries full-size packets, new TCP connections over IPv6 use them`, as in [197](../197-MASQUE_PATH_PROBE/SPEC.md) | DEBUG |
+| `the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h` | INFO |
+| `the memory of the narrow direct line is over: 1h has passed`, at the next opening | DEBUG |
+| `the memory of the narrow direct line is over: the network changed` | DEBUG |
 | `handshake detour <tag>: <cause>` — the helper or the temporary tunnel | ERROR, as any failed opening |
 | `handshake through <tag>: <cause>` | ERROR |
 | `move to the direct line: no answer; UDP to the server may be blocked` | ERROR |
@@ -154,9 +169,12 @@ The causes the core words itself; any other is the error of the helper, of TLS o
    through the helper again.
 6. The helper accepts the connection and says nothing: the opening fails at its deadline. A
    server that is not WARP answers the temporary tunnel: it is opened again, up to 3 tries.
-7. A large datagram before the move and one on the direct line after it: full MSS. Only the first,
-   or only the second: small MSS until the end of the connection. One that came through the
-   temporary tunnel after the move began does not count.
+7. A large datagram before the move and one on the direct line after it: the tunnel is open, full MSS.
+   Only the first: no traffic, a second opening at once in the narrow mode, small MSS, the INFO line.
+   Only the second: open without the check, small MSS until the end of the connection. The next opening
+   within an hour is narrow, after an hour or a network change it is not. A large datagram that came
+   through the temporary tunnel does not reach QUIC after the move began, and in the narrow mode before
+   it either.
 8. A chain leaves the endpoint with the key out and names it.
 9. Without the key the endpoint dials as before: the existing tests of the package pass unchanged.
 10. On the board against a live WARP: the time of 20 openings with the key, and a start without
@@ -164,11 +182,16 @@ The causes the core words itself; any other is the error of the helper, of TLS o
    in both; `loc` every 5 minutes for 30 minutes; a download through the tunnel with the helper
    stopped after the move; the helper stopped before the opening — no tunnel and no datagram to
    the server from the direct line; wake from sleep with the helper up and down.
+11. On the board, a narrow direct line: with the key no worse than without it by the silence after the
+   move.
+12. On the board, an ordinary line with 20% of losses: the share of openings that went to the narrow mode
+   is written down as a number.
 
 ## Related
 
 - [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — the endpoint `masque-client`, the WARP
   profile and the sleep.
 - [197](../197-MASQUE_PATH_PROBE/SPEC.md) — the MSS rule; a connection opened with the key
-  gets its sign by two proofs instead, one before the move and one after it.
+  gets its sign by two proofs instead, one before the move and one after it; the size of a large
+  datagram is the same.
 - [203](../203-MASQUE_STATUS/SPEC.md) — the status call that gets the new field.
