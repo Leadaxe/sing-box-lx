@@ -79,6 +79,7 @@ type detourServer struct {
 	access  sync.Mutex
 	exits   map[string]bool // addresses of the forwarding sockets
 	openers []string        // address each HTTP/3 connection was opened from
+	names   []string        // authority and SNI of every request
 	conns   []*quic.Conn
 	streams []*http3.Stream // of the tunnels over HTTP/3
 	packets chan []byte
@@ -154,7 +155,14 @@ func startDetourServer(t *testing.T, probe bool) *detourServer {
 	return server
 }
 
+func (s *detourServer) noteName(request *http.Request) {
+	s.access.Lock()
+	defer s.access.Unlock()
+	s.names = append(s.names, request.Host+" "+request.TLS.ServerName)
+}
+
 func (s *detourServer) serveCarrier(writer http.ResponseWriter, request *http.Request) {
+	s.noteName(request)
 	writer.WriteHeader(http.StatusOK)
 	_ = http.NewResponseController(writer).Flush()
 	exit, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -210,6 +218,7 @@ func (s *detourServer) serveCarrier(writer http.ResponseWriter, request *http.Re
 }
 
 func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Request) {
+	s.noteName(request)
 	if answer := s.answer.Load(); answer != nil {
 		_, conn, _ := s.lastConn()
 		(*answer)(writer, conn)
@@ -605,6 +614,7 @@ type detourStand struct {
 }
 
 type detourOptions struct {
+	domain  string // the name of the server, and no server_name in its tls
 	probe   bool   // the server sends a large datagram before the move
 	node    string // more keys of the endpoint
 	tls     string // the keys of its tls that name the server's key
@@ -632,6 +642,12 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	if options.guard != nil {
 		ctx = lxsniffguard.ContextWith(ctx, options.guard)
 	}
+	server, serverName := "127.0.0.1", `"server_name": "example.com", `
+	if options.domain != "" {
+		server, serverName = options.domain, ""
+		ctx = service.ContextWith[adapter.DNSRouter](ctx, &detourDNS{addresses: []netip.Addr{netip.MustParseAddr("127.0.0.1")}})
+		ctx = service.ContextWith[adapter.DNSTransportManager](ctx, detourDNSTransports{})
+	}
 	resolved, err := option.ResolveLX(&option.Options{LX: &option.LXOptions{MASQUE: &option.LXMASQUEOptions{IdleTimeout: badoption.Duration(options.idle)}}})
 	require.NoError(t, err)
 	ctx = service.ContextWithPtr(ctx, resolved)
@@ -640,10 +656,10 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 		tlsKeys = `"certificate_public_key_sha256": "` + stand.server.publicKey + `"`
 	}
 	var endpointOptions option.MASQUEClientEndpointOptions
-	require.NoError(t, json.UnmarshalContext(ctx, []byte(`{"server": "127.0.0.1", "server_port": `+strconv.Itoa(int(stand.server.address.Port))+`,
+	require.NoError(t, json.UnmarshalContext(ctx, []byte(`{"server": "`+server+`", "server_port": `+strconv.Itoa(int(stand.server.address.Port))+`,
 		"address": ["172.16.0.2/32", "2606:4700:110::2/128"], "http2_connect_mode": "plain", "mtu": 1280,
 		"handshake_detour": "`+detourHelperTag+`",
-		"tls": {"enabled": true, "server_name": "example.com", `+tlsKeys+options.moreTLS+`}`+warpNodeLx+options.node+`}`), &endpointOptions))
+		"tls": {"enabled": true, `+serverName+tlsKeys+options.moreTLS+`}`+warpNodeLx+options.node+`}`), &endpointOptions))
 	endpointOptions.WARP = options.warp
 	created, err := NewClientEndpoint(ctx, nil, stand.journal, "warp", endpointOptions)
 	require.NoError(t, err)
@@ -935,6 +951,18 @@ func (detourDNSTransports) Default() adapter.DNSTransport      { return nil }
 func (d *detourDNS) Lookup(ctx context.Context, domain string, options adapter.DNSQueryOptions) ([]netip.Addr, error) {
 	d.strategy = options.Strategy
 	return d.addresses, nil
+}
+
+// The temporary tunnel dials the address of the server, but names it as the main
+// one does: by its domain, in the request and in the TLS.
+func TestHandshakeDetourDomainServer(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{domain: "example.com"})
+	stand.requireUp(t)
+	stand.server.access.Lock()
+	defer stand.server.access.Unlock()
+	name := "example.com:" + strconv.Itoa(int(stand.server.address.Port)) + " example.com"
+	require.Equal(t, []string{name, name}, stand.server.names)
 }
 
 // C4: a domain is looked up to IPv4 alone.

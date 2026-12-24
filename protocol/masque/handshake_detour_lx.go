@@ -7,6 +7,7 @@ package masque
 // refer to them.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/badhttp"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/lxdatagram"
 	"github.com/sagernet/sing-box/common/lxsniffguard"
@@ -387,6 +389,17 @@ func (d *handshakeDetourLx) resolve(ctx context.Context, destination M.Socksaddr
 func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpeningLx, tries *atomic.Int32, server netip.AddrPort, local netip.Addr) (*movableConnLx, error) {
 	tlsOptions := common.PtrValueOrDefault(d.options.TLS)
 	tlsOptions.ALPN = nil // the config may name HTTP/3 there
+	authority := d.authority
+	if d.options.ServerIsDomain() {
+		// The client gets the address, so the defaults the main one takes from the
+		// name of the server are set here.
+		if authority == "" {
+			authority = badhttp.FormatHostPort(cmp.Or(tlsOptions.ServerName, d.options.Server), server.Port(), 443)
+		}
+		if tlsOptions.ServerName == "" {
+			tlsOptions.ServerName = d.options.Server
+		}
+	}
 	detourDialer, err := dialer.NewDetour(d.outbounds, option.OutboundReference{Tag: d.helper}, true)
 	if err != nil {
 		return nil, err
@@ -396,7 +409,7 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 		Server:     server.Addr().String(),
 		ServerPort: server.Port(),
 	}, tlsOptions, d.options.DomainResolver, transportHTTP.ClientOptions{
-		Authority:              d.authority,
+		Authority:              authority,
 		Username:               d.options.Username,
 		Password:               d.options.Password,
 		Headers:                d.headers,

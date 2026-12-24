@@ -68,7 +68,9 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
   goes to HTTP/2 or HTTP/1.1. A failure of HTTP/3 is a failure of the opening.
 - **C4.** A `server` given as a domain is resolved by the endpoint itself, to IPv4 addresses
   only. No IPv4 address: the opening fails. The carrier is dialed through the helper to that IP
-  address, not to the name, and the main connection uses the same address.
+  address, not to the name, and the main connection uses the same address. In the TLS and in the
+  request the carrier names the server as the main connection does: by the domain, unless
+  `tls.server_name` or a `Host` header says otherwise.
 - **C5.** The helper is taken by its tag at the moment of an opening; no start order is asked
   of the core. The first opening begins when the core has started the outbounds of the config.
   A helper that is not ready is F1.
