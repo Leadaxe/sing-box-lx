@@ -186,7 +186,9 @@ type nodeOptions struct {
 	context   context.Context
 	// warpNeighbour adds a peer with reserved bytes at another address.
 	warpNeighbour bool
-	logger        log.ContextLogger
+	// neighbour adds a peer without them, at 192.0.2.3:2408.
+	neighbour bool
+	logger    log.ContextLogger
 }
 
 func newLinkNode(t *testing.T, own keyPair, remote [32]byte, o nodeOptions) *linkNode {
@@ -236,6 +238,13 @@ func newLinkNode(t *testing.T, own keyPair, remote [32]byte, o nodeOptions) *lin
 			Endpoint:  n.link.Endpoint(neighbour, M.ParseSocksaddr("192.0.2.1:2408"), [3]byte{1, 2, 3}),
 		})
 	}
+	if o.neighbour {
+		neighbour := newKeyPair(t).public
+		peers = append(peers, wg.PeerOptions{
+			PublicKey: neighbour,
+			Endpoint:  n.link.Endpoint(neighbour, M.ParseSocksaddr("192.0.2.3:2408"), [3]byte{}),
+		})
+	}
 	require.NoError(t, n.device.SetPeers(peers, nil))
 	require.NoError(t, n.link.Start())
 	return n
@@ -265,6 +274,8 @@ type udpRelay struct {
 	down   [][]byte
 	// reserved are put into the answers, as WARP does.
 	reserved atomic.Pointer[[3]byte]
+	// answers, if set, is the socket the answers leave from.
+	answers atomic.Pointer[net.UDPConn]
 }
 
 func newUDPRelay(t *testing.T, serverPort uint16) *udpRelay {
@@ -284,8 +295,11 @@ func newUDPRelay(t *testing.T, serverPort uint16) *udpRelay {
 			source = netip.AddrPortFrom(source.Addr().Unmap(), source.Port())
 			packet := bytes.Clone(buffer[:count])
 			r.access.Lock()
-			destination := server
+			destination, from := server, socket
 			if source == server {
+				if answers := r.answers.Load(); answers != nil {
+					from = answers
+				}
 				if reserved := r.reserved.Load(); reserved != nil {
 					copy(packet[1:4], reserved[:])
 				}
@@ -300,7 +314,7 @@ func newUDPRelay(t *testing.T, serverPort uint16) *udpRelay {
 			}
 			r.access.Unlock()
 			if destination.IsValid() {
-				socket.WriteToUDPAddrPort(packet, destination)
+				from.WriteToUDPAddrPort(packet, destination)
 			}
 		}
 	}()

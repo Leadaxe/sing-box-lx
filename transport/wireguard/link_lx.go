@@ -177,7 +177,7 @@ func (l *Link) Endpoint(publicKey [32]byte, address M.Socksaddr, reserved [3]byt
 	p.inner = l.Link.Endpoint(address, reserved)
 	p.window.Store(defaultPathWindow)
 	if address.IsIP() {
-		p.remote.Store(new(address.AddrPort()))
+		p.remote.Store(new(netip.AddrPortFrom(address.Addr.Unmap(), address.Port)))
 	}
 	l.peers = append(l.peers, p)
 	l.byKey[publicKey] = p
@@ -415,7 +415,7 @@ type linkSource struct {
 func (s *linkSource) address() netip.AddrPort {
 	var address netip.AddrPort
 	address.UnmarshalBinary(s.Identity())
-	return address
+	return netip.AddrPortFrom(address.Addr().Unmap(), address.Port())
 }
 
 // Reply sends a cookie, the only answer the module gives past an endpoint.
@@ -456,7 +456,7 @@ func (d *linkDevice) Receive(datagrams []wg.Datagram) {
 			continue
 		}
 		if d.awg != nil {
-			// SPEC 026: only from a peer WARP's bytes are configured for
+			// SPEC 026: only from a peer with WARP's bytes
 			fromReserved := (*Link)(d).reservedPeer(datagram.Source) != nil
 			wireType, valid := d.awg.decode(packet, fromReserved, d.device.HasIndex)
 			if !valid {
@@ -487,7 +487,8 @@ func (d *linkDevice) Receive(datagrams []wg.Datagram) {
 }
 
 // reservedPeer returns the peer with reserved bytes the datagram came from, nil
-// for any other sender: those bytes are padding or the type word there.
+// for any other sender: those bytes are padding or the type word there. With
+// such peers alone the address decides nothing: WARP may answer from another one.
 func (l *Link) reservedPeer(source wg.Source) *linkPeer {
 	if len(l.reserved) == 0 {
 		return nil
@@ -497,6 +498,9 @@ func (l *Link) reservedPeer(source wg.Source) *linkPeer {
 		if p.isAt(address) {
 			return p
 		}
+	}
+	if len(l.reserved) == len(l.peers) {
+		return l.reserved[0]
 	}
 	return nil
 }

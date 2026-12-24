@@ -82,6 +82,9 @@ WARP behavior does not change; plain WG is not affected.
   `linkDevice.Receive` asks `reservedPeer` before decoding
   ([`link_lx.go`](../../../transport/wireguard/link_lx.go)). The sender is told by its address: the one the peer last
   answered from, and for a peer named by a domain that has not answered yet — any address of the name with the port of the peer.
+  An IPv4 address inside IPv6 (`::ffff:…`) is the same address.
+- When every peer of the endpoint has `reserved` (the usual WARP, one peer), the address is not compared: WARP may
+  answer from another one (`TestReservedInAnswersFromAnotherAddress`, `TestReservedPeer`).
 - An AmneziaWG endpoint without `reserved` is not touched at all, so the magic header arrives as it was sent.
 - Plain WireGuard is left to the module: it zeroes the bytes and stamps them itself (`udp/transport.go`, `udp/endpoint.go`
   of `sing-wireguard`), also only when a peer has `reserved`.

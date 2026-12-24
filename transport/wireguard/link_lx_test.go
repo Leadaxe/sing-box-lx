@@ -367,13 +367,69 @@ func (s *replySource) Reply(packet *buf.Buffer) error {
 	return nil
 }
 
+// WARP may answer from another address than the one the node sends to.
+func TestReservedInAnswersFromAnotherAddress(t *testing.T) {
+	t.Parallel()
+	own, other := newKeyPair(t), newKeyPair(t)
+	profile := option.AmneziaWGOptions{Jc: 2, Jmin: 40, Jmax: 70}
+	reference := newReferencePeer(t, other, own.public, profile)
+	relay := newUDPRelay(t, reference.port)
+	relay.reserved.Store(&[3]byte{7, 8, 9})
+	answers, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(loopback4, 0)))
+	require.NoError(t, err)
+	t.Cleanup(func() { answers.Close() })
+	relay.answers.Store(answers)
+	// A domain: the socket of a node with one address may take that one alone.
+	address := M.Socksaddr{Fqdn: "engage.example", Port: relay.address().Port}
+	node := newLinkNode(t, own, other.public, nodeOptions{awg: profile, server: address, reserved: [3]byte{7, 8, 9}})
+	node.write(t, ip6Packet(testLocalIP, testRemoteIP, 100))
+	require.Eventually(t, func() bool { return !node.link.PeerStatuses()[0].LastHandshake.IsZero() }, 3*time.Second, time.Millisecond)
+}
+
+// The bytes are taken off by the address of the sender while a peer without them
+// is on the link, and from everybody when there is none.
+func TestReservedPeer(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		options nodeOptions
+		from    string
+		want    bool
+	}{
+		{"the peer", nodeOptions{neighbour: true}, "192.0.2.1:2408", true},
+		{"the peer, IPv4 in IPv6", nodeOptions{neighbour: true}, "[::ffff:192.0.2.1]:2408", true},
+		{"its neighbour without them", nodeOptions{neighbour: true}, "192.0.2.3:2408", false},
+		{"its neighbour, IPv4 in IPv6", nodeOptions{neighbour: true}, "[::ffff:192.0.2.3]:2408", false},
+		{"a stranger", nodeOptions{neighbour: true}, "192.0.2.9:2408", false},
+		{"a stranger, one peer", nodeOptions{}, "192.0.2.9:2408", true},
+		{"a stranger, two peers with them", nodeOptions{warpNeighbour: true}, "192.0.2.9:2408", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			options := test.options
+			options.awg = option.AmneziaWGOptions{Jc: 1, Jmin: 1, Jmax: 1}
+			options.server, options.reserved = M.ParseSocksaddr("192.0.2.1:2408"), [3]byte{7, 8, 9}
+			link := newLinkNode(t, newKeyPair(t), newKeyPair(t).public, options).link
+			require.Equal(t, test.want, link.reservedPeer(&replySource{address: netip.MustParseAddrPort(test.from)}) != nil)
+		})
+	}
+	t.Run("the config has IPv4 in IPv6", func(t *testing.T) {
+		t.Parallel()
+		link := newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{
+			awg: option.AmneziaWGOptions{Jc: 1, Jmin: 1, Jmax: 1}, neighbour: true,
+			server: M.Socksaddr{Addr: netip.MustParseAddr("::ffff:192.0.2.1"), Port: 2408}, reserved: [3]byte{7, 8, 9},
+		}).link
+		require.NotNil(t, link.reservedPeer(&replySource{address: netip.MustParseAddrPort("192.0.2.1:2408")}))
+	})
+}
+
 // A cookie to the peer with reserved bytes carries them, one to anybody else
 // does not.
 func TestReservedInCookieReply(t *testing.T) {
 	t.Parallel()
 	server := netip.MustParseAddrPort("192.0.2.1:2408")
 	node := newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{
-		awg: option.AmneziaWGOptions{Jc: 1, Jmin: 1, Jmax: 1}, server: M.SocksaddrFromNetIP(server), reserved: [3]byte{7, 8, 9},
+		awg: option.AmneziaWGOptions{Jc: 1, Jmin: 1, Jmax: 1}, server: M.SocksaddrFromNetIP(server), reserved: [3]byte{7, 8, 9}, neighbour: true,
 	})
 	for address, want := range map[netip.AddrPort][]byte{server: {3, 7, 8, 9}, netip.MustParseAddrPort("192.0.2.2:1"): {3, 0, 0, 0}} {
 		source := &replySource{address: address}

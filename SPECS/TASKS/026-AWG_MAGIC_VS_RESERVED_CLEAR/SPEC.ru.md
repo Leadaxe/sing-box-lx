@@ -82,6 +82,9 @@ Reserved-байты трогаются только в WARP-режиме (reserv
   `linkDevice.Receive` до декодирования спрашивает `reservedPeer`
   ([`link_lx.go`](../../../transport/wireguard/link_lx.go)). Отправитель узнаётся по адресу: тому, с которого пир ответил
   последним, а у пира с доменом, который ещё не отвечал, — любому адресу этого имени с портом пира.
+  Адрес IPv4 внутри IPv6 (`::ffff:…`) — тот же адрес.
+- Когда `reserved` есть у всех пиров endpoint'а (обычный WARP, один пир), адрес не сверяется: WARP может ответить и с
+  другого (`TestReservedInAnswersFromAnotherAddress`, `TestReservedPeer`).
 - AmneziaWG-endpoint без `reserved` не трогается вовсе, поэтому magic-заголовок доходит таким, каким ушёл.
 - Обычный WireGuard отдан модулю: он сам обнуляет байты и сам их ставит (`udp/transport.go`, `udp/endpoint.go` в
   `sing-wireguard`), и тоже только при заданном у пира `reserved`.
