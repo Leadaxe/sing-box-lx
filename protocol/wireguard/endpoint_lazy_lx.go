@@ -27,16 +27,17 @@ const buildWaitMax = C.TCPTimeout
 
 // initLazyBuild reads lx.wg from the box context: whether this endpoint builds
 // lazily, and the per-box build budget when lx.wg.idle.lazy_build or
-// lx.wg.idle.build_max is set. A listen-mode endpoint is never lazy — inbound peers
-// connect without a dial to build it. A build without with_lx_idle_suspend
+// lx.wg.idle.build_max is set. A listen-mode endpoint has no part in either:
+// inbound peers connect without a dial to build it, so it is always built, and a
+// slot it held could never be taken back. A build without with_lx_idle_suspend
 // ignores both keys with the rest of lx.wg.idle (SPEC 098 §3): the endpoint is
 // built at start and there is no budget.
 func (w *Endpoint) initLazyBuild(ctx context.Context, options option.WireGuardEndpointOptions) {
-	if !lazyBuildSupported {
+	if !lazyBuildSupported || options.ListenPort != 0 {
 		return
 	}
 	wg := service.PtrFromContext[option.LXResolved](ctx).WGOrZero()
-	w.lazy = wg.LazyBuild && options.ListenPort == 0
+	w.lazy = wg.LazyBuild
 	if !wg.LazyBuild && wg.BuildMax <= 0 {
 		return
 	}
@@ -182,9 +183,7 @@ func (w *Endpoint) LiveFlows() bool {
 func (w *Endpoint) TeardownForBudget() evictionVerdict {
 	w.resumeMu.Lock()
 	defer w.resumeMu.Unlock()
-	// A listening endpoint has peers of its own to serve: after a teardown only a
-	// dial of ours would bring it back.
-	if w.closing.Load() || w.torndown.Load() || w.listenMode {
+	if w.closing.Load() || w.torndown.Load() {
 		return evictionRefused
 	}
 	awake := w.started.Load()

@@ -7,7 +7,8 @@ package wireguard
 // waking it. The idle tick may still tear a disabled endpoint down, and the
 // build budget may evict it: both only free resources. Enable wakes a
 // suspended device eagerly; a torn-down or never-built one is rebuilt by the
-// next dial, through the budget, as usual. Not persisted: a new box (reload,
+// next dial, through the budget, as usual. One that on_demand wants asleep stays
+// asleep (SPEC 020). Not persisted: a new box (reload,
 // apply) starts every endpoint enabled.
 
 import (
@@ -66,6 +67,16 @@ func (w *Endpoint) SetEnabled(enabled bool) error {
 		return nil
 	}
 	w.logger.Info("lx endpoint: enable ", w.Tag())
+	if w.onDemandWanted.Load() && !w.listenMode {
+		// The reference manager asks for the sleep once, and it may have asked
+		// while the endpoint was off.
+		if w.idleAsleep.Load() {
+			w.onDemandAsleep.Store(true)
+		} else {
+			w.retryOnDemand() // resumeMu is ours
+		}
+		return nil
+	}
 	if !w.idleAsleep.Load() || w.torndown.Load() || w.neverBuilt.Load() {
 		// Awake already (disabled before Start finished), stopped, or without a
 		// device: the next dial builds it through the budget.

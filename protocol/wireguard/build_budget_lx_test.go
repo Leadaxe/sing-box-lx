@@ -373,13 +373,3 @@ func TestBuildBudget_noCap(t *testing.T) {
 		t.Fatal("a nil budget does nothing")
 	}
 }
-
-// Peers come to a listening endpoint by themselves, and a packet does not
-// rebuild a torn-down one.
-func TestBudget_listeningEndpointIsNoVictim(t *testing.T) {
-	w := newIdleTestEndpoint()
-	w.listenMode = true
-	if verdict := w.TeardownForBudget(); verdict != evictionRefused || w.torndown.Load() {
-		t.Fatalf("verdict %v, torn down %v", verdict, w.torndown.Load())
-	}
-}

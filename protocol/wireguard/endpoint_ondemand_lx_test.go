@@ -159,3 +159,56 @@ func TestOnDemand_dialEndsItsSleep(t *testing.T) {
 	w.SetKeepIdleConnections(true)
 	assertState(t, w, adapter.EndpointStateAsleep)
 }
+
+// The reference manager asks for the sleep once: an endpoint switched off and on
+// after it, or asked while it was off, still sleeps, and "keep" wakes it.
+func TestOnDemand_sleepOutlivesTheSwitch(t *testing.T) {
+	for name, before := range map[string]func(w *Endpoint) error{
+		"asked before": func(w *Endpoint) error {
+			w.SetKeepIdleConnections(false)
+			return w.SetEnabled(false)
+		},
+		"asked while off": func(w *Endpoint) error {
+			err := w.SetEnabled(false)
+			w.SetKeepIdleConnections(false)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newIdleTestEndpoint()
+			if err := before(w); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.SetEnabled(true); err != nil {
+				t.Fatal(err)
+			}
+			assertState(t, w, adapter.EndpointStateAsleep)
+			if !w.tunnel.Suspended() {
+				t.Fatal("asleep with the device up")
+			}
+			w.SetKeepIdleConnections(true)
+			assertState(t, w, adapter.EndpointStateUp)
+		})
+	}
+
+	// Switched off before its start had finished: the device is up.
+	shortOnDemandRetry(t)
+	early := newIdleTestEndpoint()
+	early.disabled.Store(true)
+	early.SetKeepIdleConnections(false)
+	if err := early.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	requireOnDemandSleep(t, early)
+
+	listening := newIdleTestEndpoint()
+	listening.listenMode = true
+	listening.SetKeepIdleConnections(false)
+	if err := listening.SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := listening.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	assertState(t, listening, adapter.EndpointStateUp)
+}

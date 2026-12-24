@@ -112,7 +112,7 @@ go through it ([`endpoint_ondemand_lx.go`](../../../protocol/wireguard/endpoint_
 | Upstream call | What happens |
 |---|---|
 | `SetKeepIdleConnections(false)` | The node falls asleep without the threshold, but not under live traffic: an open TCP connection, a dial in flight or 4096 bytes and more since the previous decision put the sleep off, and it is tried again every 30 s until `on_demand` takes the request back. A build puts it off the same way. The sleep goes through our accounting: `asleep`, the freeing clock, a ceiling notification. A listening or switched-off node is not touched |
-| `SetKeepIdleConnections(true)` | Only what `on_demand` itself put to sleep is woken; any other wake ends that sleep. A node that fell asleep by the threshold or is not built waits for traffic; a switched-off one waits for the switch |
+| `SetKeepIdleConnections(true)` | Only what `on_demand` itself put to sleep is woken; any other wake ends that sleep. A node that fell asleep by the threshold or is not built waits for traffic; a switched-off one waits for the switch. Switched on while `on_demand` wants it asleep, a node stays asleep: `on_demand` asks once and would not ask again |
 | Wake-up by traffic: a dial, a routed packet (`WritePackets`), a dial through a selected peer (`peerStack.prepare` in [`peer.go`](../../../protocol/wireguard/peer.go)) | Goes through `resumeOnDial`: the state is cleared together with the opening of the socket. A switched-off node is not woken, a freed one is built through the ceiling |
 
 The last row closes a hole of the first 1.15 builds: a routed packet brought a suspended device up

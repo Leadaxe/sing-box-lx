@@ -12,7 +12,7 @@ import (
 )
 
 // initLazyBuild reads lx.wg from the box context: lazy only with lazy_build and
-// never for listen-mode; one budget per box slot, shared by its endpoints; no
+// never for listen-mode, which holds no slot either; one budget per box slot, shared by its endpoints; no
 // budget when neither lazy_build nor build_max is set.
 func TestInitLazyBuild_fromContext(t *testing.T) {
 	boxContext := func(wg option.LXWGResolved) context.Context {
@@ -27,10 +27,10 @@ func TestInitLazyBuild_fromContext(t *testing.T) {
 	if !first.lazy || !second.lazy {
 		t.Fatal("lazy_build makes a dialing endpoint lazy")
 	}
-	if listener.lazy {
-		t.Fatal("a listen-mode endpoint is never lazy")
+	if listener.lazy || listener.budget != nil {
+		t.Fatal("a listen-mode endpoint is never lazy and has no part in the budget")
 	}
-	if first.budget == nil || first.budget != second.budget || first.budget != listener.budget {
+	if first.budget == nil || first.budget != second.budget {
 		t.Fatal("the endpoints of one box share one budget")
 	}
 	if first.budget.Snapshot().Max != 3 {

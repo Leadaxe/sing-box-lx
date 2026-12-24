@@ -29,6 +29,7 @@ Disabling reuses the sleep of [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.m
 | already in the target state | no-op | no-op |
 
 - An enable while the session is younger than 180 s costs no handshake: the keys survive the pause ([020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), "The sleep and wake mechanism"). An older session starts a handshake at once.
+- A node that upstream's `on_demand` wants asleep is not woken by an enable: it goes back to `asleep` and wakes by a dial or when `on_demand` needs it ([020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)).
 - A `Resume()` error on enable is returned; the flag is already cleared, the node stays asleep, and the next dial repeats the wake-up (the same logic as in `resumeOnDial`).
 - All transitions run under `resumeMu`. A disable that arrives during a rebuild waiting for the budget waits for it to finish (up to 15 s).
 - A dial through a disabled node (`DialContext`, `ListenPacket`, the L3 forward `WritePackets`) gets `WireGuard endpoint is disabled`; the former `WireGuard is not ready yet` error stays for all other refusals.
