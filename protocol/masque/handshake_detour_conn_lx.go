@@ -59,7 +59,13 @@ type movableConnLx struct {
 	// wide is the result of the wait for it (O5): WARP has measured the path
 	// before the move and chose large packets.
 	wide bool
+	// narrow is an opening for a line known to be narrow (O13): QUIC sees no
+	// large datagram of the carrier at all.
+	narrow bool
 
+	// directProven is closed with the first large datagram of the direct line,
+	// after directLarge has taken it (O9).
+	directProven chan struct{}
 	// directLarge takes the size of the first large datagrams read from the
 	// direct line (W2). The count belongs to the pump and then to the reader,
 	// one after the other.
@@ -103,6 +109,7 @@ func newMovableConnLx(server netip.AddrPort, local netip.AddrPort, initialPacket
 		released:       make(chan struct{}),
 		received:       make(chan movableDatagramLx, movableQueueLx),
 		large:          make(chan struct{}),
+		directProven:   make(chan struct{}),
 		settled:        make(chan struct{}),
 		deadline:       pipe.MakeDeadline(),
 		closed:         make(chan struct{}),
@@ -228,6 +235,9 @@ func (c *movableConnLx) countDirect(size int) {
 	if c.directLarge != nil {
 		c.directLarge(size)
 	}
+	if c.directLargeCount == 1 {
+		close(c.directProven)
+	}
 }
 
 // readLine is Read once the conn is the direct line alone.
@@ -238,8 +248,12 @@ func (c *movableConnLx) readLine(p []byte) (int, error) {
 }
 
 // unbind goes back to the carrier after a move that failed: the close of the
-// connection reaches the server through it.
+// connection reaches the server through it. After settle there is no way back
+// and no need: the direct line works.
 func (c *movableConnLx) unbind() {
+	if isClosedLx(c.settled) {
+		return
+	}
 	line := c.line.Swap(nil)
 	if line != nil {
 		line.Close()
@@ -265,28 +279,39 @@ func (c *movableConnLx) Read(p []byte) (int, error) {
 	if c.reading != nil {
 		return c.readLine(p)
 	}
-	select {
-	case datagram := <-c.received:
-		return c.deliver(p, datagram), nil
-	default:
-	}
-	select {
-	case datagram := <-c.received:
-		return c.deliver(p, datagram), nil
-	case <-c.settled:
-		// What the pump took before it ended is still ahead of the line.
+	for {
+		var datagram movableDatagramLx
 		select {
-		case datagram := <-c.received:
-			return c.deliver(p, datagram), nil
+		case datagram = <-c.received:
 		default:
+			select {
+			case datagram = <-c.received:
+			case <-c.settled:
+				// What the pump took before it ended is still ahead of the line.
+				select {
+				case datagram = <-c.received:
+				default:
+					c.reading = c.line.Load()
+					return c.readLine(p)
+				}
+			case <-c.closed:
+				return 0, net.ErrClosed
+			case <-c.deadline.Wait():
+				return 0, os.ErrDeadlineExceeded
+			}
 		}
-		c.reading = c.line.Load()
-		return c.readLine(p)
-	case <-c.closed:
-		return 0, net.ErrClosed
-	case <-c.deadline.Wait():
-		return 0, os.ErrDeadlineExceeded
+		if c.passes(datagram) {
+			return c.deliver(p, datagram), nil
+		}
 	}
+}
+
+// passes keeps the large datagrams of the carrier from QUIC once the direct line
+// is bound (O6), and from the start in an opening for a narrow line (O13): QUIC
+// would acknowledge them from the direct line, and the server would take their
+// size for one that line carries.
+func (c *movableConnLx) passes(datagram movableDatagramLx) bool {
+	return datagram.direct || len(datagram.payload) < lxmss.WideDatagram || !c.narrow && c.line.Load() == nil
 }
 
 func (c *movableConnLx) deliver(p []byte, datagram movableDatagramLx) int {

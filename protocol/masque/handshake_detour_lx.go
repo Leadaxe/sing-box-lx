@@ -40,7 +40,13 @@ const (
 	carrierTriesLx     = 3
 	largeDatagramWait  = time.Second
 	moveTimeLx         = 5 * time.Second
+	lineCheckTimeLx    = time.Second                     // O9
+	narrowMemoryLx     = time.Hour                       // O14
 	foreignServerError = "unrecognized peer certificate" // common/tls.VerifyPinnedCertificate
+
+	narrowLineLx        = "the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h"
+	narrowLineOverLx    = "the memory of the narrow direct line is over: 1h has passed"
+	narrowLineChangedLx = "the memory of the narrow direct line is over: the network changed"
 )
 
 // handshakeDetourLx is the dialer of the HTTP/3 client of an endpoint with
@@ -60,6 +66,57 @@ type handshakeDetourLx struct {
 	wide   atomic.Bool
 	access sync.Mutex
 	main   *movableConnLx // the last main connection, nil once it is closed
+	// narrowUntil is the memory of a narrow direct line (O14), zero without one.
+	narrowUntil time.Time
+	network     int // counts the network changes
+	now         func() time.Time
+}
+
+// remembered tells whether the direct line is known to be narrow, and on which
+// network an opening begins.
+func (d *handshakeDetourLx) remembered() (narrow bool, network int) {
+	d.access.Lock()
+	narrow = !d.narrowUntil.IsZero()
+	over := narrow && !d.now().Before(d.narrowUntil)
+	if over {
+		narrow, d.narrowUntil = false, time.Time{}
+	}
+	network = d.network
+	d.access.Unlock()
+	if over {
+		d.logger.Debug(narrowLineOverLx)
+	}
+	return narrow, network
+}
+
+// remember keeps the result of the check of the line (O9), unless the network
+// it was made on is gone.
+func (d *handshakeDetourLx) remember(network int) {
+	d.access.Lock()
+	isCurrent := d.network == network
+	if isCurrent {
+		d.narrowUntil = d.now().Add(narrowMemoryLx)
+	}
+	d.access.Unlock()
+	if isCurrent {
+		d.logger.Info(narrowLineLx)
+	}
+}
+
+// networkChanged ends the memory: another network is another line. The endpoint
+// calls it before it restarts the tunnel.
+func (d *handshakeDetourLx) networkChanged() {
+	if d == nil {
+		return
+	}
+	d.access.Lock()
+	wasNarrow := !d.narrowUntil.IsZero()
+	d.narrowUntil = time.Time{}
+	d.network++
+	d.access.Unlock()
+	if wasNarrow {
+		d.logger.Debug(narrowLineChangedLx)
+	}
 }
 
 // begin puts conn in force: with the small MSS (W1).
@@ -118,6 +175,7 @@ func newHandshakeDetourLx(ctx context.Context, logger log.ContextLogger, options
 		options:   options,
 		authority: authority,
 		headers:   headers,
+		now:       time.Now,
 	}, nil
 }
 
@@ -152,15 +210,18 @@ type detourOpeningKeyLx struct{}
 
 // detourOpeningLx is one opening, found by the dialer in its context.
 type detourOpeningLx struct {
-	cancel context.CancelCauseFunc
-	conn   *movableConnLx // nil when no new connection was dialed
-	err    error          // F1
+	cancel  context.CancelCauseFunc
+	conn    *movableConnLx // nil when no new connection was dialed
+	err     error          // F1
+	narrow  bool           // for a narrow line (O13)
+	network int
 }
 
 // open is one opening (section 4). The tunnel client closes the connections of
 // the HTTP client after an error, the main connection among them (F4).
 func (d *handshakeDetourLx) open(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
 	opening := &detourOpeningLx{}
+	opening.narrow, opening.network = d.remembered()
 	ctx, opening.cancel = context.WithCancelCause(ctx)
 	defer opening.cancel(nil)
 	ctx = context.WithValue(ctx, detourOpeningKeyLx{}, opening)
@@ -174,7 +235,7 @@ func (d *handshakeDetourLx) open(ctx context.Context, open func(ctx context.Cont
 		// opening leaves none behind.
 		return stream, nil
 	}
-	moved, err := d.move(ctx, conn, stream)
+	moved, err := d.move(ctx, opening, stream)
 	if err != nil {
 		conn.unbind()
 		stream.Close()
@@ -233,6 +294,7 @@ func (d *handshakeDetourLx) DialContext(ctx context.Context, network string, des
 	}
 	d.logger.Debug("handshake detour ", d.helper, ": carrier open")
 	opening.conn = conn
+	conn.narrow = opening.narrow
 	conn.directLarge = func(size int) { d.directLarge(conn, size) }
 	conn.onClose = func() { d.ended(conn) }
 	d.begin(conn)
@@ -361,8 +423,9 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 	return conn, nil
 }
 
-// move is O5–O8.
-func (d *handshakeDetourLx) move(ctx context.Context, conn *movableConnLx, stream io.ReadWriteCloser) (io.ReadWriteCloser, error) {
+// move is O5–O9.
+func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, stream io.ReadWriteCloser) (io.ReadWriteCloser, error) {
+	conn := opening.conn
 	datagrams, isDatagrams := stream.(transportHTTP.DatagramStream)
 	if !isDatagrams {
 		return nil, E.New("handshake through ", d.helper, ": not an HTTP/3 tunnel")
@@ -371,9 +434,13 @@ func (d *handshakeDetourLx) move(ctx context.Context, conn *movableConnLx, strea
 	if err != nil {
 		return nil, err
 	}
-	replied := time.Now()
-	conn.wide = conn.waitLarge(ctx, largeDatagramWait)
-	d.logger.Debug("handshake through ", d.helper, ": large packet of WARP before the move: ", conn.wide, ", waited ", time.Since(replied).Milliseconds(), " ms")
+	if conn.narrow {
+		d.logger.Debug("handshake through ", d.helper, ": opening for a narrow line, no wait for the large packet of WARP")
+	} else {
+		replied := time.Now()
+		conn.wide = conn.waitLarge(ctx, largeDatagramWait)
+		d.logger.Debug("handshake through ", d.helper, ": large packet of WARP before the move: ", conn.wide, ", waited ", time.Since(replied).Milliseconds(), " ms")
+	}
 	d.logger.Debug("handshake through ", d.helper, " done, moving to the direct line")
 	moveCtx, cancel := context.WithTimeout(ctx, moveTimeLx)
 	defer cancel()
@@ -385,6 +452,12 @@ func (d *handshakeDetourLx) move(ctx context.Context, conn *movableConnLx, strea
 		if answered {
 			conn.settle()
 			d.logger.Info("moved to the direct line, ", line.LocalAddr(), " -> ", conn.server)
+			if conn.wide {
+				err = d.checkLine(ctx, opening, datagrams, question)
+				if err != nil {
+					return nil, err
+				}
+			}
 			return &pathQuestionStreamLx{DatagramStream: datagrams, question: question, until: time.Now().Add(pathQuestionLateLx)}, nil
 		}
 	}
@@ -395,6 +468,31 @@ func (d *handshakeDetourLx) move(ctx context.Context, conn *movableConnLx, strea
 		return nil, E.Cause(err, "move to the direct line")
 	}
 	return nil, E.New("move to the direct line: no answer; UDP to the server may be blocked")
+}
+
+// checkLine is O9: a wide connection carries traffic once the direct line has
+// brought a large datagram.
+func (d *handshakeDetourLx) checkLine(ctx context.Context, opening *detourOpeningLx, stream transportHTTP.DatagramStream, question *pathQuestionLx) error {
+	timer := time.NewTimer(lineCheckTimeLx)
+	defer timer.Stop()
+	select {
+	case <-opening.conn.directProven:
+		return nil
+	case <-opening.conn.closed:
+		// A read of datagrams does not see the end of the connection, a send does.
+		err := stream.SendDatagram(question.datagram)
+		if err == nil {
+			err = net.ErrClosed
+		}
+		return E.Cause(err, "move to the direct line")
+	case <-timer.C:
+	case <-ctx.Done():
+		if !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+			return context.Cause(ctx)
+		}
+	}
+	d.remember(opening.network)
+	return masque.ErrReopenLx
 }
 
 // waitLarge is O5: whether WARP has begun to measure the path with a large

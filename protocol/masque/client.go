@@ -253,6 +253,7 @@ func (c *ClientEndpoint) FrontHeadroom() int {
 }
 
 func (c *ClientEndpoint) InterfaceUpdated(ctx context.Context) {
+	c.handshakeDetour.networkChanged() // lx: SPEC 204
 	c.client.RestartSession()
 }
 

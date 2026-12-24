@@ -81,14 +81,13 @@ func TestHandshakeDetourLateMove(t *testing.T) {
 	opener, _, _ := stand.server.lastConn()
 	stand.server.sendLarge(opener, 1452)
 	time.Sleep(2 * time.Second)
+	require.Zero(t, stand.journal.count("large datagram on the direct line"))
+	require.False(t, stand.endpoint.handshakeDetour.wide.Load())
 	stand.direct.blocked.Store(false)
 	stand.requireUp(t)
 	require.Equal(t, 1, stand.direct.count())
-	require.NotContains(t, stand.journal.all(), "large datagram on the direct line")
-	port, wide := stand.direct.last()
+	_, wide := stand.direct.last()
 	require.True(t, wide)
-	stand.server.sendLarge(port, 1452)
-	require.Eventually(t, func() bool { return stand.endpoint.handshakeDetour.wide.Load() }, 5*time.Second, time.Millisecond)
 }
 
 // The sign belongs to the connection in force: the one before it closes its
