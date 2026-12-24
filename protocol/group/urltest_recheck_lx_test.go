@@ -441,7 +441,7 @@ func testRecheck_K6_networkChangeEndsTheSeries(t *testing.T) {
 	}
 
 	scheduled(t, g)
-	g.rechecks.clear(1)
+	(&URLTest{group: g}).networkChangedLx()
 	time.Sleep(recheckSteps[2] + recheckSteps[0])
 	if got := w.dials.Load(); got != 1 {
 		t.Fatalf("no recheck after the series ended, got %d dials", got)
