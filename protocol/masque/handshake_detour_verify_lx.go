@@ -155,6 +155,7 @@ func (d *handshakeDetourLx) verifyAddress(ctx context.Context, conn *movableConn
 			continue
 		}
 		roundTrip := time.Since(askedAt)
+		question.roundTrip = roundTrip
 		limit = max(limit, 4*roundTrip)
 		interval = max(verifyIntervalLx, 2*roundTrip)
 		switch watch.verdict(len(question.datagram), answer) {
@@ -185,6 +186,7 @@ func (q *pathQuestionLx) await(ctx context.Context, stream transportHTTP.Datagra
 		}
 		id, isAnswer := q.answerID(datagram)
 		askedAt, isAsked := asked[id]
+		q.syn.take(stream, datagram)
 		if isAnswer && isAsked {
 			delete(asked, id)
 			return len(datagram), askedAt, nil
@@ -196,20 +198,36 @@ func (q *pathQuestionLx) await(ctx context.Context, stream transportHTTP.Datagra
 // it is when the openings of the series are spent. checked tells that O9 may
 // judge the line.
 func (d *handshakeDetourLx) proveAddress(ctx context.Context, opening *detourOpeningLx, stream transportHTTP.DatagramStream, question *pathQuestionLx) (checked bool, err error) {
+	if d.checkTCP {
+		question.syn = newPathSYNLx(opening.conn.local.Addr())
+		_ = question.syn.send(stream)
+	}
 	verdict, err := d.verifyAddress(ctx, opening.conn, stream, question)
 	if err != nil {
 		return false, err
 	}
+	reopen, accept := unverifiedReopenLx, unverifiedAcceptLx
 	if verdict != pathUnverifiedLx {
-		d.endSeries()
-		return true, nil
+		var opensTCP bool
+		if question.syn != nil {
+			opensTCP, err = d.verifyTCP(ctx, opening.conn, stream, question.syn, question.roundTrip)
+			if err != nil {
+				return false, err
+			}
+		}
+		if question.syn == nil || opensTCP {
+			d.endSeries()
+			return true, nil
+		}
+		reopen, accept = silentTCPReopenLx, silentTCPAcceptLx
 	}
 	if d.reopenUnverified(opening) {
-		d.logger.Info(unverifiedReopenLx)
+		d.logger.Info(reopen)
 		return false, masque.ErrReopenLx
 	}
-	d.logger.Warn(unverifiedAcceptLx)
-	return false, nil
+	d.logger.Warn(accept)
+	// The address is verified when TCP alone is silent: O9 may judge.
+	return verdict != pathUnverifiedLx, nil
 }
 
 // reopenUnverified counts an opening that ended with an address the server has

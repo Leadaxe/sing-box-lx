@@ -71,6 +71,7 @@ type detourServer struct {
 	holdDirect  atomic.Bool // does not send the second one
 	transport   *quic.Transport
 	limited     *limitedConn // under transport, when set
+	silentTCP   int          // how many of the first tunnels do not answer the SYN of the check
 	certificate stdtls.Certificate
 	accepts     atomic.Int64 // TCP connections
 	// answer, when set, stands for WARP that does not open the tunnel over
@@ -258,6 +259,13 @@ func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Req
 			return
 		}
 		packet := append([]byte(nil), datagram[1:]...)
+		if header.IPVersion(packet) == header.IPv4Version && header.IPv4(packet).Protocol() == uint8(header.TCPProtocolNumber) &&
+			header.IPv4(packet).DestinationAddr() == pathSYNServerLx.Addr() && header.TCP(header.IPv4(packet).Payload()).SourcePort() < 32768 {
+			if header.TCP(header.IPv4(packet).Payload()).Flags() == header.TCPFlagSyn && s.connCount() > s.silentTCP {
+				_ = stream.SendDatagram(answerSYN(packet))
+			}
+			continue
+		}
 		if header.IPVersion(packet) == header.IPv4Version && header.IPv4(packet).Protocol() == uint8(header.UDPProtocolNumber) {
 			ipHdr := header.IPv4(packet)
 			udpHdr := header.UDP(ipHdr.Payload())
@@ -286,6 +294,17 @@ func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Req
 		default:
 		}
 	}
+}
+
+func answerSYN(packet []byte) []byte {
+	ipHdr := header.IPv4(packet)
+	tcpHdr := header.TCP(ipHdr.Payload())
+	source, destination := ipHdr.SourceAddr(), ipHdr.DestinationAddr()
+	ipHdr.SetSourceAddr(destination)
+	ipHdr.SetDestinationAddr(source)
+	sourcePort, destinationPort := tcpHdr.SourcePort(), tcpHdr.DestinationPort()
+	tcpHdr.Encode(&header.TCPFields{SrcPort: destinationPort, DstPort: sourcePort, SeqNum: 1, AckNum: tcpHdr.SequenceNumber() + 1, DataOffset: header.TCPMinimumSize, Flags: header.TCPFlagSyn | header.TCPFlagAck, WindowSize: 65535})
+	return append([]byte{0}, packet...)
 }
 
 // sendLarge sends a datagram QUIC drops: the size is all that matters here.
@@ -619,16 +638,17 @@ type detourStand struct {
 }
 
 type detourOptions struct {
-	domain  string // the name of the server, and no server_name in its tls
-	probe   bool   // the server sends a large datagram before the move
-	node    string // more keys of the endpoint
-	tls     string // the keys of its tls that name the server's key
-	moreTLS string // and more of them, after a comma
-	idle    time.Duration
-	warp    bool // as `profile: cloudflare` marks it
-	guard   *lxsniffguard.Guard
-	limited *limitedConn
-	prepare func(stand *detourStand)
+	domain   string // the name of the server, and no server_name in its tls
+	probe    bool   // the server sends a large datagram before the move
+	node     string // more keys of the endpoint
+	tls      string // the keys of its tls that name the server's key
+	moreTLS  string // and more of them, after a comma
+	idle     time.Duration
+	warp     bool // as `profile: cloudflare` marks it
+	guard    *lxsniffguard.Guard
+	limited  *limitedConn
+	checkTCP bool
+	prepare  func(stand *detourStand)
 }
 
 func newDetourStand(t *testing.T, options detourOptions) *detourStand {
@@ -675,6 +695,7 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	require.NoError(t, err)
 	stand.widthStand = &widthStand{endpoint: created.(*ClientEndpoint), packets: stand.server.packets}
 	stand.direct.Dialer = stand.endpoint.handshakeDetour.direct
+	stand.endpoint.handshakeDetour.checkTCP = options.checkTCP
 	stand.endpoint.handshakeDetour.direct = stand.direct
 	scope := adapter.NewScope(ctx, stand.journal)
 	stand.scope = scope

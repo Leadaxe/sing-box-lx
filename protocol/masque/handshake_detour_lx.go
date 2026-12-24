@@ -78,6 +78,7 @@ type handshakeDetourLx struct {
 	// unverifiedSince is when the first of them began.
 	unverified      int
 	unverifiedSince time.Time
+	checkTCP        bool // off, see handshake_detour_tcp_lx.go
 	now             func() time.Time
 }
 
