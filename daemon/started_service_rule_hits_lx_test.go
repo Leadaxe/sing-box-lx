@@ -440,6 +440,9 @@ func TestRuleHits_P8_TrafficPerRule_LX(t *testing.T) {
 	waitTraffic(t, s, []int64{100, 300}, []int64{100, 300})
 	ruleConn, ruleDone = routeTCP(t, router, fmt.Sprintf("127.0.0.1:%d", rulePort))
 	echo(t, ruleConn, 50)
+	// The bytes are counted after their write has returned, so the echo is here
+	// a moment earlier; a close in between leaves them out of the sum.
+	waitTraffic(t, s, []int64{150, 300}, []int64{150, 300})
 	ruleConn.Close()
 	waitDone(t, ruleDone)
 	waitTraffic(t, s, []int64{150, 300}, []int64{150, 300})

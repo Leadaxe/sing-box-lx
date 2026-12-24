@@ -6,8 +6,12 @@ import (
 	"bytes"
 	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/sagernet/sing/common/bufio"
+	N "github.com/sagernet/sing/common/network"
 )
 
 // newBatchPair returns a peer socket and a batched conn connected to it.
@@ -155,5 +159,46 @@ func TestBatchReadsUpstream(t *testing.T) {
 	}
 	if upstream.Upstream() != any(udpConn) {
 		t.Fatalf("Upstream = %T, want the dialled conn", upstream.Upstream())
+	}
+}
+
+// The power report counts a socket's traffic in the dialer's wrapper; reads
+// taken from the socket under it must be reported to the same counters.
+func TestBatchReadsKeepsDialerCounters(t *testing.T) {
+	t.Parallel()
+	peer, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	udpConn, err := net.DialUDP("udp4", nil, peer.LocalAddr().(*net.UDPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udpConn.Close()
+	var counted atomic.Int64
+	counter := bufio.NewCounterConn(udpConn, []N.CountFunc{func(n int64) { counted.Add(n) }}, nil)
+	conn := BatchReads(counter)
+	if conn == net.Conn(counter) {
+		t.Fatal("BatchReads returned a counted kernel UDP conn unchanged")
+	}
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	const count = 40
+	var sent, read int64
+	for i := range count {
+		b := batchDatagram(i)
+		sent += int64(len(b))
+		sendTo(t, peer, udpConn.LocalAddr(), b)
+	}
+	buffer := make([]byte, 2048)
+	for i := range count {
+		n, err := conn.Read(buffer)
+		if err != nil {
+			t.Fatalf("read %d: %v", i, err)
+		}
+		read += int64(n)
+	}
+	if read != sent || counted.Load() != sent {
+		t.Fatalf("sent %d bytes, read %d, counted %d", sent, read, counted.Load())
 	}
 }

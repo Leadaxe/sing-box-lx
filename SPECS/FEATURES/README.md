@@ -405,6 +405,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [200 SOCKS4 outbound and UDP](../TASKS/200-SOCKS4_UDP_NETWORK/SPEC.md) — a `socks` node of version 4 or 4a said it carried UDP, so UDP sent to it failed at every dial; now a version 4 node is TCP only, and a 4a one is TCP only unless `udp_over_tcp` is on. Checked on a stand with a live SOCKS4 server.
 - [201 cache-file without a database](../TASKS/201-CACHEFILE_LOST_DATABASE_FLUSH_LOOP/SPEC.md) — on the 1.15 line, if a corrupted `cache.db` could not be created anew, the queue of DNS cache writes grew without limit and flooded the log; now it is dropped. Checked by a test.
 - [202 speed after a restart of the core](../TASKS/202-STATUS_TRAFFIC_AFTER_RESTART/SPEC.md) — after a restart or a config reload an app could show a negative speed for a moment; now the speed is counted from zero of the new core.
+- [205 a vanished client with a closed window](../TASKS/205-GO_STACK_ZERO_WINDOW_PROBES/SPEC.md) — on the 1.15 line the downloads of a WireGuard client that disappeared stayed open on the server until the core stopped; now they are closed after 9–16 minutes without an answer.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)
 

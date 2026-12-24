@@ -483,6 +483,17 @@ The build after resolving the conflicts will not pass without the work of §4: `
     `v1.15.0-lx.1-rc.10` both ways (WireGuard, AWG 1, 2, 3.1).
   - Not checked: live WARP, AWG and Tailscale servers, a device, the AAR, the cost per packet on a router.
 
+- **2026-12-25, `lx` merged up to `18c801bbe` (`v1.14.11-lx.61`)**, in the branch `lx-1.15-rc12-tails`; no `testing` sync.
+  - The fixes of the 1.14 line since the last merge (2026-12-22) had been brought here one by one, each in a commit of
+    its own, and the three ports of lx.61 came from this line, so the merge changes no code of 1.15 except the traffic counters
+    of batched reads in `common/lxdatagram`. The tip of `upstream/stable`, `404d5d746`, had come with `testing`.
+  - Not taken: the changelog sections of lx.60 and lx.61 (the notes in `docs-lx/releases/` are), the forks
+    `sing-quic`, `gvisor` and `wireguard-go` of 1.14, the `masque` outbound.
+  - After the merge: `protoc-gen-go-grpc` v1.6.2 as in upstream, `gofumpt` pinned; `sing-tun` = `bcbfab1`
+    ([205](../205-GO_STACK_ZERO_WINDOW_PROBES/SPEC.md)).
+  - Delta check: per-file numstat against `upstream/testing` before and after the merge — only the files named here and
+    the records of the 1.14 line differ.
+
 ## 6. Acceptance criteria
 
 1. `lx-1.15` contains `upstream/testing` entirely (merge-base == tip), the fork submodules are on the `testing` pins

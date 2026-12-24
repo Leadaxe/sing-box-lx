@@ -196,7 +196,8 @@ with a connection error.
   `ikev2` without `on_demand`, and a node behind a `detour` to one) that refused a probe because its
   tunnel was not up is probed again 5, 15 and 30 s later; the first answer ends the series, and
   the selection is revised by the rules of the mode. No run waits for it; the numbers are
-  constants. Line 1.15 — [ALGORITHM §4.7](ALGORITHM.md#47-a-member-that-is-not-ready).
+  constants. On line 1.14 these are `openvpn`
+  and `openconnect` — [ALGORITHM §4.7](ALGORITHM.md#47-a-member-that-is-not-ready).
 - **A member group** — one request through it in a scheduled run and in a complaint run; a forced
   cascade run rechecks only the auto group that the parent's policy reached; a selector is never
   expanded — [ALGORITHM §4.2](ALGORITHM.md#42-member-group).

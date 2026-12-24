@@ -402,7 +402,7 @@ often:
   |---|---|
   | `sing-wireguard` | the timings and handshakes of AmneziaWG, [the handshake after a WARP refusal](../SPECS/TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.md), [listening on one address family](../SPECS/TASKS/069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md) |
   | `sing-tailscale` | [the path to a peer](../SPECS/TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.md), [login with a new key](../SPECS/TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md), [the owner of a Taildrop file](../SPECS/TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md) |
-  | `sing-tun` | [acceptLoop self-heal](../SPECS/TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md), [`rp_filter` put back when auto-redirect closes](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md), [idle limit of a half-closed splice](../SPECS/TASKS/186-TCP_HALF_CLOSE_IDLE_TIMEOUT/SPEC.md) |
+  | `sing-tun` | [acceptLoop self-heal](../SPECS/TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md), [`rp_filter` put back when auto-redirect closes](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md), [idle limit of a half-closed splice](../SPECS/TASKS/186-TCP_HALF_CLOSE_IDLE_TIMEOUT/SPEC.md), [the end of the zero window probes](../SPECS/TASKS/205-GO_STACK_ZERO_WINDOW_PROBES/SPEC.md) |
   | `utls` | [Chrome 155 preset, handshake state release](../SPECS/TASKS/086-UTLS_FORK/SPEC.md) |
 
   `sing-wireguard` and `sing-tailscale` without our commits do not build: the core calls functions that only the

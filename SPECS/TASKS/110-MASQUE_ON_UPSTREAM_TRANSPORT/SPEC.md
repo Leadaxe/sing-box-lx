@@ -1086,4 +1086,5 @@ not from the drop itself, and with a dead server the first connection after the 
 Code: the window is `common/lxready`; in each node `ready_wait_lx.go` and one marked insert at the top of `waitReady`
 (`client.go`; in `sstp-client` — `waitForTunnel`). The window is tied to the endpoint without a field in its struct.
 Tests: `common/lxready/wait_test.go` and `ready_wait_lx_test.go` in `protocol/openvpn`, `protocol/openconnect`,
-`protocol/sstp`, `protocol/ikev2`.
+`protocol/sstp`, `protocol/ikev2`. The 1.14 line has the same window for `openvpn-client` and `openconnect` since
+`v1.14.11-lx.61`; there it stands in `DialContext` and `ListenPacketWithDestination`, two inserts per node.

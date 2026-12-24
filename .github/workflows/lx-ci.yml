@@ -326,13 +326,14 @@ jobs:
       # matters here — it keeps the pending connection queued on EMFILE, which
       # is what made the loop spin on the lex router (2026-12-01); darwin drops
       # it. SPEC 173: the log lines of the rp_filter save and restore around
-      # auto-redirect. Only the lx tests run: the upstream suite of the fork is
-      # not ours to gate.
-      - name: go test (sing-tun fork, SPEC 040 accept loop, SPEC 173 rp_filter log, race)
+      # auto-redirect. SPEC 205: the end of the zero window probes of the go
+      # stack. Only the lx tests run: the upstream suite of the fork is not ours
+      # to gate.
+      - name: go test (sing-tun fork, SPEC 040 accept loop, SPEC 173 rp_filter log, SPEC 205 window probes, race)
         working-directory: submodules/sing-tun
         run: |
           set -o pipefail
-          go test -race -count=1 -v -run 'TestSystemAcceptLoop|TestRPFilterLog' . 2>&1 | tee "$RUNNER_TEMP/run.log"
+          go test -race -count=1 -v -run 'TestSystemAcceptLoop|TestRPFilterLog|TestGoPersist' . 2>&1 | tee "$RUNNER_TEMP/run.log"
           if grep -q 'no tests to run' "$RUNNER_TEMP/run.log"; then exit 1; fi
 
       # SPEC 186: the idle limit of a half-closed spliced connection of the go

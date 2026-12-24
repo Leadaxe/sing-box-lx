@@ -138,7 +138,10 @@ keypair либо ему больше 180 с (на AWG 3.x — больше ве�
    соединение не переоткрывается.
 6. **Наблюдаемость.** Срабатывание оставляет debug-строку endpoint'а в логе ядра:
    `rebound socket for self-heal (trigger=early|late|nudge, fresh port=true|false)`; неудача —
-   ошибка: `rebind for self-heal (trigger=…): …`.
+   ошибка: `rebind for self-heal (trigger=…): …`. О конце цикла пишет модуль:
+   предупреждение `handshake timed out after N attempts, queued packets dropped: M`, если пакеты ждали,
+   и debug-строку `handshake timed out after N attempts`, если нет. Метка
+   `trigger=giveup, no traffic` есть на линии 1.14 и на 1.15 до rc.11.
 7. **Конфиг не расширяется.** `early` и `late` включены всегда;
    единственная новая поверхность — API-метод libbox для нуджа
    (не конфиг-ручка; невызванный метод поведения не меняет).
@@ -165,6 +168,9 @@ keypair либо ему больше 180 с (на AWG 3.x — больше ве�
 - [x] нудж сразу лечит мёртвую сессию, живую и усыплённое соединение не трогает
       (`TestRebindIfSessionStale`); самолечение, заставшее только что усыплённое соединение,
       ничего не шлёт и не пишет (`TestSelfHealSuspended`)
+- [x] один пакет к выключенному серверу: инициации кончаются за 100 с, и час не уходит ничего,
+      следующий пакет начинает их снова; с постоянным keepalive они продолжаются
+      (`TestSilentWithoutTraffic`, обычный WireGuard и AWG, на искусственных часах)
 - [x] спящий, остановленный, закрывающийся и снесённый endpoint — no-op и не разбужен
       (`TestRebindStale_*`)
 - [ ] своего теста нет: `late` и общий дебаунс на все триггеры

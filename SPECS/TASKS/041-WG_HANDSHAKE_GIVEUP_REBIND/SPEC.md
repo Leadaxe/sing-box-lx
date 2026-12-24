@@ -139,7 +139,10 @@ The contract (invariants of all three triggers):
    link is not reopened.
 6. **Observability.** A firing leaves a debug line of the endpoint in the core log:
    `rebound socket for self-heal (trigger=early|late|nudge, fresh port=true|false)`; a failure is an
-   error: `rebind for self-heal (trigger=…): …`.
+   error: `rebind for self-heal (trigger=…): …`. The end of a cycle is a line of the module:
+   the warning `handshake timed out after N attempts, queued packets dropped: M` when packets were waiting,
+   the debug line `handshake timed out after N attempts` when none were. The mark
+   `trigger=giveup, no traffic` is of the 1.14 line and of 1.15 up to rc.11.
 7. **The config is not extended.** `early` and `late` are always on;
    the only new surface is the libbox API method for the nudge
    (not a config knob; an uncalled method does not change behaviour).
@@ -166,6 +169,9 @@ The 1.15 line, tests of [`link_lx_test.go`](../../../transport/wireguard/link_lx
 - [x] the nudge heals a dead session at once, leaves a live one and a suspended link alone
       (`TestRebindIfSessionStale`); a self-heal that meets a link just suspended sends and logs
       nothing (`TestSelfHealSuspended`)
+- [x] one packet to a server that is off: the initiations end within 100 s and nothing leaves for an hour,
+      the next packet starts them again; with a persistent keepalive they go on
+      (`TestSilentWithoutTraffic`, plain and AWG, on a fake clock)
 - [x] a sleeping, stopped, closing or torn-down endpoint is a no-op and is not woken
       (`TestRebindStale_*`)
 - [ ] no test of their own: `late` and the shared debounce across the triggers

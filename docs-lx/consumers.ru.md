@@ -246,6 +246,7 @@ WireGuard, AmneziaWG и Tailscale работают на новых апстри�
 | `Sending handshake initiation` | `initiating handshake`, на повторе `retrying handshake` |
 | `Received handshake response` | `handshake complete` |
 | `Handshake did not complete after …` | `handshake timed out after … attempts, queued packets dropped: …` |
+| `trigger=giveup, no traffic` | такой строки нет; о конце попыток говорит `handshake timed out after … attempts`, на уровне debug, если ни один пакет не ждал |
 | `UDP bind has been updated` | `listening on UDP port …` |
 | `WARP refused session … handshake started` | `WARP refused the session (refusal cf…), handshake started` |
 | `Ignoring 16-byte datagram …` | `16-byte datagram … is not a refusal of the current session` |

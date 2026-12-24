@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sagernet/sing-box/common/lxsniffguard"
@@ -459,6 +460,86 @@ func TestSelfHealSuspended(t *testing.T) {
 	require.NotContains(t, strings.Join(recorder.lines(), "\n"), "self-heal")
 }
 
+// deadServer is a detour to a server that is off: it notes when the initiations
+// leave, and nothing comes back.
+type deadServer struct {
+	N.Dialer
+	access      sync.Mutex
+	initiations []time.Time
+}
+
+func (d *deadServer) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
+	return &deadServerConn{pipePacketConn{done: make(chan struct{})}, d}, nil
+}
+
+func (d *deadServer) sent() []time.Time {
+	d.access.Lock()
+	defer d.access.Unlock()
+	return slices.Clone(d.initiations)
+}
+
+type deadServerConn struct {
+	pipePacketConn
+	server *deadServer
+}
+
+func (c *deadServerConn) LocalAddr() net.Addr { return &net.UDPAddr{} }
+
+func (c *deadServerConn) WriteTo(b []byte, _ net.Addr) (int, error) {
+	if len(b) == initiationSize {
+		c.server.access.Lock()
+		c.server.initiations = append(c.server.initiations, time.Now())
+		c.server.access.Unlock()
+	}
+	return len(b), nil
+}
+
+// A node whose server is off goes silent when nothing is sent to it: the
+// handshakes end after about 90 s, the self-heal does not start them again, and
+// the first new packet does. A persistent keepalive counts as traffic. The time
+// is the fake one of synctest.
+func TestSilentWithoutTraffic(t *testing.T) {
+	t.Parallel()
+	for name, awg := range map[string]option.AmneziaWGOptions{"plain": {}, "awg": {I1: "<b 0xc0ffee>", Jc: 2, Jmin: 5, Jmax: 5}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				server := new(deadServer)
+				recorder := &debugRecorder{ContextLogger: log.NewNOPFactory().Logger()}
+				node := newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{
+					awg: awg, server: M.ParseSocksaddr("192.0.2.1:51820"), detour: server, logger: recorder,
+				})
+				for range 2 { // the second packet finds a silent node
+					before, began := len(server.sent()), time.Now()
+					node.write(t, ip6Packet(testLocalIP, testRemoteIP, 1))
+					time.Sleep(time.Hour)
+					sent := server.sent()[before:]
+					require.Greater(t, len(sent), 10)
+					require.Less(t, sent[0].Sub(began), time.Second)
+					require.Less(t, sent[len(sent)-1].Sub(began), 100*time.Second)
+				}
+				lines := strings.Join(recorder.lines(), "\n")
+				require.Contains(t, lines, "queued packets dropped: 1")
+				require.Contains(t, lines, "rebound socket for self-heal (trigger=early")
+			})
+		})
+	}
+	t.Run("keepalive", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			server := new(deadServer)
+			newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{
+				server: M.ParseSocksaddr("192.0.2.1:51820"), detour: server, keepalive: 25 * time.Second,
+			})
+			began := time.Now()
+			time.Sleep(time.Hour)
+			sent := server.sent()
+			require.NotEmpty(t, sent)
+			require.Greater(t, sent[len(sent)-1].Sub(began), 55*time.Minute)
+		})
+	})
+}
+
 type debugRecorder struct {
 	log.ContextLogger
 	access  sync.Mutex
@@ -470,6 +551,8 @@ func (r *debugRecorder) Debug(args ...any) {
 	defer r.access.Unlock()
 	r.entries = append(r.entries, fmt.Sprint(args...))
 }
+
+func (r *debugRecorder) Warn(args ...any) { r.Debug(args...) }
 
 func (r *debugRecorder) lines() []string {
 	r.access.Lock()

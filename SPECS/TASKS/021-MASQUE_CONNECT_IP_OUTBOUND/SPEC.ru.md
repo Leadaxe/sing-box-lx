@@ -32,6 +32,7 @@
 - [Файлы и точки интеграции (как реализовано)](#файлы-и-точки-интеграции-как-реализовано)
 - [Стек (userspace) — переиспользование](#стек-userspace--переиспользование)
 - [Жизненный цикл + поток данных (общее)](#жизненный-цикл--поток-данных-общее)
+- [Отказ в регистрации](#отказ-в-регистрации)
 - [Оптимизация пути пакета (h3)](#оптимизация-пути-пакета-h3)
 - [Ключевой материал (контракт с Dart/LxBox)](#ключевой-материал-контракт-с-dartlxbox)
 - [Совместимость / сборка](#совместимость--сборка)
@@ -406,15 +407,15 @@ WireGuard-пирам и из `Read` не возвращает ни одного,
 NewOutbound: разобрать ключи/prefixes/profile; quicConfig{EnableDatagrams,InitialPacketSize:1242,KeepAlive}
              idleTimeout (деф. 0 = выкл, с lx.31; ранее 5m); ничего не поднимаем.
 ensureSession(ctx) (под runMu, lazy): если sess==nil →
-  1. device = newTunnelDevice(prefixes, mtu) (§Стек); device.Start()
-  2. connectH3/connectH2 → (closer, ipConn)
+  1. connectH3/connectH2 → (closer, ipConn)
+  2. device = wireguard.NewDevice(System:false → gVisor stackDevice, prefixes, mtu); device.Start()
   3. s = &session{...}; s.markActivity(now); o.sess = s
   4. go pumpToTunnel(s), go pumpFromTunnel(s), go idleWatcher(s)  (если idleTimeout>0)
 насос TX: for { device.Read → markActivity → ipConn.WritePacket [→ icmp? → device.Write] }
 насос RX: for { ipConn.ReadPacket → добрать очередь (ReadQueuedPacket, до 64) → markActivity
                → CoalescingWriter.Write(пачка) }   (см. §Оптимизация пути пакета)
-DialContext/ListenPacket: s = ensureSession(); резолв домена → s.device.DialContext/ListenPacket
-idleWatcher: тик; если простой ≥ idleTimeout → teardownSession(s)
+DialContext/ListenPacket: резолв домена → s = ensureSession() (отмечает активность живой сессии) → s.device.DialContext/ListenPacket
+idleWatcher: тик; под stateMu: если простой ≥ idleTimeout → o.sess = nil; затем teardownSession(s)
 teardownSession(s) (sync.Once + generation-guard): cancel; ipConn.Close (разблокирует парный насос);
   closer.Close; device.Close; если o.sess==s → o.sess=nil (следующий dial пере-поднимет)
 Close: o.closed=true; teardown текущей сессии
@@ -442,6 +443,35 @@ QUIC-хендшейк + CONNECT-IP + новый userspace-стек на перв
 `cf-connect-proto:cf-connect-ip`+`capsule-protocol:?1`, без `:protocol`) → DATA-фреймы несут capsule
 DATAGRAM (type 0 + varint len). `payloadLen` ограничен `maxCapsulePayload`. TTL/checksum-декремент —
 клиент. Тот же `IpConn` (ReadPacket/WritePacket).
+
+---
+
+## Отказ в регистрации
+
+WARP не принимает регистрацию узла: она удалена, или `private_key` от другой. На оба случая ответ один. Правило
+действует для `profile: cloudflare`; оно то же, что у `masque-client` на линии 1.15
+([SPEC 110](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#15-ожидание-готовности-туннеля), G13),
+но без гонки версий.
+
+- **Признак — тип и код, а не текст.** h3: сервер закрывает соединение QUIC с кодом приложения `0x57525003`, до или
+  после CONNECT. h2: TLS alert 46 (`certificate_unknown`) после рукопожатия. Alert внутри рукопожатия может прислать
+  любой на пути, он не считается; не считается и отказ другому узлу WARP, тому, что в `detour`.
+- **Текст** один для обеих версий: `WARP refused the registration: it is deleted, or the key is not its own:
+  <причина>`. Он в журнале, в ошибке соединения и в проверке соединения; его же получает открытый туннель, который WARP
+  закрыл с этим кодом.
+- **Подъём на нём кончается.** `auto` не идёт на другую версию. Если отказ принёс h2, начатая попытка h3 отменяется;
+  если его принёс запоздавший h3, он и есть вся ошибка.
+- **Память `auto` не меняется**: о версии отказ ничего не говорит.
+- **`lx.sniff_guard` его не засчитывает**: попытка отзывается, повтора с обратным решением нет, ждущая пара остаётся
+  следующему дайлу.
+- **Темп прежний**: следующее соединение пробует снова. Удалённая регистрация ещё до 40 с открывает туннели, а новую
+  могут какое-то время не принимать, поэтому отказ не окончательный.
+
+Любой другой ответ по h3, например статус 403, ведёт на h2, как и раньше.
+
+Код: `protocol/masque/warp_refusal_lx.go`, вызовы в `outbound.go`; `CloseError.Cause` в
+`transport/masque/connectip` хранит, на чём кончился открытый туннель. Тесты: `warp_refusal_lx_test.go`; сервер,
+который шлёт alert, — `lx-test/warprefusal`.
 
 ---
 
@@ -479,6 +509,7 @@ ICMP-ответа (`restoreHopCount`).
 - Запрет фрагментации не появляется: сокетом владеет outbound.
 - Склейка (линия 1.14) включена только для MASQUE: это отдельный писатель, `stackDevice.Write` и путь WireGuard
   остаются как в апстриме.
+- Счётчики чтения дозвонщика (отчёт об энергии) получают байты каждой пачки, как при обычном чтении.
 - Путь h2 не затронут.
 
 На линии 1.14 сброс склейки повторяется на всю ёмкость корзины: `gro.Flush` gVisor за вызов отпускает из корзины

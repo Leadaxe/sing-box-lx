@@ -1074,4 +1074,5 @@ Endpoint `masque-client` поднимает туннель фоном: на ст
 Код: окно — `common/lxready`; в каждом узле `ready_wait_lx.go` и одна помеченная вставка в начале `waitReady`
 (`client.go`; у `sstp-client` — `waitForTunnel`). Окно привязано к endpoint'у без поля в его структуре. Тесты:
 `common/lxready/wait_test.go` и `ready_wait_lx_test.go` в `protocol/openvpn`, `protocol/openconnect`,
-`protocol/sstp`, `protocol/ikev2`.
+`protocol/sstp`, `protocol/ikev2`. На линии 1.14 то же окно у `openvpn-client` и `openconnect` с
+`v1.14.11-lx.61`; там оно стоит в `DialContext` и `ListenPacketWithDestination`, по две вставки на узел.

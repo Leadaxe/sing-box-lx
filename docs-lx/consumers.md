@@ -246,6 +246,7 @@ The numbers of the existing fields of the proto have not changed.
 | `Sending handshake initiation` | `initiating handshake`, on a repeat `retrying handshake` |
 | `Received handshake response` | `handshake complete` |
 | `Handshake did not complete after …` | `handshake timed out after … attempts, queued packets dropped: …` |
+| `trigger=giveup, no traffic` | no such line; the end of the attempts is `handshake timed out after … attempts`, at the debug level when no packet was waiting |
 | `UDP bind has been updated` | `listening on UDP port …` |
 | `WARP refused session … handshake started` | `WARP refused the session (refusal cf…), handshake started` |
 | `Ignoring 16-byte datagram …` | `16-byte datagram … is not a refusal of the current session` |

@@ -23,7 +23,7 @@ without waiting for the end of the run (§5.1, §5.2; decisions — §9; the for
 are added. The rules of `failover` and the balancer are not changed: §5.3 and §5.4 only add why the
 urgent switch and penalties are not needed there.
 
-**Revision of 2026-12-22 (line 1.15): a member that is not ready.** The owner's decision of
+**Revision of 2026-12-22 (line 1.15; line 1.14 since 2026-12-24): a member that is not ready.** The owner's decision of
 2026-12-22, the text accepted by the AI PM the same day; decisions — §9, what was added during
 writing — §10 (П17–П22). The shared layer gets §4.7 (K1–K6): a member whose tunnel was not up
 at the moment of a probe is probed again 5, 15 and 30 s later instead of waiting for the next
@@ -256,7 +256,9 @@ on a start) left the member without a record until the next scheduled run, `inte
   connections because its tunnel is not up: the leaf of `m`, or a node the leaf dials through
   (`detour`). The sign is the state the node reports; the text of the error is not looked at. The
   nodes that report it are the client endpoints `masque-client`, `openvpn`, `openconnect`, `sstp`
-  and `ikev2` without `on_demand`. With `on_demand`, and after the node's own idle sleep, a
+  and `ikev2` without `on_demand`; on line 1.14, which has neither the other ones nor
+  `on_demand`, `openvpn` and `openconnect`. The `masque` outbound of line 1.14 opens its tunnel
+  inside the connection itself and is never "not ready". With `on_demand`, and after the node's own idle sleep, a
   connection wakes the tunnel and waits for it instead of being refused: such a node is never "not
   ready". Neither is a node whose client stopped with a terminal error, such as rejected
   credentials. WireGuard, AWG and Tailscale do not have this window: they are started before the

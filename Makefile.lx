@@ -86,7 +86,8 @@ LX_OUTPUT  ?= sing-box
 # protoc build number does not leak into the output. gofumpt normalises imports to match
 # the committed style. Regenerate, never hand-edit, the .pb.go / _grpc.pb.go files.
 LX_PROTOC_GEN_GO_VERSION      ?= v1.36.11
-LX_PROTOC_GEN_GO_GRPC_VERSION ?= v1.5.1
+LX_PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
+LX_GOFUMPT_VERSION            ?= v0.12.0
 
 # libbox (AAR / xcframework) is built by upstream's sing-ffi from
 # experimental/libbox/ffi.json since 1.15.0-beta.3. Its tags stay upstream's; the
@@ -119,7 +120,7 @@ lx-libbox: lx-ffi-config ## Build libbox with sing-ffi and the lx tags (LX_FFI_P
 lx-proto-install: ## Install the pinned protoc-gen-go / protoc-gen-go-grpc plugins.
 	go install google.golang.org/protobuf/cmd/protoc-gen-go@$(LX_PROTOC_GEN_GO_VERSION)
 	go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@$(LX_PROTOC_GEN_GO_GRPC_VERSION)
-	go install mvdan.cc/gofumpt@latest
+	go install mvdan.cc/gofumpt@$(LX_GOFUMPT_VERSION)
 
 lx-proto: lx-proto-install ## Regenerate *.pb.go reproducibly from the merged .proto (needs system protoc on PATH).
 	@command -v protoc >/dev/null 2>&1 || { echo "protoc not found on PATH — install it (e.g. brew install protobuf)"; exit 1; }
