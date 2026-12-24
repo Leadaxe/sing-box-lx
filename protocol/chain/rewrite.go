@@ -107,6 +107,7 @@ func (r *rewriter) run() (map[string][]option.LXConfigChange, error) {
 	}
 	intercepted := make(map[string]interception)
 	var interceptOrder []string
+	changes := make(map[string][]option.LXConfigChange)
 	for _, chainEntry := range r.chains {
 		chainTag := chainEntry.tag
 		positions := r.chainOptions(chainEntry).Outbounds
@@ -125,6 +126,10 @@ func (r *rewriter) run() (map[string][]option.LXConfigChange, error) {
 				continue // П3: the entry is not taken over
 			}
 			for _, leaf := range leaves {
+				if keepsOwnDetour(leaf) {
+					changes[leaf.tag] = append(changes[leaf.tag], leftOutChange(chainTag, i))
+					continue
+				}
 				if err := r.checkDialable(chainTag, i, leaf); err != nil {
 					return nil, err
 				}
@@ -135,7 +140,6 @@ func (r *rewriter) run() (map[string][]option.LXConfigChange, error) {
 	}
 	outbounds := append([]option.Outbound(nil), r.options.Outbounds...)
 	endpoints := append([]option.Endpoint(nil), r.options.Endpoints...)
-	changes := make(map[string][]option.LXConfigChange)
 	chainsByTag := make(map[string]*rewriteEntry, len(r.chains))
 	for _, chainEntry := range r.chains {
 		chainsByTag[chainEntry.tag] = chainEntry
@@ -204,9 +208,10 @@ type chainPlace struct {
 // checkConflicts is the core's part of К1: a node or group that needs two
 // paths — reachable in two chains (any positions), or on two positions >= 1
 // of one chain. Reachability counts every member of every group of any depth,
-// not the groups' picks; direct and block have no path. A ring (a node that
-// closes its own detour through a hop) is not checked here: upstream's
-// start-order check reports it as a circular outbound dependency.
+// not the groups' picks; direct and block have no path, a node the chains leave
+// out keeps its own. A ring (a node that closes its own detour through a hop)
+// is not checked here: upstream's start-order check reports it as a circular
+// outbound dependency.
 func (r *rewriter) checkConflicts() error {
 	places := make(map[string][]chainPlace)
 	var order []string
@@ -215,7 +220,7 @@ func (r *rewriter) checkConflicts() error {
 			place := chainPlace{chain: chainEntry.tag, position: i}
 			r.reach(position, func(tag string) {
 				entry := r.entries[tag]
-				if entry == nil || entry.typeName == C.TypeDirect || entry.typeName == C.TypeBlock {
+				if entry == nil || entry.typeName == C.TypeDirect || entry.typeName == C.TypeBlock || keepsOwnDetour(entry) {
 					return
 				}
 				if len(places[tag]) == 0 {

@@ -40,7 +40,8 @@ type LXConfigChange struct {
 // LXConfigChangeBy says who made a change; the fields after Type depend on
 // it: chain and position for chain and chain_rewrite, node_type for
 // chain_rewrite, mode, below, overhead and reason for mtu_align, reason for
-// lx.detour and masque_profile.
+// lx.detour and masque_profile, and for a chain that leaves a node out: such a
+// record has neither From nor To, the node is not changed (SPEC 204 C7).
 type LXConfigChangeBy struct {
 	Type     string `json:"type"`
 	Chain    string `json:"chain,omitempty"`
