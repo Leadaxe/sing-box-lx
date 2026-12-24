@@ -20,6 +20,8 @@ import (
 	sBufio "github.com/sagernet/sing/common/bufio"
 	E "github.com/sagernet/sing/common/exceptions"
 	N "github.com/sagernet/sing/common/network"
+
+	"golang.org/x/sync/errgroup"
 )
 
 const DefaultConfigURL = "https://mensura.cdn-apple.com/api/v1/gm/config"
@@ -746,10 +748,6 @@ func measureParallel(
 	maxRuntime time.Duration,
 	report func(Progress),
 ) (*directionMeasurement, *directionMeasurement, error) {
-	type parallelResult struct {
-		measurement *directionMeasurement
-		err         error
-	}
 	type progressState struct {
 		sync.Mutex
 		downloadCapacity int64
@@ -757,9 +755,6 @@ func measureParallel(
 		downloadRPM      int32
 		uploadRPM        int32
 	}
-
-	parallelCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
 
 	report(Progress{Phase: PhaseDownload, IdleLatencyMs: idleLatency})
 	report(Progress{Phase: PhaseUpload, IdleLatencyMs: idleLatency})
@@ -786,12 +781,9 @@ func measureParallel(
 		report(snapshot)
 	}
 
-	var wg sync.WaitGroup
-	downloadCh := make(chan parallelResult, 1)
-	uploadCh := make(chan parallelResult, 1)
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
+	var download, upload *directionMeasurement
+	group, parallelCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
 		measurement, err := measureDirection(parallelCtx, factory, directionPlan{
 			dataURL:         resolved.largeURL,
 			probeURL:        resolved.smallURL,
@@ -800,14 +792,12 @@ func measureParallel(
 			sendProgress(PhaseDownload, capacity, rpm)
 		})
 		if err != nil {
-			cancel()
-			downloadCh <- parallelResult{err: E.Cause(err, "measure download")}
-			return
+			return E.Cause(err, "measure download")
 		}
-		downloadCh <- parallelResult{measurement: measurement}
-	}()
-	go func() {
-		defer wg.Done()
+		download = measurement
+		return nil
+	})
+	group.Go(func() error {
 		measurement, err := measureDirection(parallelCtx, factory, directionPlan{
 			dataURL:         resolved.uploadURL,
 			probeURL:        resolved.smallURL,
@@ -817,23 +807,16 @@ func measureParallel(
 			sendProgress(PhaseUpload, capacity, rpm)
 		})
 		if err != nil {
-			cancel()
-			uploadCh <- parallelResult{err: E.Cause(err, "measure upload")}
-			return
+			return E.Cause(err, "measure upload")
 		}
-		uploadCh <- parallelResult{measurement: measurement}
-	}()
+		upload = measurement
+		return nil
+	})
 
-	download := <-downloadCh
-	upload := <-uploadCh
-	wg.Wait()
-	if download.err != nil {
-		return nil, nil, download.err
+	if err := group.Wait(); err != nil {
+		return nil, nil, err
 	}
-	if upload.err != nil {
-		return nil, nil, upload.err
-	}
-	return download.measurement, upload.measurement, nil
+	return download, upload, nil
 }
 
 func resolveConfigURL(rawURL string) string {
@@ -960,10 +943,11 @@ func measureDirection(
 	onProgress func(capacity int64, rpm int32),
 ) (*directionMeasurement, error) {
 	phaseCtx, phaseCancel := context.WithTimeout(ctx, maxRuntime)
-	defer phaseCancel()
-
 	runner := newDirectionRunner(factory, plan, probeBytes)
-	defer runner.wait()
+	defer func() {
+		phaseCancel()
+		runner.wait()
+	}()
 
 	for i := 0; i < settings.initialConnections; i++ {
 		err := runner.addConnection(phaseCtx)
@@ -1111,39 +1095,54 @@ func collectProbeRound(ctx context.Context, foreignClient *http.Client, selfClie
 }
 
 func runProbe(ctx context.Context, client *http.Client, rawURL string, expectReuse bool) (probeMeasurement, error) {
-	var trace probeTrace
+	var traceMu sync.Mutex
+	var liveTrace probeTrace
 	start := time.Now()
 	req, err := newRequest(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		ConnectStart: func(string, string) {
-			if trace.connectStart.IsZero() {
-				trace.connectStart = time.Now()
+			traceMu.Lock()
+			if liveTrace.connectStart.IsZero() {
+				liveTrace.connectStart = time.Now()
 			}
+			traceMu.Unlock()
 		},
 		ConnectDone: func(string, string, error) {
-			if trace.connectDone.IsZero() {
-				trace.connectDone = time.Now()
+			traceMu.Lock()
+			if liveTrace.connectDone.IsZero() {
+				liveTrace.connectDone = time.Now()
 			}
+			traceMu.Unlock()
 		},
 		TLSHandshakeStart: func() {
-			if trace.tlsStart.IsZero() {
-				trace.tlsStart = time.Now()
+			traceMu.Lock()
+			if liveTrace.tlsStart.IsZero() {
+				liveTrace.tlsStart = time.Now()
 			}
+			traceMu.Unlock()
 		},
 		TLSHandshakeDone: func(state tls.ConnectionState, _ error) {
-			if trace.tlsDone.IsZero() {
-				trace.tlsDone = time.Now()
-				trace.tlsVersion = state.Version
+			traceMu.Lock()
+			if liveTrace.tlsDone.IsZero() {
+				liveTrace.tlsDone = time.Now()
+				liveTrace.tlsVersion = state.Version
 			}
+			traceMu.Unlock()
 		},
 		GotConn: func(info httptrace.GotConnInfo) {
-			trace.reused = info.Reused
-			trace.gotConn = time.Now()
+			traceMu.Lock()
+			liveTrace.reused = info.Reused
+			liveTrace.gotConn = time.Now()
+			traceMu.Unlock()
 		},
 		WroteRequest: func(httptrace.WroteRequestInfo) {
-			trace.wroteRequest = time.Now()
+			traceMu.Lock()
+			liveTrace.wroteRequest = time.Now()
+			traceMu.Unlock()
 		},
 		GotFirstResponseByte: func() {
-			trace.firstResponseByte = time.Now()
+			traceMu.Lock()
+			liveTrace.firstResponseByte = time.Now()
+			traceMu.Unlock()
 		},
 	}), http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -1165,6 +1164,9 @@ func runProbe(ctx context.Context, client *http.Client, rawURL string, expectReu
 	if err != nil {
 		return probeMeasurement{}, err
 	}
+	traceMu.Lock()
+	trace := liveTrace
+	traceMu.Unlock()
 	if expectReuse && !trace.reused {
 		return probeMeasurement{}, E.New("self probe did not reuse an existing connection")
 	}

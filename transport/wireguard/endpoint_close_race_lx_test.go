@@ -70,7 +70,7 @@ func TestCloseRace_deviceAndAllowedIPsAgainstTeardown(t *testing.T) {
 		e := newBuiltFakeEndpoint(t)
 		// The fake tun device never reports EventUp, so the wireguard device
 		// stays down and opens no socket.
-		if err := e.Start(false); err != nil {
+		if err := e.Start(true); err != nil {
 			t.Fatal(err)
 		}
 		raceTogether(

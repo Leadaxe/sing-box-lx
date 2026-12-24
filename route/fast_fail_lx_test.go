@@ -106,7 +106,6 @@ func (m *ffOutboundManager) Default() adapter.Outbound { return m.outbounds[m.fi
 type ffDNSRouter struct{ adapter.DNSRouter }
 
 func (ffDNSRouter) LookupReverseMapping(ip netip.Addr) (string, bool) { return "", false }
-func (ffDNSRouter) LookupECHPublicName(domain string) string          { return "" }
 
 type ffDNSTransports struct{ adapter.DNSTransportManager }
 

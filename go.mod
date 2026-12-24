@@ -51,7 +51,7 @@ require (
 	github.com/sagernet/cronet-go v0.0.0-20261126083600-ccefd17767e7
 	github.com/sagernet/cronet-go/all v0.0.0-20261126083600-ccefd17767e7
 	github.com/sagernet/fswatch v0.1.3-0.20261206004412-0f3da2cc8c36
-	github.com/sagernet/gliderssh v0.3.4-0.20261023092853-e0cad6d28647
+	github.com/sagernet/gliderssh v0.3.4-0.20261220033922-3c435f70482b
 	github.com/sagernet/gomobile v0.1.12
 	github.com/sagernet/gvisor v0.0.0-20260727.0-sing-box-mod.1
 	github.com/sagernet/netlink v0.0.0-20261125120807-b006b90aa077
@@ -59,19 +59,19 @@ require (
 	github.com/sagernet/quic-go v0.61.0-sing-box-mod.16
 	github.com/sagernet/sing v0.9.7-0.20261215065025-7151e5119da6
 	github.com/sagernet/sing-cloudflared v0.1.4-0.20261215151234-52a3a5dde868
-	github.com/sagernet/sing-mux v0.3.10-0.20261130041420-bc4e03cf6f04
-	github.com/sagernet/sing-openconnect v0.1.1-0.20261217090357-61861c9f342a
+	github.com/sagernet/sing-mux v0.3.10-0.20261222105445-e0956bd0503b
+	github.com/sagernet/sing-openconnect v0.1.1-0.20261219010209-89c742e08215
 	github.com/sagernet/sing-openvpn v0.1.1-0.20261215040643-541f0c235023
-	github.com/sagernet/sing-quic v0.7.2-0.20261207120018-a512d1004402
-	github.com/sagernet/sing-shadowsocks v0.2.9-0.20261213143948-b7c69cd26154
-	github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261130040933-46f0d2cda3d6
+	github.com/sagernet/sing-quic v0.7.2-0.20261222105445-4e091c605615
+	github.com/sagernet/sing-shadowsocks v0.2.9-0.20261222105445-c2a6315dad87
+	github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261222105445-5a07ac6276e6
 	github.com/sagernet/sing-shadowtls v0.2.2-0.20261130041900-48a23e99c5db
 	github.com/sagernet/sing-snell v0.0.0-20261130040758-408285b2f496
 	github.com/sagernet/sing-tun v0.9.7-0.20261215065133-72d5a0b1f096
 	github.com/sagernet/sing-usbip v0.0.0-20261215065319-9b98aa2e5327
-	github.com/sagernet/sing-vmess v0.2.9-0.20261130040717-f97239c0f17e
+	github.com/sagernet/sing-vmess v0.2.9-0.20261222105445-389585b06e6f
 	github.com/sagernet/smux v1.5.50-sing-box-mod.1
-	github.com/sagernet/tailscale v1.102.1-sing-box-1.14-mod.5.0.20261213132550-c303525bc0f0
+	github.com/sagernet/tailscale v1.102.1-sing-box-1.14-mod.5.0.20261224081547-4fb5ace8dccd
 	github.com/sagernet/wireguard-go v0.0.8-0.20261213132849-e688beddfd07
 	github.com/sagernet/ws v0.0.0-20231204124109-acfe8907c854
 	github.com/spf13/cobra v1.10.2
@@ -269,14 +269,15 @@ replace github.com/metacubex/utls => ./submodules/utls
 // lx:end utls-firefox148
 
 // lx:begin sing-quic-order (SPECS/TASKS/193)
-// Fork of sagernet/sing-quic at the pinned a512d1004402 (the exact `require` above,
+// Fork of sagernet/sing-quic merged with the pinned 4e091c605615 (the exact `require` above,
 // identical to upstream's pin) plus two commits: the hysteria2 client dispatches received
 // QUIC datagrams on the reader goroutine instead of a goroutine per datagram (Grey0808,
 // sing-box-lx#97, offered upstream as SagerNet/sing-quic#28), and the same for the tuic and
 // hysteria clients. Before, packets of one UDP burst reached the session queue in scheduler
 // order: on loopback ~3/4 of 900-byte packets in bursts of five arrived out of order. The
-// servers already dispatch in order. Drop when upstream carries the fix. Local-path
-// replace, same scheme as the other four submodules.
+// servers already dispatch in order. Upstream carries the same fix since 1a2916e, which is
+// in this pin: the fork now adds only the order tests and can be dropped (SPECS/TASKS/193).
+// Local-path replace, same scheme as the other four submodules.
 replace github.com/sagernet/sing-quic => ./submodules/sing-quic
 
 // lx:end sing-quic-order

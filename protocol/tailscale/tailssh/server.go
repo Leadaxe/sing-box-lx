@@ -519,7 +519,7 @@ func (s *Server) connInfoFromContext(ctx gliderssh.Context) *sshConnInfo {
 
 func (s *Server) resolveConnUser(connInfo *sshConnInfo) (*adapter.PlatformUser, error) {
 	connInfo.localUserOnce.Do(func() {
-		connInfo.localUserInfo, connInfo.localUserErr = resolveLocalUser(s.platformInterface, connInfo.localUser)
+		connInfo.localUserInfo, connInfo.localUserErr = resolveLocalUser(s.serverCtx, s.platformInterface, connInfo.localUser)
 	})
 	return connInfo.localUserInfo, connInfo.localUserErr
 }
@@ -664,9 +664,6 @@ func (s *Server) handleSession(session gliderssh.Session) {
 		}
 	}()
 	if isPty && winCh != nil {
-		// winCh (buffer 1) is fed synchronously from the same request loop and closed
-		// by gliderssh when the loop ends. Drain to completion: stopping early blocks
-		// the loop on a full winCh and leaks its goroutine.
 		go func() {
 			for win := range winCh {
 				shellAccess.Lock()
@@ -704,7 +701,14 @@ func (s *Server) pumpSession(ctx context.Context, session gliderssh.Session, she
 	}()
 	outputDone := make(chan struct{})
 	go func() {
+		var output sync.WaitGroup
+		if stderr := shell.Stderr(); stderr != nil {
+			output.Go(func() {
+				io.Copy(rec.writer(session.Stderr()), stderr)
+			})
+		}
 		io.Copy(rec.writer(session), shell)
+		output.Wait()
 		close(outputDone)
 	}()
 	exitCh := make(chan uint32, 1)
