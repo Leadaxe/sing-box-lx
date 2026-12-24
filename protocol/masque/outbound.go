@@ -13,6 +13,7 @@ import (
 	stdtls "crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -714,7 +715,7 @@ func (o *Outbound) connect(ctx context.Context, network string) (io.Closer, masq
 			}
 			return closer, ipConn, "h2", nil
 		}
-		if !o.autoMode || ctx.Err() != nil {
+		if !o.autoMode || ctx.Err() != nil || errors.Is(err, ErrRegistrationRefusedLx) {
 			return nil, nil, "h2", err
 		}
 		// lx: SPEC 108 — the remembered leg is a shortcut, not a verdict: the
@@ -784,6 +785,9 @@ func (o *Outbound) connect(ctx context.Context, network string) (io.Closer, masq
 			// The caller gave up (dial cancelled): not an h3 verdict, do not fall back.
 			return nil, nil, "h3", outcome.err
 		}
+		if errors.Is(outcome.err, ErrRegistrationRefusedLx) {
+			return nil, nil, "h3", outcome.err // h2 would hear the same
+		}
 		h3Err = outcome.err
 		if !h2Tried {
 			o.logger.InfoContext(ctx, "masque: h3 to ", o.server, " did not come up (", h3Err, "); falling back to h2")
@@ -821,6 +825,13 @@ func (o *Outbound) connect(ctx context.Context, network string) (io.Closer, masq
 			}
 			return h2Closer, h2Conn, "h2", nil
 		}
+		if errors.Is(h2Err, ErrRegistrationRefusedLx) { // so would h3
+			h3Cancel()
+			if !h3Returned {
+				drainH3()
+			}
+			return nil, nil, "h2", h2Err
+		}
 	}
 	// h2 failed. If the h3 leg is still out there it may yet succeed (a slow but
 	// alive path where the budget was simply too tight) — that result is worth
@@ -833,6 +844,9 @@ func (o *Outbound) connect(ctx context.Context, network string) (io.Closer, masq
 			if outcome.err == nil {
 				o.rememberNetwork("h3")
 				return outcome.closer, outcome.ipConn, "h3", nil
+			}
+			if errors.Is(outcome.err, ErrRegistrationRefusedLx) {
+				return nil, nil, "h3", outcome.err
 			}
 			if h3Err == nil {
 				h3Err = outcome.err
@@ -939,7 +953,7 @@ func (o *Outbound) connectH3WithBudget(ctx context.Context, handshakeBudget time
 	if o.legsForTest != nil && o.legsForTest.h3Once != nil {
 		once = o.legsForTest.h3Once
 	}
-	err := o.sniffGuard.Dial(ctx, func(ctx context.Context) error {
+	err := o.guardedLx(ctx, func(ctx context.Context) error {
 		var err error
 		closer, ipConn, err = once(ctx, handshakeBudget)
 		return err
@@ -952,7 +966,7 @@ func (o *Outbound) connectH3Once(ctx context.Context, handshakeBudget time.Durat
 	dialCtx, carrier := adapter.ContextWithCarrierRecord(ctx) // lx: SPEC 060 — which outbound carries this attempt
 	udpConn, err := o.dialer.DialContext(dialCtx, N.NetworkUDP, o.server)
 	if err != nil {
-		return nil, nil, E.Cause(err, "dial udp")
+		return nil, nil, E.Cause(withoutRefusalLx(err), "dial udp")
 	}
 	// lx: SPEC 146 — quic-go never closes a PacketConn it did not create. When
 	// its single-use transport shuts down (handshake failed, dial cancelled) it
@@ -998,6 +1012,7 @@ func (o *Outbound) connectH3Once(ctx context.Context, handshakeBudget time.Durat
 	}
 	quicStage := o.beginQUICLx(ctx) // lx: SPEC 139 — `quic` stage
 	quicConn, err := quic.DialEarly(handshakeCtx, bufio.NewUnbindPacketConn(rawConn), udpConn.RemoteAddr(), o.tlsConfig, o.quicConfig)
+	err = o.refusalLx(err)
 	quicStage.End(err) // lx: SPEC 139
 	sniffGuard.Done()  // lx: SPEC 060
 	if err != nil {
@@ -1013,6 +1028,7 @@ func (o *Outbound) connectH3Once(ctx context.Context, handshakeBudget time.Durat
 		}
 		return &h3Closer{transport: tr, rawConn: udpConn, path: path}, ipConn, nil
 	})
+	err = o.refusalLx(err)
 	endAuthLx(authStage, err) // lx: SPEC 139
 	if err != nil {
 		_ = udpConn.Close()
@@ -1033,7 +1049,7 @@ func (o *Outbound) connectH2(ctx context.Context) (io.Closer, masque.IpConn, err
 	if o.legsForTest != nil && o.legsForTest.h2Once != nil {
 		once = o.legsForTest.h2Once
 	}
-	err := o.sniffGuard.Dial(ctx, func(ctx context.Context) error {
+	err := o.guardedLx(ctx, func(ctx context.Context) error {
 		var err error
 		closer, ipConn, err = once(ctx)
 		return err
@@ -1046,7 +1062,7 @@ func (o *Outbound) connectH2Once(ctx context.Context) (io.Closer, masque.IpConn,
 	ctx, _ = adapter.ContextWithCarrierRecord(ctx) // lx: SPEC 060 — which outbound carries this attempt, for the TLS hook
 	c, err := o.dialer.DialContext(ctx, N.NetworkTCP, o.server)
 	if err != nil {
-		return nil, nil, E.Cause(err, "dial tcp")
+		return nil, nil, E.Cause(withoutRefusalLx(err), "dial tcp")
 	}
 	// lx: SPEC 021 Ф4 — handshake through the shared TLS client, so the h2 path
 	// gets ClientHello fragmentation (and the rest of common/tls) instead of a
@@ -1054,13 +1070,14 @@ func (o *Outbound) connectH2Once(ctx context.Context) (io.Closer, masque.IpConn,
 	tlsConn, err := tls.ClientHandshake(ctx, c, o.h2TLSClient)
 	if err != nil {
 		_ = c.Close()
-		return nil, nil, E.Cause(err, "tls handshake")
+		return nil, nil, E.Cause(withoutRefusalLx(err), "tls handshake")
 	}
 	authStage := o.beginAuthLx(ctx, "h2") // lx: SPEC 139 — `auth` stage: CONNECT-IP status
 	// lx: SPEC 108 — the CONNECT-IP exchange is bounded on its own.
 	closer, ipConn, err := boundConnectExchangeLx(ctx, func(ctx context.Context) (io.Closer, masque.IpConn, error) {
 		return masque.ConnectTunnelH2(ctx, o.profile, tlsConn, o.uri)
 	})
+	err = o.refusalLx(err)
 	endAuthLx(authStage, err) // lx: SPEC 139
 	return closer, ipConn, err
 }
@@ -1157,7 +1174,7 @@ func (o *Outbound) pumpFatal(s *session, op string, err error) {
 	if s.ctx.Err() != nil {
 		return
 	}
-	o.logger.Warn("masque: tunnel died: ", op, ": ", err)
+	o.logger.Warn("masque: tunnel died: ", op, ": ", o.refusalLx(err))
 }
 
 func (o *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {

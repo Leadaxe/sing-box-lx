@@ -41,6 +41,8 @@ var contextIDZero = quicvarint.Append(nil, 0)
 
 type CloseError struct {
 	Remote bool
+	// Cause is what the stream of the tunnel ended with; nil for our own Close.
+	Cause error
 }
 
 func (e *CloseError) Error() string        { return net.ErrClosed.Error() }
@@ -130,7 +132,7 @@ func NewProxiedConn(str Http3Stream) *Conn {
 		if err := c.readFromStream(); err != nil {
 			c.mu.Lock()
 			if c.closeErr == nil {
-				c.closeErr = &CloseError{Remote: true}
+				c.closeErr = &CloseError{Remote: true, Cause: err}
 				close(c.closeChan)
 			}
 			c.mu.Unlock()
@@ -140,7 +142,7 @@ func NewProxiedConn(str Http3Stream) *Conn {
 		if err := c.writeToStream(); err != nil {
 			c.mu.Lock()
 			if c.closeErr == nil {
-				c.closeErr = &CloseError{Remote: true}
+				c.closeErr = &CloseError{Remote: true, Cause: err}
 				close(c.closeChan)
 			}
 			c.mu.Unlock()
