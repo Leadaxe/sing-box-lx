@@ -25,7 +25,7 @@
 
 `path` — куда ушёл бы следующий пакет. Примерно через минуту после того, как трафик к пиру стих, `DIRECT` сменяется на `DERP`: прямой путь больше не подтверждён и ищется заново со следующим пакетом. Это не поломка; пока трафик идёт, `DERP` означает, что прямого пути нет. Точку активности рисуйте по `active`, как раньше. `lastHandshake` показывайте возрастом (`now − lastHandshake`), давность снимка на это не влияет; `0` — «хендшейка не было».
 
-**Состояние exit-node.** `exitNode.online` — виден control-plane; `exitNode.path != NONE` и свежий `lastHandshake` — с ним есть туннель; `health` — что мешает: `exit node unavailable: …`, сообщения сервера управления, неудачная проверка Tailnet Lock. Отвергнутого auth key в `health` нет: узел в `NeedsLogin`, причина — в логе.
+**Состояние exit-node.** `exitNode.online` — виден control-plane; `exitNode.path != NONE` и свежий `lastHandshake` — с ним есть туннель; `health` — что мешает: `exit node unavailable: …`, сообщения сервера управления, неудачная проверка Tailnet Lock. Отвергнутый auth key там виден строкой `auth key rejected: …`, а узел — в `NeedsLogin`.
 
 ## 3. Ошибки
 

@@ -155,21 +155,21 @@ ARCHMAP.layers.push(
         id: "outbound.awg", title: "AmneziaWG", lx: true,
         brief: "WireGuard с маскировкой рукопожатия.",
         what: [
-          "Тот же endpoint WireGuard на нашем форке wireguard-go: пакеты туннеля, включая рукопожатие, меняют размер и заголовки, перед ними уходят пакеты-обманки, похожие на другие протоколы.",
+          "Тот же endpoint WireGuard, а между шифрованием и сокетом стоит наш слой: пакеты туннеля, включая рукопожатие, меняют размер и заголовки, перед ними уходят пакеты-обманки, похожие на другие протоколы.",
           "Добавленные байты занимают место в пакете, поэтому с добивкой MTU туннеля должен быть меньше."
         ],
-        iface: "endpoint wireguard на форке wireguard-go",
-        src: ["core:transport/wireguard/device_awg.go", "core:transport/wireguard/quic_initial_awg.go", "core:common/lxmtu/graph.go#tunnelPadding"]
+        iface: "endpoint wireguard со слоем AmneziaWG",
+        src: ["core:transport/wireguard/awg_layer.go", "core:transport/wireguard/quic_initial_awg.go", "core:common/lxmtu/graph.go#tunnelPadding"]
       },
       {
         id: "outbound.sleep", title: "Сон туннелей", lx: true,
-        brief: "Простаивающий туннель освобождает память и не будит радио.",
+        brief: "Простаивающий туннель не будит радио, а после долгого сна освобождает память.",
         what: [
-          "Туннель WireGuard, через который ничего не идёт, засыпает: освобождает буферы и останавливает таймеры, которые будят радио телефона. В апстриме 1.15 туннель с on_demand засыпает, только когда на него никто не ссылается. Мы добавили сон по простою и ручное выключение.",
-          "Приложение замечает пробуждение только по задержке: первое соединение или пакет поднимает туннель, и WireGuard проходит рукопожатие заново. Туннель с listen_port не засыпает: к нему в любой момент могут обратиться пиры."
+          "Туннель WireGuard, через который ничего не идёт, засыпает: закрывает сокет и останавливает таймеры, которые будят радио телефона. В апстриме 1.15 туннель с on_demand засыпает, только когда на него никто не ссылается. Мы добавили сон по простою и ручное выключение.",
+          "Приложение замечает пробуждение только по задержке: первое соединение или пакет поднимает туннель. Рукопожатие WireGuard проходит заново, если с прошлого прошло больше трёх минут. Туннель с listen_port не засыпает: к нему в любой момент могут обратиться пиры."
         ],
         iface: "lx.wg.idle",
-        src: ["core:protocol/wireguard/endpoint_idle_lx.go#SuspendIfIdle", "core:protocol/wireguard/endpoint_ondemand_lx.go", "core:transport/wireguard/endpoint_suspended_lx.go"],
+        src: ["core:protocol/wireguard/endpoint_idle_lx.go#SuspendIfIdle", "core:protocol/wireguard/endpoint_ondemand_lx.go", "core:protocol/wireguard/tunnel_lx.go"],
         inside: [
           { t: "Когда засыпает", d: "На туннель не ведёт ни одно правило и ни одна группа, в нём нет открытых TCP-соединений, и за заданное время он почти ничего не передал. Нужный туннель засыпает, только если для него задано отдельное, более долгое время.", src: "core:protocol/wireguard/endpoint_idle_lx.go#SuspendIfIdle", lx: true },
           { t: "Полное освобождение", d: "Туннель, который спит долго, разбирается целиком: в памяти остаётся только его конфиг.", src: "core:protocol/wireguard/endpoint_idle_lx.go#TeardownIfSlept", lx: true },
@@ -272,12 +272,12 @@ ARCHMAP.layers.push(
         id: "transport.wg", title: "Устройство WireGuard", lx: "part",
         brief: "Шифрование пакетов туннеля и связь с сокетом.",
         what: [
-          "Движок wireguard-go получает IP-пакет, находит пира, в чьи allowed_ips входит адрес назначения, шифрует пакет и отправляет по UDP на адрес этого пира. Если не подошёл никто, отправителю возвращается ответ, что маршрута нет. В обратную сторону движок расшифровывает: пакет пересылаемого потока возвращается в стек TUN, остальные идут в собственный стек туннеля.",
+          "Движок sing-wireguard получает IP-пакет, находит пира, в чьи allowed_ips входит адрес назначения, шифрует пакет и отправляет по UDP на адрес этого пира. Если не подошёл никто, отправителю возвращается ответ, что маршрута нет. В обратную сторону движок расшифровывает: пакет пересылаемого потока возвращается в стек TUN, остальные идут в собственный стек туннеля.",
           "У каждого пира своя очередь, поэтому медленный не задерживает остальных. После смены интерфейса устройства движок открывает новый сокет, а сессию сохраняет.",
-          "В нашем форке движка два случая решаются быстрее. WARP не принимает сессию, переехавшую на другой порт, и на каждый пакет отвечает отказом: движок узнаёт его и сразу начинает новое рукопожатие, не выжидая 15 секунд. Если рукопожатия остаются без ответа, endpoint сам открывает новый сокет."
+          "Наш код вокруг движка решает два случая быстрее. WARP не принимает сессию, переехавшую на другой порт, и на каждый пакет отвечает отказом: ядро узнаёт его и сразу начинает новое рукопожатие, не выжидая 15 секунд. Если рукопожатия остаются без ответа, endpoint сам открывает новый сокет."
         ],
-        iface: "wireguard.Endpoint, device",
-        src: ["core:transport/wireguard/port.go#WritePackets", "core:transport/wireguard/device_peer_router.go#peerRouter", "core:transport/wireguard/endpoint.go#BindUpdate", "core:transport/wireguard/endpoint.go#SetGiveUpRebind", "core:transport/wireguard/client_bind.go"]
+        iface: "wireguard.Device, udp.Link",
+        src: ["core:protocol/wireguard/endpoint.go#WritePackets", "core:transport/wireguard/link_lx.go#Link", "core:transport/wireguard/link_heal_lx.go#rebind", "core:transport/wireguard/link_refusal_lx.go#receiveRefusal", "core:transport/wireguard/link_detour_lx.go"]
       }
     ]
   },

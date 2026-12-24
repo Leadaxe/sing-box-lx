@@ -554,7 +554,7 @@ HTTP/3 промолчал 3 секунды и туннель поднялся п
 **`TailscaleEndpointStatus`** (`GetTailscaleStatus`) — апстримное сообщение из
 `SubscribeTailscaleStatus`; форк добавляет `health` — сообщения сервера
 управления, непригодный exit node, непройденная проверка Tailnet Lock; пусто, когда всё в порядке, —
-и поля `TailscalePeer`. Отвергнутого auth key в `health` нет: состояние — `NeedsLogin`, причина — в логе.
+и поля `TailscalePeer`. Отвергнутый auth key виден в `health` строкой `auth key rejected: …`, состояние — `NeedsLogin`.
 
 | Поле | Тип | Смысл |
 |---|---|---|

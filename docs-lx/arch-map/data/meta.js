@@ -5,8 +5,8 @@ window.ARCHMAP = {
     line: "1.15",
     date: "2026-12-22",
     repos: {
-      core: { url: "https://github.com/Leadaxe/sing-box-lx", sha: "272dff826f7293da3dc83d6012022ec87023ce5f" },
-      tun: { url: "https://github.com/Leadaxe/sing-tun-lx", sha: "9bd8573fe2835b38e210aeeeda8e04cd19e526da", label: "sing-tun/" },
+      core: { url: "https://github.com/Leadaxe/sing-box-lx", sha: "e0e2d26c2e81840f771241c9d2e2c24ab25f9e2b" },
+      tun: { url: "https://github.com/Leadaxe/sing-tun-lx", sha: "eec8477147e7a4e630b407a1e82dd20010ef691a", label: "sing-tun/" },
       // The Android app, two views into one repository (its develop branch).
       kt: { url: "https://github.com/Leadaxe/LxBox", sha: "94d34b4b357cc8af610dcf8c957171a288088894", base: "app/android/app/src/main/kotlin/com/leadaxe/lxbox/vpn/", label: "LxBox · " },
       dart: { url: "https://github.com/Leadaxe/LxBox", sha: "94d34b4b357cc8af610dcf8c957171a288088894", base: "app/lib/", label: "LxBox · lib/" }

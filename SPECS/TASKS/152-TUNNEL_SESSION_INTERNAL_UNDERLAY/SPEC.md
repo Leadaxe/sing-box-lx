@@ -136,19 +136,19 @@ where the session after a node change lives through the old one.
 ### 4.2. Tailscale: the direct path bypassing `detour`
 
 **Established from the code.** On the 1.15 line `detour` of the endpoint
-carries only the connection to the control server and the requests for
-certificates. DERP and the direct UDP have dial fields of their own,
-`derp_dialer` and `wireguard_dialer`; without them both go directly, past
-`detour` (`newEnvironment` in `protocol/tailscale/environment.go`). On the 1.14
-line DERP goes through `detour` too, the direct UDP path does not: magicsock
-listens through `net.ListenConfig` (the hook `netns.SetListenPacketFunc`). DERP
+carries the connection to the control server, the requests for certificates
+and DERP. Upstream would dial DERP directly without its own field, `derp_dialer`;
+our seam keeps it on the dial options of the endpoint
+([`derp_detour_lx.go`](../../../protocol/tailscale/derp_detour_lx.go)), and
+`derp_dialer`, when set, wins. The direct UDP goes past `detour` unless
+`wireguard_dialer` says otherwise. The 1.14 line is the same: DERP through
+`detour`, the direct UDP path past it, magicsock listens through `net.ListenConfig` (the hook `netns.SetListenPacketFunc`). DERP
 and control reconnect by themselves on both lines, they need no manual restart.
 
 **What to check.** What exactly the user expects from `detour` on Tailscale:
 if "all node traffic through Direction", `detour` alone does not give it, and
 this must be stated in the endpoint documentation (the FEATURE boundaries),
-not fixed; on 1.15 it takes `detour` in `wireguard_dialer` and in `derp_dialer`
-(there together with `derp_region` or `derp_servers`). If only control/DERP — after
+not fixed; on 1.15 it takes `detour` in `wireguard_dialer` as well. If only control/DERP — after
 a node change they will move by themselves, check on a live tailnet from the log.
 
 **Decision: we do not do it.** The direct path bypassing `detour` is a

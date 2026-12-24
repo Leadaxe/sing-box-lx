@@ -25,7 +25,6 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 **Проверьте конфиг перед обновлением:**
 
-- ⚠️ **Tailscale с `detour`: серверы DERP теперь идут напрямую.** Это решение апстрима: через `detour` идёт только сервер управления. Чтобы вернуть DERP за узел, добавьте `"derp_region": <номер>` и `"derp_dialer": {"detour": "<тег>"}` ([пример](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/consumers.ru.md#v1150-lx1-rc12-после-rc11)).
 - ⚠️ **`capsule_include_context_id` у `masque-client` — ошибка загрузки.** Апстрим переименовал ключ в `disable_capsule_context_id` и перевернул смысл; ошибка говорит, что написать. WARP с `profile: cloudflare` это не касается.
 - ⚠️ **AmneziaWG с ошибкой в `h1`–`h4`, `i1`–`i5` или размерах не загружается.** Раньше ошибка всплывала на старте узла, а у ленивого — на первом соединении. Теперь её с именем поля показывает и `sing-box check`.
 - ⚠️ **Состояние Tailscale, запечатанное TPM, новая библиотека не читает.** Файл откладывается рядом под именем `tailscaled.state.corrupt-<время>`, узел просит новый вход. Обычный файл состояния подходит как есть.
@@ -37,7 +36,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 - ✨ **Уснувший узел WireGuard или AmneziaWG просыпается сразу** ([сон простаивающих WireGuard-endpoint'ов](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/lx-energy.ru.md)). Для телефонов и для узлов, которые выключают и включают вручную.
   - Было: каждое пробуждение ждало нового рукопожатия.
   - Стало: если с последнего рукопожатия прошло меньше трёх минут, трафик идёт без него.
-- ✨ **Tailscale: DERP и прямой путь можно вести через свой узел** (апстрим): `derp_dialer` и `wireguard_dialer`. Свои серверы DERP задаёт `derp_servers`.
+- ✨ **Tailscale: DERP и прямой путь можно вести через свой узел** (апстрим): `derp_dialer` и `wireguard_dialer`. Без `derp_dialer` DERP идёт через `detour` узла, как и раньше. Свои серверы DERP задаёт `derp_servers`.
 - ✨ **В правиле или группе можно выбрать пира WireGuard или exit node Tailscale** (апстрим): `"outbound": {"tag": "wg", "peer": "office"}`, `{"tag": "ts", "exit_node": "<имя>"}`.
 - 🐛 **`on_demand` не усыпляет WireGuard под живым соединением.** Было: узел засыпал, как только на него пропала ссылка, и рвал закачку. Стало: он ждёт конца соединений.
 - 🐛 **WARP с `handshake_detour` открывается и тогда, когда `server` задан доменом** ([открытие туннеля WARP через другой узел](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)). Было: временный туннель называл сервер адресом. Стало: доменом, как основное соединение.

@@ -76,7 +76,7 @@ Reuses `adapter.EndpointToggle` and the `SetEndpointEnabled` RPC from [SPEC 106]
 - After login the identity lives in `state_directory`; at the next start the `auth_key` from the config is ignored while the node is logged in. A profile of another control server is not used: with a new `control_url` the node registers anew, the old profile stays in the file. The client should write the new key into the config too — in case the state is lost.
 - The key is not written to the log and is not returned in any response. `KeyAuth` of the status ([SPEC 115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.md)) reflects only the config.
 - `Logout` tells the control server that the node key has expired, erases the profile of the node from the state and starts the interactive login at once. If the server does not answer, it returns an error and the node stays logged in.
-- The upstream `Logout` of a turned-off node is rejected with the same error as a dial: the login it starts would bring the node up past the flag.
+- The upstream `Logout` and `TailscaleReauthenticate` of a turned-off node are rejected with the same error as a dial: the login it starts would bring the node up past the flag.
 
 ## 4. Taildrop
 
@@ -111,7 +111,7 @@ message TaildropFile {
 }
 ```
 
-- The ID comes with the event of a finished receive (`taildrop.Event`) and is kept in memory by the name of the saved file (`taildrop_lx.go`); the library itself keeps `senderName` only. A file without `senderName` loses its ID too: a deleted one, or one of the same name put there by somebody else. After the core restarts, for files lying on disk both fields are empty.
+- The ID is kept by the inbox next to `senderName` (`taildrop/inbox.go` in our `sing-tailscale` fork), so the first list with the file has it. A file without `senderName` loses its ID too: a deleted one, or one of the same name put there by somebody else. After the core restarts, for files lying on disk both fields are empty.
 - libbox: `TaildropFile.SenderID` (`getSenderID()` in javap).
 
 ## 5. RPC
@@ -150,8 +150,8 @@ libbox for LxBox: `CommandClient.TailscaleLogin(endpointTag, authKey string) err
 | `experimental/libbox/command_client_tailscale_lx.go` | `CommandClient.TailscaleLogin` |
 | `option/tailscale.go` | `// lx:` field `DisableTaildrop` |
 | `protocol/tailscale/endpoint.go` | `// lx:` the option goes into `taildrop.disabled`; no folder is created |
-| `protocol/tailscale/taildrop.go` | `// lx:` no inbox and no receiver with the flag; the refusals of `SubscribeTaildropInbox`, `OpenTaildropFile`, `DeleteTaildropFile`; the calls of `noteSender` and `senderID` |
-| `protocol/tailscale/taildrop_lx.go` | the flag, the IDs of the senders, `taildropTargetsLx` (`canShareFiles`, `canReceiveFiles`) |
+| `protocol/tailscale/taildrop.go` | `// lx:` no inbox and no receiver with the flag; the refusals of `SubscribeTaildropInbox`, `OpenTaildropFile`, `DeleteTaildropFile` |
+| `protocol/tailscale/taildrop_lx.go` | `taildropTargetsLx` (`canShareFiles`, `canReceiveFiles`) |
 | `protocol/tailscale/taildrop_send.go` | `// lx:` the refusal in `SendTaildropFile` |
 | `adapter/tailscale.go`, `adapter/tailscale_login_lx.go` | `// lx:` field `TaildropFile.SenderID`; the error `ErrTaildropDisabled` |
 | `daemon/started_service.proto`, `started_service_taildrop.go` | `senderID = 5` in the `lx_command` block; `ErrTaildropDisabled` → `FailedPrecondition`, carrying `SenderID` over |
@@ -173,7 +173,7 @@ libbox for LxBox: `CommandClient.TailscaleLogin(endpointTag, authKey string) err
 
 ## 9. Tests
 
-- `protocol/tailscale/toggle_lx_test.go`: a refusal of dial and listen for a turned-off node before domain resolution; `IdleState` by the three states; `SetEnabled` and `TailscaleLogin` on a not running node → `os.ErrClosed`; login on a turned-off node → `ErrTailscaleDisabled`; `Logout` of a turned-off node is rejected.
+- `protocol/tailscale/toggle_lx_test.go`: a refusal of dial and listen for a turned-off node before domain resolution; `IdleState` by the three states; `SetEnabled` and `TailscaleLogin` on a not running node → `os.ErrClosed`; login on a turned-off node → `ErrTailscaleDisabled`; `Logout` and `Reauthenticate` of a turned-off node are rejected.
 - `daemon/started_service_tailscale_lx_test.go`: the `TailscaleLogin` codes — `FailedPrecondition` (the service is not running, `ErrTailscaleDisabled`, `ErrTailscaleLoggedIn`, `os.ErrClosed`), `NotFound`, `InvalidArgument`, `Unavailable`; the key reaches the endpoint; `_stub_lx_test.go`: `Unimplemented`.
 - `experimental/libbox`: a request through a replaced `StartedServiceClient`, the gRPC code reaches the caller.
 - `protocol/tailscale/taildrop_lx_test.go`: with `disable_taildrop` a refusal of `SendTaildropFile` and of the inbox and `canShareFiles = false` on a running and a not running node, no receiver is registered and the folder is not created; the ID of the sender — only after the end of the receive, none for a failed one, gone with the file.

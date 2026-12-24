@@ -103,7 +103,7 @@ WARP behavior does not change; plain WG is not affected.
 - The mechanism: the burst goes out through `linkPeer.sendBurst`, which does not stamp; the messages of the module go through `linkPeer.send`, which stamps the encoded datagram.
 - What is stamped: the initiation, the response, the data and keepalives, and a cookie reply to the peer that has `reserved` (`linkSource.Reply`).
 - A message is stamped only when its kind has no padding (`S1`–`S4` of that kind is 0) and its type word is the standard one (`stampsReserved`): behind a padding or in a word from `H1..H4` there is no place for the three bytes, and the stamp would spoil the padding or the header.
-- Known limitation: a peer with `reserved` in an endpoint with padding or `H1..H4`. The send side leaves such messages without the stamp, while the receive side still zeroes bytes 1–3 of every datagram of that peer: a type word from `H1..H4` with a padding of 0–3 does not survive it, nor does the nonce of the header protection, which is the first 12 bytes of the padding ([SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md)). WARP, the only consumer of reserved, uses neither.
+- A peer with `reserved` in an endpoint with padding or `H1..H4`: such messages have no place for the bytes. They are neither stamped on the way out nor cleared on the way in (`awgLayer.decode`), and the node works as without the key; the padding and the type word stay whole, the nonce of the header protection with them ([SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md)). Test `TestReservedWithoutPlace`.
 
 ## 4. Acceptance criteria
 

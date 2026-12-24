@@ -151,7 +151,6 @@
 | `lx.fast_fail: true` проверяет туннели по их настройкам | ещё включает пробу IPv6 через узел и судит `direct`, `tailscale`, `socks` 4 и узлы, которые не возят UDP; IPv6 через ещё не проверенный узел получает отказ | пробу выключает `"ipv6_probe": false` |
 | `lx.wg.buffers` настраивает буферы пакетов WireGuard | ничего не делает, предупреждение об устаревшем ключе: пакет занимает буфер по своему размеру | убрать блок |
 | `allowed_ips` у пира `wireguard` | действует, с предупреждением; апстрим уберёт ключ в 1.17.0 | убрать: без ключа первый пир несёт все адреса ([что писать взамен](protocols-transports.ru.md#ключ-allowed_ips-устарел)) |
-| `detour` у endpoint'а `tailscale` несёт сервер управления и DERP | только сервер управления и сертификаты; DERP идёт напрямую | задать `derp_dialer` и `derp_region`: [ниже](#v1150-lx1-rc12-после-rc11) |
 | переменные `TS_FORCE_NOISE_443`, `TS_DEBUG_ALWAYS_USE_DERP` и другие `TS_*` официального клиента Tailscale | не читаются | не задавать |
 | outbound `http` говорит по HTTP/1.1 и возит только TCP | с `tls` сначала предлагает прокси HTTP/2, если не заданы `path` или заголовок `Host`; принимает и UDP и просит у прокси CONNECT-UDP | HTTP/1.1 сохраняет `version: 1`; если прокси не возит UDP — правило `reject` для UDP перед этим узлом |
 
@@ -196,7 +195,6 @@ WireGuard, AmneziaWG и Tailscale работают на новых апстри�
 | `allowed_ips` у пира `wireguard` | действует, с предупреждением `` `allowed_ips` in WireGuard peers is deprecated in sing-box 1.15.0 and will be removed in sing-box 1.17.0 `` | убрать `["0.0.0.0/0", "::/0"]`: без ключа первый пир несёт все адреса. Списки уже и несколько пиров: [что писать](protocols-transports.ru.md#ключ-allowed_ips-устарел) |
 | `lx.wg.buffers` | ничего не делает, предупреждение: `lx.wg.buffers (it has no effect: packet buffers are allocated by the size of the packet) is deprecated in sing-box 1.15.0 and will be removed in a future version.` | убрать блок |
 | `derp_servers` у `tailcat`: `host`, `ipv4`, `ipv6`, `derp_port`, `cert_name` | ошибка загрузки, `unknown field` | адрес строкой или объект с `server`, `server_port`, `stun_port`, `tls` |
-| `detour` у endpoint'а `tailscale` несёт сервер управления и DERP | только сервер управления и сертификаты; DERP идёт напрямую | чтобы оставить DERP за узлом, добавить `derp_dialer` вместе с `derp_region` или `derp_servers`, пример ниже |
 | в `detour`, `outbound`, `outbounds`, `default`, `final`, `download_detour`, `external_ui_download_detour` стоит тег | тег, как раньше, или объект `{"tag": "…", …}`, который ещё и выбирает пира WireGuard (`"peer"`) или exit node Tailscale (`"exit_node"`) | ничего, если конфиг пишете вы сами. Если читаете чужой конфиг, ждите в этих местах и объект |
 | `certificate` и `certificate_path` вместе в `tls` у inbound'а: файл не учитывался | ошибка загрузки, `certificate is conflict with certificate_path`; так же с `key`, `client_certificate` и `ech.key` | оставить одно из двух |
 
@@ -205,13 +203,14 @@ WireGuard, AmneziaWG и Tailscale работают на новых апстри�
 объявлять. `advertise_routes`, `split_dns_domains`, `ike_proposals` и `esp_proposals` принимают и одно значение без
 скобок.
 
-Узел Tailscale, который всё отправляет через `jump`:
+`detour` у endpoint'а `tailscale`, как и раньше, несёт сервер управления, запросы сертификатов и DERP. Прямой путь до
+пиров — это UDP, он, как и раньше, идёт мимо: через узел его ведёт `wireguard_dialer`. С `derp_dialer` DERP идёт
+по этому ключу. Узел Tailscale, который всё отправляет через `jump`:
 
 ```json
 {
   "type": "tailscale", "tag": "ts",
   "detour": "jump",
-  "derp_region": 4, "derp_dialer": { "detour": "jump" },
   "wireguard_dialer": { "detour": "jump" }
 }
 ```
@@ -231,7 +230,6 @@ WireGuard, AmneziaWG и Tailscale работают на новых апстри�
 |---|---|---|
 | у `AutoRedirectHandler` четыре метода | ещё один: `RedirectPacketFileDescriptor() (int32, error)` | обработчик отдаёт само ядро. Если вы передаёте его в привилегированный процесс через свою обёртку, добавьте метод в неё |
 | `SendTaildropFiles(options, handler)` возвращает `TaildropSendSession`; приложение зовёт `WriteChunk` и `FinishFile` | `SendTaildropFiles(ctx, options, handler)` работает, пока файлы не отправлены, и возвращает ошибку; `TaildropSendSession` нет | отдавать данные в `ReadChunk(ctx, fileIndex, maxBytes)` обработчика; `OnFinish` нет, конец — возврат вызова |
-| Tailscale отверг auth key: причина в `health` | только в логе, `authenticate with auth key: …` | узнавать по состоянию: `NeedsLogin` со ссылкой входа вместо `Running` |
 | `active` у пира Tailscale: мы писали ему в последние секунды | с ним есть живая сессия WireGuard моложе 180 с | точка активности горит до трёх минут после трафика |
 | `path` простаивающего пира Tailscale остаётся `DIRECT` | примерно через минуту после трафика меняется на `DERP` | не показывать это как потерю прямого пути |
 | `SubscribeTaildropInbox` узла с `disable_taildrop` отдаёт пустой список | `FailedPrecondition`, `Taildrop is disabled on this node` | не подписываться, пока ключ стоит |

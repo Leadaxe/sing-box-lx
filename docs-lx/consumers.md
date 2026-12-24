@@ -151,7 +151,6 @@ For authors of config generators and of code that calls the core's API. The 1.15
 | `lx.fast_fail: true` checks tunnels by their settings | also turns on the IPv6 probe through the node and judges `direct`, `tailscale`, `socks` 4 and nodes that carry no UDP; IPv6 through a node not probed yet is refused | the probe is turned off by `"ipv6_probe": false` |
 | `lx.wg.buffers` sets the packet buffers of WireGuard | does nothing, a deprecation warning: a packet takes a buffer of its own size | remove the block |
 | `allowed_ips` of a `wireguard` peer | works, with a deprecation warning; upstream removes the key in 1.17.0 | remove it: without the key the first peer carries every address ([what to write instead](protocols-transports.md#the-key-allowed_ips-is-deprecated)) |
-| `detour` of a `tailscale` endpoint carries the control server and DERP | only the control server and certificates; DERP goes directly | set `derp_dialer` and `derp_region`: [below](#v1150-lx1-rc12-after-rc11) |
 | the variables `TS_FORCE_NOISE_443`, `TS_DEBUG_ALWAYS_USE_DERP` and other `TS_*` of the official Tailscale client | are not read | do not set them |
 | an `http` outbound speaks HTTP/1.1 and carries TCP only | with `tls` it offers HTTP/2 to the proxy first unless `path` or a `Host` header is set; it also takes UDP and asks the proxy for CONNECT-UDP | `version: 1` keeps HTTP/1.1; if the proxy cannot carry UDP, a `reject` rule for UDP before this node |
 
@@ -196,7 +195,6 @@ One state does not carry over: a `tailscaled.state` sealed with a TPM by the off
 | `allowed_ips` of a `wireguard` peer | works, with the warning `` `allowed_ips` in WireGuard peers is deprecated in sing-box 1.15.0 and will be removed in sing-box 1.17.0 `` | remove `["0.0.0.0/0", "::/0"]`: without the key the first peer carries every address. Narrower lists and several peers: [what to write](protocols-transports.md#the-key-allowed_ips-is-deprecated) |
 | `lx.wg.buffers` | does nothing, a warning: `lx.wg.buffers (it has no effect: packet buffers are allocated by the size of the packet) is deprecated in sing-box 1.15.0 and will be removed in a future version.` | remove the block |
 | `derp_servers` of `tailcat`: `host`, `ipv4`, `ipv6`, `derp_port`, `cert_name` | a load error, `unknown field` | an address as a string, or an object with `server`, `server_port`, `stun_port`, `tls` |
-| `detour` of a `tailscale` endpoint carries the control server and DERP | only the control server and certificates; DERP goes directly | to keep DERP behind a node, add `derp_dialer` with `derp_region` or `derp_servers`, the example is below |
 | `detour`, `outbound`, `outbounds`, `default`, `final`, `download_detour`, `external_ui_download_detour` hold a tag | a tag as before, or an object `{"tag": "…", …}` that also selects a WireGuard peer (`"peer"`) or a Tailscale exit node (`"exit_node"`) | nothing, if you write the config yourself. If you read a config made by someone else, expect an object in these places |
 | `certificate` and `certificate_path` together in the `tls` of an inbound: the file was ignored | a load error, `certificate is conflict with certificate_path`; the same for `key`, `client_certificate` and `ech.key` | keep one of the two |
 
@@ -205,13 +203,14 @@ New keys: `tag` of a WireGuard peer; `derp_dialer`, `derp_region`, `derp_servers
 announce. `advertise_routes`, `split_dns_domains`, `ike_proposals` and `esp_proposals` take a single value
 without brackets too.
 
-A Tailscale node that sends everything through `jump`:
+`detour` of a `tailscale` endpoint carries the control server, the requests for certificates and DERP, as before.
+The direct path to the peers is UDP and goes past it, as before too: `wireguard_dialer` sends it through a node. With
+`derp_dialer` DERP goes by that key instead. A Tailscale node that sends everything through `jump`:
 
 ```json
 {
   "type": "tailscale", "tag": "ts",
   "detour": "jump",
-  "derp_region": 4, "derp_dialer": { "detour": "jump" },
   "wireguard_dialer": { "detour": "jump" }
 }
 ```
@@ -231,7 +230,6 @@ config, so check the node when it is imported.
 |---|---|---|
 | `AutoRedirectHandler` has four methods | one more: `RedirectPacketFileDescriptor() (int32, error)` | the core gives the handler itself. If you pass it to a privileged process through a wrapper of your own, add the method to the wrapper |
 | `SendTaildropFiles(options, handler)` returns a `TaildropSendSession`; the app calls `WriteChunk` and `FinishFile` | `SendTaildropFiles(ctx, options, handler)` works until the files are sent and returns the error; `TaildropSendSession` is gone | give the data in `ReadChunk(ctx, fileIndex, maxBytes)` of the handler; there is no `OnFinish`, the end is the return of the call |
-| a rejected Tailscale auth key: the cause is in `health` | in the log only, `authenticate with auth key: …` | tell it by the state: `NeedsLogin` with a login link instead of `Running` |
 | `active` of a Tailscale peer: we have sent to it in the last seconds | there is a live WireGuard session with it, younger than 180 s | expect the dot to stay lit for up to three minutes after the traffic |
 | `path` of an idle Tailscale peer stays `DIRECT` | about a minute after the traffic it turns into `DERP` | do not show it as a loss of the direct path |
 | `SubscribeTaildropInbox` of a node with `disable_taildrop` gives an empty list | `FailedPrecondition`, `Taildrop is disabled on this node` | do not subscribe while the key is set |

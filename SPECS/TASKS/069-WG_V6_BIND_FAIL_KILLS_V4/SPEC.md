@@ -14,9 +14,9 @@
 | Base | superproject `53a0a51d7`, submodule `wireguard-go` `334cad0` (`lx-awg2-v005`) |
 | Related | [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (its give-up/early/nudge triggers multiply the exposure of this bug), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) (same file, both bind paths), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) (prior `conn/` hotfix, since removed) |
 
-**Touches (code), the 1.15 line:** the option `AllowPartial` in our fork `submodules/sing-wireguard`
-([`udp/listen.go`](../../../submodules/sing-wireguard/udp/listen.go), `udp/transport.go`), turned on for
-Windows in [`link_lx.go`](../../../transport/wireguard/link_lx.go). The 1.14 line: fork submodule
+**Touches (code), the 1.15 line:** the predicate `familyUnavailable` in our fork `submodules/sing-wireguard`
+([`udp/family_lx_windows.go`](../../../submodules/sing-wireguard/udp/family_lx_windows.go), `udp/family_lx.go`), asked by
+`ListenPair` in `udp/listen.go`. The 1.14 line: fork submodule
 `submodules/wireguard-go` only — `conn/bind_std.go` (`Open`, marker `// lx: SPEC 069`), new
 `conn/lx_family_default.go` + `conn/lx_family_windows.go` (platform predicate) with tests.
 The rest of the sing-box tree and `sing` are not touched.
@@ -141,11 +141,11 @@ Secondary latent defects found in the same block while fixing:
 
 On the 1.15 line (`sing-wireguard`) the tunnel on Windows listens on the family that opened:
 
-- with `AllowPartial` the failure of one family — any failure, not only the three codes of the
-  1.14 predicate — leaves the other one working; an error comes back only when both have failed;
+- the failure of one family leaves the other one working when it means "no such family here": the
+  codes of the 1.14 predicate, `WSAEINVAL`, `WSAEADDRNOTAVAIL` and `EAFNOSUPPORT`. Any other error,
+  a busy port among them, fails the start;
 - the port is taken from the socket that exists;
-- on other systems the option is off, and `ListenPair` is upstream's: only `EAFNOSUPPORT` is
-  tolerated;
+- on other systems only `EAFNOSUPPORT` is tolerated, as upstream;
 - the degradation is silent. It shows at the point of use: a send towards the missing family
   gives `no UDP socket for <address>`.
 
@@ -210,8 +210,8 @@ exist — the same state as on a host with no v6 stack, and WireGuard works with
 
 ## Verification
 
-On the 1.15 line `AllowPartial` has no test of its own and has not been run on such a machine. The
-list below is the 1.14 line.
+On the 1.15 line `TestFamilyUnavailable` checks the codes, on Windows in lx-ci; such a machine has not
+been tried. The list below is the 1.14 line.
 
 - **Unit, cross-platform** (`conn/lx_family_test.go`, darwin `-race`
   green):
@@ -247,7 +247,7 @@ list below is the 1.14 line.
 ## Removal condition (P1)
 
 Upstream `sing-wireguard` makes `ListenPair` survive the failure of one family beyond
-`EAFNOSUPPORT`: then `AllowPartial` and the line that sets it are removed. Watch the error handling
+`EAFNOSUPPORT`: then the predicate is removed. Watch the error handling
 in `udp/listen.go` on every submodule bump. On the 1.14 line the same place is the `listenNet` calls in
 `conn/bind_std.go`: an upstream rewrite of that block silently drops the patch (three-way merge, our
 authorship). The `sing`-side asymmetry healing (`"[::]"` treated like `""`) would also

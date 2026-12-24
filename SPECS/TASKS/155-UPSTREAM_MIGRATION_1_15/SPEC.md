@@ -461,8 +461,8 @@ The build after resolving the conflicts will not pass without the work of §4: `
   `lx-1.15-sync-20261224`. Upstream moved WireGuard and Tailscale out of `wireguard-go` and the Tailscale fork
   into `sing-wireguard` and `sing-tailscale` (`916921c7f`).
   - Forks. New: `sing-wireguard` (timings of AWG 3.x, MACs over the type word of the wire, `RequestHandshake`,
-    `SendResponse`, `AllowPartial`, a cookie reply that keeps the bytes behind the type) and `sing-tailscale` (path, last
-    handshake, health, login with a new key, `OnCreate` of Taildrop). `sing-tun` = `eec8477`: `spliceCheckUpload` is
+    `SendResponse`, `SendHandshake`, a listen that forgives a missing address family, a suspend that closes the sockets first, a cookie reply that keeps the bytes behind the type) and `sing-tailscale` (path, last
+    handshake, health, login with a new key, `OnCreate` and the sender ID of Taildrop). `sing-tun` = `eec8477`: `spliceCheckUpload` is
     gone, our idle timer of a half-closed connection is armed in `spliceFlushUpload`. `sing-quic` dropped
     ([193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md)). `wireguard-go` stays as the peer of the AmneziaWG tests.
   - WireGuard. `transport/wireguard` is all ours now: `awg_layer.go` and `awg_template.go` (AmneziaWG),

@@ -29,7 +29,7 @@ ARCHMAP.scenarios.push({
       text: [
         "The WireGuard engine decrypts the packet and checks that the source address belongs to this peer according to its allowed_ips. Then it passes the packet to the tunnel's network stack. The tunnel has its own stack, separate from the stack of the TUN inbound."
       ],
-      src: ["core:transport/wireguard/device_stack.go"],
+      src: ["core:transport/device/stack.go"],
       wire: [["IP", "10.7.0.9 → 10.7.0.2"], ["TCP", "SYN :33000 → :8080"]],
       set: { "Source in the packet": "10.7.0.9:33000", "Destination in the packet": "10.7.0.2:8080" }
     },

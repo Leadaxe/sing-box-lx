@@ -155,21 +155,21 @@ ARCHMAP.layers.push(
         id: "outbound.awg", title: "AmneziaWG", lx: true,
         brief: "WireGuard with a disguised handshake.",
         what: [
-          "The same WireGuard endpoint on our wireguard-go fork: tunnel packets, including the handshake, change their size and headers, and decoy packets that resemble other protocols go out before them.",
+          "The same WireGuard endpoint with our layer between the encryption and the socket: tunnel packets, including the handshake, change their size and headers, and decoy packets that resemble other protocols go out before them.",
           "The added bytes take room in the packet, so with padding the tunnel's MTU has to be smaller."
         ],
-        iface: "wireguard endpoint on the wireguard-go fork",
-        src: ["core:transport/wireguard/device_awg.go", "core:transport/wireguard/quic_initial_awg.go", "core:common/lxmtu/graph.go#tunnelPadding"]
+        iface: "wireguard endpoint with the AmneziaWG layer",
+        src: ["core:transport/wireguard/awg_layer.go", "core:transport/wireguard/quic_initial_awg.go", "core:common/lxmtu/graph.go#tunnelPadding"]
       },
       {
         id: "outbound.sleep", title: "Tunnel sleep", lx: true,
-        brief: "An idle tunnel frees memory and does not wake the radio.",
+        brief: "An idle tunnel does not wake the radio, and after a long sleep it frees its memory.",
         what: [
-          "A WireGuard tunnel that carries nothing goes to sleep: it frees its buffers and stops the timers that wake the phone's radio. In upstream 1.15 a tunnel with on_demand goes to sleep only when nothing references it. We added sleep on idle and manual switch-off.",
-          "Waking is invisible to the app except for a delay: the first connection or packet brings the tunnel up, and WireGuard makes a new handshake. A tunnel with listen_port does not sleep: peers may connect to it at any moment."
+          "A WireGuard tunnel that carries nothing goes to sleep: it closes its socket and stops the timers that wake the phone's radio. In upstream 1.15 a tunnel with on_demand goes to sleep only when nothing references it. We added sleep on idle and manual switch-off.",
+          "Waking is invisible to the app except for a delay: the first connection or packet brings the tunnel up. WireGuard makes a new handshake if more than three minutes have passed since the last one. A tunnel with listen_port does not sleep: peers may connect to it at any moment."
         ],
         iface: "lx.wg.idle",
-        src: ["core:protocol/wireguard/endpoint_idle_lx.go#SuspendIfIdle", "core:protocol/wireguard/endpoint_ondemand_lx.go", "core:transport/wireguard/endpoint_suspended_lx.go"],
+        src: ["core:protocol/wireguard/endpoint_idle_lx.go#SuspendIfIdle", "core:protocol/wireguard/endpoint_ondemand_lx.go", "core:protocol/wireguard/tunnel_lx.go"],
         inside: [
           { t: "When it sleeps", d: "No rule or group leads to the tunnel, it has no open TCP connections and has carried almost no data for the set time. A tunnel in use sleeps only if a separate, longer time is set for it.", src: "core:protocol/wireguard/endpoint_idle_lx.go#SuspendIfIdle", lx: true },
           { t: "Full release", d: "A tunnel that sleeps for a long time is taken apart: only its config stays in memory.", src: "core:protocol/wireguard/endpoint_idle_lx.go#TeardownIfSlept", lx: true },
@@ -272,12 +272,12 @@ ARCHMAP.layers.push(
         id: "transport.wg", title: "WireGuard device", lx: "part",
         brief: "Encryption of tunnel packets and the link to the socket.",
         what: [
-          "The wireguard-go engine receives an IP packet, finds the peer whose allowed_ips contain the destination, encrypts the packet and sends it over UDP to the address of that peer. If no peer fits, the sender gets the reply that there is no route. In the reverse direction the engine decrypts: a packet of a forwarded flow returns to the TUN stack, and the rest goes to the tunnel's own stack.",
+          "The sing-wireguard engine receives an IP packet, finds the peer whose allowed_ips contain the destination, encrypts the packet and sends it over UDP to the address of that peer. If no peer fits, the sender gets the reply that there is no route. In the reverse direction the engine decrypts: a packet of a forwarded flow returns to the TUN stack, and the rest goes to the tunnel's own stack.",
           "Each peer has its own queue, so a slow one does not hold up the others. After a change of the device's interface the engine opens a new socket and keeps the session.",
-          "In our fork of the engine two cases are handled faster. WARP does not accept a session moved to another port and answers every packet with a refusal: the engine recognizes it and starts a new handshake at once, without waiting 15 seconds. If handshakes stay without an answer, the endpoint opens a new socket itself."
+          "Our code around the engine handles two cases faster. WARP does not accept a session moved to another port and answers every packet with a refusal: the core recognizes it and starts a new handshake at once, without waiting 15 seconds. If handshakes stay without an answer, the endpoint opens a new socket itself."
         ],
-        iface: "wireguard.Endpoint, device",
-        src: ["core:transport/wireguard/port.go#WritePackets", "core:transport/wireguard/device_peer_router.go#peerRouter", "core:transport/wireguard/endpoint.go#BindUpdate", "core:transport/wireguard/endpoint.go#SetGiveUpRebind", "core:transport/wireguard/client_bind.go"]
+        iface: "wireguard.Device, udp.Link",
+        src: ["core:protocol/wireguard/endpoint.go#WritePackets", "core:transport/wireguard/link_lx.go#Link", "core:transport/wireguard/link_heal_lx.go#rebind", "core:transport/wireguard/link_refusal_lx.go#receiveRefusal", "core:transport/wireguard/link_detour_lx.go"]
       }
     ]
   },

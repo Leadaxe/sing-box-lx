@@ -83,8 +83,8 @@ no early rebind, only `late` heals.
 
 **How the attempts are counted.** Every initiation passes through the link on its way to the
 socket (`linkPeer.SendInitiation`), and it counts them itself (`handshakeCycle`). Any
-authenticated packet from the peer zeroes the count. A pause of more than 30 s between two
-initiations starts a new cycle. Traffic does not restart the count: while a handshake is
+authenticated packet from the peer zeroes the count. A pause between two initiations
+of more than 30 s, or of three `rekey_timeout` of AmneziaWG if that is longer, starts a new cycle. Traffic does not restart the count: while a handshake is
 running the module sends initiations by its own timer only, not more often than once in 5 s.
 
 **The mechanism does not feed itself.** `early` and `late` live in a running cycle, and a

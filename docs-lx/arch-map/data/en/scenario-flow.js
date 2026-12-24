@@ -104,7 +104,7 @@ ARCHMAP.scenarios.push({
         "The WireGuard engine finds the peer whose allowed_ips contain 10.20.0.5. If there is none, the app gets the reply that there is no route.",
         "The engine encrypts the whole IP packet and sends it as a UDP packet to the address of the tunnel server. The socket for this is opened by the core's default dialer, bypassing the TUN."
       ],
-      src: ["core:transport/wireguard/port.go#WritePackets", "core:transport/wireguard/endpoint.go", "core:transport/wireguard/client_bind.go"],
+      src: ["core:protocol/wireguard/endpoint.go#WritePackets", "core:transport/wireguard/link_lx.go", "core:transport/wireguard/link_detour_lx.go"],
       wire: [["IP", "device → tunnel server"], ["UDP", ":51820"], ["WireGuard", "encrypted"], ["IP", "10.7.0.2 → 10.20.0.5"], ["TCP", "SYN :40000 → :22"]]
     },
     {

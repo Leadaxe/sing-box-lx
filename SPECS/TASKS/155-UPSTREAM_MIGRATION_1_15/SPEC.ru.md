@@ -460,8 +460,8 @@
   `lx-1.15-sync-20261224`. Апстрим вынес WireGuard и Tailscale из `wireguard-go` и форка Tailscale
   в `sing-wireguard` и `sing-tailscale` (`916921c7f`).
   - Форки. Новые: `sing-wireguard` (тайминги AWG 3.x, MAC по слову типа с провода, `RequestHandshake`,
-    `SendResponse`, `AllowPartial`, ответ с cookie не затирает байты за типом) и `sing-tailscale` (путь, последнее
-    рукопожатие, Health, вход с новым ключом, `OnCreate` у Taildrop). `sing-tun` = `eec8477`: `spliceCheckUpload`
+    `SendResponse`, `SendHandshake`, прослушивание прощает отсутствие семейства адресов, сон сначала закрывает сокеты, ответ с cookie не затирает байты за типом) и `sing-tailscale` (путь, последнее
+    рукопожатие, Health, вход с новым ключом, `OnCreate` и ID отправителя у Taildrop). `sing-tun` = `eec8477`: `spliceCheckUpload`
     больше нет, наш таймер полузакрытого соединения взводится в `spliceFlushUpload`. `sing-quic` снят
     ([193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md)). `wireguard-go` остался собеседником для тестов AmneziaWG.
   - WireGuard. `transport/wireguard` теперь целиком наш: `awg_layer.go` и `awg_template.go` (AmneziaWG),

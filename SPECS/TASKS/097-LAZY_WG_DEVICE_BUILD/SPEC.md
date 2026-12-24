@@ -34,7 +34,7 @@ What is kept unchanged: the `detour` resolution at the Start stage ([SPEC 029](.
 
 A lazy start alone is not enough: urltest probes all nodes of a group right after start, and all devices get built anyway: the same peak, but later. So the second mechanism is a budget of built devices: no more than N devices live at once. A dial that needs to build the (N+1)-th first tears down a victim — a built node with no live connections and the lowest priority by references and recency of access (the order is in §5 and PLAN.md), and if all N are busy with live connections — it waits for a release or builds over the budget with a warning (the choice is in §5). Under a budget, urltest probes go in a queue: measuring a group of K nodes takes longer (K/N builds in sequence), but memory is bounded.
 
-The key: `lx.wg.idle.build_max` (an integer, 0 = no ceiling) in the root `lx` block ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)). The default is 0; LxBox sets it for probe sessions by the memory limit.
+The key: `lx.wg.idle.build_max` (an integer, 0 = no ceiling) in the root `lx` block ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)). The default is 0; LxBox sets it for probe sessions by the memory limit. An endpoint with `listen_port` is never taken down for the ceiling: its peers come by themselves and could not bring it back.
 
 ### 2.3 The endpoint state in observability
 

@@ -14,9 +14,9 @@
 | Base | суперпроект `53a0a51d7`, сабмодуль `wireguard-go` `334cad0` (`lx-awg2-v005`) |
 | Связано | [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) (её триггеры give-up/early/nudge умножают подверженность этому багу), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) (тот же файл, оба пути bind), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) (предыдущий хотфикс в `conn/`, с тех пор удалён) |
 
-**Touches (код), линия 1.15:** опция `AllowPartial` в нашем форке `submodules/sing-wireguard`
-([`udp/listen.go`](../../../submodules/sing-wireguard/udp/listen.go), `udp/transport.go`), включается для
-Windows в [`link_lx.go`](../../../transport/wireguard/link_lx.go). Линия 1.14: только форк-сабмодуль
+**Touches (код), линия 1.15:** предикат `familyUnavailable` в нашем форке `submodules/sing-wireguard`
+([`udp/family_lx_windows.go`](../../../submodules/sing-wireguard/udp/family_lx_windows.go), `udp/family_lx.go`), его
+спрашивает `ListenPair` в `udp/listen.go`. Линия 1.14: только форк-сабмодуль
 `submodules/wireguard-go` — `conn/bind_std.go` (`Open`, маркер `// lx: SPEC 069`), новые
 `conn/lx_family_default.go` + `conn/lx_family_windows.go` (платформенный предикат) с тестами.
 Остальное дерево sing-box и `sing` не затрагиваются.
@@ -137,11 +137,11 @@ ERROR endpoint/wireguard[ansi-sweden-awg]: peer(CCF8…30V0) - failed to send ha
 
 На линии 1.15 (`sing-wireguard`) туннель на Windows слушает то семейство, которое открылось:
 
-- с `AllowPartial` отказ одного семейства — любой, а не только три кода из предиката линии
-  1.14 — оставляет второе работать; ошибка возвращается, только когда отказали оба;
+- отказ одного семейства оставляет второе работать, когда он значит «такого семейства здесь нет»: это
+  коды из предиката линии 1.14, `WSAEINVAL`, `WSAEADDRNOTAVAIL` и `EAFNOSUPPORT`. С любой другой
+  ошибкой, в том числе с занятым портом, старт не удаётся;
 - порт берётся у того сокета, который есть;
-- на остальных системах опция выключена, и `ListenPair` апстримный: терпит только
-  `EAFNOSUPPORT`;
+- на остальных системах терпится только `EAFNOSUPPORT`, как в апстриме;
 - деградация тихая. Видна она в месте использования: отправка в сторону отсутствующего
   семейства даёт `no UDP socket for <адрес>`.
 
@@ -205,7 +205,8 @@ conn/lx_family_windows.go   (windows)   EAFNOSUPPORT | WSAEINVAL | WSAEADDRNOTAV
 
 ## Верификация
 
-На линии 1.15 у `AllowPartial` своего теста нет, и на такой машине она не прогонялась. Список
+На линии 1.15 коды проверяет `TestFamilyUnavailable`, на Windows в lx-ci; на такой машине не
+прогонялось. Список
 ниже — линия 1.14.
 
 - **Юнит, кросс-платформенно** (`conn/lx_family_test.go`, darwin `-race`
@@ -240,7 +241,7 @@ conn/lx_family_windows.go   (windows)   EAFNOSUPPORT | WSAEINVAL | WSAEADDRNOTAV
 ## Условие снятия (P1)
 
 Upstream `sing-wireguard` делает так, что `ListenPair` переживает отказ одного семейства сверх
-`EAFNOSUPPORT`: тогда `AllowPartial` и строка, которая её ставит, убираются. Следить за обработкой
+`EAFNOSUPPORT`: тогда предикат убирается. Следить за обработкой
 ошибок в `udp/listen.go` при каждом бампе сабмодуля. На линии 1.14 то же место — вызовы `listenNet` в
 `conn/bind_std.go`: переписывание этого блока апстримом молча роняет патч (трёхсторонний merge,
 авторство наше). Починка асимметрии на стороне

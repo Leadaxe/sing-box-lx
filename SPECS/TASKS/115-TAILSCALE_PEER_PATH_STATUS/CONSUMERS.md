@@ -25,7 +25,7 @@ The device list for the Network tab still comes from the `SubscribeTailscaleStat
 
 `path` is where the next packet would go. About a minute after the traffic to a peer has stopped, `DIRECT` turns into `DERP`: the direct path is not confirmed any more and is looked for again with the next packet. It is not a fault; while there is traffic, `DERP` means that there is no direct path. Draw the activity dot by `active`, as before. Show `lastHandshake` as an age (`now − lastHandshake`); the age of the snapshot does not affect it; `0` means "no handshake yet".
 
-**Exit node state.** `exitNode.online` — what the control plane sees; `exitNode.path != NONE` and a fresh `lastHandshake` — there is a tunnel to it; `health` — what is in the way: `exit node unavailable: …`, the messages of the control server, a failed Tailnet Lock check. A rejected auth key is not in `health`: the node is in `NeedsLogin`, the cause is in the log.
+**Exit node state.** `exitNode.online` — what the control plane sees; `exitNode.path != NONE` and a fresh `lastHandshake` — there is a tunnel to it; `health` — what is in the way: `exit node unavailable: …`, the messages of the control server, a failed Tailnet Lock check. A rejected auth key is there as `auth key rejected: …`, and the node is in `NeedsLogin`.
 
 ## 3. Errors
 

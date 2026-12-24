@@ -104,7 +104,7 @@ ARCHMAP.scenarios.push({
         "Движок WireGuard находит пира, в чьи allowed_ips входит 10.20.0.5. Если такого нет, приложение получает ответ, что маршрута нет.",
         "Движок шифрует IP-пакет целиком и отправляет его UDP-пакетом на адрес сервера туннеля. Сокет для этого открывает обычный диалер ядра, в обход TUN."
       ],
-      src: ["core:transport/wireguard/port.go#WritePackets", "core:transport/wireguard/endpoint.go", "core:transport/wireguard/client_bind.go"],
+      src: ["core:protocol/wireguard/endpoint.go#WritePackets", "core:transport/wireguard/link_lx.go", "core:transport/wireguard/link_detour_lx.go"],
       wire: [["IP", "устройство → сервер туннеля"], ["UDP", ":51820"], ["WireGuard", "зашифровано"], ["IP", "10.7.0.2 → 10.20.0.5"], ["TCP", "SYN :40000 → :22"]]
     },
     {

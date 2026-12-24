@@ -76,7 +76,7 @@
 - После входа личность живёт в `state_directory`; при следующем старте `auth_key` из конфига игнорируется, пока узел залогинен. Профиль другого сервера управления не используется: с новым `control_url` узел регистрируется заново, прежний профиль остаётся в файле. Клиенту стоит записать новый ключ и в конфиг — на случай потери state.
 - Ключ не пишется в лог и не возвращается ни в каком ответе. `KeyAuth` статуса ([SPEC 115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.ru.md)) отражает только конфиг.
 - `Logout` сообщает серверу управления, что ключ узла истёк, стирает профиль узла из state и сразу начинает интерактивный вход. Если сервер не ответил, возвращается ошибка, а узел остаётся залогиненным.
-- Апстримный `Logout` выключенного узла отвергается той же ошибкой, что и дайл: начатый им вход поднял бы узел в обход флага.
+- Апстримные `Logout` и `TailscaleReauthenticate` выключенного узла отвергаются той же ошибкой, что и дайл: начатый им вход поднял бы узел в обход флага.
 
 ## 4. Taildrop
 
@@ -111,7 +111,7 @@ message TaildropFile {
 }
 ```
 
-- ID приходит с событием о конце приёма (`taildrop.Event`) и хранится в памяти по имени сохранённого файла (`taildrop_lx.go`); сама библиотека хранит только `senderName`. Файл без `senderName` теряет и ID: удалённый или одноимённый, который положил кто-то другой. После перезапуска ядра у файлов, лежавших на диске, пустые оба поля.
+- ID хранит сам приёмник рядом с `senderName` (`taildrop/inbox.go` в нашем форке `sing-tailscale`), поэтому он есть уже в первом списке с этим файлом. Файл без `senderName` теряет и ID: удалённый или одноимённый, который положил кто-то другой. После перезапуска ядра у файлов, лежавших на диске, пустые оба поля.
 - libbox: `TaildropFile.SenderID` (`getSenderID()` в javap).
 
 ## 5. RPC
@@ -150,8 +150,8 @@ libbox для LxBox: `CommandClient.TailscaleLogin(endpointTag, authKey string) 
 | `experimental/libbox/command_client_tailscale_lx.go` | `CommandClient.TailscaleLogin` |
 | `option/tailscale.go` | `// lx:` поле `DisableTaildrop` |
 | `protocol/tailscale/endpoint.go` | `// lx:` опция идёт в `taildrop.disabled`; папка не создаётся |
-| `protocol/tailscale/taildrop.go` | `// lx:` с флагом нет ни входящих, ни приёмника; отказы `SubscribeTaildropInbox`, `OpenTaildropFile`, `DeleteTaildropFile`; вызовы `noteSender` и `senderID` |
-| `protocol/tailscale/taildrop_lx.go` | флаг, ID отправителей, `taildropTargetsLx` (`canShareFiles`, `canReceiveFiles`) |
+| `protocol/tailscale/taildrop.go` | `// lx:` с флагом нет ни входящих, ни приёмника; отказы `SubscribeTaildropInbox`, `OpenTaildropFile`, `DeleteTaildropFile` |
+| `protocol/tailscale/taildrop_lx.go` | `taildropTargetsLx` (`canShareFiles`, `canReceiveFiles`) |
 | `protocol/tailscale/taildrop_send.go` | `// lx:` отказ в `SendTaildropFile` |
 | `adapter/tailscale.go`, `adapter/tailscale_login_lx.go` | `// lx:` поле `TaildropFile.SenderID`; ошибка `ErrTaildropDisabled` |
 | `daemon/started_service.proto`, `started_service_taildrop.go` | `senderID = 5` в блоке `lx_command`; `ErrTaildropDisabled` → `FailedPrecondition`, перенос `SenderID` |
@@ -173,7 +173,7 @@ libbox для LxBox: `CommandClient.TailscaleLogin(endpointTag, authKey string) 
 
 ## 9. Тесты
 
-- `protocol/tailscale/toggle_lx_test.go`: отказ дайла и listen у выключенного до резолва домена; `IdleState` по трём состояниям; `SetEnabled` и `TailscaleLogin` у незапущенного → `os.ErrClosed`; вход у выключенного → `ErrTailscaleDisabled`; `Logout` выключенного отвергается.
+- `protocol/tailscale/toggle_lx_test.go`: отказ дайла и listen у выключенного до резолва домена; `IdleState` по трём состояниям; `SetEnabled` и `TailscaleLogin` у незапущенного → `os.ErrClosed`; вход у выключенного → `ErrTailscaleDisabled`; `Logout` и `Reauthenticate` выключенного отвергаются.
 - `daemon/started_service_tailscale_lx_test.go`: коды `TailscaleLogin` — `FailedPrecondition` (сервис не запущен, `ErrTailscaleDisabled`, `ErrTailscaleLoggedIn`, `os.ErrClosed`), `NotFound`, `InvalidArgument`, `Unavailable`; ключ доходит до endpoint'а; `_stub_lx_test.go`: `Unimplemented`.
 - `experimental/libbox`: запрос через подменённый `StartedServiceClient`, gRPC-код доходит до вызывающего.
 - `protocol/tailscale/taildrop_lx_test.go`: при `disable_taildrop` отказ `SendTaildropFile` и входящих и `canShareFiles = false` у запущенного и незапущенного, приёмник не регистрируется, папка не создаётся; ID отправителя — только после конца приёма, у неудачного его нет, с файлом он уходит.

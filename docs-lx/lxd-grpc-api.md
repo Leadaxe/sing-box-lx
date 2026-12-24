@@ -559,8 +559,8 @@ with `down` the reason is already in `lastError`.
 **`TailscaleEndpointStatus`** (`GetTailscaleStatus`) is the upstream message of
 `SubscribeTailscaleStatus`; the fork adds `health` — the messages of the control server, an exit node
 that cannot be used, a failed Tailnet Lock check; empty when all is well — and these fields
-of `TailscalePeer`. A rejected auth key is not in `health`: the state is `NeedsLogin`, the
-cause is in the log.
+of `TailscalePeer`. A rejected auth key is in `health` as `auth key rejected: …`, the state is
+`NeedsLogin`.
 
 | Field | Type | Meaning |
 |---|---|---|

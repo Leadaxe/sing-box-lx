@@ -118,19 +118,19 @@ interrupt-группе после него. `SelectOutbound`, пришедший
 
 ### 4.2. Tailscale: прямой путь мимо `detour`
 
-**Установлено по коду.** На линии 1.15 через `detour` endpoint'а идут только соединение с
-сервером управления и запросы сертификатов. У DERP и прямого UDP свои поля дозвона,
-`derp_dialer` и `wireguard_dialer`; без них оба идут напрямую, мимо `detour`
-(`newEnvironment` в `protocol/tailscale/environment.go`). На линии 1.14 через `detour` идёт
-и DERP, а прямой UDP-путь — нет: magicsock слушает через `net.ListenConfig` (хук
+**Установлено по коду.** На линии 1.15 через `detour` endpoint'а идут соединение с
+сервером управления, запросы сертификатов и DERP. Апстрим без своего поля `derp_dialer`
+звонил бы на DERP напрямую; наш шов оставляет DERP на полях дозвона endpoint'а
+([`derp_detour_lx.go`](../../../protocol/tailscale/derp_detour_lx.go)), а заданный
+`derp_dialer` главнее. Прямой UDP идёт мимо `detour`, если `wireguard_dialer` не говорит
+другого. На линии 1.14 так же: DERP через `detour`, а прямой UDP-путь — нет: magicsock слушает через `net.ListenConfig` (хук
 `netns.SetListenPacketFunc`). DERP и control на обеих линиях переподключаются сами, ручной
 перезапуск им не нужен.
 
 **Что проверить.** Что именно ожидает пользователь от `detour` у Tailscale: если
 «весь трафик узла через Направление», то один `detour` этого не даёт, и это надо
 описать в документации endpoint'а (границы FEATURE), а не чинить; на 1.15 для этого нужен
-`detour` в `wireguard_dialer` и в `derp_dialer` (там вместе с `derp_region` или
-`derp_servers`). Если только control/DERP — после смены узла они переедут сами, проверить
+ещё `detour` в `wireguard_dialer`. Если только control/DERP — после смены узла они переедут сами, проверить
 на живом tailnet по логу.
 
 **Решение: не делаем.** Прямой путь мимо `detour` — свойство Tailscale, править нечего;
