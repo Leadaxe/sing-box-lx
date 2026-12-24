@@ -97,7 +97,9 @@
 
 Дрейф в дочерних форк-репозиториях разбирается до мержа ядра, а не после.
 Наши `replace` в `go.mod` подменяют апстримные модули на форк-сабмодули
-(`wireguard-go`, `sing-tun`, `utls`, `sing-quic`; `gvisor` снят вместе с `with_gvisor` на линии 1.15). Мерж ядра поднимает версии в `require`,
+(`sing-wireguard`, `sing-tailscale`, `sing-tun`, `utls`). Пятый сабмодуль, `wireguard-go`, — собеседник тестов
+AmneziaWG: в бинарь он не входит и не обновляется. У линии 1.14 набор форков другой
+([раздел 6.1](#61-ветка-база-теги-и-сабмодули)). Мерж ядра поднимает версии в `require`,
 но `replace` продолжает подставлять нашу ветку. Сборка без единой ошибки идёт на коде, которого
 апстрим уже не ожидает.
 
@@ -112,7 +114,7 @@
 > дрейф, которого нет. Сначала запусти `git submodule update --init`.
 
 ```bash
-for m in wireguard-go sing-tun sing-quic; do
+for m in sing-wireguard sing-tailscale sing-tun; do
   req=$(grep -E "sagernet/$m v" go.mod | grep -oE "[0-9a-f]{12}$")
   echo "=== $m (go.mod требует: ${req:-снапшот без хеша}) ==="
   [ -z "$req" ] && continue
@@ -161,13 +163,18 @@ metacubex пересобирает историю между тегами: `v1.9
 не принимает, синк только своими силами. Условие снятия форка —
 в [форке uTLS](../SPECS/TASKS/086-UTLS_FORK/SPEC.ru.md).
 
-Для `sing-quic` сверку делает цикл выше. Ветка `lx` форка — запиненный коммит плюс два
-коммита: порядок датаграмм клиента hysteria2 (Grey0808, предложен в апстрим как SagerNet/sing-quic#28)
-и та же правка для tuic и hysteria
-([порядок датаграмм клиента](../SPECS/TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md)). Апстримный бамп `sing-quic` = новая ветка от нового
-пина с cherry-pick тех же двух коммитов; если новый пин — потомок старого, годится и мерж. У линии
-`lx-1.15` своя ветка форка, `lx-1.15`, на пине этой линии. Форк снимается, когда исправление
-появится в апстриме.
+`sing-wireguard` и `sing-tailscale` — запиненный коммит апстрима плюс несколько наших на ветке `lx-1.15`; сверку
+делает цикл выше:
+
+- `sing-wireguard`: то, чего AmneziaWG и WARP не сделать снаружи модуля: тайминги AWG 3.x, MAC по слову типа на
+  проводе, рукопожатие с сохранением сессии, туннель на одном семействе адресов. Швы собраны в `lx.go`; нулевое
+  значение каждого оставляет поведение апстрима.
+- `sing-tailscale`: путь до пира и последнее рукопожатие, предупреждения Health, вход с новым ключом, хук на
+  принятый файл Taildrop.
+
+Апстримный бамп = мерж нового пина в `lx-1.15` форка. Если апстрим перестроил историю — новая ветка от пина с
+cherry-pick тех же коммитов. После этого запусти тесты форка и `transport/wireguard`: `awg_reference_test.go` сверяет
+слой AmneziaWG с `submodules/wireguard-go`.
 
 ### 1.2 Апстримную ленту берут целиком, а не выборочными коммитами
 
@@ -175,7 +182,7 @@ metacubex пересобирает историю между тегами: `v1.9
 > блокировок: ошибок компиляции они не дают, а плавающие падения в рантайме дают. Апстримная лента
 > рассчитана на работу целиком, поэтому бери её целиком.
 
-Так сломался `v1.14.0-lx.20-rc.5`: из 14 недостающих коммитов `wireguard-go` взяли 3, по
+Так сломался `v1.14.0-lx.20-rc.5`, когда WireGuard ещё был форком `wireguard-go`: из 14 недостающих коммитов `wireguard-go` взяли 3, по
 признаку `undefined: device.PeerLookupFunc`. Пропущенными остались
 `15b912c device: fix TOCTOU race during session state update` и
 `2ad9837 device: refactor container locking for lock-order clarity`.
@@ -183,18 +190,15 @@ metacubex пересобирает историю между тегами: `v1.9
 зелёные, а на устройстве при каждом втором старте WireGuard-endpoint'а — nil-паника в
 `udpNat.Start()`.
 
-> ⚠️ Fast-forward форка снесёт обфускацию AWG и
-> [ребинд после неудачного рукопожатия](../SPECS/TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md): в апстримных ветках
-> нет ни одного нашего коммита. Переноси наши патчи поверх полной апстримной ленты (re-graft), а не
-> апстримные куски на нашу старую базу.
+> ⚠️ Fast-forward форка на апстримную ветку снесёт наши коммиты: в апстриме нет ни одного. Переноси их
+> поверх полной апстримной ленты, а не апстримные куски на нашу старую базу.
 
-Ветки форка `wireguard-go` повторяют суперпроект: `lx` — основная линия, `lx-1.15` — линия
-1.15; пин сабмодуля всегда на вершине своей ветки. Re-graft даёт историю, не связанную с
-`lx`, поэтому он вливается в `lx` слиянием `-s ours --allow-unrelated-histories` со стороны
-новой ленты (дерево = новая лента, старые коммиты остаются в истории), а не уходит в новую
-ветку. Старые `lx-awg2-v003`/`v005`/`v007` — архив, туда не коммитить.
+На линии 1.14 WireGuard — по-прежнему форк `wireguard-go`, ветка `lx`, и AmneziaWG лежит внутри него. Re-graft там
+даёт историю, не связанную с `lx`, поэтому он вливается слиянием `-s ours --allow-unrelated-histories` со стороны
+новой ленты: дерево — новая лента, старые коммиты остаются в истории. Старые
+`lx-awg2-v003`/`v005`/`v007` — архив, туда не коммитить.
 
-> ⚠️ После re-graft бампни `upstream.version` (в корне, рядом с `go.version`). Это база для
+> ⚠️ После синка бампни `upstream.version` (в корне, рядом с `go.version`). Это база для
 > `LX_VERSION` при локальной сборке `make -f Makefile.lx lx-build`. Релизный CI берёт версию из имени тега
 > и этот файл не читает, поэтому забытый бамп заметят только пользователи, которые собирают по README.
 
@@ -203,7 +207,7 @@ metacubex пересобирает историю между тегами: `v1.9
 `origin` из чистых апстримных лежат только старые (≤ `v1.13.11`), а `v1.13.13` и `v1.14.0-beta.*` есть лишь
 в тех локальных клонах, где делали `git fetch upstream --tags`. Гейт на тегах пробовали
 (коммит `5c621c089`, откачен `d7fa017a8`): локально зелёный, в CI красный. CI доложил
-`1.13.11` — ту версию, которую видит пользователь с чистым клоном. Поэтому после re-graft
+`1.13.11` — ту версию, которую видит пользователь с чистым клоном. Поэтому после синка
 этот пункт сверяют глазами.
 
 ### 1.3 Второй класс дрейфа: API, которого нет в базе форка
@@ -211,40 +215,36 @@ metacubex пересобирает историю между тегами: `v1.9
 Мерж может притащить внешнюю зависимость, которой нужен API из свежего сабмодуля.
 Ядро при этом собирается, а AAR — нет, и узнаёшь об этом только от CI.
 
-Случай: апстрим поднял `tailscale` 1.92 → 1.102, а тот потребовал
+Случай с линии 1.14: апстрим поднял `tailscale` 1.92 → 1.102, а тот потребовал
 `device.PeerLookupFunc`/`NewPeerConfig`/`SetPeerLookupFunc` из свежего `wireguard-go`.
 Цепочка: `libbox/native_shell_session.go` → `protocol/tailscale/tailssh` →
-`wgengine/wgcfg` → `wireguard-go/device`. Тегами сборки это не обойти: `tailssh`
-гейтится только по `with_tailscale`, который есть и в desktop-наборе, и в AAR (до 1.15 — по
-`with_gvisor`, который был включён всегда).
+`wgengine/wgcfg` → `wireguard-go/device`. На 1.15 то же возможно
+между `sing-tailscale`, `sing-wireguard` и `sing-tun`: апстрим двигает их пины вместе, поэтому и наши форки
+двигай вместе.
 
 ### 1.4 После закрытия дрейфа обязателен прогон на устройстве
 
 Сборка и юнит-тесты не ловят этот класс багов, это показал `v1.14.0-lx.20-rc.5`. Если трогали
 сабмодуль, до тега нужен живой прогон: туннель поднимается, DNS ходит, URL-тест меряет,
-WG/AWG-узлы живы. Прогон повторяют несколько раз подряд: гонка проявляется не каждый раз.
+WG/AWG-узлы живы, узел Tailscale входит со старым `tailscaled.state`. Прогон повторяют несколько раз подряд: гонка проявляется не каждый раз.
 
 ### 1.5 Третий класс: новый формат сообщений, который отбрасывает классификатор AWG
 
-Когда апстримный `wireguard-go` или `tailscale` меняет размер или слово типа сообщений
-WireGuard, сборка и тесты чистого WireGuard остаются зелёными. Наша классификация AmneziaWG в
-`device/receive.go` (`DeterminePacketTypeAndPadding`, блок `lx:begin awg3`) знает только те
-размеры, под которые написана, и всё остальное отбрасывает как «unknown type». Сессия между
-пирами не создаётся, а disco-ping при этом проходит, и Tailscale выглядит здоровым.
+Когда апстрим меняет размер или слово типа сообщений WireGuard, сборка и тесты чистого WireGuard остаются
+зелёными. Слой AmneziaWG (`decode` в `transport/wireguard/awg_layer.go`) знает только те размеры, под которые
+написан, — 148, 92 и 64 байта и данные, — а остальное отбрасывает. Сессия между пирами не создаётся, и в логе
+причины нет.
 
-Случай: линия 1.15 принесла tailscale v1.106 (capability version 152). Он включает постквантовое
-гибридное рукопожатие между двумя пирами, которые оба его поддерживают: инициация растёт со 148 до
-1348 байт, ответ — с 92 до 1196, повтор ставит старший бит слова типа. Между двумя узлами на ядре
-1.15 через tailnet не ходило ничего (Taildrop, SSH, выходной узел, маршрутизатор подсети), пока
-не вышел `wireguard-go` `cadd7a2` в `lx-1.15` (блок `lx:begin hybrid-handshake`, тест
-`device/lx_hybrid_handshake_test.go`).
+Такое изменение уже было: постквантовое гибридное рукопожатие, где инициация растёт со 148 до 1348 байт, а ответ — с
+92 до 1196. `sing-wireguard` его умеет, Tailscale включает его между двумя пирами, которые оба его поддерживают. На
+линии 1.15 AmneziaWG это не касается: Tailscale через его слой не идёт. На линии 1.14 форк `wireguard-go` у них общий.
+Когда `lx` возьмёт базу с `MessageHybridInitiationSize` или tailscale с capability version ≥ 152, перенеси коммит
+форка `cadd7a2` вместе с тестом: без него между двумя узлами на таком ядре не ходило ничего, хотя
+disco-ping проходил.
 
-В линии `lx` классификатор тот же, но её tailscale (capability version 142) и база `wireguard-go`
-гибридного рукопожатия не знают, поэтому сегодня там ничего не ломается. Когда `lx` возьмёт
-апстримную линию с ним (re-graft `wireguard-go` на базу с `MessageHybridInitiationSize` или
-tailscale с capability version ≥ 152), перенеси `cadd7a2` вместе с тестом. Прогон по §1.4 тогда
-обязан включать два узла Tailscale на новом ядре друг против друга: гибрид включается, только
-когда его поддерживают оба пира, и один узел против старого соседа ничего не доказывает.
+Поэтому после бампа `sing-wireguard` посмотри в диффе размеры сообщений. В прогон по §1.4 входят два узла
+Tailscale на новом ядре, которые говорят друг с другом: один узел против старого пира гибридного рукопожатия не
+включает.
 
 ## 2. Проверь, не ушёл ли апстрим вперёд
 
@@ -313,7 +313,7 @@ comm -23 <(git log --format=%s $(git merge-base lx upstream/stable)..upstream/st
 | Go ног macOS 10.13 и Win7 | `VERSION=` в `.github/setup_go_for_macos1013.sh` и `setup_go_for_windows7.sh` | ни с чем: это файлы апстрима, они приезжают мержем; с `go.version` могут расходиться ([файл-пин тулчейна Go](../SPECS/TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.ru.md#24-текущее-значение-и-сборки-для-старых-систем)) |
 | Язык: `go.mod` | директивы `go` / `toolchain` | `upstream/stable:go.mod` — совпадают |
 | Go-модули | блок `require` в `go.mod` | `upstream/stable:go.mod` — набор совпадает; `replace` на форк-сабмодули — раздел 1.1 |
-| Форк-сабмодули | `submodules/{wireguard-go,sing-tun,utls,sing-quic}` | раздел 1.1 |
+| Форк-сабмодули | `submodules/{sing-wireguard,sing-tailscale,sing-tun,utls}` | раздел 1.1 |
 | naive / cronet-go | `.github/CRONET_GO_VERSION` | тот же файл в `upstream/stable`; после бампа — вручную `lx-musl-toolchain-mirror.yml` ([зеркало musl-тулчейна](../SPECS/TASKS/023-MUSL_TOOLCHAIN_MIRROR/SPEC.ru.md)) |
 | Android | `ndk-version`, OpenJDK в `lx-*.yml` | `ndk-version` / `java-version` в апстримном `build.yml` |
 | Кодогенерация | `LX_PROTOC_GEN_GO_VERSION`, `LX_PROTOC_GEN_GO_GRPC_VERSION` в `Makefile.lx` | `google.golang.org/protobuf` / `grpc` в `go.mod` и стиль сгенерированного кода апстрима |
@@ -396,23 +396,24 @@ git merge upstream/stable             # merge, не rebase
   `DnsQueryEvent`). Если апстрим перегенерировал дескрипторы, слей `.proto`, сохрани lx-поля и
   перегенерируй через `make -f Makefile.lx lx-proto`: он ставит плагины protoc, запиненные в
   `Makefile.lx`. `.pb.go` руками не правят.
-- **Четыре форк-сабмодуля** — `submodules/wireguard-go`, `submodules/sing-tun`,
-  `submodules/utls`, `submodules/sing-quic`. Апстримный бамп не принимай вслепую, в том числе коммит вида
+- **Четыре форк-сабмодуля** — `submodules/sing-wireguard`, `submodules/sing-tailscale`,
+  `submodules/sing-tun`, `submodules/utls`. Апстримный бамп не принимай вслепую, в том числе коммит вида
   «Update sing-tun» и бамп `metacubex/utls` в `go.mod`. Такой бамп уводит `replace` с
   форка и откатывает наши патчи:
 
   | Сабмодуль | Что теряется |
   |---|---|
-  | `wireguard-go` | обфускация AWG, [ребинд после неудачного рукопожатия](../SPECS/TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) |
+  | `sing-wireguard` | тайминги и рукопожатия AmneziaWG, [рукопожатие после отказа WARP](../SPECS/TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.ru.md), [туннель на одном семействе адресов](../SPECS/TASKS/069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.ru.md) |
+  | `sing-tailscale` | [путь до пира](../SPECS/TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.ru.md), [вход с новым ключом](../SPECS/TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.ru.md), [владелец файла Taildrop](../SPECS/TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) |
   | `sing-tun` | [самолечение acceptLoop](../SPECS/TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md), [возврат `rp_filter` при закрытии auto-redirect](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md), [предел простоя полузакрытого splice](../SPECS/TASKS/186-TCP_HALF_CLOSE_IDLE_TIMEOUT/SPEC.ru.md) |
   | `utls` | [пресет Chrome 155, освобождение состояния рукопожатия](../SPECS/TASKS/086-UTLS_FORK/SPEC.ru.md) |
-  | `sing-quic` | [порядок датаграмм клиента](../SPECS/TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md) |
 
-  Об откате ничто не сообщает: всё собирается, тесты пакета зелёные, а баг возвращается в поле. Поэтому
+  `sing-wireguard` и `sing-tailscale` без наших коммитов не соберутся: ядро зовёт функции, которые есть только в
+  форках. Об откате `sing-tun` ничто не сообщает: всё собирается, тесты пакета зелёные, а баг возвращается в поле. Поэтому
   после мержа, тронувшего `go.mod`, сверь `go list -m` по всем четырём:
 
   ```bash
-  go list -m github.com/sagernet/wireguard-go github.com/sagernet/sing-tun github.com/metacubex/utls github.com/sagernet/sing-quic
+  go list -m github.com/sagernet/sing-wireguard github.com/sagernet/sing-tailscale github.com/sagernet/sing-tun github.com/metacubex/utls
   # каждый должен резолвиться в => ./submodules/<name>
   ```
 
@@ -550,8 +551,8 @@ lx-release → changelog (+проверить awk; для stable ещё docs-lx/
 | База апстрима, по ней меряется дрейф | `upstream/stable` | `upstream/testing` |
 | Релизные теги | `v1.14.<патч>-lx.<N>`, стабильные | `v1.15.0-lx.1-rc.<N>`, только пререлизы; нумерация `lx.<N>` своя |
 | Где записан синк | [мержи апстрима](../SPECS/TASKS/051-UPSTREAM_MERGES/SPEC.ru.md) | [перевод базы на 1.15](../SPECS/TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md), §5a |
-| Форк-сабмодули | пять, среди них `gvisor` | четыре: `wireguard-go`, `sing-tun`, `utls`, `sing-quic` |
-| Ветки форков, на которые указывают гитлинки | `lx` в каждом | `lx-1.15` в `wireguard-go`, `sing-tun` и `sing-quic`; `lx` в `utls`, один коммит на обе линии |
+| Форк-сабмодули | пять: `wireguard-go`, `sing-tun`, `gvisor`, `utls`, `sing-quic` | четыре: `sing-wireguard`, `sing-tailscale`, `sing-tun`, `utls`; плюс `wireguard-go` для тестов |
+| Ветки форков, на которые указывают гитлинки | `lx` в каждом | `lx-1.15` в каждом, кроме `utls`; `lx` в `utls`, один коммит на обе линии |
 | `LX_TAGS` | с `with_gvisor` и `http2legacy` | без них, с `with_ikev2`, `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`, `with_usbip` |
 | Android AAR | `make lib_android`, gomobile | `make -f Makefile.lx lx-libbox`, sing-ffi |
 
@@ -585,7 +586,7 @@ lx-release → changelog (+проверить awk; для stable ещё docs-lx/
 
 - **Из `lx` в `lx-1.15` — мержем ветки.** Правка, нужная обеим линиям, делается в `lx` и приходит с
   `git merge lx`. Синк `upstream/stable`, который есть в `lx`, этим мержем не переносится: файлы
-  апстрима, `go.mod`, `upstream.version`, `docs/changelog.md` и гитлинки `clients/*` остаются как на
+  апстрима, `go.mod`, `upstream.version` и гитлинки `clients/*` остаются как на
   `lx-1.15`, а правки апстрима приходят с `upstream/testing`. Гитлинки форков остаются на ветках
   `lx-1.15`.
 - **После мержа `lx` ветка может не собираться** до следующего синка с `upstream/testing`: бэкпорты в
@@ -593,8 +594,9 @@ lx-release → changelog (+проверить awk; для stable ещё docs-lx/
 - **Из `lx-1.15` в `lx` ничего не вливается.** Если код линий различается, правка коммитится в каждую
   отдельно. То, что есть только на 1.15 (`masque-client`, поток отказанных соединений), остаётся в
   `lx-1.15`.
-- **Правка в форк-сабмодуле** коммитится в обе его ветки, `lx` и `lx-1.15`, и каждая линия двигает свой
-  гитлинк.
+- **Правка в форк-сабмодуле**, общем для обеих линий (`sing-tun`, `utls`), коммитится в ветку каждой линии, и каждая
+  линия двигает свой гитлинк. Правку в WireGuard или AmneziaWG пишут дважды: для `wireguard-go` на 1.14 и для
+  `transport/wireguard` или `sing-wireguard` на 1.15.
 
 ### 6.4 CI, dry run и релиз
 

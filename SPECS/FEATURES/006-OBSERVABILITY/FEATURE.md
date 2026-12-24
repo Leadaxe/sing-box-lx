@@ -122,10 +122,10 @@ Every endpoint type has its own unary status request; `GetOutbounds` stays a lis
 
 | Field | Meaning |
 |------|-------|
-| Path | What magicsock chose: direct, peer relay, DERP (the node has sent to the peer at least once) or none. `direct` on an idle peer is normal: the path is chosen, there is no traffic |
+| Path | Where the next packet would go: direct, peer relay, DERP (the node has sent to the peer at least once) or none. An idle peer goes from `direct` to `DERP` about a minute after the traffic: the direct path is looked for again with the next packet |
 | Address, relay, DERP region | The path details; the home region is given on any path, empty while unknown |
 | Handshake | `0` — never happened |
-| Warnings (`health`) | What prevents the backend from working: no DERP, exit node offline; empty = healthy |
+| Warnings (`health`) | What is in the way: messages of the control server, an exit node that cannot be used, a failed Tailnet Lock check; empty = healthy. A rejected auth key is not there: the state is `NeedsLogin`, the cause is in the log |
 | Freshness | In a request — as of the call; in the stream — as of the last event. A path change is not an event, there is no tick in the stream |
 
 ### Connection fields
@@ -262,7 +262,7 @@ a separate network port.
 | [099 — GETURL_NAIVE_NIL_REMOTEADDR_PANIC](../../TASKS/099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.md) | The probe killed the process on a naive node: a cronet-go conn with no address, `RemoteAddr().String()` on nil | D |
 | [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/SPEC.md) | A consolidated task (2026-12-08): the status of WG/AWG peers and the peer session; the next two rows are its records in HISTORY.md | D |
 | [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114) | `GetWireGuardStatus(tag)`: the state of the device and of every WG/AWG peer; CLI `api peers`; [scenarios for clients](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114-consumers) | D |
-| [145 — WG_PEER_SESSION_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-145) | The WG/AWG peer status by sessions: after enabling, wake-up or a network pause the handshake of the previous session is not given; `sessionRxBytes`/`sessionTxBytes` next to the device total | D |
+| [145 — WG_PEER_SESSION_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-145) | The WG/AWG peer status by sessions: after enabling, wake-up or a network pause the handshake of the previous session is given only while its keys are valid (180 s); `sessionRxBytes`/`sessionTxBytes` next to the device total | D |
 | [148 — OOM_KILLER_RUNTIME_MEMORY](../../TASKS/148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md) | The oom-killer limit by Go runtime memory (the `runtime_limit` mode by the `SetupOptions` flag), runtime memory in `Status` next to RSS; closes [#62](https://github.com/Leadaxe/sing-box-lx/issues/62) | D |
 | [115 — TAILSCALE_PEER_PATH_STATUS](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) | `GetTailscaleStatus(tag)`: the path to every Tailscale peer (direct / peer relay / DERP), handshake, `health`; CLI `api tailscale peers`; [scenarios for clients](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/CONSUMERS.md) | D |
 | [149 — TAILSCALE_LOGIN_TOGGLE](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) | `TailscaleLogin(tag, authKey)` without restarting the core, and disabling/enabling a Tailscale node via `SetEndpointEnabled`: `WantRunning`, dials refused, not persisted; the `disable_taildrop` key and `senderID` on a received Taildrop file (§4) | D (§4 — I) |

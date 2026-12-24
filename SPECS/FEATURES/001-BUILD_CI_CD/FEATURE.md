@@ -37,7 +37,8 @@ with_usbip, with_lx_impair
 There is no `with_gvisor` tag since upstream 1.15: all tunnels (WireGuard and AWG, Tailscale, OpenVPN,
 OpenConnect, IKEv2) run on sing-tun's own TCP/IP stack (`tun.Go`), and the fork submodule
 `submodules/gvisor` ([SPEC 048](../../TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md)) is removed. Four fork
-submodules remain: `wireguard-go`, `sing-tun`, `utls`, `sing-quic`.
+submodules go into the build: `sing-wireguard`, `sing-tailscale`, `sing-tun`, `utls`. The fifth, `wireguard-go`, is
+needed by the AmneziaWG tests only.
 
 The mobile library has its own set: `LX_FFI_TAGS_REMOVE` and `LX_FFI_TAGS_ADD` in `Makefile.lx` over
 upstream's `experimental/libbox/ffi.json`. It differs on purpose:

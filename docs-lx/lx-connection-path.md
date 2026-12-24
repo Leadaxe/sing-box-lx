@@ -496,8 +496,8 @@ comes after them.
   connection.
 - Never refuse: `bridge`, `masque-server`, `openvpn-server`, `chain`, `block`. Proxy
   protocols (VLESS, Trojan, Shadowsocks and the rest) refuse only by `network` and by the probe.
-- WireGuard with no `allowed_ips` at all, with the `allowed_ips` check on, refuses every
-  address: the tunnel has nowhere to send it.
+- WireGuard without `allowed_ips` carries every address, and the `allowed_ips` check refuses
+  nothing.
 - A destination that `route-options` replaced with a name (`override_address` with a domain) is
   not checked: its IP version is decided by DNS in the main pass.
 - ICMP flows (ping) are not checked.
@@ -650,7 +650,7 @@ with any outbound.
 ### Examples: a connection and what happens to it
 
 All examples have `"lx": {"fast_fail": true}` and the `system` stack. `wg-v4` is a WireGuard
-endpoint with an IPv4 address only and `allowed_ips: ["0.0.0.0/0", "::/0"]`. WireGuard is in the
+endpoint with an IPv4 address only and without `allowed_ips`. WireGuard is in the
 default `exclude`, so the probe does not test `wg-v4`.
 
 **A tunnel without IPv6 at the end of the rules.**

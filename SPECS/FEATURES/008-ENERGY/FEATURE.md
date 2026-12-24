@@ -33,9 +33,9 @@ on access. On top of that:
 - the client can switch a node off by hand: it falls asleep and does not wake on access until it is
   switched on.
 
-Without this every live node holds its own set of receive buffers. With ten nodes that is tens of
-megabytes which the garbage collector scans constantly: the phone heats up and drains the battery
-even when traffic goes through a single node.
+Without this every live node holds its sockets, a network stack and the goroutines of its peers, and its
+keepalive and handshake timers wake the radio. With ten nodes the phone heats up and drains the battery even
+when traffic goes through a single node.
 
 ## Controlled parameters
 
@@ -47,7 +47,7 @@ versions (`lx.wg.idle_suspend` and the rest) are a load error that names the new
 |-----|------|---------|---------|
 | `lx.wg.idle.suspend` | duration | not set = off | Idle time after which an unreachable node is put to sleep |
 | `lx.wg.idle.suspend_reachable` | duration | not set = do not suspend | Idle time after which a reachable node (a pool member, selected, final) is put to sleep. Must be no less than `lx.wg.idle.suspend` |
-| `lx.wg.idle.teardown` | duration | not set = the value of `lx.wg.idle.suspend_reachable` | How long a node may sleep before it is freed completely. Counted from falling asleep, not from the last access. An explicit `0` turns freeing off: nodes stay suspended, and a wake-up costs one handshake instead of a rebuild. A missing key and an explicit `0` are different states |
+| `lx.wg.idle.teardown` | duration | not set = the value of `lx.wg.idle.suspend_reachable` | How long a node may sleep before it is freed completely. Counted from falling asleep, not from the last access. An explicit `0` turns freeing off: nodes stay suspended, and a wake-up costs at most one handshake instead of a rebuild. A missing key and an explicit `0` are different states |
 | `lx.wg.idle.lazy_build` | bool | `false` | Start without building devices, build on first access. Does not affect nodes with `listen_port`. Requires `lx.wg.idle.suspend` |
 | `lx.wg.idle.build_max` | integer ≥ 0 | `0` = no ceiling | No more than N built devices at a time. Without `lazy_build` it applies from the first rebuild |
 | `lx.wg.idle.build_overflow` | `wait` · `build` | `wait` | All N are taken by live connections: wait until the access deadline (no longer than 15 s) or build above the ceiling with a warning |
@@ -75,10 +75,9 @@ working node and probes only it every `interval`, while the other nodes sleep
 A desktop build that receives a config with an active key of the block (other than the default
 `build_overflow: wait`) starts and logs one warning that the whole block is ignored, `lazy_build` and
 `build_max` included; its WireGuard endpoints stay up ([SPEC 098](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md), §3). The other `lx.wg` keys
-(`buffers`, `connected_socket`) work in any build.
+do not depend on the tag.
 
-The split exists because the feature is meant for a phone with ten idle nodes. The memory of a working
-tunnel is governed by `lx.wg.buffers` ([SPEC 158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md), §10).
+The split exists because the feature is meant for a phone with ten idle nodes.
 
 ## Inputs
 
@@ -103,8 +102,9 @@ Three levels, in increasing order of savings and wake-up cost:
 node active
      │ idle longer than the threshold (its own for reachable and unreachable)
      ▼
-node asleep — receive buffers freed
-     │ access → wake-up (cost ≈ one network exchange)
+node asleep — sockets closed, timers stopped, session keys kept
+     │ access → wake-up (free while the session is younger than 180 s,
+     │          then one handshake)
      │
      │ sleep longer than lx.wg.idle.teardown
      ▼
@@ -112,7 +112,8 @@ node freed completely — only the config is left
        access → full restore (noticeably more expensive)
 ```
 
-Measured on a device: receive handlers 16 → 0, memory use −31 %.
+The measurements on a device were taken on the 1.14 line, with another WireGuard library: they are in
+[SPEC 020](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md).
 
 Lazy build (`lx.wg.idle.lazy_build`) starts a node right at the lowest level:
 
@@ -145,7 +146,7 @@ a build is needed, N of N built
 - **On the 1.15 line reachability is computed by upstream** (`ReferenceManager`): the seeds are the rules with
   the clash mode taken into account, the default node, DNS, inbounds, services and HTTP clients.
 - **A device has one sleep owner.** Upstream's `on_demand` on a WG node puts it to sleep and wakes it through
-  the same state accounting: such a node falls asleep as soon as its reference is gone, shows as `asleep` and is not
+  the same state accounting: such a node falls asleep as soon as its reference is gone and no live connection runs through it, shows as `asleep` and is not
   woken while it is switched off by hand. It combines with the `lx.wg` keys.
 - **A disabled feature starts nothing** — without a threshold the periodic
   sweep does not start at all.
@@ -159,20 +160,18 @@ a build is needed, N of N built
 ## Boundaries
 
 - **Mobile builds only**, see [Build](#build).
-- **Wake-up is not free.** A sleeping node costs roughly one network
-  exchange, a completely freed one noticeably more, because it is
-  restored from scratch.
+- **Wake-up is not always free.** A node whose last handshake is older than 180 s costs one
+  handshake, a completely freed one noticeably more, because it is restored from scratch.
 - **The feature does not reduce the cost of active nodes** — it removes the cost
   of inactive ones.
 - **The ceiling lengthens probes.** A group of K nodes with ceiling N is measured
   in waves of N builds; a tail that did not fit in the probe timeout is
   marked unavailable on this round. A ceiling below the number of nodes used at the same time
   makes them tear each other down on every switch.
-- **The receive buffer of a working node is not configurable.** A batch is read into one shared buffer
-  of about 128 KiB, and `lx.wg.buffers.receive_copy` decides whether a received packet moves from it
-  into a small buffer ([SPEC 158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md), §10). The key
-  `lx.wg.buffers.read_datagram_count` is accepted with a warning and does nothing. These settings do not
-  replace sleep: sleep frees an idle node entirely.
+- **The packet buffers of a working node are not configurable.** The WireGuard library allocates them by the
+  size of the packet. The block `lx.wg.buffers` is accepted with a warning and does nothing
+  ([SPEC 158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md), §10). On Linux and Android a socket keeps up to 1 MiB
+  of receive buffers after a burst; sleep frees them.
 
 ## Tasks of the feature
 
@@ -184,7 +183,7 @@ a build is needed, N of N built
 | [097 — LAZY_WG_DEVICE_BUILD](../../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.md) | A WG/AWG device is built on the first dial (the node starts at level 3 of [SPEC 020](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md), freed), a ceiling of simultaneously built devices `lx.wg.idle.build_max`, endpoint state in observability | D |
 | [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | The root `lx` config block: `lx.wg.idle` (sleep keys and the keys of [SPEC 097](../../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.md)), `lx.wg.buffers` and `lx.wg.connected_socket` ([SPEC 158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md), [SPEC 160](../../TASKS/160-WG_DIRECT_SEND_COST/SPEC.md)), `lx.masque.idle_timeout` (global default), `lx.naive` (reserved for [SPEC 096](../../TASKS/096-NAIVE_ENGINE_POOL/SPEC.md)) | D |
 | [106 — WG_ENDPOINT_TOGGLE](../../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.md) | Manual switching on and off of a WG/AWG node through gRPC `SetEndpointEnabled`, the `disabled` state | D |
-| [158 — WG_QUEUED_PACKET_BUFFERS](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) | `lx.wg.buffers`: how many 64 KB receive buffers a tunnel holds (shared with [HOTFIXES](../004-HOTFIXES/FEATURE.md)) | I |
+| [158 — WG_QUEUED_PACKET_BUFFERS](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) | `lx.wg.buffers` on the 1.14 line: how many 64 KB receive buffers a tunnel holds; on 1.15 the block does nothing (shared with [HOTFIXES](../004-HOTFIXES/FEATURE.md)) | I |
 
 [SPEC 020](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) also holds the measurements, the refuted first hypothesis about what holds the memory, the
 test plan and the results.

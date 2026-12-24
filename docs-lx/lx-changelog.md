@@ -19,6 +19,37 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
 [`releases/`](releases/) двуязычные.
 
+#### v1.15.0-lx.1-rc.12
+
+Пререлиз линии 1.15 (2026-12-24) с синком: апстрим `testing` на 2026-12-24. WireGuard, AmneziaWG и Tailscale работают на новых библиотеках апстрима. Узлы, ключи и вход в Tailscale остаются прежними.
+
+**Проверьте конфиг перед обновлением:**
+
+- ⚠️ **Tailscale с `detour`: серверы DERP теперь идут напрямую.** Это решение апстрима: через `detour` идёт только сервер управления. Чтобы вернуть DERP за узел, добавьте `"derp_region": <номер>` и `"derp_dialer": {"detour": "<тег>"}` ([пример](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/consumers.ru.md#v1150-lx1-rc12-после-rc11)).
+- ⚠️ **`capsule_include_context_id` у `masque-client` — ошибка загрузки.** Апстрим переименовал ключ в `disable_capsule_context_id` и перевернул смысл; ошибка говорит, что написать. WARP с `profile: cloudflare` это не касается.
+- ⚠️ **AmneziaWG с ошибкой в `h1`–`h4`, `i1`–`i5` или размерах не загружается.** Раньше ошибка всплывала на старте узла, а у ленивого — на первом соединении. Теперь её с именем поля показывает и `sing-box check`.
+- `allowed_ips` у пира WireGuard устарел, апстрим уберёт его в 1.17.0: пока это только предупреждение. Без ключа первый пир несёт все адреса ([что писать взамен](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/protocols-transports.ru.md#ключ-allowed_ips-устарел)).
+- `lx.wg.buffers` больше ничего не делает: пакет занимает буфер по своему размеру. Блок можно убрать.
+
+**Что заметите:**
+
+- ✨ **Уснувший узел WireGuard или AmneziaWG просыпается сразу** ([сон простаивающих WireGuard-endpoint'ов](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/lx-energy.ru.md)). Для телефонов и для узлов, которые выключают и включают вручную.
+  - Было: каждое пробуждение ждало нового рукопожатия.
+  - Стало: если с последнего рукопожатия прошло меньше трёх минут, трафик идёт без него.
+- ✨ **Tailscale: DERP и прямой путь можно вести через свой узел** (апстрим): `derp_dialer` и `wireguard_dialer`. Свои серверы DERP задаёт `derp_servers`. Прежний файл состояния остаётся.
+- ✨ **В правиле или группе можно выбрать пира WireGuard или exit node Tailscale** (апстрим): `"outbound": {"tag": "wg", "peer": "office"}`, `{"tag": "ts", "exit_node": "<имя>"}`.
+- 🐛 **`on_demand` не усыпляет WireGuard под живым соединением.** Было: узел засыпал, как только на него пропала ссылка, и рвал закачку. Стало: он ждёт конца соединений.
+- 🐛 **WARP с `handshake_detour` открывается и тогда, когда `server` задан доменом** ([открытие туннеля WARP через другой узел](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)). Было: временный туннель называл сервер адресом. Стало: доменом, как основное соединение.
+- 🐛 **Состояние Tailscale, запечатанное TPM официальным клиентом, не затирается**: файл откладывается рядом, узел просит новый вход.
+
+**Из апстрима ещё:** большие UDP-пакеты по IPv6 через TUN на macOS, зависшие соединения IPv6 и перехват DNS по IPv6 на Android в auto-redirect, обрезанные ответы после закрытия одной стороны, проверка сертификатов IKEv2, причины обрыва SSTP, вход F5 через SAML, проверка источника WebSocket в API. Имена и пути процессов на Windows и macOS сравниваются без учёта регистра. `certificate` вместе с `certificate_path` в `tls` входящего — теперь ошибка загрузки. NetBird в сборки форка не входит.
+
+**Что пропало:** `lx.wg.buffers`; переменные окружения `TS_*`, в том числе `TS_FORCE_NOISE_443` и `TS_DEBUG_ALWAYS_USE_DERP`; причина отвергнутого ключа Tailscale в статусе узла — она теперь только в логе. Строки WireGuard в логе другие.
+
+**Авторам клиентов:** `apiVersion` — `7`, отправка файлов Taildrop в libbox вызывается иначе, у `AutoRedirectHandler` новый метод. Таблица «было — стало — что сделать» — [в разделе rc.12 для клиентов](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/consumers.ru.md#v1150-lx1-rc12-после-rc11).
+
+**Сборка:** новые форк-сабмодули `sing-wireguard` и `sing-tailscale`, форк `sing-quic` снят — порядок пакетов в Hysteria 2, TUIC и Hysteria теперь держит сам апстрим. После `git pull` нужен `git submodule update --init`.
+
 #### v1.15.0-lx.1-rc.11
 
 Пререлиз линии 1.15 (2026-12-24). Новых ключей в конфиге нет.

@@ -98,8 +98,9 @@ Repository context:
 
 Drift in the child fork repositories is resolved before merging the core, not after.
 Our `replace` directives in `go.mod` substitute upstream modules with fork submodules
-(`wireguard-go`, `sing-tun`, `utls`, `sing-quic`; `gvisor` was dropped together with `with_gvisor` on the
-1.15 line). Merging the core raises the versions in
+(`sing-wireguard`, `sing-tailscale`, `sing-tun`, `utls`). The fifth submodule, `wireguard-go`, is the peer
+of the AmneziaWG tests: it does not get into the binary and is not updated. The 1.14 line has another set of
+forks ([section 6.1](#61-branch-base-tags-and-submodules)). Merging the core raises the versions in
 `require`, but `replace` keeps substituting our branch. The build runs on code upstream no longer
 expects, with no error.
 
@@ -114,7 +115,7 @@ shows up at runtime. The loop expects a `sagernet` remote in each submodule
 > reports drift that is not there. Run `git submodule update --init` first.
 
 ```bash
-for m in wireguard-go sing-tun sing-quic; do
+for m in sing-wireguard sing-tailscale sing-tun; do
   req=$(grep -E "sagernet/$m v" go.mod | grep -oE "[0-9a-f]{12}$")
   echo "=== $m (go.mod requires: ${req:-snapshot without a hash}) ==="
   [ -z "$req" ] && continue
@@ -163,13 +164,18 @@ The fork's `lx` is not force-pushed, and old gitlinks stay reachable. metacubex 
 external PRs, so the sync is ours alone. The condition for dropping the fork is in
 [uTLS fork](../SPECS/TASKS/086-UTLS_FORK/SPEC.md).
 
-For `sing-quic` the loop above does the check. The fork's `lx` branch is the pinned commit plus two
-commits: the hysteria2 client datagram order (Grey0808, offered upstream as SagerNet/sing-quic#28)
-and the same change for tuic and hysteria
-([client datagram order](../SPECS/TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md)). An upstream `sing-quic` bump means a new
-branch from the new pin with the same two commits cherry-picked; a merge works as well when the new
-pin descends from the old one. The `lx-1.15` line has its own fork branch, `lx-1.15`, on that
-line's pin. The fork is dropped when upstream carries the fix.
+`sing-wireguard` and `sing-tailscale` are the pinned upstream commit plus a few commits of ours on the branch
+`lx-1.15`; the loop above does the check:
+
+- `sing-wireguard`: what AmneziaWG and WARP cannot do from outside the module: the timings of AWG 3.x, the MACs
+  over the type word of the wire, a handshake that keeps the session, a tunnel that listens on one address
+  family. The seams are in `lx.go`; every zero value keeps upstream's behaviour.
+- `sing-tailscale`: the path and the last handshake of a peer, the health warnings, the login with a new key,
+  the hook on a received Taildrop file.
+
+An upstream bump means a merge of the new pin into `lx-1.15` of the fork. If upstream has rebuilt its history, use a
+new branch from the pin with the same commits cherry-picked. Then run the tests of the fork and of
+`transport/wireguard`: `awg_reference_test.go` holds the AmneziaWG layer against `submodules/wireguard-go`.
 
 ### 1.2 Take the whole upstream line, not selected commits
 
@@ -177,24 +183,21 @@ line's pin. The fork is dropped when upstream carries the fix.
 > refactors: they produce no compile errors, but they do produce intermittent runtime failures. An upstream
 > line is meant to work as a whole, so take it whole.
 
-That is how `v1.14.0-lx.20-rc.5` broke: of 14 missing `wireguard-go` commits, 3 were taken, picked
+That is how `v1.14.0-lx.20-rc.5` broke, when WireGuard was still a fork of `wireguard-go`: of 14 missing `wireguard-go` commits, 3 were taken, picked
 by `undefined: device.PeerLookupFunc`. Skipped were `15b912c device: fix TOCTOU race during
 session state update` and `2ad9837 device: refactor container locking for lock-order clarity`.
 The result was a state that never existed upstream: green build, green unit tests, and on the
 device a nil panic in `udpNat.Start()` on every other start of a WireGuard endpoint.
 
-> ⚠️ A fast-forward of the fork wipes the AWG obfuscation and the
-> [rebind after a handshake give-up](../SPECS/TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md): upstream branches contain
-> none of our commits. Carry our patches on top of the full upstream line (re-graft) instead of pulling
-> upstream fragments onto our old base.
+> ⚠️ A fast-forward of a fork to the upstream branch wipes our commits: upstream has none of them. Carry
+> them on top of the full upstream line instead of pulling upstream fragments onto our old base.
 
-The `wireguard-go` fork's branches mirror the superproject: `lx` is the main line, `lx-1.15` the
-1.15 line; the submodule pin is always the tip of its branch. A re-graft produces a history
-unrelated to `lx`, so it lands in `lx` through a `-s ours --allow-unrelated-histories` merge made
-from the new line (the tree is the new line, the old commits stay in history) rather than in a new
-branch. The old `lx-awg2-v003`/`v005`/`v007` are an archive; do not commit there.
+On the 1.14 line WireGuard is still the fork `wireguard-go`, branch `lx`, and AmneziaWG is inside it. A re-graft
+there produces a history unrelated to `lx`, so it lands through a `-s ours --allow-unrelated-histories` merge
+made from the new line: the tree is the new line, the old commits stay in history. The old
+`lx-awg2-v003`/`v005`/`v007` are an archive; do not commit there.
 
-> ⚠️ After a re-graft, bump `upstream.version` (at the root, next to `go.version`). It is the base for
+> ⚠️ After a sync, bump `upstream.version` (at the root, next to `go.version`). It is the base for
 > `LX_VERSION` in a local `make -f Makefile.lx lx-build`. Release CI takes the version from the tag name and
 > does not read this file, so a forgotten bump shows up only for users who build by the README.
 
@@ -203,7 +206,7 @@ the tree: `constant/version.go` is `"unknown"`, and the version comes from ldfla
 fork are incomplete: `origin` carries only old pure-upstream ones (≤ `v1.13.11`), while `v1.13.13`
 and `v1.14.0-beta.*` exist solely in local clones where someone ran `git fetch upstream --tags`.
 A tag-based gate was tried (commit `5c621c089`, reverted in `d7fa017a8`): green locally, red in
-CI. CI reported `1.13.11`, the version a user with a clean clone sees. So after a re-graft, verify
+CI. CI reported `1.13.11`, the version a user with a clean clone sees. So after a sync, verify
 this item by eye.
 
 ### 1.3 The second class of drift: API absent from the fork's base
@@ -211,40 +214,34 @@ this item by eye.
 A merge can pull in an external dependency that needs API from a newer submodule. The core builds,
 the AAR does not, and you find out from CI.
 
-The case: upstream raised `tailscale` 1.92 → 1.102, which required
+The case, from the 1.14 line: upstream raised `tailscale` 1.92 → 1.102, which required
 `device.PeerLookupFunc`/`NewPeerConfig`/`SetPeerLookupFunc` from a newer `wireguard-go`. The chain:
 `libbox/native_shell_session.go` → `protocol/tailscale/tailssh` → `wgengine/wgcfg` →
-`wireguard-go/device`. Build tags do not avoid it: `tailssh` is gated only on `with_tailscale`, which both the desktop
-set and the AAR carry (before 1.15 it was gated on `with_gvisor`, which was always on).
+`wireguard-go/device`. The same may happen on 1.15 between `sing-tailscale`, `sing-wireguard` and
+`sing-tun`: upstream moves their pins together, so move our forks together too.
 
 ### 1.4 After closing the drift, a device run is mandatory
 
 Builds and unit tests do not catch this class of bug, as `v1.14.0-lx.20-rc.5` showed. If a submodule was
 touched, a live run is required before the tag: the tunnel comes up, DNS resolves, URL-test
-measures, WG/AWG nodes are alive. Repeat the run several times in a row: races do not show every time.
+measures, WG/AWG nodes are alive, a Tailscale node logs in with its old `tailscaled.state`. Repeat the run several times in a row: races do not show every time.
 
 ### 1.5 The third class: a new wire format the AWG classifier drops
 
-When upstream `wireguard-go` or `tailscale` changes the size or the type word of WireGuard
-messages, the build and the plain WireGuard tests stay green. Our AmneziaWG classification in
-`device/receive.go` (`DeterminePacketTypeAndPadding`, the `lx:begin awg3` block) knows only the
-sizes it was written for and drops everything else as "unknown type". The peers never get a
-session, while the disco ping still passes, so Tailscale looks healthy.
+When upstream changes the size or the type word of WireGuard messages, the build and the plain WireGuard tests
+stay green. The AmneziaWG layer (`decode` in `transport/wireguard/awg_layer.go`) knows only the sizes it was written
+for, 148, 92 and 64 bytes and data, and drops everything else. The peers never get a session, and nothing in the
+log says why.
 
-The case: the 1.15 line brought tailscale v1.106 (capability version 152). It turns on
-post-quantum hybrid handshakes between two peers that both support them: the initiation grows from
-148 to 1348 bytes, the response from 92 to 1196, and a retry sets the high bit of the type word.
-Two nodes on the 1.15 core carried no traffic through the tailnet at all (Taildrop, SSH, exit
-node, subnet router) until `wireguard-go` `cadd7a2` on `lx-1.15` (the `lx:begin hybrid-handshake`
-block, test `device/lx_hybrid_handshake_test.go`).
+There has been such a change: post-quantum hybrid handshakes, where the initiation grows from 148 to 1348 bytes and the
+response from 92 to 1196. `sing-wireguard` can do them, Tailscale uses them between two peers that both support them. On
+the 1.15 line that does not touch AmneziaWG: Tailscale does not pass through its layer. On the 1.14 line both share the
+`wireguard-go` fork. When `lx` takes a base with `MessageHybridInitiationSize`, or tailscale with capability
+version ≥ 152, carry over the fork's commit `cadd7a2` with its test: without it two nodes on such a core
+exchanged no traffic at all, while the disco ping passed.
 
-The `lx` line has the same classifier, but its tailscale (capability version 142) and its
-`wireguard-go` base have no hybrid handshakes, so nothing breaks there today. When `lx` takes an
-upstream line with them (a `wireguard-go` re-graft onto a base with `MessageHybridInitiationSize`,
-or tailscale with capability version ≥ 152), carry `cadd7a2` over together with its test. The
-§1.4 run must then include two Tailscale nodes on the new core talking to each other: hybrid
-handshakes turn on only when both peers support them, so one node against an older peer proves
-nothing.
+So after a bump of `sing-wireguard` look at the message sizes in the diff. The §1.4 run includes two Tailscale nodes
+on the new core talking to each other: one node against an older peer does not turn the hybrid handshake on.
 
 ## 2. Check whether upstream moved ahead
 
@@ -313,7 +310,7 @@ or kept deliberately. In that case the reason goes into an `lx:` comment next to
 | Go of the macOS 10.13 and Win7 legs | `VERSION=` in `.github/setup_go_for_macos1013.sh` and `setup_go_for_windows7.sh` | nothing: these are upstream files that arrive with the merge; they may differ from `go.version` ([Go toolchain pin file](../SPECS/TASKS/049-GO_TOOLCHAIN_PIN_FILE/SPEC.md#24-current-value-and-the-legacy-legs)) |
 | Language: `go.mod` | `go` / `toolchain` directives | `upstream/stable:go.mod` — identical |
 | Go modules | the `require` blocks in `go.mod` | `upstream/stable:go.mod` — the same set; `replace` onto fork submodules — section 1.1 |
-| Fork submodules | `submodules/{wireguard-go,sing-tun,utls,sing-quic}` | section 1.1 |
+| Fork submodules | `submodules/{sing-wireguard,sing-tailscale,sing-tun,utls}` | section 1.1 |
 | naive / cronet-go | `.github/CRONET_GO_VERSION` | the same file in `upstream/stable`; after a bump run `lx-musl-toolchain-mirror.yml` by hand ([musl toolchain mirror](../SPECS/TASKS/023-MUSL_TOOLCHAIN_MIRROR/SPEC.md)) |
 | Android | `ndk-version`, OpenJDK in `lx-*.yml` | `ndk-version` / `java-version` in upstream `build.yml` |
 | Code generation | `LX_PROTOC_GEN_GO_VERSION`, `LX_PROTOC_GEN_GO_GRPC_VERSION` in `Makefile.lx` | `google.golang.org/protobuf` / `grpc` in `go.mod` and the style of upstream's generated code |
@@ -396,27 +393,28 @@ often:
   `DnsQueryEvent` message). If upstream regenerated the descriptors, merge the `.proto` files, keep the lx
   fields and regenerate with `make -f Makefile.lx lx-proto`: it installs the protoc plugins pinned in
   `Makefile.lx`. Do not edit `.pb.go` by hand.
-- **The four fork submodules** — `submodules/wireguard-go`, `submodules/sing-tun`,
-  `submodules/utls`, `submodules/sing-quic`. Do not accept an upstream bump blindly, including a commit like
+- **The four fork submodules** — `submodules/sing-wireguard`, `submodules/sing-tailscale`,
+  `submodules/sing-tun`, `submodules/utls`. Do not accept an upstream bump blindly, including a commit like
   "Update sing-tun" and a `metacubex/utls` bump in `go.mod`. Such a bump moves
   `replace` off the fork and reverts our patches:
 
   | Submodule | What is lost |
   |---|---|
-  | `wireguard-go` | AWG obfuscation, [rebind after a handshake give-up](../SPECS/TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) |
+  | `sing-wireguard` | the timings and handshakes of AmneziaWG, [the handshake after a WARP refusal](../SPECS/TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.md), [listening on one address family](../SPECS/TASKS/069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.md) |
+  | `sing-tailscale` | [the path to a peer](../SPECS/TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.md), [login with a new key](../SPECS/TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.md), [the owner of a Taildrop file](../SPECS/TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md) |
   | `sing-tun` | [acceptLoop self-heal](../SPECS/TASKS/040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md), [`rp_filter` put back when auto-redirect closes](../SPECS/TASKS/173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md), [idle limit of a half-closed splice](../SPECS/TASKS/186-TCP_HALF_CLOSE_IDLE_TIMEOUT/SPEC.md) |
   | `utls` | [Chrome 155 preset, handshake state release](../SPECS/TASKS/086-UTLS_FORK/SPEC.md) |
-  | `sing-quic` | [client datagram order](../SPECS/TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md) |
 
-  Nothing reports the revert: everything builds, package tests are green, and the bug returns in the
-  field. So after any merge that touched `go.mod`, verify all four with `go list -m`:
+  `sing-wireguard` and `sing-tailscale` without our commits do not build: the core calls functions that only the
+  forks have. For `sing-tun` nothing reports the revert: everything builds, package tests are green, and the bug
+  returns in the field. So after any merge that touched `go.mod`, verify all four with `go list -m`:
 
   ```bash
-  go list -m github.com/sagernet/wireguard-go github.com/sagernet/sing-tun github.com/metacubex/utls github.com/sagernet/sing-quic
+  go list -m github.com/sagernet/sing-wireguard github.com/sagernet/sing-tailscale github.com/sagernet/sing-tun github.com/metacubex/utls
   # each must resolve to => ./submodules/<name>
   ```
 
-  For `utls` the build guards it too: with `replace` slid onto bare metacubex, `./common/tls/` does not
+  For `utls` the build guards it as well: with `replace` slid onto bare metacubex, `./common/tls/` does not
   compile with `with_utls`, because `HelloChrome_155` is undefined there. The presets themselves are held
   by `go test -tags with_utls ./common/tls/` (`TestLxFirefox…`, `TestLxRealityFingerprints…`): it fails if
   `HelloFirefox_Auto` stops being Firefox 148 or the hybrid key share leaves
@@ -555,8 +553,8 @@ this section lists what to replace.
 | Upstream base, drift is measured against it | `upstream/stable` | `upstream/testing` |
 | Release tags | `v1.14.<patch>-lx.<N>`, stable | `v1.15.0-lx.1-rc.<N>`, pre-releases only; the `lx.<N>` numbering is its own |
 | Record of a sync | [upstream merges](../SPECS/TASKS/051-UPSTREAM_MERGES/SPEC.md) | [moving the base to 1.15](../SPECS/TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.md), §5a |
-| Fork submodules | five, `gvisor` among them | four: `wireguard-go`, `sing-tun`, `utls`, `sing-quic` |
-| Fork branches the gitlinks point to | `lx` in each | `lx-1.15` in `wireguard-go`, `sing-tun` and `sing-quic`; `lx` in `utls`, one commit for both lines |
+| Fork submodules | five: `wireguard-go`, `sing-tun`, `gvisor`, `utls`, `sing-quic` | four: `sing-wireguard`, `sing-tailscale`, `sing-tun`, `utls`; plus `wireguard-go` for the tests |
+| Fork branches the gitlinks point to | `lx` in each | `lx-1.15` in each but `utls`; `lx` in `utls`, one commit for both lines |
 | `LX_TAGS` | with `with_gvisor` and `http2legacy` | without them, with `with_ikev2`, `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`, `with_usbip` |
 | Android AAR | `make lib_android`, gomobile | `make -f Makefile.lx lx-libbox`, sing-ffi |
 
@@ -593,7 +591,7 @@ The order is that of sections 1 and 3: the fork submodules first, then the merge
 
 - **From `lx` to `lx-1.15` by merging the branch.** A fix needed on both lines is made in `lx` and arrives
   with `git merge lx`. The merge does not carry over the `upstream/stable` sync that `lx` contains:
-  upstream's files, `go.mod`, `upstream.version`, `docs/changelog.md` and the `clients/*` gitlinks stay as on
+  upstream's files, `go.mod`, `upstream.version` and the `clients/*` gitlinks stay as on
   `lx-1.15`, and upstream's fixes come with `upstream/testing`. The gitlinks of the forks stay on their
   `lx-1.15` branches.
 - **After merging `lx` the branch may not build** until the next `upstream/testing` sync: backports in
@@ -601,8 +599,9 @@ The order is that of sections 1 and 3: the fork submodules first, then the merge
 - **From `lx-1.15` to `lx` nothing is merged.** When the code of the lines differs, the fix is committed to
   each of them separately. Work that exists only on 1.15 (`masque-client`, the stream of refused
   connections) stays on `lx-1.15`.
-- **A fix in a fork submodule** is committed to both of its branches, `lx` and `lx-1.15`, and each line
-  moves its own gitlink.
+- **A fix in a fork submodule** of both lines, `sing-tun` or `utls`, is committed to the branch of each line, and each
+  line moves its own gitlink. A fix in WireGuard or AmneziaWG is written twice: for `wireguard-go` on 1.14 and for
+  `transport/wireguard` or `sing-wireguard` on 1.15.
 
 ### 6.4 CI, dry run and release
 

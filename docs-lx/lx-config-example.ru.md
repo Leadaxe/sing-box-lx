@@ -40,16 +40,12 @@ endpoint AmneziaWG 2.0 / 3.x с ключами маскировки `id`/`ip`/`i
   "lx": {
     "wg": {
       "idle": {                                 // только сборки с with_lx_idle_suspend
-        "suspend": "30s",                       // по умолчанию: выкл. Endpoint вне дерева маршрутизации → Down после простоя
+        "suspend": "30s",                       // по умолчанию: выкл. Endpoint вне дерева маршрутизации → сон после простоя
         "suspend_reachable": "5m",              // по умолчанию: выкл. То же для endpoint'ов в дереве; >= suspend, требует его
         "teardown": "10m",                      // по умолчанию: = suspend_reachable. Сон до полной разборки; "0" = никогда
         "lazy_build": true,                     // по умолчанию: false. Сборка устройства при первом дозвоне
         "build_max": 4,                         // по умолчанию: 0 (без потолка). Не больше N собранных устройств
         "build_overflow": "wait"                // по умолчанию: wait. wait | build
-      },
-      "buffers": {                              // любая сборка, туннель без detour
-        "send_by_mtu": false,                   // по умолчанию: false = алгоритм апстрима. true = одиночный пакет читается в буфер по MTU
-        "receive_copy": "memory"                // по умолчанию: memory. auto (как в апстриме) | memory | speed
       },
       "connected_socket": true                  // по умолчанию: false. Подключённый сокет туннеля в режиме одного пира; Linux и Android
     },
@@ -166,7 +162,7 @@ endpoint AmneziaWG 2.0 / 3.x с ключами маскировки `id`/`ip`/`i
       "rekey_timeout": "3-7",                   // по умолчанию: "" (WireGuard 5 с)
       "reject_after_time": "150-180",           // по умолчанию: "" (WireGuard 180 с)
       "keepalive_timeout": "5-15",              // по умолчанию: "" (WireGuard 10 с)
-      "max_handshake_attempts": "15-20",        // по умолчанию: "" (WireGuard 18)
+      "max_handshake_attempts": "15-20",        // по умолчанию: "" (цикл длится 90 с)
       "random_trailers": true,                  // по умолчанию: false. Хвост случайной длины у каждого handshake-сообщения / внутри data-пакетов
       "disable_cookies": true,                  // по умолчанию: false. Никогда не слать и не требовать cookie reply
 
@@ -176,7 +172,6 @@ endpoint AmneziaWG 2.0 / 3.x с ключами маскировки `id`/`ip`/`i
           "port": 51821,
           "public_key": "<server-public-key-base64>",
           "pre_shared_key": "<preshared-key-base64>",
-          "allowed_ips": ["0.0.0.0/0", "::/0"],
           "persistent_keepalive_interval": "25-35" // число (WireGuard) или "min-max" секунд (AWG 3.x)
         }
       ]

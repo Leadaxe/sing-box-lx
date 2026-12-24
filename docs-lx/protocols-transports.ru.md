@@ -438,8 +438,9 @@ AWG — это WireGuard с обфускацией против DPI: AWG2 мен
 для `awg-quick`. С `with_awg` поля передаются в device. Конфиг без единого
 AWG-поля — обычный WireGuard endpoint, байт-в-байт как в апстриме.
 
-Рантайм — на `Leadaxe/wireguard-go-awg2-lx` (sagernet/wireguard-go + AmneziaWG-обфускация,
-подключён через сабмодуль `submodules/wireguard-go`).
+Обфускация — слой между модулем WireGuard в ядре и UDP-сокетом
+([как это работает](amneziawg-explained.ru.md#61-обфускация--слой-между-wireguard-и-сокетом)).
+Все поля ядро проверяет при загрузке конфига, и `sing-box check` показывает те же ошибки.
 
 ## 2.1 Модель: AWG1 vs AWG2 vs AWG3
 
@@ -489,7 +490,7 @@ AWG-поля — обычный WireGuard endpoint, байт-в-байт как 
   JSON-строка.
 
 > ⚠️ Четыре диапазона не должны перекрываться; unset-заголовок считается своим
-> WireGuard-дефолтом. Иначе device отвергает конфиг с `headers must not overlap`.
+> WireGuard-дефолтом. Иначе конфиг не загружается: `amneziawg: h1 and h2 must not overlap`.
 > Задавайте все четыре вместе, как это делают AWG2-экспорты.
 
 ## 2.4 CPS-декои `i1`–`i5` и формат тегов
@@ -586,11 +587,11 @@ AWG-поля — обычный WireGuard endpoint, байт-в-байт как 
 
 `s4` добавляет junk перед каждым transport-пакетом, поэтому AWG-endpoint требует
 `mtu` ниже, чем обычный WireGuard. `s3` паддит только cookie-reply и на бюджет не
-влияет. Слишком большой `mtu` не мешает рукопожатию, но ломает передачу данных:
+влияет. Слишком большой `mtu` не мешает рукопожатию, но ломает передачу данных. С флагом DF на
+сокете в логе предупреждение:
 
 ```
-peer(…) - received handshake response
-peer(…) - failed to send data packets: write udp4 …: sendmsg: message too long
+peer(…): data transmission failed: … message too long
 ```
 
 Бюджет против 1500-байтового пути:
@@ -633,13 +634,32 @@ mtu ≤ 1500 − 28 (UDP/IP) − 32 (WireGuard) − S4 junk-байт
 | `[Interface] RandomTrailers / DisableCookies = on` (AWG3) | корень endpoint `"random_trailers": true` / `"disable_cookies": true` |
 | `[Peer] PublicKey / PresharedKey` | `peers[0].public_key` / `pre_shared_key` |
 | `[Peer] Endpoint host:port` | `peers[0].address` + `peers[0].port` |
-| `[Peer] AllowedIPs / PersistentKeepalive` | `peers[0].allowed_ips` / `persistent_keepalive_interval` (`N` или `"N-M"` для AWG3-диапазона) |
+| `[Peer] AllowedIPs = 0.0.0.0/0, ::/0` | не нужен: единственный пир и так несёт все адреса ([ниже](#ключ-allowed_ips-устарел)) |
+| `[Peer] PersistentKeepalive` | `peers[0].persistent_keepalive_interval` (`N` или `"N-M"` для AWG3-диапазона) |
 
 Если `awg.conf` опускает `MTU` или ставит WireGuard-дефолт `1420`, понизьте его для AWG2
 по бюджету из [§2.6](#26-бюджет-mtu).
 
 Экспорт `vpn://` приложения Amnezia несёт те же ключи (`awg` → `last_config` →
 `config` — это текст `.conf` выше); `protocol_version: "3.1"` там означает AWG3-сервер.
+
+### Ключ `allowed_ips` устарел
+
+Без `allowed_ips` первый пир несёт все адреса, а что идёт в туннель, решают `route.rules`. В 1.15 ключ
+ещё действует как в WireGuard. Ядро пишет предупреждение и уберёт ключ в 1.17.0:
+
+```
+`allowed_ips` in WireGuard peers is deprecated in sing-box 1.15.0 and will be removed in sing-box 1.17.0, checkout documentation for migration: …
+```
+
+| Конфиг | Что написать |
+|---|---|
+| Один пир, `0.0.0.0/0` и `::/0` | убрать ключ, ничего не изменится |
+| Один пир, только часть сетей | убрать ключ, сети перенести в `ip_cidr` правил `route.rules` |
+| Несколько пиров | дать каждому пиру `tag` и называть пира там, где используется endpoint: `"outbound": {"tag": "wg", "peer": "office"}`. Один тег endpoint'а означает первого пира |
+
+`allowed_ips` и `tag` вместе не работают: `peer tag is not supported with allowed_ips`. Если
+`allowed_ips` есть у одного пира, он нужен у всех: `missing allowed ips for peer 1`.
 
 ## 2.8 Примеры
 
@@ -670,7 +690,6 @@ mtu ≤ 1500 − 28 (UDP/IP) − 32 (WireGuard) − S4 junk-байт
       "port": 51821,
       "public_key": "<server-public-key-base64>",
       "pre_shared_key": "<preshared-key-base64>",
-      "allowed_ips": ["0.0.0.0/0", "::/0"],
       "persistent_keepalive_interval": 25
     }
   ]
@@ -712,7 +731,6 @@ mtu ≤ 1500 − 28 (UDP/IP) − 32 (WireGuard) − S4 junk-байт
       "port": 30565,
       "public_key": "<server-public-key-base64>",
       "pre_shared_key": "<preshared-key-base64>",
-      "allowed_ips": ["0.0.0.0/0", "::/0"],
       "persistent_keepalive_interval": "25-35"    // AWG3-диапазон; обычное число тоже работает
     }
   ]
@@ -729,7 +747,7 @@ mtu ≤ 1500 − 28 (UDP/IP) − 32 (WireGuard) − S4 junk-байт
   "jc": 4, "jmin": 40, "jmax": 70,
   "id": "www.google.com", "ip": "quic", "ib": "chrome",
   "peers": [ { "address": "engage.cloudflareclient.com", "port": 2408,
-    "public_key": "<server-public-key-base64>", "allowed_ips": ["0.0.0.0/0", "::/0"],
+    "public_key": "<server-public-key-base64>",
     "persistent_keepalive_interval": 25 } ]
 }
 ```
@@ -740,7 +758,10 @@ mtu ≤ 1500 − 28 (UDP/IP) − 32 (WireGuard) − S4 junk-байт
 |--------|--------|
 | любое AWG-поле, собрано без `with_awg` | `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg` |
 | `jmin` больше `jmax` | `amneziawg: jmin (70) must be <= jmax (40)` |
-| диапазонные `h1`–`h4`, которые пересекаются | `headers must not overlap` |
+| `h1`–`h4` пересекаются, незаданный считается за `1`–`4` | `amneziawg: h1 and h2 must not overlap` |
+| незнакомый тег в `i1`–`i5` | `amneziawg: parse i2: tag <q>: unknown tag` |
+| битый hex, длина больше 65535, незакрытый тег | `amneziawg: parse i1: tag <b>: encoding/hex: invalid byte: …` / `… tag <r>: length 70000 out of range [0, 65535]` / `amneziawg: parse i1: missing enclosing >` |
+| размер, который не влезает в датаграмму | `amneziawg: s4 (70000) must be <= 63487`; пределы `s1`, `s2`, `s3`, `jc` и `jmax` — около 65535 |
 | `i1` вместе с `id`/`ip`/`ib` | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
 | `id`/`ib` заданы, `ip` нет | `amneziawg: ip (masquerade protocol) is required when id/ib is set; one of quic\|dns\|stun\|sip` |
 | `ip` не из набора | `amneziawg: unknown masquerade protocol "ftp"; one of quic\|dns\|stun\|sip` |
@@ -782,14 +803,14 @@ AmneziaWG делит параметры на серверные и клиент�
 | `rekey_timeout` | int \| `"min-max"` секунд | `""` (WireGuard 5) | клиент | Интервал между повторами рукопожатия; джиттер к нему добавляется. Минимум диапазона — пол между двумя инициациями. |
 | `reject_after_time` | int \| `"min-max"` секунд | `""` (WireGuard 180) | клиент | После этого ключевая пара отвергается. Там, где протокол не должен рано выбрасывать ключи, берётся максимум диапазона. |
 | `keepalive_timeout` | int \| `"min-max"` секунд | `""` (WireGuard 10) | клиент | Пассивный keepalive после принятых данных. |
-| `max_handshake_attempts` | int \| `"min-max"` | `""` (WireGuard 18) | клиент | Повторы до отказа от цикла рукопожатий; после отказа срабатывает self-heal rebind. Перевыбирается на каждый цикл. |
+| `max_handshake_attempts` | int \| `"min-max"` | `""` (цикл длится 90 с) | клиент | Повторы до отказа от цикла рукопожатий; пакеты, которые его ждали, тогда отбрасываются. Выбирается заново на каждый цикл. |
 | `peers[].persistent_keepalive_interval` | int \| `"min-max"` секунд | `0` (выкл) | клиент | Число WireGuard или AWG3-диапазон, перевыбираемый при каждом взводе. |
 
 Замечания:
 
 - Nonce защиты заголовка берётся из паддинга, поэтому на рукопожатие обычного размера
-  (`s1`=0) ключ применить нельзя. Такой конфиг отвергают и проверка конфига
-  ([§2.9](#29-ошибки-валидации-дословно)), и устройство.
+  (`s1`=0) ключ применить нельзя. Такой конфиг не загружается
+  ([§2.9](#29-ошибки-валидации-дословно)).
 - `content_padding_addition` и `random_trailers` увеличивают пакеты, но бюджет MTU из
   [§2.6](#26-бюджет-mtu) от этого не меняется: кламп по UDP-окну держит добавки в
   размерах, которые путь уже пропускал. `mtu` держите на значении, рекомендованном
@@ -852,7 +873,7 @@ Endpoint `masque-client` переносит целые IP-пакеты пове�
 | `disable_version_fallback` | bool | `false` | запретить откат на версию ниже. С `version: 3` h2 не стартует и рядом с молчащим h3 ([§3.7](#37-версия-http)) |
 | `protocol` | string | `connect-ip` | токен протокола в запросе CONNECT |
 | `http2_connect_mode` | string | `extended` | `extended` — Extended CONNECT, `plain` — обычный CONNECT на HTTP/2 |
-| `capsule_include_context_id` | bool | — | включать ли context ID в капсулы на потоке |
+| `disable_capsule_context_id` | bool | `false` | не класть context ID в капсулы на потоке. Прежний ключ `capsule_include_context_id` с обратным смыслом — ошибка загрузки |
 | `path` | string | `/.well-known/masque/ip/{target}/{ipproto}/` | путь запроса |
 | `headers` | object | — | дополнительные заголовки запроса; `Host` задаёт authority |
 | `username`, `password` | string | — | авторизация на своём сервере |
@@ -882,7 +903,7 @@ Endpoint `masque-client` переносит целые IP-пакеты пове�
 | Апстримный ключ | Значение профиля |
 |---|---|
 | `protocol` | `cf-connect-ip` |
-| `capsule_include_context_id` | `false` |
+| `disable_capsule_context_id` | `true`; `false` в конфиге его не отменяет, ядро не отличает его от отсутствия ключа |
 | `http2_connect_mode` | `plain` |
 | `mtu` | `1300`: столько нужно первому пакету QUIC от Chrome по IPv6, а разделённые пакеты IPv6 WARP теряет ([подробнее](masque-explained.ru.md#46-по-ipv6-пакет-должен-проходить-через-warp-целиком)) |
 | `keep_alive_period` | `30s`; на h3 фактический период — не больше 15 с, половина срока простоя QUIC (30 с, если не задан `idle_timeout`) |

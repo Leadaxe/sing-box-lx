@@ -72,7 +72,7 @@ AmneziaWG 2.0 и 3.x: WireGuard-endpoint, чьи пакеты не похожи 
 клиентским паритетом с amneziawg-go v3.1 (16 из 16 параметров AWG2 и 9 ключей AWG3) и профилями
 маскировки `id`, `ip` и `ib`. Build-tag: `with_awg`.
 
-- [003 клиентский endpoint AmneziaWG 2.0](../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) — endpoint AWG 2.0 (`Jc`/`Jmin`/`Jmax`, `S1`–`S4`, `H1`–`H4`, `I1`–`I5`) на нашем форк-сабмодуле wireguard-go, проверен живым AWG2-сервером.
+- [003 клиентский endpoint AmneziaWG 2.0](../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) — endpoint AWG 2.0 (`Jc`/`Jmin`/`Jmax`, `S1`–`S4`, `H1`–`H4`, `I1`–`I5`) слоем вокруг модуля WireGuard, проверен живым AWG2-сервером.
 - [005 диапазонные magic-заголовки](../TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md) — `H1`–`H4` принимают диапазоны `"N-M"` из awg2-экспортов.
 - [007 guard AWG поверх WireGuard](../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) — guard от зависания AWG поверх WireGuard, снят в lx.11, когда re-graft с фиксами [025](../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md) и [026](../TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) заставил связку нести трафик.
 - [008 проверка junk-параметров](../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md) — `jmin > jmax` паниковал в timer-горутине; такие значения теперь отвергаются на `check` и на старте.
@@ -131,8 +131,8 @@ endpoint'ов и счётчики срабатываний правил. Build-t
 
 ### [008 ENERGY](008-ENERGY/FEATURE.ru.md)
 
-Простаивающие WireGuard- и AmneziaWG-endpoint'ы засыпают и отдают буферы: меньше расход
-батареи и нагрев, RSS −31 %. Build-tag: `with_lx_idle_suspend` (только мобильные сборки).
+Простаивающие WireGuard- и AmneziaWG-endpoint'ы засыпают: сокеты закрываются, таймеры
+стоят, и телефон меньше греется и тратит батарею. Build-tag: `with_lx_idle_suspend` (только мобильные сборки).
 
 - [020 idle-suspend](../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) — WG- или AWG-endpoint, недостижимый из активного дерева маршрутизации и простаивающий дольше порога, гасится и просыпается на следующем дайле через него.
 - [041 rebind после отказа WG-хендшейка](../TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) — WG- или AWG-узел, потерявший путь за время сна, переоткрывает сокет и запускает хендшейк заново.
@@ -140,7 +140,7 @@ endpoint'ов и счётчики срабатываний правил. Build-t
 - [097 ленивая сборка WG-устройства](../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md) — WG- и AWG-endpoint'ы стартуют разобранными и собирают устройство на первом дайле, с потолком одновременно собранных.
 - [098 корневой блок конфига `lx`](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) — корневой блок `lx` держит все глобальные ручки форка по подсистемам: `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail`, `lx.impair_profiles`.
 - [106 тумблер WG-endpoint'а](../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.ru.md) — ручное выключение и включение WG- или AWG-endpoint'а по gRPC `SetEndpointEnabled`; выключенный спит и отвергает дайлы.
-- [158 буферы пакетов в очереди WG](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) — `lx.wg.buffers` задаёт, сколько буферов приёма по 64 КБ держит туннель: 16,4 МБ на туннель по умолчанию, 1 МБ при `read_datagram_count: 8`.
+- [158 буферы пакетов в очереди WG](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) — на линии 1.14 `lx.wg.buffers` задаёт, сколько буферов приёма по 64 КБ держит туннель; на 1.15 пакет занимает буфер по своему размеру, и блок ничего не делает.
 
 ### [009 MASQUE_WARP](009-MASQUE_WARP/FEATURE.ru.md)
 
@@ -364,7 +364,7 @@ Build-tag: `with_lx_impair`.
 - [092 ошибка инициализации называет тег](../TASKS/092-INIT_ERROR_NAMES_TAG/SPEC.ru.md) — ошибка инициализации называет элемент типом и тегом, например `initialize outbound[0] vless[proxy-de-1]`.
 - [093 свой путь gRPC в `service_name`](../TASKS/093-GRPC_SERVICE_NAME_CUSTOM_PATH/SPEC.ru.md) — `service_name` с ведущим `/` читается как свой путь, как у Xray.
 - [111 управление Tailscale через порт 443](../TASKS/111-TAILSCALE_CONTROL_NOISE_443/SPEC.ru.md) — за DPI узел Tailscale после каждого старта ~15 минут не видел координатора; ядро теперь по умолчанию ставит Noise поверх HTTPS.
-- [113 утечка при rebind в режиме always-DERP](../TASKS/113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.ru.md) — не планируется: с `TS_DEBUG_ALWAYS_USE_DERP=true` любой rebind вешает `device.Close()`.
+- [113 утечка при rebind в режиме always-DERP](../TASKS/113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.ru.md) — не планируется: с `TS_DEBUG_ALWAYS_USE_DERP=true` любой rebind вешает `device.Close()`; на 1.15 переменная не читается.
 - [125 пропуск тика проверок](../TASKS/019-URLTEST/HISTORY.md#task-125) — изменение поведения апстрима без опции: апстрим проверял узлы раз в два интервала, мы — каждый.
 - [130 уведомления реестра на Windows 7](../TASKS/130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.ru.md) — сборка `windows-7` не стартовала: апстримный sing-tun ставил флаг реестра, появившийся в Windows 8; патч снят, когда апстрим удалил наблюдатель.
 - [136 замок на старте ReferenceManager](../TASKS/136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.ru.md) — `Box.Start` стоял 10–16 с на стадии Started в ожидании замка, который держал URL-тест.
@@ -373,7 +373,7 @@ Build-tag: `with_lx_impair`.
 - [150 крупная QUIC-датаграмма через detour](../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.ru.md) — крупные QUIC-датаграммы через `detour` рвали соединение вместо усечения.
 - [152 внутренняя подложка сессий туннеля](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.ru.md) — апстримные сессии `hysteria2` и `tuic` тоже принадлежали первому пользовательскому соединению.
 - [157 замок записи в DNS-мультиплексоре](../TASKS/157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.ru.md) — DNS-сервер `tcp` с `detour` терял запросы пачками: много горутин писали в одно соединение без замка; снято, когда апстрим сериализовал запись.
-- [158 буферы пакетов в очереди WG](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) — апстримный wireguard-go возил с каждым пакетом в очереди буфер на 64 КБ, и очередь в тысячу пакетов стоила 64 МБ в каждом направлении.
+- [158 буферы пакетов в очереди WG](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) — `wireguard-go` линии 1.14 возил с каждым пакетом в очереди буфер на 64 КБ, и очередь в тысячу пакетов стоила 64 МБ в каждом направлении; на 1.15 вместо него `sing-wireguard`.
 - [160 цена отправки WG на прямом пути](../TASKS/160-WG_DIRECT_SEND_COST/SPEC.ru.md) — туннель WireGuard без `detour` был на 22 % медленнее и на 29 % дороже по процессору на байт, чем через `detour` на `direct`.
 - [161 утечка при молчании прокси на CONNECT](../TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.ru.md) — HTTP-outbound держал горутины и сокеты без предела, если прокси принял CONNECT и замолчал.
 - [162 HTTP-форвардинг после ухода клиента](../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.ru.md) — в режиме прокси обычный `http://`-запрос к молчащему сайту держит соединение и после ухода клиента; исправлено только на линии 1.15.
@@ -391,7 +391,7 @@ Build-tag: `with_lx_impair`.
 - [188 правила для соединений пира туннеля к устройству](../TASKS/188-HOST_INGRESS_RULES/SPEC.ru.md) — на линии 1.15 они доходили до устройства, не спрашивая `route.rules`, и закрытый туннель был открыт; теперь сначала спрашивают правила.
 - [190 наблюдение за откатами v1.14.10](../TASKS/190-UPSTREAM_1_14_10_REVERTS_WATCH/SPEC.ru.md) — наблюдение без кода: апстрим в v1.14.10 откатил два исправления, своих версий на линии 1.14 не держим.
 - [191 память об отказанном QUIC-соединении](../TASKS/191-QUIC_REFUSAL_MEMORY/SPEC.ru.md) — сайт, запрещённый по домену, открывался по QUIC, когда браузер повторял отказанную попытку; теперь повторы получают отказ, пока не пройдёт 30 секунд без них.
-- [193 порядок входящих UDP-пакетов в QUIC-клиентах](../TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md) — Hysteria 2, TUIC и Hysteria отдавали приложению пакеты пачки UDP не по порядку; исправлено в форк-сабмодуле `sing-quic`.
+- [193 порядок входящих UDP-пакетов в QUIC-клиентах](../TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md) — Hysteria 2, TUIC и Hysteria отдавали приложению пакеты пачки UDP не по порядку; исправлено в форк-сабмодуле `sing-quic`; на 1.15 порядок держит апстрим.
 - [194 проверка задержки Clash API и секция `certificate`](../TASKS/194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.ru.md) — проверка задержки из панели больше не показывает узел мёртвым, если адрес проверки подписан корнем из секции `certificate` конфига.
 - [195 отказ WARP сессии WireGuard после смены адреса](../TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.ru.md) — узел WARP молчал 15–20 секунд после возврата на Wi-Fi; ядро читает 16-байтный отказ WARP и сразу начинает новое рукопожатие. Проверено на живом WARP; на эмуляторе нет.
 - [198 команды `tools` через туннельный endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.ru.md) — `tools fetch -o <туннельный endpoint>` падал с «not ready yet»; теперь команда поднимает этот endpoint и его цепочку `detour` и ждёт туннель. Проверено тестами и на плате с живым WARP.

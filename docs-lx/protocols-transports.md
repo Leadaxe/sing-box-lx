@@ -446,8 +446,10 @@ section of an `awg-quick` `.conf`. With `with_awg` the fields are pushed to the
 device. A config without any AWG field is a plain WireGuard endpoint,
 byte-identical to upstream behavior.
 
-The runtime is backed by `Leadaxe/wireguard-go-awg2-lx` (sagernet/wireguard-go + AmneziaWG
-obfuscation, wired via the `submodules/wireguard-go` submodule).
+The obfuscation is a layer between the WireGuard module of the core and the UDP socket
+([how it works](amneziawg-explained.md#61-obfuscation-is-a-layer-between-wireguard-and-the-socket)).
+The core checks every field when the config is loaded, and `sing-box check` shows the same
+errors.
 
 ## 2.1 The model: AWG1 vs AWG2 vs AWG3
 
@@ -497,7 +499,7 @@ single `uint32` or an inclusive `"min-max"` range string.
   JSON string.
 
 > ⚠️ The four ranges must not overlap; an unset header counts as its WireGuard
-> default. Otherwise the device rejects the config with `headers must not overlap`.
+> default. Otherwise the config does not load: `amneziawg: h1 and h2 must not overlap`.
 > Set all four together, as AWG2 exports do.
 
 ## 2.4 CPS decoys `i1`–`i5` and the tag format
@@ -598,11 +600,10 @@ Which profile to pick, and why only `quic` passed on a device:
 `s4` prepends junk to every transport (data) message, so an AWG endpoint needs a
 lower `mtu` than plain WireGuard. `s3` pads only cookie-reply messages and does not
 affect the budget. A too-high `mtu` does not stop the handshake but breaks data
-transfer:
+transfer. With DF set on the socket the log has a warning:
 
 ```
-peer(…) - received handshake response
-peer(…) - failed to send data packets: write udp4 …: sendmsg: message too long
+peer(…): data transmission failed: … message too long
 ```
 
 Budget against a 1500-byte path:
@@ -645,7 +646,8 @@ Lines of an `awg.conf` / awg-quick file map to JSON one to one:
 | `[Interface] RandomTrailers / DisableCookies = on` (AWG3) | endpoint root `"random_trailers": true` / `"disable_cookies": true` |
 | `[Peer] PublicKey / PresharedKey` | `peers[0].public_key` / `pre_shared_key` |
 | `[Peer] Endpoint host:port` | `peers[0].address` + `peers[0].port` |
-| `[Peer] AllowedIPs / PersistentKeepalive` | `peers[0].allowed_ips` / `persistent_keepalive_interval` (`N`, or `"N-M"` for an AWG3 range) |
+| `[Peer] AllowedIPs = 0.0.0.0/0, ::/0` | not needed: the only peer carries all addresses ([below](#the-key-allowed_ips-is-deprecated)) |
+| `[Peer] PersistentKeepalive` | `peers[0].persistent_keepalive_interval` (`N`, or `"N-M"` for an AWG3 range) |
 
 If the `awg.conf` omits `MTU` or sets the WireGuard-default `1420`, lower it for
 AWG2 to fit the budget in [§2.6](#26-mtu-budget).
@@ -653,6 +655,25 @@ AWG2 to fit the budget in [§2.6](#26-mtu-budget).
 The Amnezia app's `vpn://` export carries the same keys (`awg` → `last_config` →
 `config` is the `.conf` text above); `protocol_version: "3.1"` there marks an AWG3
 server.
+
+### The key `allowed_ips` is deprecated
+
+Without `allowed_ips` the first peer carries every address, and `route.rules` decide what goes into
+the tunnel. The key still works in 1.15 as in WireGuard. The core logs a warning and will drop
+the key in 1.17.0:
+
+```
+`allowed_ips` in WireGuard peers is deprecated in sing-box 1.15.0 and will be removed in sing-box 1.17.0, checkout documentation for migration: …
+```
+
+| Config | What to write |
+|---|---|
+| One peer, `0.0.0.0/0` and `::/0` | remove the key, nothing changes |
+| One peer, some networks only | remove the key, move the networks to `ip_cidr` of `route.rules` |
+| Several peers | give every peer a `tag` and name the peer where the endpoint is used: `"outbound": {"tag": "wg", "peer": "office"}`. The tag of the endpoint alone means the first peer |
+
+`allowed_ips` and `tag` do not combine: `peer tag is not supported with allowed_ips`. If one peer has
+`allowed_ips`, all of them must: `missing allowed ips for peer 1`.
 
 ## 2.8 Examples
 
@@ -683,7 +704,6 @@ server.
       "port": 51821,
       "public_key": "<server-public-key-base64>",
       "pre_shared_key": "<preshared-key-base64>",
-      "allowed_ips": ["0.0.0.0/0", "::/0"],
       "persistent_keepalive_interval": 25
     }
   ]
@@ -725,7 +745,6 @@ masked anyway. The config is verified end-to-end against that server.
       "port": 30565,
       "public_key": "<server-public-key-base64>",
       "pre_shared_key": "<preshared-key-base64>",
-      "allowed_ips": ["0.0.0.0/0", "::/0"],
       "persistent_keepalive_interval": "25-35"    // AWG3 range; a plain number still works
     }
   ]
@@ -742,7 +761,7 @@ masked anyway. The config is verified end-to-end against that server.
   "jc": 4, "jmin": 40, "jmax": 70,
   "id": "www.google.com", "ip": "quic", "ib": "chrome",
   "peers": [ { "address": "engage.cloudflareclient.com", "port": 2408,
-    "public_key": "<server-public-key-base64>", "allowed_ips": ["0.0.0.0/0", "::/0"],
+    "public_key": "<server-public-key-base64>",
     "persistent_keepalive_interval": 25 } ]
 }
 ```
@@ -753,7 +772,10 @@ masked anyway. The config is verified end-to-end against that server.
 |--------|-------|
 | any AWG field, built without `with_awg` | `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg` |
 | `jmin` above `jmax` | `amneziawg: jmin (70) must be <= jmax (40)` |
-| ranged `h1`–`h4` that overlap | `headers must not overlap` |
+| `h1`–`h4` that overlap, an unset one counts as `1`–`4` | `amneziawg: h1 and h2 must not overlap` |
+| an unknown tag in `i1`–`i5` | `amneziawg: parse i2: tag <q>: unknown tag` |
+| broken hex, a length above 65535, an unclosed tag | `amneziawg: parse i1: tag <b>: encoding/hex: invalid byte: …` / `… tag <r>: length 70000 out of range [0, 65535]` / `amneziawg: parse i1: missing enclosing >` |
+| a size that fits no datagram | `amneziawg: s4 (70000) must be <= 63487`; the limits of `s1`, `s2`, `s3`, `jc` and `jmax` are near 65535 |
 | `i1` together with `id`/`ip`/`ib` | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
 | `id`/`ib` set, `ip` missing | `amneziawg: ip (masquerade protocol) is required when id/ib is set; one of quic\|dns\|stun\|sip` |
 | `ip` not in the set | `amneziawg: unknown masquerade protocol "ftp"; one of quic\|dns\|stun\|sip` |
@@ -796,14 +818,13 @@ client-side values from the server anyway: they were tuned together.
 | `rekey_timeout` | int \| `"min-max"` seconds | `""` (WireGuard 5) | client | Spacing between handshake retransmits; jitter is added on top. The range minimum is the floor between two initiations. |
 | `reject_after_time` | int \| `"min-max"` seconds | `""` (WireGuard 180) | client | After this a keypair is refused. The range maximum is used wherever the protocol must not expire keys early. |
 | `keepalive_timeout` | int \| `"min-max"` seconds | `""` (WireGuard 10) | client | Passive keepalive after received data. |
-| `max_handshake_attempts` | int \| `"min-max"` | `""` (WireGuard 18) | client | Retransmits before giving up on a handshake cycle; after that the self-heal rebind runs. Re-picked per cycle. |
+| `max_handshake_attempts` | int \| `"min-max"` | `""` (a cycle lasts 90 s) | client | Retries before giving up on a handshake cycle; the packets that waited for it are dropped then. Re-picked per cycle. |
 | `peers[].persistent_keepalive_interval` | int \| `"min-max"` seconds | `0` (off) | client | The WireGuard number, or an AWG3 range re-picked at every arming. |
 
 Notes:
 
 - The header-protection nonce comes from the padding, so on a plain-size handshake
-  (`s1`=0) the key cannot be used. Both the config check
-  ([§2.9](#29-validation-errors-verbatim)) and the device refuse such a config.
+  (`s1`=0) the key cannot be used. Such a config does not load ([§2.9](#29-validation-errors-verbatim)).
 - `content_padding_addition` and `random_trailers` grow packets, but the MTU budget of
   [§2.6](#26-mtu-budget) stays the same: the UDP-window cap keeps additions inside
   sizes the path already carried. Keep `mtu` at the server-recommended value (`1376`
@@ -865,7 +886,7 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `disable_version_fallback` | bool | `false` | forbid falling back to a lower version. With `version: 3` h2 does not start next to a silent h3 either ([§3.7](#37-http-version)) |
 | `protocol` | string | `connect-ip` | the protocol token in the CONNECT request |
 | `http2_connect_mode` | string | `extended` | `extended` is Extended CONNECT, `plain` is plain CONNECT on HTTP/2 |
-| `capsule_include_context_id` | bool | — | whether to include the context ID in capsules on the stream |
+| `disable_capsule_context_id` | bool | `false` | leave the context ID out of the capsules on the stream. The former key `capsule_include_context_id` with the opposite meaning is a load error |
 | `path` | string | `/.well-known/masque/ip/{target}/{ipproto}/` | request path |
 | `headers` | object | — | extra request headers; `Host` sets the authority |
 | `username`, `password` | string | — | authorization on your own server |
@@ -895,7 +916,7 @@ The profile fills in what is not set explicitly; a key written in the config win
 | Upstream key | Profile value |
 |---|---|
 | `protocol` | `cf-connect-ip` |
-| `capsule_include_context_id` | `false` |
+| `disable_capsule_context_id` | `true`; `false` in the config does not cancel it, the core does not tell it from an absent key |
 | `http2_connect_mode` | `plain` |
 | `mtu` | `1300`: the first QUIC packet of Chrome needs it over IPv6, and WARP drops split IPv6 packets ([details](masque-explained.md#46-over-ipv6-a-packet-must-pass-through-warp-whole)) |
 | `keep_alive_period` | `30s`; on h3 the actual period is at most 15 s, half of the QUIC idle timeout (30 s if `idle_timeout` is not set) |

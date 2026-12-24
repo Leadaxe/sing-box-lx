@@ -19,6 +19,8 @@
   - [API и AAR](#api-и-aar)
   - [Сборка ядра](#сборка-ядра)
 - [Что изменилось между пререлизами 1.15](#что-изменилось-между-пререлизами-115)
+  - [`v1.15.0-lx.1-rc.12` после rc.11](#v1150-lx1-rc12-после-rc11)
+  - [`v1.15.0-lx.1-rc.11` после rc.10](#v1150-lx1-rc11-после-rc10)
   - [`v1.15.0-lx.1-rc.10` после rc.9](#v1150-lx1-rc10-после-rc9)
 
 ## Собственные потребители
@@ -110,7 +112,7 @@
 
 Для авторов генераторов конфига и кода, который вызывает API ядра. Линия 1.15 выходит пререлизами `v1.15.0-lx.1-rc.N`; «Latest» остаётся за линией 1.14. В таблицах только то, что клиенту, работающему с 1.14, придётся поменять или что он заметит.
 
-Линии различает `GetVersion`: `apiVersion` равен `4` на 1.14 и `6` на 1.15.
+Линии различает `GetVersion`: `apiVersion` равен `4` на 1.14 и `7` на 1.15 (`6` до rc.11 включительно).
 
 ### Конфиг не загружается
 
@@ -147,8 +149,10 @@
 | `quic_session_receive_window` у outbound'а `naive` | предупреждение об устаревшем ключе | `connection_receive_window` |
 | `"protocol": "tailscale"` в правиле | загружается и никогда не совпадает | `tailscale-disco` |
 | `lx.fast_fail: true` проверяет туннели по их настройкам | ещё включает пробу IPv6 через узел и судит `direct`, `tailscale`, `socks` 4 и узлы, которые не возят UDP; IPv6 через ещё не проверенный узел получает отказ | пробу выключает `"ipv6_probe": false` |
-| `lx.wg.buffers.send_by_mtu` по умолчанию `true` | по умолчанию `false`; появился ключ `receive_copy` | не писать ключи или писать нужное значение: [`lx.wg`](lx-block.ru.md#lxwg--endpointы-wireguard--amneziawg) |
-| `lx.wg.buffers.read_datagram_count` задаёт размер пачки чтения | ничего не делает, предупреждение об устаревшем ключе | убрать ключ |
+| `lx.wg.buffers` настраивает буферы пакетов WireGuard | ничего не делает, предупреждение об устаревшем ключе: пакет занимает буфер по своему размеру | убрать блок |
+| `allowed_ips` у пира `wireguard` | действует, с предупреждением; апстрим уберёт ключ в 1.17.0 | убрать: без ключа первый пир несёт все адреса ([что писать взамен](protocols-transports.ru.md#ключ-allowed_ips-устарел)) |
+| `detour` у endpoint'а `tailscale` несёт сервер управления и DERP | только сервер управления и сертификаты; DERP идёт напрямую | задать `derp_dialer` и `derp_region`: [ниже](#v1150-lx1-rc12-после-rc11) |
+| переменные `TS_FORCE_NOISE_443`, `TS_DEBUG_ALWAYS_USE_DERP` и другие `TS_*` официального клиента Tailscale | не читаются | не задавать |
 | outbound `http` говорит по HTTP/1.1 и возит только TCP | с `tls` сначала предлагает прокси HTTP/2, если не заданы `path` или заголовок `Host`; принимает и UDP и просит у прокси CONNECT-UDP | HTTP/1.1 сохраняет `version: 1`; если прокси не возит UDP — правило `reject` для UDP перед этим узлом |
 
 ### API и AAR
@@ -170,11 +174,87 @@
 |---|---|---|
 | теги `with_gvisor` и `http2legacy` | в наборе их нет; новые в бинарях: `with_ikev2`, `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`, `with_usbip`; новые в AAR: `with_ikev2`, `with_sstp` | обновить запиненный список тегов: `make -f Makefile.lx lx-print-tags` |
 | `make lib_install`, `make lib_android` | `make -f Makefile.lx lx-libbox`, AAR лежат в `build/ffi/` | апстримная цель `lib_android` осталась, но собирает без тегов форка; [что нужно для сборки](lx-config.ru.md#12-проверка-и-сборка) |
-| пять форк-сабмодулей и пять строк `replace` в `go.mod` | четыре: `submodules/gvisor` нет | программа, которая встраивает ядро как Go-модуль, убирает `replace` на gVisor, а остальные направляет на сабмодули запиненного коммита |
+| пять форк-сабмодулей и пять строк `replace` в `go.mod` | в бинарь идут четыре: `sing-wireguard`, `sing-tailscale`, `sing-tun`, `utls`. Сабмодуль `wireguard-go` нужен только тестам; `gvisor` и `sing-quic` нет | программа, которая встраивает ядро как Go-модуль, держит эти четыре строки `replace`, направляет их на сабмодули запиненного коммита и убирает остальные |
 
 ## Что изменилось между пререлизами 1.15
 
 Для тех, кто уже собран с одним пререлизом 1.15 и переходит на следующий.
+
+### `v1.15.0-lx.1-rc.12` после rc.11
+
+WireGuard, AmneziaWG и Tailscale работают на новых апстримных библиотеках, `sing-wireguard` и `sing-tailscale`.
+Формат на проводе, ключи узлов и состояние узла Tailscale прежние. `apiVersion` — `7`.
+
+**Конфиг.**
+
+| rc.11 | rc.12 | Что сделать клиенту |
+|---|---|---|
+| `capsule_include_context_id` у `masque-client` | ошибка загрузки: ``unknown field "capsule_include_context_id"`` с подсказкой ``renamed in 1.15: write `disable_capsule_context_id: true` instead of `false`, and remove the key instead of `true` `` | написать по подсказке. С `profile: cloudflare` не нужен ни тот, ни другой |
+| `allowed_ips` у пира `wireguard` | действует, с предупреждением `` `allowed_ips` in WireGuard peers is deprecated in sing-box 1.15.0 and will be removed in sing-box 1.17.0 `` | убрать `["0.0.0.0/0", "::/0"]`: без ключа первый пир несёт все адреса. Списки уже и несколько пиров: [что писать](protocols-transports.ru.md#ключ-allowed_ips-устарел) |
+| `lx.wg.buffers` | ничего не делает, предупреждение: `lx.wg.buffers (it has no effect: packet buffers are allocated by the size of the packet) is deprecated in sing-box 1.15.0 and will be removed in a future version.` | убрать блок |
+| `derp_servers` у `tailcat`: `host`, `ipv4`, `ipv6`, `derp_port`, `cert_name` | ошибка загрузки, `unknown field` | адрес строкой или объект с `server`, `server_port`, `stun_port`, `tls` |
+| `detour` у endpoint'а `tailscale` несёт сервер управления и DERP | только сервер управления и сертификаты; DERP идёт напрямую | чтобы оставить DERP за узлом, добавить `derp_dialer` вместе с `derp_region` или `derp_servers`, пример ниже |
+| в `detour`, `outbound`, `outbounds`, `default`, `final`, `download_detour`, `external_ui_download_detour` стоит тег | тег, как раньше, или объект `{"tag": "…", …}`, который ещё и выбирает пира WireGuard (`"peer"`) или exit node Tailscale (`"exit_node"`) | ничего, если конфиг пишете вы сами. Если читаете чужой конфиг, ждите в этих местах и объект |
+| `certificate` и `certificate_path` вместе в `tls` у inbound'а: файл не учитывался | ошибка загрузки, `certificate is conflict with certificate_path`; так же с `key`, `client_certificate` и `ech.key` | оставить одно из двух |
+
+Новые ключи: `tag` у пира WireGuard; `derp_dialer`, `derp_region`, `derp_servers`, `disable_control_derp_servers`,
+`wireguard_dialer` у `tailscale`; `allowed_routes` в `users[]` у `masque-server` — сети, которые клиенту разрешено
+объявлять. `advertise_routes`, `split_dns_domains`, `ike_proposals` и `esp_proposals` принимают и одно значение без
+скобок.
+
+Узел Tailscale, который всё отправляет через `jump`:
+
+```json
+{
+  "type": "tailscale", "tag": "ts",
+  "detour": "jump",
+  "derp_region": 4, "derp_dialer": { "detour": "jump" },
+  "wireguard_dialer": { "detour": "jump" }
+}
+```
+
+`derp_dialer.detour` без `derp_region` или `derp_servers` — ошибка загрузки:
+`` `derp_dialer.detour` requires `derp_region` or `derp_servers` ``.
+
+**Ошибки AmneziaWG видны при загрузке.** Раньше ошибка в `h1`–`h4`, `i1`–`i5` или в размере всплывала на старте узла, а
+с `lazy_build` — на первом соединении. Теперь конфиг не загружается, а `CheckConfig` и `sing-box check` называют поле:
+`amneziawg: h1 and h2 must not overlap`, `amneziawg: parse i1: tag <q>: unknown tag`
+([все тексты](protocols-transports.ru.md#29-ошибки-валидации-дословно)). Один такой узел останавливает весь
+конфиг, поэтому проверяйте узел при импорте.
+
+**API и AAR.**
+
+| rc.11 | rc.12 | Что сделать клиенту |
+|---|---|---|
+| у `AutoRedirectHandler` четыре метода | ещё один: `RedirectPacketFileDescriptor() (int32, error)` | обработчик отдаёт само ядро. Если вы передаёте его в привилегированный процесс через свою обёртку, добавьте метод в неё |
+| `SendTaildropFiles(options, handler)` возвращает `TaildropSendSession`; приложение зовёт `WriteChunk` и `FinishFile` | `SendTaildropFiles(ctx, options, handler)` работает, пока файлы не отправлены, и возвращает ошибку; `TaildropSendSession` нет | отдавать данные в `ReadChunk(ctx, fileIndex, maxBytes)` обработчика; `OnFinish` нет, конец — возврат вызова |
+| Tailscale отверг auth key: причина в `health` | только в логе, `authenticate with auth key: …` | узнавать по состоянию: `NeedsLogin` со ссылкой входа вместо `Running` |
+| `active` у пира Tailscale: мы писали ему в последние секунды | с ним есть живая сессия WireGuard моложе 180 с | точка активности горит до трёх минут после трафика |
+| `path` простаивающего пира Tailscale остаётся `DIRECT` | примерно через минуту после трафика меняется на `DERP` | не показывать это как потерю прямого пути |
+| `SubscribeTaildropInbox` узла с `disable_taildrop` отдаёт пустой список | `FailedPrecondition`, `Taildrop is disabled on this node` | не подписываться, пока ключ стоит |
+| `lastHandshakeUnix` у пира WireGuard после пробуждения — `0` | время последнего рукопожатия, пока его сессия годна, до 180 с | ничего |
+| — | `localURL`, `supportsDeviceCode`, `deviceCode` в форме входа VPN, `RequestVPNDeviceCode` в libbox | по желанию |
+| — | RPC NetBird, `SubscribeNetBirdStatus` и другие | ничего: в сборках форка NetBird нет |
+
+Номера прежних полей в прото не менялись.
+
+**Лог WireGuard.** Если вы ищете строки по тексту:
+
+| rc.11 | rc.12 |
+|---|---|
+| `Sending handshake initiation` | `initiating handshake`, на повторе `retrying handshake` |
+| `Received handshake response` | `handshake complete` |
+| `Handshake did not complete after …` | `handshake timed out after … attempts, queued packets dropped: …` |
+| `UDP bind has been updated` | `listening on UDP port …` |
+| `WARP refused session … handshake started` | `WARP refused the session (refusal cf…), handshake started` |
+| `Ignoring 16-byte datagram …` | `16-byte datagram … is not a refusal of the current session` |
+
+Когда ядро само лечит мёртвый путь, в логе `rebound socket for self-heal (trigger=…, fresh port=…)`. Строки
+`lx idle: …` и `lx endpoint: …` прежние.
+
+**Сборка.** В `go.mod` программы, которая встраивает ядро как Go-модуль: добавить `replace` для `sing-wireguard` и
+`sing-tailscale`, убрать для `wireguard-go` и `sing-quic`, `sing-tun` и `utls` оставить; направить на сабмодули
+запиненного коммита.
 
 ### `v1.15.0-lx.1-rc.11` после rc.10
 

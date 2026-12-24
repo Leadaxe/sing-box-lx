@@ -35,8 +35,8 @@ with_usbip, with_lx_impair
 
 С апстрима 1.15 тега `with_gvisor` нет: все туннели (WireGuard и AWG, Tailscale, OpenVPN, OpenConnect,
 IKEv2) работают на собственном TCP/IP-стеке sing-tun (`tun.Go`), а форк-сабмодуль `submodules/gvisor`
-([SPEC 048](../../TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.ru.md)) снят. Форк-сабмодулей осталось четыре:
-`wireguard-go`, `sing-tun`, `utls`, `sing-quic`.
+([SPEC 048](../../TASKS/048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.ru.md)) снят. В сборку идут четыре форк-сабмодуля:
+`sing-wireguard`, `sing-tailscale`, `sing-tun`, `utls`. Пятый, `wireguard-go`, нужен только тестам AmneziaWG.
 
 У мобильной библиотеки набор свой: `LX_FFI_TAGS_REMOVE` и `LX_FFI_TAGS_ADD` в `Makefile.lx` поверх
 апстримного `experimental/libbox/ffi.json`. Он расходится намеренно:

@@ -20,7 +20,7 @@
 - **Узлы, которые перестали отвечать после обновления Xray на сервере, снова подключаются.** Xray ≥ v26.7.11 по умолчанию отвергает REALITY-клиента с версией ниже `26.3.27`, а Xray ≥ v26.9.8 — клиента без гибридного key share `X25519MLKEM768`. Ядро объявляет `26.3.27` и отправляет гибрид на отпечатках `chrome`, `firefox` и `safari`. → [REALITY](#reality-работает-с-актуальными-серверами-xray-включая-постквантовый-x25519mlkem768)
 - **WireGuard проходит через сеть, которая режет его по сигнатуре.** AmneziaWG меняет форму пакетов, а ключи маскировки ставят перед рукопожатием QUIC Initial браузера. → [AmneziaWG](#amneziawg-20-и-3x-работают-на-обычном-wireguard-endpoint)
 - **Cloudflare WARP подключается там, где фильтруется UDP 443.** Endpoint `masque-client` несёт туннель по HTTP/3 и сам переходит на HTTP/2 по TCP 443. → [MASQUE](#cloudflare-warp-подключается-через-masque-по-http3-или-http2)
-- **Телефон с десятью WireGuard-узлами тратит память и батарею только на тот, которым пользуются.** Простаивающие endpoint'ы засыпают: сокет закрывается, таймеры останавливаются и не будят радио, приёмные буферы освобождаются. → [Idle-suspend](#простаивающие-wireguard-туннели-на-android-засыпают)
+- **Телефон с десятью WireGuard-узлами тратит память и батарею только на тот, которым пользуются.** Простаивающие endpoint'ы засыпают: сокет закрывается, таймеры останавливаются и не будят радио. → [Idle-suspend](#простаивающие-wireguard-туннели-на-android-засыпают)
 - **Роутер раздаёт VPN по отдельному SSID и откатывается, если конфиг сломали.** Демон `lxd` проверяет конфиг до подмены и возвращает последний рабочий, если ядро не стартовало; управляющий канал всё это время на связи. → [`lxd`](#демон-lxd-сохраняет-управляющий-канал-при-каждой-смене-конфига)
 - **Приложение показывает, что делает ядро, не разбирая логи.** Группы, пулы, цепочки, правила, DNS-запросы и путь каждого соединения приходят по gRPC. → [Наблюдаемость](#наблюдаемость-по-grpc-приложение-видит-что-делает-ядро)
 - **Упавший сервер пула не роняет запросы.** Режим `balancer` у `urltest` повторяет соединение через соседний узел и меняет мёртвый узел живым из запаса, не дожидаясь проверки. → [`urltest`](#urltest-балансирует-по-пулу-или-держит-один-узел-до-отказа)
@@ -67,7 +67,7 @@ make -f Makefile.lx lx-build        # → ./sing-box, версия вида X.Y.
 make -f Makefile.lx lx-check        # сборка и проверка примеров конфигов в lx-test/config/
 ```
 
-- **`--recurse-submodules` обязателен.** Четыре зависимости заменены форк-сабмодулями через `replace` в `go.mod`: `sing-tun` и `utls` всегда, `wireguard-go` (рантайм AmneziaWG) — за `with_awg`, `sing-quic` (Hysteria, Hysteria 2, TUIC) — за `with_quic`. Клон без них не компилируется.
+- **`--recurse-submodules` обязателен.** Четыре зависимости заменены форк-сабмодулями через `replace` в `go.mod`: `sing-wireguard`, `sing-tailscale`, `sing-tun` и `utls`. Пятый сабмодуль, `wireguard-go`, нужен только тестам. Клон без них не компилируется.
 - **Теги.** `make -f Makefile.lx lx-print-tags` печатает набор: теги апстрима, среди них `with_tailscale` и VPN-клиенты `with_openvpn`, `with_openconnect`, `with_ikev2` (`with_sstp` есть только в AAR; `with_gvisor` больше нет — все туннели работают на собственном TCP/IP-стеке sing-tun), и теги форка `with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_trusttunnel`, `with_lx_impair`. Апстримный `Makefile` не тронут.
 - **Тулчейн.** Версия Go запинена в [`go.version`](go.version), её читают CI и релиз; патченый Go апстрима берут только сборки для Windows 7 и macOS 10.13–12. Версия апстрима, на которой стоит форк, — в [`upstream.version`](upstream.version).
 - **Android.** `make -f Makefile.lx lx-libbox` собирает оба AAR апстримным `sing-ffi` (нужны `jq`, JDK и Android NDK). В AAR нет `clash_api`, `usbip` и `lxd`: Android-приложение управляет ядром через нативный `CommandClient`.
@@ -245,7 +245,7 @@ WARP работает там, где не отвечает его WireGuard-endp
 
 ### Простаивающие WireGuard-туннели на Android засыпают
 
-Профиль с десятком узлов WireGuard или AmneziaWG тратит батарею и память только на те узлы, которыми пользуются. Апстрим держит каждый endpoint живым вместе с приёмными буферами и таймерами; `lx.wg.idle.suspend`, `suspend_reachable` и `teardown` усыпляют простаивающие endpoint'ы на трёх уровнях; пробуждение с первых двух стоит один RTT, с третьего — пересборку. Что освобождает каждый уровень — в [lx-energy.ru.md](docs-lx/lx-energy.ru.md).
+Профиль с десятком узлов WireGuard или AmneziaWG тратит батарею и память только на те узлы, которыми пользуются. Апстрим держит endpoint живым вместе с сокетом и таймерами; `lx.wg.idle.suspend`, `suspend_reachable` и `teardown` усыпляют простаивающие endpoint'ы на трёх уровнях; пробуждение с первых двух бесплатно в течение трёх минут после последнего рукопожатия, позже стоит один RTT, с третьего — пересборку. Что освобождает каждый уровень — в [lx-energy.ru.md](docs-lx/lx-energy.ru.md).
 
 Ограничения: входит только в AAR (`with_lx_idle_suspend`); десктопный бинарь пишет одно предупреждение, игнорирует ключи `lx.wg.idle` и держит все endpoint'ы поднятыми. Активная группа `fastest` проверяет каждого участника и будит спящих; `tolerance: false` проверяет только рабочий узел.
 
@@ -385,7 +385,7 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 
 - **Каждый релиз `upstream/stable` вливается вручную, без ребейза.** По ветке `lx` не делается force-push; дрейф меряется только против `upstream/stable`. Линия 1.15 живёт в ветке `lx-1.15` поверх `upstream/testing`, пока апстрим не переведёт 1.15 в `stable`.
 - **Код форка отделим.** Новый код живёт в своих файлах за build-тегами; правка в апстримном файле несёт маркер `// lx:`, и `grep -rn "// lx:"` перечисляет их все. Путь Go-модуля остаётся `github.com/sagernet/sing-box`.
-- **Четыре форк-сабмодуля, каждый — свой апстрим плюс несколько коммитов:** [wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx) (рантайм AmneziaWG), [sing-tun-lx](https://github.com/Leadaxe/sing-tun-lx) (self-heal accept-loop, возврат `rp_filter` при закрытии auto-redirect, предел простоя полузакрытого соединения в splice), [utls-lx](https://github.com/Leadaxe/utls-lx) (пресет `chrome_155`, освобождение состояния рукопожатия после него), [sing-quic-lx](https://github.com/Leadaxe/sing-quic-lx) (порядок UDP-пакетов в клиентах Hysteria 2, TUIC и Hysteria).
+- **Четыре форк-сабмодуля, каждый — свой апстрим плюс несколько коммитов:** [sing-wireguard-lx](https://github.com/Leadaxe/sing-wireguard-lx) (то, что нужно AmneziaWG и WARP внутри WireGuard), [sing-tailscale-lx](https://github.com/Leadaxe/sing-tailscale-lx) (путь до пира, вход с новым ключом), [sing-tun-lx](https://github.com/Leadaxe/sing-tun-lx) (self-heal accept-loop, возврат `rp_filter` при закрытии auto-redirect, предел простоя полузакрытого соединения в splice), [utls-lx](https://github.com/Leadaxe/utls-lx) (пресет `chrome_155`, освобождение состояния рукопожатия после него). Сам AmneziaWG — слой в ядре; с портом референса, [wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx), его сверяют тесты.
 - **У каждого исправления есть условие снятия.** Баги, найденные в поле, чинятся здесь с тестом; каждый патч в [реестре HOTFIXES](SPECS/FEATURES/004-HOTFIXES/FEATURE.ru.md) называет условие, при котором его снимают.
 - **Релизы.** Теги `vX.Y.Z-lx.N` — стабильные, `-rc.N` / `-alpha.N` / `-beta.N` — пререлизы. Процедура — [раннбук релиза](docs-lx/lx-release-runbook.ru.md); заметки — [`docs-lx/releases/`](docs-lx/releases/); инженерный лог — [lx-changelog.md](docs-lx/lx-changelog.md).
 - **Правила и процесс.** В [CONSTITUTION](SPECS/CONSTITUTION.ru.md) — правила, по которым живёт каждая фича; [`SPECS/FEATURES`](SPECS/FEATURES/README.ru.md) описывает текущее состояние каждой фичи, [`SPECS/TASKS`](SPECS/README.ru.md) — каждую единицу работы. Путь фичи и требования к PR — [CONTRIBUTING.ru.md](CONTRIBUTING.ru.md).
@@ -442,7 +442,9 @@ upstream/stable  ──merge──►  lx  =  upstream  +  швы // lx  +  lx-�
 | `SPECS/`, `docs-lx/` | Spec Kit и документация форка (EN + RU) |
 | `lx-test/`, `scripts-lx/openwrt/` | примеры конфигов и живые стенды; роутерный установщик `lxd` |
 | `transport/v2rayxhttp/`, `option/v2ray_xhttp.go` | XHTTP |
-| `transport/wireguard/device_awg.go`, `option/wireguard_awg.go`, `submodules/wireguard-go` | AmneziaWG |
+| `transport/wireguard/`, `option/wireguard_awg.go`, `submodules/sing-wireguard` | AmneziaWG, самолечение и статус пиров WireGuard |
+| `protocol/wireguard/*_lx.go` | сон, ленивая сборка и ручной выключатель WireGuard-endpoint'ов |
+| `protocol/tailscale/*_lx.go`, `submodules/sing-tailscale` | статус, вход и Taildrop у Tailscale |
 | `protocol/masque/` (`*_lx.go`), `transport/masque/` (`*_lx.go`), `option/masque_client_lx.go`, `common/lxmss/` | MASQUE / CONNECT-IP: профиль WARP, сон и меньшие сегменты TCP по IPv6 у `masque-client` |
 | `route/fast_fail*_lx.go` | `lx.fast_fail` |
 | `transport/trusttunnel/`, `protocol/trusttunnel/`, `option/trusttunnel.go` | TrustTunnel |

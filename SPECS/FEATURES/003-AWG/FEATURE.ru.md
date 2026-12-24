@@ -81,7 +81,7 @@
 |------|-----|--------|-------|
 | `i1`…`i5` | строка мини-языка | пусто | Пакет-приманка, отправляемый в заданный момент |
 
-CPS-строка — последовательность статических байтов, счётчиков, таймстампов и случайных блоков.
+CPS-строка — последовательность статических байтов, таймстампов и случайных блоков.
 Мини-язык чувствителен к регистру, порядок элементов значим. Типичное применение `i1` — снимок реального протокола (например, QUIC Initial),
 чтобы первый пакет соединения выглядел как чужой легитимный трафик.
 
@@ -154,7 +154,7 @@ Amnezia `amnezia-awg2` с `protocol_version` 3.x экспортирует ров
 | `content_padding_addition` | целое **или** `"min-max"` | пусто (выкл) | клиент | Добавка нулей внутрь AEAD каждого data-пакета вместо выравнивания по 16; ограничена «UDP-окном» (самой большой датаграммой, виденной на пути) |
 | `random_trailers` | bool | false | клиент | Случайный хвост у handshake-сообщений и (по правилу окна) внутри data-пакетов |
 | `disable_cookies` | bool | false | клиент | Не слать cookie reply и не требовать mac2 под нагрузкой |
-| `rekey_after_time` · `rekey_timeout` · `reject_after_time` · `keepalive_timeout` · `max_handshake_attempts` | целое **или** `"min-max"` | пусто (константы WireGuard 120/5/180/10/18) | клиент | Диапазонные переопределения таймингов; значение перевыбирается из диапазона при каждом использовании |
+| `rekey_after_time` · `rekey_timeout` · `reject_after_time` · `keepalive_timeout` · `max_handshake_attempts` | целое **или** `"min-max"` | пусто (как в WireGuard: 120, 5, 180 и 10 с, цикл рукопожатия длится 90 с) | клиент | Диапазонные переопределения таймингов; значение перевыбирается из диапазона при каждом использовании |
 | `peers[].persistent_keepalive_interval` | целое **или** `"min-max"` | 0 | клиент | Число WireGuard или диапазон AWG3 |
 
 С сервером должен совпасть только `header_protection_key`: при расхождении узел не поднимается и не даёт
@@ -218,16 +218,13 @@ Amnezia `amnezia-awg2` с `protocol_version` 3.x экспортирует ров
 - **Малые `s1`–`s4` (0–3) поддерживаются.** При таком padding magic-заголовок
   попадает на позиции, которые в других сценариях используются под служебные
   байты; фича гарантирует, что заголовок при этом не разрушается.
-- **`header_protection_key` требует `s1`–`s4` ≥ 12** — проверяется и при загрузке
-  конфига (`sing-box check` называет поле), и на устройстве при `IpcSet`, в том числе
-  при частичном обновлении, когда ключ уже стоит, а паддинг сужают.
+- **Все параметры проверяются при загрузке конфига**, и `sing-box check` называет поле: пересечение
+  `h1`–`h4`, незнакомый тег или битый hex в `i1`–`i5`, `header_protection_key` при любом из `s1`–`s4` меньше 12.
 - **Data-пакет с нашим живым receiver index никогда не присваивается
   handshake-кандидатом** на приёме, какой бы ни была ширина `h1`–`h3` и размер
   датаграммы ([SPEC 081](../../TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.ru.md)). Провод не меняется; uplink зависит от приёмника сервера.
-- **Обфускация AWG 3.x применяется ко всем путям отправки** — TUN-чтение, инжекция
-  из userspace-стека (`InputPackets`; на линии 1.14 `InputPacket` из gVisor), приоритетное сообщение, keepalive; в том числе к
-  первому батчу после старта, прочитанному до применения конфига (он переносится под
-  актуальный паддинг, а не уезжает в старой раскладке, как в референсе).
+- **Обфускация AWG 3.x стоит на каждом пакете**: модуль WireGuard отправляет пиру через один объект, и слой
+  AmneziaWG — это он и есть ([SPEC 003](../../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md)).
 - **Обычный WireGuard не затронут.** Все обфускации активируются только
   заданными параметрами; конфиг без них ведёт себя как штатный WG.
 
@@ -265,9 +262,9 @@ Amnezia `amnezia-awg2` с `protocol_version` 3.x экспортирует ров
 | [080 — AWG3_HEADER_PROTECTION_TIMINGS](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.ru.md) | AWG 3.0/3.1: `header_protection_key`, `content_padding_addition`, `random_trailers`, `disable_cookies`, диапазонные тайминги и keepalive; порт amneziawg-go v3.1 в прививку | D |
 | [081 — AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION](../../TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.ru.md) | Приём: data-пакет с живым receiver index классифицируется до handshake-кандидатов — downlink не теряет пакеты при широких `h1–h4` (точный размер AWG2, `random_trailers` AWG 3.1) | C |
 | [007 — AWG_OVER_WIREGUARD_DETOUR_GUARD](../../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) | Guard против AWG поверх WG; снят, причина устранена | C |
-| [101 — WG_HANDSHAKE_GSO_RETRY_LOG_NOISE](../../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.ru.md) | UDP GSO на хендшейк-путях форка wireguard-go. Часть 1: успешная переотправка без GSO — Verbose, не ERROR (LxBox #95). Часть 2: пачка перед инициацией уходит по одной датаграмме на вызов bind — junk в 1–3 байта не попадает в GSO и не вешает карты с аппаратной сегментацией (issue #82) | D (часть 2 — I) |
-| [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) | Маскировочная пачка через `detour`: хук форка `SetHandshakeBurstFunc` и фильтр пачки, шов для байта `lx.sniff_guard.quic` (issue #64). Ключи задачи `lx.awg_masquerade` и `lx.quic_sniff_decoy` удалены | C |
-| [112 — TAILSCALE_DIRECT_PATH_SEND_HEADROOM](../../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) | Запас 8 байт перед датаграммой в `Bind.Send()` сохраняется на всех путях отправки: без него узел Tailscale (тот же форк) не шлёт трафик по прямому UDP-пути (issue #33) | D |
+| [101 — WG_HANDSHAKE_GSO_RETRY_LOG_NOISE](../../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.ru.md) | UDP GSO на путях рукопожатия. Каждая датаграмма пачки уходит отдельной отправкой: junk в 1–3 байта не попадает в GSO и не вешает карты с аппаратной сегментацией (issue #82). Часть про лог относится к линии 1.14 (LxBox #95) | D (часть 2 — I) |
+| [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) | Маскировочная пачка через `detour`: фильтр пачки, шов для байта `lx.sniff_guard.quic` (issue #64). Ключи задачи `lx.awg_masquerade` и `lx.quic_sniff_decoy` удалены | C |
+| [112 — TAILSCALE_DIRECT_PATH_SEND_HEADROOM](../../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) | Только линия 1.14: там AmneziaWG и Tailscale стоят на одном форке, и обфускация обязана оставить Tailscale его запас перед датаграммой (issue #33). На 1.15 общего у них нет | D |
 
 ## Документация
 
@@ -278,13 +275,13 @@ Amnezia `amnezia-awg2` с `protocol_version` 3.x экспортирует ров
 
 ## Особенности сопровождения
 
-- **Wire-формат живёт в отдельном форке**, `submodules/wireguard-go`.
-  Правки формата идут туда, и снятие наших патчей происходит бампом
-  версии сабмодуля, а не мержем ядра — см.
-  [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.ru.md).
+- **Wire-формат живёт в ядре**, в слое `transport/wireguard/awg_layer.go` вокруг модуля `sing-wireguard`. То,
+  чего снаружи модуля не сделать, лежит в его форке, `submodules/sing-wireguard`. Слой сверяется тестом с портом
+  референса в `submodules/wireguard-go` (`awg_reference_test.go`): формат правят в слое и проверяют против
+  референса.
 - **Класс дефектов здесь — «значение из конфига».** Параметр проходит
   разбор, но ломает рантайм на границе: ноль, максимум, инверсия min/max,
   пересечение padding и заголовка. Каждый новый параметр проверяйте
   на границах, а не только на типичном значении.
-- **Расхождение выглядит как узел, который не поднимается.** Картина при любой ошибке одна: хендшейк
-  не проходит, диагностики нет. Проверка возможна только против реального сервера.
+- **Расхождение с сервером выглядит как узел, который не поднимается.** Картина всегда одна: рукопожатие не
+  проходит, в логе только `handshake timed out after … attempts`. Проверка возможна только против реального сервера.

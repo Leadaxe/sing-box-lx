@@ -121,10 +121,10 @@
 
 | Поле | Смысл |
 |------|-------|
-| Путь | Что выбрал magicsock: direct, peer relay, DERP (узел хоть раз слал пиру) или нет пути. `direct` у idle-пира — нормально: путь выбран, трафика нет |
+| Путь | Куда пошёл бы следующий пакет: direct, peer relay, DERP (узел хоть раз слал пиру) или нет пути. Простаивающий пир примерно через минуту после трафика переходит с `direct` на `DERP`: прямой путь ищется заново со следующим пакетом |
 | Адрес, relay, DERP-регион | Детали пути; домашний регион отдаётся при любом пути, пуст пока неизвестен |
 | Хендшейк | `0` — не было |
-| Предупреждения (`health`) | Что мешает бэкенду работать: нет DERP, exit node offline; пусто = здоров |
+| Предупреждения (`health`) | Что мешает: сообщения сервера управления, непригодный exit node, непройденная проверка Tailnet Lock; пусто = здоров. Отвергнутого auth key здесь нет: состояние — `NeedsLogin`, причина — в логе |
 | Свежесть | В запросе — на момент вызова; в потоке — на момент последнего события. Смена пути — не событие, тика в потоке нет |
 
 ### Поля соединения
@@ -262,7 +262,7 @@
 | [099 — GETURL_NAIVE_NIL_REMOTEADDR_PANIC](../../TASKS/099-GETURL_NAIVE_NIL_REMOTEADDR_PANIC/SPEC.ru.md) | Пробник ронял процесс на naive-узле: conn cronet-go без адреса, `RemoteAddr().String()` на nil | D |
 | [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/SPEC.ru.md) | Сводная задача (2026-12-08): статус WG/AWG-пиров и сессии пира; две следующие строки — её записи в HISTORY.md | D |
 | [114 — WG_PEER_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114) | `GetWireGuardStatus(tag)`: состояние устройства и каждого пира WG/AWG; CLI `api peers`; [сценарии для клиентов](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-114-consumers) | D |
-| [145 — WG_PEER_SESSION_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-145) | Статус пира WG/AWG по сессиям: после включения, пробуждения или паузы сети хендшейк прошлой сессии не отдаётся; `sessionRxBytes`/`sessionTxBytes` рядом с итогом устройства | D |
+| [145 — WG_PEER_SESSION_STATUS](../../TASKS/114-WG_PEER_STATUS/HISTORY.md#task-145) | Статус пира WG/AWG по сессиям: после включения, пробуждения или паузы сети хендшейк прошлой сессии отдаётся, только пока её ключи годны (180 с); `sessionRxBytes`/`sessionTxBytes` рядом с итогом устройства | D |
 | [148 — OOM_KILLER_RUNTIME_MEMORY](../../TASKS/148-OOM_KILLER_RUNTIME_MEMORY/SPEC.ru.md) | Лимит oom-killer по памяти Go-рантайма (режим `runtime_limit` по флагу `SetupOptions`), память рантайма в `Status` рядом с RSS; закрывает [#62](https://github.com/Leadaxe/sing-box-lx/issues/62) | D |
 | [115 — TAILSCALE_PEER_PATH_STATUS](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/SPEC.ru.md) | `GetTailscaleStatus(tag)`: путь к каждому пиру Tailscale (direct / peer relay / DERP), хендшейк, `health`; CLI `api tailscale peers`; [сценарии для клиентов](../../TASKS/115-TAILSCALE_PEER_PATH_STATUS/CONSUMERS.ru.md) | D |
 | [149 — TAILSCALE_LOGIN_TOGGLE](../../TASKS/149-TAILSCALE_LOGIN_TOGGLE/SPEC.ru.md) | `TailscaleLogin(tag, authKey)` без перезапуска ядра и выключение/включение Tailscale-узла через `SetEndpointEnabled`: `WantRunning`, отказ в дозвоне, не сохраняется; ключ `disable_taildrop` и `senderID` у полученного файла Taildrop (§4) | D (§4 — I) |

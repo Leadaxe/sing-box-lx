@@ -40,16 +40,12 @@ semantics, errors and limits of each field.
   "lx": {
     "wg": {
       "idle": {                                 // with_lx_idle_suspend builds only
-        "suspend": "30s",                       // default: off. Endpoint outside the routing tree → Down after this idle
+        "suspend": "30s",                       // default: off. Endpoint outside the routing tree → sleep after this idle
         "suspend_reachable": "5m",              // default: off. Same for endpoints in the tree; >= suspend, requires it
         "teardown": "10m",                      // default: = suspend_reachable. Sleep before full teardown; "0" = never
         "lazy_build": true,                     // default: false. Build the device on first dial
         "build_max": 4,                         // default: 0 (no cap). Max devices built at once
         "build_overflow": "wait"                // default: wait. wait | build
-      },
-      "buffers": {                              // any build, a tunnel without detour
-        "send_by_mtu": false,                   // default: false = upstream's algorithm. true = read a single packet into an MTU-sized buffer
-        "receive_copy": "memory"                // default: memory. auto (as upstream) | memory | speed
       },
       "connected_socket": true                  // default: false. Connect the tunnel socket in single-peer mode; Linux and Android
     },
@@ -166,7 +162,7 @@ semantics, errors and limits of each field.
       "rekey_timeout": "3-7",                   // default: "" (WireGuard 5 s)
       "reject_after_time": "150-180",           // default: "" (WireGuard 180 s)
       "keepalive_timeout": "5-15",              // default: "" (WireGuard 10 s)
-      "max_handshake_attempts": "15-20",        // default: "" (WireGuard 18)
+      "max_handshake_attempts": "15-20",        // default: "" (a cycle lasts 90 s)
       "random_trailers": true,                  // default: false. Random-length tail on every handshake message / inside data packets
       "disable_cookies": true,                  // default: false. Never send or demand cookie replies
 
@@ -176,7 +172,6 @@ semantics, errors and limits of each field.
           "port": 51821,
           "public_key": "<server-public-key-base64>",
           "pre_shared_key": "<preshared-key-base64>",
-          "allowed_ips": ["0.0.0.0/0", "::/0"],
           "persistent_keepalive_interval": "25-35" // number (WireGuard) or "min-max" seconds (AWG 3.x)
         }
       ]

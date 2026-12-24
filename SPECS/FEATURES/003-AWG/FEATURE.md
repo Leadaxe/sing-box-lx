@@ -81,7 +81,7 @@ from the interval — this is how exports of awg2 servers write it.
 |------|-----|--------|-------|
 | `i1`…`i5` | a mini-language string | empty | A decoy packet sent at a given moment |
 
-A CPS string is a sequence of static bytes, counters, timestamps and random blocks. The mini-language
+A CPS string is a sequence of static bytes, timestamps and random blocks. The mini-language
 is case-sensitive, and the order of elements matters. The typical use of `i1` is a snapshot of a real protocol (for example a QUIC Initial),
 so that the first packet of the connection looks like someone else's legitimate traffic.
 
@@ -155,7 +155,7 @@ The analysis is in [SPEC 080](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPE
 | `content_padding_addition` | integer **or** `"min-max"` | empty (off) | client | An addition of zeros inside the AEAD of every data packet instead of 16-byte alignment; bounded by the "UDP window" (the largest datagram seen on the path) |
 | `random_trailers` | bool | false | client | A random trailer on handshake messages and (by the window rule) inside data packets |
 | `disable_cookies` | bool | false | client | Do not send a cookie reply and do not require mac2 under load |
-| `rekey_after_time` · `rekey_timeout` · `reject_after_time` · `keepalive_timeout` · `max_handshake_attempts` | integer **or** `"min-max"` | empty (the WireGuard constants 120/5/180/10/18) | client | Ranged overrides of timings; the value is re-picked from the range on every use |
+| `rekey_after_time` · `rekey_timeout` · `reject_after_time` · `keepalive_timeout` · `max_handshake_attempts` | integer **or** `"min-max"` | empty (as in WireGuard: 120, 5, 180 and 10 s, a handshake cycle lasts 90 s) | client | Ranged overrides of timings; the value is re-picked from the range on every use |
 | `peers[].persistent_keepalive_interval` | integer **or** `"min-max"` | 0 | client | A WireGuard number or an AWG3 range |
 
 Only `header_protection_key` must match the server: on a mismatch the node does not come up and gives no
@@ -218,16 +218,13 @@ padding and headers are read from the same buffer. A whole class of edge cases c
 - **Small `s1`–`s4` (0–3) are supported.** With such padding the magic header
   lands on positions that in other scenarios are used for service
   bytes; the feature guarantees that the header is not destroyed.
-- **`header_protection_key` requires `s1`–`s4` ≥ 12** — checked both at config load
-  (`sing-box check` names the field) and on the device at `IpcSet`, including
-  on a partial update, when the key is already set and the padding is narrowed.
+- **All parameters are checked at config load**, and `sing-box check` names the field: overlapping
+  `h1`–`h4`, an unknown tag or broken hex in `i1`–`i5`, `header_protection_key` with any of `s1`–`s4` below 12.
 - **A data packet with our live receiver index is never assigned as a
   handshake candidate** on receive, whatever the width of `h1`–`h3` and the size of the
   datagram ([SPEC 081](../../TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md)). The wire does not change; the uplink depends on the server's receiver.
-- **AWG 3.x obfuscation applies to all send paths** — TUN read, injection
-  from the userspace stack (`InputPackets`; on the 1.14 line `InputPacket` from gVisor), the priority message, keepalive; including the
-  first batch after start, read before the config is applied (it is carried over to the
-  current padding and does not go out in the old layout, as in the reference).
+- **AWG 3.x obfuscation applies to every packet**: the WireGuard module sends to a peer through one object,
+  and the AmneziaWG layer is that object ([SPEC 003](../../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.md)).
 - **Plain WireGuard is not affected.** All obfuscations are activated only by
   the set parameters; a config without them behaves like standard WG.
 
@@ -262,12 +259,12 @@ padding and headers are read from the same buffer. A whole class of edge cases c
 | [025 — AWG_TRANSPORT_PADDING_OVERRUN](../../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) | A class of crashes from padding values | C |
 | [026 — AWG_MAGIC_VS_RESERVED_CLEAR](../../TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) | Magic is preserved with small padding | C |
 | [031 — AWG_PARITY_AUDIT_ADVANCED_SECURITY](../../TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md) | The AWG2 parity check (full, 16/16); `AdvancedSecurity` is a server field, not a gap. The AWG 3.x keys are in [SPEC 080](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md) | C |
-| [080 — AWG3_HEADER_PROTECTION_TIMINGS](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md) | AWG 3.0/3.1: `header_protection_key`, `content_padding_addition`, `random_trailers`, `disable_cookies`, ranged timings and keepalive; a port of amneziawg-go v3.1 into the graft | D |
+| [080 — AWG3_HEADER_PROTECTION_TIMINGS](../../TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md) | AWG 3.0/3.1: `header_protection_key`, `content_padding_addition`, `random_trailers`, `disable_cookies`, ranged timings and keepalive; the wire format of amneziawg-go v3.1 | D |
 | [081 — AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION](../../TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md) | Receive: a data packet with a live receiver index is classified before handshake candidates — the downlink does not lose packets with wide `h1–h4` (the exact AWG2 size, AWG 3.1 `random_trailers`) | C |
 | [007 — AWG_OVER_WIREGUARD_DETOUR_GUARD](../../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) | The guard against AWG over WG; removed, the cause is eliminated | C |
-| [101 — WG_HANDSHAKE_GSO_RETRY_LOG_NOISE](../../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.md) | UDP GSO on the handshake paths of the wireguard-go fork. Part 1: a successful resend without GSO is Verbose, not ERROR (LxBox #95). Part 2: the burst before initiation goes one datagram per bind call — 1–3 byte junk does not end up in GSO and does not hang cards with hardware segmentation (issue #82) | D (part 2 — I) |
-| [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | The masquerade burst through a `detour`: the fork hook `SetHandshakeBurstFunc` and the burst filter, the seam for the `lx.sniff_guard.quic` byte (issue #64). The task's keys `lx.awg_masquerade` and `lx.quic_sniff_decoy` are removed | C |
-| [112 — TAILSCALE_DIRECT_PATH_SEND_HEADROOM](../../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) | The 8-byte headroom before the datagram in `Bind.Send()` is kept on all send paths: without it a Tailscale node (the same fork) does not send traffic over the direct UDP path (issue #33) | D |
+| [101 — WG_HANDSHAKE_GSO_RETRY_LOG_NOISE](../../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.md) | UDP GSO on the handshake paths. Every datagram of the burst is a send of its own: 1–3 byte junk does not end up in GSO and does not hang cards with hardware segmentation (issue #82). The log part is about the 1.14 line (LxBox #95) | D (part 2 — I) |
+| [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | The masquerade burst through a `detour`: the burst filter, the seam for the `lx.sniff_guard.quic` byte (issue #64). The task's keys `lx.awg_masquerade` and `lx.quic_sniff_decoy` are removed | C |
+| [112 — TAILSCALE_DIRECT_PATH_SEND_HEADROOM](../../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) | The 1.14 line only: AmneziaWG and Tailscale share a fork there, and the obfuscation must leave Tailscale its headroom before the datagram (issue #33). On 1.15 they share nothing | D |
 
 ## Documentation
 
@@ -278,13 +275,13 @@ Config examples — [docs-lx/lx-config.md](../../../docs-lx/lx-config.md#2-amnez
 
 ## Maintenance notes
 
-- **The wire format lives in a separate fork**, `submodules/wireguard-go`.
-  Format changes go there, and removal of our patches happens by bumping the
-  submodule version, not by a core merge — see
-  [UPSTREAM_SYNC](../005-UPSTREAM_SYNC/FEATURE.md).
+- **The wire format lives in the core**, in the layer `transport/wireguard/awg_layer.go` around the module
+  `sing-wireguard`. What cannot be done from outside the module is in its fork, `submodules/sing-wireguard`. The
+  layer is tested against the port of the reference implementation in `submodules/wireguard-go`
+  (`awg_reference_test.go`): change the format in the layer, and check it against the reference.
 - **The class of defects here is "a value from the config".** A parameter passes
   parsing but breaks the runtime at a boundary: zero, the maximum, an inverted min/max,
   an overlap of padding and header. Check every new parameter
   at the boundaries, not only at a typical value.
-- **A mismatch looks like a node that does not come up.** Any error gives the same picture: the handshake
-  does not pass, there are no diagnostics. Verification is possible only against a real server.
+- **A mismatch with the server looks like a node that does not come up.** The picture is always the same: the
+  handshake does not pass, the log has only `handshake timed out after … attempts`. Verification is possible only against a real server.

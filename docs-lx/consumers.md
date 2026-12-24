@@ -19,6 +19,8 @@ Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-11
   - [The API and the AAR](#the-api-and-the-aar)
   - [Building the core](#building-the-core)
 - [What changed between the 1.15 pre-releases](#what-changed-between-the-115-pre-releases)
+  - [`v1.15.0-lx.1-rc.12` after rc.11](#v1150-lx1-rc12-after-rc11)
+  - [`v1.15.0-lx.1-rc.11` after rc.10](#v1150-lx1-rc11-after-rc10)
   - [`v1.15.0-lx.1-rc.10` after rc.9](#v1150-lx1-rc10-after-rc9)
 
 ## First-party consumers
@@ -110,7 +112,7 @@ Shipping this core and not listed? Open an issue with a link to the place where 
 
 For authors of config generators and of code that calls the core's API. The 1.15 line ships as the pre-releases `v1.15.0-lx.1-rc.N`; the 1.14 line stays "Latest". The tables list only what a client that works with 1.14 has to change or will notice.
 
-`GetVersion` tells the lines apart: `apiVersion` is `4` on 1.14 and `6` on 1.15.
+`GetVersion` tells the lines apart: `apiVersion` is `4` on 1.14 and `7` on 1.15 (`6` up to rc.11).
 
 ### The config does not load
 
@@ -147,8 +149,10 @@ For authors of config generators and of code that calls the core's API. The 1.15
 | `quic_session_receive_window` of a `naive` outbound | a deprecation warning | `connection_receive_window` |
 | `"protocol": "tailscale"` in a rule | loads and never matches | `tailscale-disco` |
 | `lx.fast_fail: true` checks tunnels by their settings | also turns on the IPv6 probe through the node and judges `direct`, `tailscale`, `socks` 4 and nodes that carry no UDP; IPv6 through a node not probed yet is refused | the probe is turned off by `"ipv6_probe": false` |
-| `lx.wg.buffers.send_by_mtu` is `true` by default | `false` by default; there is a new `receive_copy` | leave the keys out, or write the value you need: [`lx.wg`](lx-block.md#lxwg--wireguard--amneziawg-endpoints) |
-| `lx.wg.buffers.read_datagram_count` sets the read batch | does nothing, a deprecation warning | drop the key |
+| `lx.wg.buffers` sets the packet buffers of WireGuard | does nothing, a deprecation warning: a packet takes a buffer of its own size | remove the block |
+| `allowed_ips` of a `wireguard` peer | works, with a deprecation warning; upstream removes the key in 1.17.0 | remove it: without the key the first peer carries every address ([what to write instead](protocols-transports.md#the-key-allowed_ips-is-deprecated)) |
+| `detour` of a `tailscale` endpoint carries the control server and DERP | only the control server and certificates; DERP goes directly | set `derp_dialer` and `derp_region`: [below](#v1150-lx1-rc12-after-rc11) |
+| the variables `TS_FORCE_NOISE_443`, `TS_DEBUG_ALWAYS_USE_DERP` and other `TS_*` of the official Tailscale client | are not read | do not set them |
 | an `http` outbound speaks HTTP/1.1 and carries TCP only | with `tls` it offers HTTP/2 to the proxy first unless `path` or a `Host` header is set; it also takes UDP and asks the proxy for CONNECT-UDP | `version: 1` keeps HTTP/1.1; if the proxy cannot carry UDP, a `reject` rule for UDP before this node |
 
 ### The API and the AAR
@@ -170,11 +174,87 @@ For authors of config generators and of code that calls the core's API. The 1.15
 |---|---|---|
 | the tags `with_gvisor` and `http2legacy` | gone from the tag set; new in the binaries: `with_ikev2`, `with_acme`, `with_ccm`, `with_ocm`, `with_cloudflared`, `with_usbip`; new in the AAR: `with_ikev2`, `with_sstp` | update the pinned list of tags: `make -f Makefile.lx lx-print-tags` |
 | `make lib_install`, `make lib_android` | `make -f Makefile.lx lx-libbox`, the AARs are in `build/ffi/` | the upstream target `lib_android` still exists but builds without the fork's tags; [what the build needs](lx-config.md#12-validate--build) |
-| five fork submodules and five `replace` lines in `go.mod` | four: `submodules/gvisor` is gone | a program that embeds the core as a Go module drops the `replace` of gVisor and points the others at the submodules of the pinned commit |
+| five fork submodules and five `replace` lines in `go.mod` | the binary uses four: `sing-wireguard`, `sing-tailscale`, `sing-tun`, `utls`. The submodule `wireguard-go` goes only into the tests; `gvisor` and `sing-quic` are gone | a program that embeds the core as a Go module keeps these four `replace` lines, points them at the submodules of the pinned commit and drops the rest |
 
 ## What changed between the 1.15 pre-releases
 
 For those already built with one 1.15 pre-release and moving to the next.
+
+### `v1.15.0-lx.1-rc.12` after rc.11
+
+WireGuard, AmneziaWG and Tailscale work on new upstream libraries, `sing-wireguard` and `sing-tailscale`.
+Traffic on the wire, the keys of the nodes and the state of a Tailscale node stay the same. `apiVersion` is `7`.
+
+**The config.**
+
+| rc.11 | rc.12 | What the client does |
+|---|---|---|
+| `capsule_include_context_id` of `masque-client` | a load error: ``unknown field "capsule_include_context_id"`` with the hint ``renamed in 1.15: write `disable_capsule_context_id: true` instead of `false`, and remove the key instead of `true` `` | write as the hint says. With `profile: cloudflare` neither key is needed |
+| `allowed_ips` of a `wireguard` peer | works, with the warning `` `allowed_ips` in WireGuard peers is deprecated in sing-box 1.15.0 and will be removed in sing-box 1.17.0 `` | remove `["0.0.0.0/0", "::/0"]`: without the key the first peer carries every address. Narrower lists and several peers: [what to write](protocols-transports.md#the-key-allowed_ips-is-deprecated) |
+| `lx.wg.buffers` | does nothing, a warning: `lx.wg.buffers (it has no effect: packet buffers are allocated by the size of the packet) is deprecated in sing-box 1.15.0 and will be removed in a future version.` | remove the block |
+| `derp_servers` of `tailcat`: `host`, `ipv4`, `ipv6`, `derp_port`, `cert_name` | a load error, `unknown field` | an address as a string, or an object with `server`, `server_port`, `stun_port`, `tls` |
+| `detour` of a `tailscale` endpoint carries the control server and DERP | only the control server and certificates; DERP goes directly | to keep DERP behind a node, add `derp_dialer` with `derp_region` or `derp_servers`, the example is below |
+| `detour`, `outbound`, `outbounds`, `default`, `final`, `download_detour`, `external_ui_download_detour` hold a tag | a tag as before, or an object `{"tag": "…", …}` that also selects a WireGuard peer (`"peer"`) or a Tailscale exit node (`"exit_node"`) | nothing, if you write the config yourself. If you read a config made by someone else, expect an object in these places |
+| `certificate` and `certificate_path` together in the `tls` of an inbound: the file was ignored | a load error, `certificate is conflict with certificate_path`; the same for `key`, `client_certificate` and `ech.key` | keep one of the two |
+
+New keys: `tag` of a WireGuard peer; `derp_dialer`, `derp_region`, `derp_servers`, `disable_control_derp_servers`,
+`wireguard_dialer` of `tailscale`; `allowed_routes` in `users[]` of `masque-server`, the networks a client may
+announce. `advertise_routes`, `split_dns_domains`, `ike_proposals` and `esp_proposals` take a single value
+without brackets too.
+
+A Tailscale node that sends everything through `jump`:
+
+```json
+{
+  "type": "tailscale", "tag": "ts",
+  "detour": "jump",
+  "derp_region": 4, "derp_dialer": { "detour": "jump" },
+  "wireguard_dialer": { "detour": "jump" }
+}
+```
+
+`derp_dialer.detour` without `derp_region` or `derp_servers` is a load error:
+`` `derp_dialer.detour` requires `derp_region` or `derp_servers` ``.
+
+**Errors of AmneziaWG come at load.** A mistake in `h1`–`h4`, `i1`–`i5` or a size used to show when the node started,
+and with `lazy_build` at the first connection. Now the config does not load, and `CheckConfig` and `sing-box check` name
+the field: `amneziawg: h1 and h2 must not overlap`, `amneziawg: parse i1: tag <q>: unknown tag`
+([all texts](protocols-transports.md#29-validation-errors-verbatim)). One node with such a mistake stops the whole
+config, so check the node when it is imported.
+
+**The API and the AAR.**
+
+| rc.11 | rc.12 | What the client does |
+|---|---|---|
+| `AutoRedirectHandler` has four methods | one more: `RedirectPacketFileDescriptor() (int32, error)` | the core gives the handler itself. If you pass it to a privileged process through a wrapper of your own, add the method to the wrapper |
+| `SendTaildropFiles(options, handler)` returns a `TaildropSendSession`; the app calls `WriteChunk` and `FinishFile` | `SendTaildropFiles(ctx, options, handler)` works until the files are sent and returns the error; `TaildropSendSession` is gone | give the data in `ReadChunk(ctx, fileIndex, maxBytes)` of the handler; there is no `OnFinish`, the end is the return of the call |
+| a rejected Tailscale auth key: the cause is in `health` | in the log only, `authenticate with auth key: …` | tell it by the state: `NeedsLogin` with a login link instead of `Running` |
+| `active` of a Tailscale peer: we have sent to it in the last seconds | there is a live WireGuard session with it, younger than 180 s | expect the dot to stay lit for up to three minutes after the traffic |
+| `path` of an idle Tailscale peer stays `DIRECT` | about a minute after the traffic it turns into `DERP` | do not show it as a loss of the direct path |
+| `SubscribeTaildropInbox` of a node with `disable_taildrop` gives an empty list | `FailedPrecondition`, `Taildrop is disabled on this node` | do not subscribe while the key is set |
+| `lastHandshakeUnix` of a WireGuard peer is `0` after a wake | the time of the last handshake while its session is valid, up to 180 s | nothing |
+| — | `localURL`, `supportsDeviceCode`, `deviceCode` in the VPN login form, `RequestVPNDeviceCode` in libbox | optional |
+| — | the RPCs of NetBird, `SubscribeNetBirdStatus` and others | nothing: the builds of the fork have no NetBird |
+
+The numbers of the existing fields of the proto have not changed.
+
+**The log of WireGuard.** If you look for lines by their text:
+
+| rc.11 | rc.12 |
+|---|---|
+| `Sending handshake initiation` | `initiating handshake`, on a repeat `retrying handshake` |
+| `Received handshake response` | `handshake complete` |
+| `Handshake did not complete after …` | `handshake timed out after … attempts, queued packets dropped: …` |
+| `UDP bind has been updated` | `listening on UDP port …` |
+| `WARP refused session … handshake started` | `WARP refused the session (refusal cf…), handshake started` |
+| `Ignoring 16-byte datagram …` | `16-byte datagram … is not a refusal of the current session` |
+
+A dead path that the core heals gives `rebound socket for self-heal (trigger=…, fresh port=…)`. The lines
+`lx idle: …` and `lx endpoint: …` are the same.
+
+**Building.** In `go.mod` of a program that embeds the core as a Go module: add `replace` for `sing-wireguard` and
+`sing-tailscale`, drop the ones for `wireguard-go` and `sing-quic`, leave `sing-tun` and `utls`; point them at the
+submodules of the pinned commit.
 
 ### `v1.15.0-lx.1-rc.11` after rc.10
 

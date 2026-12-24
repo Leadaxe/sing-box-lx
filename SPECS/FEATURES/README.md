@@ -73,7 +73,7 @@ AmneziaWG 2.0 and 3.x: a WireGuard endpoint whose packets do not look like WireG
 client parity with amneziawg-go v3.1 (16 of 16 AWG2 parameters and 9 AWG3 keys) and the `id`,
 `ip` and `ib` masquerade profiles. Build tag: `with_awg`.
 
-- [003 AmneziaWG 2.0 client endpoint](../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.md) — the AWG 2.0 endpoint (`Jc`/`Jmin`/`Jmax`, `S1`–`S4`, `H1`–`H4`, `I1`–`I5`) on our fork submodule of wireguard-go, checked against a live AWG2 server.
+- [003 AmneziaWG 2.0 client endpoint](../TASKS/003-AWG2_CLIENT_ENDPOINT/SPEC.md) — the AWG 2.0 endpoint (`Jc`/`Jmin`/`Jmax`, `S1`–`S4`, `H1`–`H4`, `I1`–`I5`) as a layer around the WireGuard module, checked against a live AWG2 server.
 - [005 ranged magic headers](../TASKS/005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) — `H1`–`H4` accept the `"N-M"` ranges found in awg2 exports.
 - [007 AWG over WireGuard detour guard](../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) — the guard against AWG-over-WireGuard hangs, removed in lx.11 once the re-graft with the fixes of [025](../TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) and [026](../TASKS/026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) made the pair carry traffic.
 - [008 junk parameter validation](../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) — `jmin > jmax` panicked in a timer goroutine; such values are now rejected by `check` and at start.
@@ -133,8 +133,8 @@ sticky slots, and `failover` by list order. No build tag; the pool state for the
 
 ### [008 ENERGY](008-ENERGY/FEATURE.md)
 
-Idle WireGuard and AmneziaWG endpoints go to sleep and release their buffers: less battery
-drain and heat, RSS down 31 %. Build tag: `with_lx_idle_suspend` (mobile builds only).
+Idle WireGuard and AmneziaWG endpoints go to sleep: their sockets close and their timers
+stop, so the battery drains less and the phone stays cooler. Build tag: `with_lx_idle_suspend` (mobile builds only).
 
 - [020 idle suspend](../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) — a WG or AWG endpoint that is unreachable from the active routing tree and idle beyond a threshold is brought down, and it wakes on the next dial through it.
 - [041 rebind after a WG handshake give-up](../TASKS/041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) — a WG or AWG node that lost its path during sleep reopens the socket and restarts the handshake.
@@ -142,7 +142,7 @@ drain and heat, RSS down 31 %. Build tag: `with_lx_idle_suspend` (mobile builds 
 - [097 lazy WG device build](../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.md) — WG and AWG endpoints start torn down and build the device on the first dial, with a cap on devices built at once.
 - [098 `lx` root config block](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) — a root `lx` block holds all global fork knobs by subsystem: `lx.wg`, `lx.masque`, `lx.trusttunnel`, `lx.detour`, `lx.sniff_guard`, `lx.fast_fail`, `lx.impair_profiles`.
 - [106 WG endpoint toggle](../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.md) — turning a WG or AWG endpoint off and on by hand over gRPC `SetEndpointEnabled`; off puts it to sleep and rejects dials.
-- [158 WG queued packet buffers](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) — `lx.wg.buffers` sets how many 64 KB receive buffers a tunnel holds: 16.4 MB per tunnel by default, 1 MB at `read_datagram_count: 8`.
+- [158 WG queued packet buffers](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) — on the 1.14 line `lx.wg.buffers` sets how many 64 KB receive buffers a tunnel holds; on 1.15 packets take buffers of their own size, and the block does nothing.
 
 ### [009 MASQUE_WARP](009-MASQUE_WARP/FEATURE.md)
 
@@ -370,7 +370,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [092 initialization errors name the tag](../TASKS/092-INIT_ERROR_NAMES_TAG/SPEC.md) — an initialization error names the element by type and tag, such as `initialize outbound[0] vless[proxy-de-1]`.
 - [093 custom gRPC path in `service_name`](../TASKS/093-GRPC_SERVICE_NAME_CUSTOM_PATH/SPEC.md) — a `service_name` starting with `/` is read as a custom path, as Xray does.
 - [111 Tailscale control over port 443](../TASKS/111-TAILSCALE_CONTROL_NOISE_443/SPEC.md) — behind DPI a Tailscale node lost the coordinator for about 15 minutes after each start; the core now defaults to Noise over HTTPS.
-- [113 Tailscale always-DERP rebind leak](../TASKS/113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) — not planned: with `TS_DEBUG_ALWAYS_USE_DERP=true` any rebind hangs `device.Close()`.
+- [113 Tailscale always-DERP rebind leak](../TASKS/113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) — not planned: with `TS_DEBUG_ALWAYS_USE_DERP=true` any rebind hangs `device.Close()`; on 1.15 the variable is not read.
 - [125 skipped probe tick](../TASKS/019-URLTEST/HISTORY.md#task-125) — a change of upstream behaviour without an option: upstream probed nodes every two intervals, ours every one.
 - [130 Windows 7 registry notification](../TASKS/130-WIN7_REGISTRY_NOTIFY_THREAD_AGNOSTIC/SPEC.md) — the `windows-7` build did not start, because upstream sing-tun used a registry flag that appeared in Windows 8; the patch was removed after upstream deleted the watcher.
 - [136 ReferenceManager start lock](../TASKS/136-REFERENCE_MANAGER_START_MUX_LOCK/SPEC.md) — `Box.Start` stood 10–16 s at the Started stage waiting for a lock that a URL test held.
@@ -379,7 +379,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [150 oversize QUIC datagram through a detour](../TASKS/150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) — oversize datagrams of QUIC through a `detour` broke the connection instead of being cut.
 - [152 internal underlay for tunnel sessions](../TASKS/152-TUNNEL_SESSION_INTERNAL_UNDERLAY/SPEC.md) — upstream `hysteria2` and `tuic` sessions also belonged to the first user connection.
 - [157 DNS multiplexer write lock](../TASKS/157-DNS_MULTIPLEXER_WRITE_LOCK/SPEC.md) — a `tcp` DNS server with a `detour` lost queries in batches, because many goroutines wrote into one connection without a lock; removed after upstream serialized the write.
-- [158 WG queued packet buffers](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) — upstream wireguard-go carried a 64 KB buffer with every queued packet, so a queue of a thousand packets cost 64 MB in each direction.
+- [158 WG queued packet buffers](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) — the `wireguard-go` of the 1.14 line carried a 64 KB buffer with every queued packet, so a queue of a thousand packets cost 64 MB in each direction; on 1.15 `sing-wireguard` replaced it.
 - [160 WG direct send cost](../TASKS/160-WG_DIRECT_SEND_COST/SPEC.md) — a WireGuard tunnel without `detour` was about 22 % slower and 29 % more expensive in CPU per byte than through `detour` to `direct`.
 - [161 HTTP CONNECT outage leak](../TASKS/161-HTTP_CONNECT_OUTAGE_LEAK/SPEC.md) — the HTTP outbound held goroutines and sockets without limit when a proxy accepted CONNECT and went silent.
 - [162 HTTP forwarding after the client has gone](../TASKS/162-HTTP_FORWARD_CLIENT_GONE/SPEC.md) — in proxy mode a plain `http://` request to a silent site keeps its connection after the client has left; fixed on the 1.15 line only.
@@ -397,7 +397,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [188 rules for connections from a tunnel peer to the device](../TASKS/188-HOST_INGRESS_RULES/SPEC.md) — on the 1.15 line they reached the device without asking `route.rules`, so a closed tunnel was open; the rules are now asked first.
 - [190 watch of the v1.14.10 reverts](../TASKS/190-UPSTREAM_1_14_10_REVERTS_WATCH/SPEC.md) — a watch without code: upstream v1.14.10 reverted two fixes, and on the 1.14 line we do not keep our own versions.
 - [191 memory of a refused QUIC connection](../TASKS/191-QUIC_REFUSAL_MEMORY/SPEC.md) — a site banned by domain opened over QUIC when the browser repeated the refused attempt; now the repeats are refused until 30 seconds pass without one.
-- [193 order of incoming UDP packets in QUIC clients](../TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md) — Hysteria 2, TUIC and Hysteria handed the packets of a UDP burst to the application out of order; fixed in the fork submodule `sing-quic`.
+- [193 order of incoming UDP packets in QUIC clients](../TASKS/193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md) — Hysteria 2, TUIC and Hysteria handed the packets of a UDP burst to the application out of order; fixed in the fork submodule `sing-quic`; on 1.15 upstream keeps the order itself.
 - [194 Clash API delay test and the `certificate` section](../TASKS/194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.md) — a panel's delay test no longer shows a node as dead when its test address uses a root from the config's `certificate` section.
 - [195 WARP's refusal of a roamed WireGuard session](../TASKS/195-WG_WARP_SESSION_REFUSAL/SPEC.md) — a WARP node was silent for 15–20 seconds after a return to Wi-Fi; the core reads WARP's 16-byte refusal and starts a new handshake at once. Checked against a live WARP; not on the emulator.
 - [198 `tools` commands through a tunnel endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.md) — `tools fetch -o <tunnel endpoint>` failed with "not ready yet"; the command now brings that endpoint and its `detour` chain up and waits for the tunnel. Checked by tests and on the board against a live WARP.

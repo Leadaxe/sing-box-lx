@@ -91,7 +91,10 @@ the proto:
   `CancelOpenVPNChallenge`;
 - common VPN (IKEv2, SSTP): `SubscribeVPNStatus`, `SubmitVPNAuthResponse`,
   `CancelVPNAuthChallenge`;
-- USB/IP: `ProvideUSBDevices`, `SubscribeUSBIPServerStatus`.
+- USB/IP: `ProvideUSBDevices`, `SubscribeUSBIPServerStatus`;
+- NetBird: `SubscribeNetBirdStatus`, `StartNetBirdPing`, `SetNetBirdExitNode`,
+  `SetNetBirdNetworks`, `NetBirdLogin`, `NetBirdLogout`. The builds of the fork have no
+  NetBird endpoint, so these find nothing: `NotFound`.
 
 REST endpoints for profiling the daemon process itself (memory, pprof, its own
 log) are a separate plane on the admin port: `/admin/memory`, `/admin/stats`,
@@ -519,7 +522,7 @@ An unknown tag is `NotFound`, an endpoint of another type `InvalidArgument`.
 |---|---|---|
 | `publicKey` | string | base64, as `public_key` in the config |
 | `endpoint` | string | the peer's last known `ip:port`; empty until known |
-| `lastHandshakeUnix` | int64 | Unix seconds of the last handshake of the current session; `0` = none yet |
+| `lastHandshakeUnix` | int64 | Unix seconds of the last handshake; `0` = none yet, or the endpoint has slept through the life of the session (180 s) |
 | `rxBytes`, `txBytes` | int64 | bytes since the device was built, service traffic included |
 | `sessionRxBytes`, `sessionTxBytes` | int64 | bytes since the current session began: a build, a wake or an enable |
 
@@ -554,8 +557,10 @@ node has failed: with `connecting` the tunnel is still coming up and the test is
 with `down` the reason is already in `lastError`.
 
 **`TailscaleEndpointStatus`** (`GetTailscaleStatus`) is the upstream message of
-`SubscribeTailscaleStatus`; the fork adds `health` — the warnings of the backend,
-empty when all is well — and these fields of `TailscalePeer`:
+`SubscribeTailscaleStatus`; the fork adds `health` — the messages of the control server, an exit node
+that cannot be used, a failed Tailnet Lock check; empty when all is well — and these fields
+of `TailscalePeer`. A rejected auth key is not in `health`: the state is `NeedsLogin`, the
+cause is in the log.
 
 | Field | Type | Meaning |
 |---|---|---|

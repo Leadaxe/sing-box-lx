@@ -13,7 +13,7 @@ fully preserved cryptography. The protocol is defined by the Amnezia
 project. The reference implementation is `amneziawg-go`, and the servers
 behind `vpn://` and `.conf` exports are theirs too. Vanilla sing-box does
 not support AWG and has declined to support it. `sing-box-lx` carries the
-client half in a fork submodule of `wireguard-go`.
+client half as a layer around the WireGuard module of the core.
 
 This document answers three questions:
 
@@ -29,7 +29,7 @@ The current state of the area is in the feature spec
 [AmneziaWG](../SPECS/FEATURES/003-AWG/FEATURE.md).
 
 Audience: a core or client developer who opens
-`submodules/wireguard-go/device/` or `option/wireguard_awg.go` and wants to
+`transport/wireguard/awg_layer.go` or `option/wireguard_awg.go` and wants to
 understand what they are reading. WireGuard knowledge at the level of "there
 is a handshake, there are transport packets" is assumed.
 
@@ -61,10 +61,10 @@ Callouts in the text are marked by type:
   - [4.4 AWG3 has one server parameter: header_protection_key](#44-awg3-has-one-server-parameter-header_protection_key)
 - [5. s4 eats into the MTU on every data packet](#5-s4-eats-into-the-mtu-on-every-data-packet)
 - [6. How the fork does it](#6-how-the-fork-does-it)
-  - [6.1 Obfuscation lives in the submodule; sing-box passes parameters through](#61-obfuscation-lives-in-the-submodule-sing-box-passes-parameters-through)
-  - [6.2 The fork validates parameter combinations before the first packet](#62-the-fork-validates-parameter-combinations-before-the-first-packet)
+  - [6.1 Obfuscation is a layer between WireGuard and the socket](#61-obfuscation-is-a-layer-between-wireguard-and-the-socket)
+  - [6.2 The core checks the parameters when the config is loaded](#62-the-core-checks-the-parameters-when-the-config-is-loaded)
   - [6.3 Receive looks for a live receiver index first](#63-receive-looks-for-a-live-receiver-index-first)
-  - [6.4 The AWG3 wrapper covers every send path](#64-the-awg3-wrapper-covers-every-send-path)
+  - [6.4 No packet leaves past the layer](#64-no-packet-leaves-past-the-layer)
 - [7. Example: awg.conf and sing-box-lx](#7-example-awgconf-and-sing-box-lx)
 - [8. Upstream declined to support AmneziaWG](#8-upstream-declined-to-support-amneziawg)
 - [9. Popular misconceptions](#9-popular-misconceptions)
@@ -101,7 +101,10 @@ endpoint wireguard ── regular fields: keys, address, mtu, peers
    └── AWG fields at the endpoint root
         │
         ▼
-wireguard-go fork device ── obfuscation on send, stripping on receive
+WireGuard module ── sessions, keys, encryption
+        │
+        ▼
+AmneziaWG layer ── obfuscation on send, stripping on receive
         │
         ▼
 UDP → network  (or another outbound via detour)
@@ -165,9 +168,8 @@ the first word after the padding with its own `h1`–`h4` and learns the
 type that way. In AWG 2.0 each value can be a range `"min-max"`: a
 random number from it is chosen for each message, and the receiver checks
 that the value falls in the interval. The four intervals must not overlap,
-otherwise the type cannot be recovered. With an overlap the device does not
-start: the error `headers must not overlap` comes at core startup, and
-`sing-box check` does not show it.
+otherwise the type cannot be recovered. A config with an overlap does not
+load: `amneziawg: h1 and h2 must not overlap`.
 
 ## 2.4 AWG parameters depend on each other
 
@@ -208,8 +210,8 @@ described by a mini-language string:
 | `<rc N>` / `<rd N>` | N random Latin letters / digits |
 
 The string `<b 0x000100002112a442><r 12>` gives a STUN Binding Request
-header: eight constant bytes and 12 random ones. An unknown tag stops the
-startup with the error `unknown tag <…>`. This also rejects `<c>` (a
+header: eight constant bytes and 12 random ones. A config with an unknown tag
+does not load: `amneziawg: parse i1: tag <q>: unknown tag`. This also rejects `<c>` (a
 counter), which early amneziawg-go versions understood.
 
 This is how a snapshot of a real protocol goes into `i1`: a STUN Binding
@@ -221,7 +223,7 @@ them, so the strings need not match.
 
 ## 3.2 Decoys go out first, before junk
 
-`SendHandshakeInitiation` in `device/send.go` sets the sending order:
+The order is set by `burst` in `transport/wireguard/awg_layer.go`:
 
 ```
 ip=quic decoy           built afresh for every handshake (§3.3)
@@ -403,12 +405,8 @@ outer socket:
 - **DF clear** (the fork's default): the OS cuts the datagram into IP
   fragments. Data flows as long as the path does not lose fragments.
 - **DF set** (`"udp_fragment": false`; in vanilla sing-box, always unless
-  configured otherwise): the OS rejects the datagram, and the log shows:
-
-```
-peer(…) - Received handshake response
-peer(…) - Failed to send data packets: write udp4 …: sendmsg: message too long
-```
+  configured otherwise): the OS rejects the datagram. The handshake completes,
+  and the log has a warning: `peer(…): data transmission failed: … message too long`.
 
 The core does four things by itself:
 
@@ -439,75 +437,64 @@ gets fragmented, and narrow paths then drop the fragments.
 
 # 6. How the fork does it
 
-## 6.1 Obfuscation lives in the submodule; sing-box passes parameters through
+## 6.1 Obfuscation is a layer between WireGuard and the socket
 
-Obfuscation lives in a fork of `wireguard-go`
-([Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx),
-submodule `submodules/wireguard-go`, `replace` in `go.mod`). It is a
-three-way graft: the `amneziawg-go` obfuscation is ported on top of
-`sagernet/wireguard-go`, which sing-box is built on. All obfuscation is
-confined to `device/`:
+WireGuard in the core is the module `sing-wireguard`, and it knows nothing about
+AmneziaWG. It hands every outgoing message to an endpoint and takes
+incoming ones from a UDP transport. The AmneziaWG layer stands in both places:
 
-| File | What it holds |
+- **On send** it puts the padding `s1`–`s4` in front of the message, writes a
+  type word from `h1`–`h4`, and in AWG 3.x adds a random trailer and masks the
+  header. The burst of decoys and junk goes out ahead of a handshake initiation.
+- **On receive** it takes all of that off and hands the module a plain WireGuard
+  message.
+
+| File in `transport/wireguard/` | What it holds |
 |---|---|
-| `obf*.go` | CPS chains and the mini-language tags |
-| `noise-types.go` | magic word ranges, the header protection key |
-| `noise-protocol.go` | junk packets, the header cipher |
-| `device.go` | AWG state |
-| `send.go` / `receive.go` | inserting the obfuscation / stripping it |
-| `uapi.go` | accepting the parameters and checking their combinations |
+| `awg_layer.go` | the parameters, the obfuscation of a message and its removal, the order of the burst |
+| `awg_template.go` | the `i1`–`i5` mini-language |
+| `device_awg.go` | size limits, the per-handshake `quic` decoy |
+| `masque_awg.go`, `quic_*_awg.go`, `stun_request_awg.go`, `sip_invite_awg.go` | the `id`/`ip`/`ib` sugar |
+| `link_lx.go` | the seat of the layer: what every datagram passes |
 
-The fork's changes in `conn/` concern sockets, and `tun/` is taken from
-upstream unchanged.
+Four things cannot be done from outside the module, so the fork
+[sing-wireguard-lx](https://github.com/Leadaxe/sing-wireguard-lx) (submodule
+`submodules/sing-wireguard`) adds options for them. The MACs of a handshake
+cover the type word as it is on the wire. The timings of AWG 3.x replace the
+constants of the protocol. `disable_cookies` turns off a check of the module.
+And the padding of the content goes inside the encrypted payload.
 
-sing-box passes the parameters through: fields at the endpoint root
-(`option/wireguard_awg.go`) are read, checked and sent to the device over
-UAPI, like regular WireGuard keys. The exception is the `ip=quic` decoy:
-`transport/wireguard` builds a packet for every handshake, and the device
-takes it through `SetDecoyPacketsFunc`. A config without a single AWG field is
-a regular WireGuard endpoint: the same lines go to UAPI as in upstream.
+A config without a single AWG field is a regular WireGuard endpoint: the
+layer is not created.
 
 AWG is built with the `with_awg` build tag. Without it, an AWG field gives a
 load error. A silent fallback to plain WireGuard would leave the user without
 the obfuscation they asked for.
 
-A new version of the reference implementation arrives by bumping the
-submodule, not by merging the core
-([upstream sync](../SPECS/FEATURES/005-UPSTREAM_SYNC/FEATURE.md)).
-The current port is amneziawg-go v3.1 (`b5928ef`, 2026-08-28),
-byte-compatible in nonce layout, classification order and padding rules.
+The wire format is that of amneziawg-go v3.1 (`b5928ef`, 2026-08-28): nonce
+layout, padding and trailer rules. The tests hold the layer against a port
+of the reference implementation, the submodule `submodules/wireguard-go`. It
+goes only into the tests, not into the binary.
 
-The graft keeps 8 bytes of headroom before each datagram
-(`MessageEncapsulatingTransportSize`), as in upstream. Without this headroom
-Tailscale, which is built on the same fork, passes no traffic over the direct
-path
-([send headroom on the Tailscale direct path](../SPECS/TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md)).
-
-## 6.2 The fork validates parameter combinations before the first packet
+## 6.2 The core checks the parameters when the config is loaded
 
 An AWG parameter can pass parsing and break the tunnel at a boundary: zero,
-maximum, an inverted range, padding shorter than the nonce. The fork catches
-such combinations in two steps.
+maximum, an inverted range, padding shorter than the nonce. The core checks
+all of them at load, so `sing-box check` shows the same errors:
 
-At config load, so `sing-box check` shows the error too:
-
-- `jmin > jmax`. The reference implementation checks these fields only
-  separately, and an inverted pair breaks the junk generator on the first
-  handshake
+- `jmin > jmax`: the junk generator has no size to pick
   ([junk parameter validation](../SPECS/TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md));
+- a size that fits no datagram, and `jc × jmax` above 8 MiB: the junk is built in
+  memory before every handshake;
+- overlapping `h1`–`h4`. An unset header counts with its WireGuard value,
+  `1`–`4`;
+- an unknown tag in `i1`–`i5`, broken hex, a length below zero or above 65535;
 - `header_protection_key` with any `s1`–`s4` < 12: the error names the field;
 - `id`/`ip`/`ib` together with `i1`, `id` without `ip`, `ib` with anything
   other than `quic`;
 - `id` with characters outside `a-z A-Z 0-9 - _`: the domain goes into SIP
   text and into the DNS QNAME, and a foreign character would insert extra
   headers there.
-
-At device start, when the parameters are accepted over UAPI:
-
-- a length in a CPS tag below zero or above the maximum message size
-  ([padding overrun in the AWG transport](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md));
-- overlapping `h1`–`h4` ranges: `headers must not overlap`. An unset header
-  counts with its WireGuard value, `1`–`4`.
 
 The verbatim error texts are in the
 [parameter reference §2.9](protocols-transports.md#29-validation-errors-verbatim).
@@ -529,20 +516,16 @@ Downlink does not lose packets this way. The wire format does not change,
 so uplink depends on the server's receiver. Hence the advice: do not
 combine `random_trailers` with wide `h1`–`h4` ranges.
 
-## 6.4 The AWG3 wrapper covers every send path
+## 6.4 No packet leaves past the layer
 
-Four send paths lead into the device: a read from TUN, keepalive, injection
-from the core's router (`InputPackets`) and a priority message. The last two
-exist only in `sagernet/wireguard-go`; the reference implementation does not
-know them. The AWG3 wrapper applies to all four, including the first batch
-after startup, which is read before the config is applied: the fork moves it
-under the current padding, and the server accepts it.
+Everything WireGuard sends to a peer goes through one endpoint object, and the
+layer is that object: data, keepalives, handshakes and their answers. A cookie
+reply goes to the sender of a datagram, and the layer wraps that way too.
 
-The fork's client differs from the reference `amneziawg-go` in five things:
+The fork's client differs from the reference `amneziawg-go` in four things:
 
-- `jmin`/`jmax` and masquerade parameters are checked at load ([§6.2](#62-the-fork-validates-parameter-combinations-before-the-first-packet));
+- the parameters are checked at load ([§6.2](#62-the-core-checks-the-parameters-when-the-config-is-loaded));
 - received packets are classified by receiver index ([§6.3](#63-receive-looks-for-a-live-receiver-index-first));
-- the send paths that the reference does not have are obfuscated;
 - the `id`/`ip`/`ib` sugar ([§3.3](#33-masquerade-sugar-id--ip--ib));
 - the MTU default and check ([§5](#5-s4-eats-into-the-mtu-on-every-data-packet)).
 
@@ -624,7 +607,6 @@ sing-box-lx (`endpoints[]`):
     "port": 30565,
     "public_key": "<server-public-key-base64>",
     "pre_shared_key": "<preshared-key-base64>",
-    "allowed_ips": ["0.0.0.0/0", "::/0"],
     "persistent_keepalive_interval": "25-35"
   }]
 }
@@ -654,7 +636,7 @@ Key mapping:
 | `AdvancedSecurity` | none | a server knob for parsing incoming traffic, not needed by the client |
 | `[Peer] PublicKey`, `PresharedKey` | `peers[].public_key`, `pre_shared_key` | [`peers`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#peers) |
 | `[Peer] Endpoint host:port` | `peers[].address` + `peers[].port` | [`peers.address`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#peersaddress) |
-| `[Peer] AllowedIPs` | `peers[].allowed_ips` | [`peers.allowed_ips`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#peersallowed_ips) |
+| `[Peer] AllowedIPs = 0.0.0.0/0, ::/0` | none | the only peer carries all addresses by itself; what goes into the tunnel is decided by `route.rules`. The key `allowed_ips` still works and is [deprecated](https://sing-box.sagernet.org/en/docs/migration/#migrate-wireguard-allowed-ips) |
 | `[Peer] PersistentKeepalive = N` or `N-M` | `peers[].persistent_keepalive_interval`: a number or `"N-M"` | [`persistent_keepalive_interval`](https://sing-box.sagernet.org/en/docs/configuration/endpoint/wireguard/#peerspersistent_keepalive_interval) |
 | — | `udp_fragment` | [§5](#5-s4-eats-into-the-mtu-on-every-data-packet) |
 
@@ -681,10 +663,9 @@ XHTTP ([xray-protocols-explained §4.8](xray-protocols-explained.md#48-upstream-
   (AmneziaWG 2.0, 2026-04-14) was closed by the maintainer as `not planned`
   on 2026-04-30. The only comment points the author to Hiddify and Karing and
   gives no reason for the refusal.
-- The WireGuard endpoint cannot be extended from outside: upstream
-  `sagernet/wireguard-go` has no hook points for obfuscation, and sing-box
-  pulls it in as a regular dependency. Hence the fork submodule and the
-  `replace` in `go.mod`.
+- An upstream config has no fields for AmneziaWG, and the WireGuard module lacks
+  a few options the obfuscation needs ([§6.1](#61-obfuscation-is-a-layer-between-wireguard-and-the-socket)).
+  Hence the layer in the core and the fork submodule with its `replace` in `go.mod`.
 
 AWG is one of the two transport features the fork started with
 ([CONSTITUTION](../SPECS/CONSTITUTION.md)). There is nowhere to merge them
@@ -717,7 +698,7 @@ reason the fork does not accept the server-side `AdvancedSecurity`.
   plausible."** All four packets are valid, but on a mobile network only
   `quic` reached WARP ([§3.4](#34-only-the-quic-profile-passed-live-dpi)).
 - **"Without `with_awg` the AWG fields are ignored."** No: in such a build a
-  config with an AWG field is rejected with an error ([§6.1](#61-obfuscation-lives-in-the-submodule-sing-box-passes-parameters-through)).
+  config with an AWG field is rejected with an error ([§6.1](#61-obfuscation-is-a-layer-between-wireguard-and-the-socket)).
 
 ---
 
@@ -725,13 +706,13 @@ reason the fork does not accept the server-side `AdvancedSecurity`.
 
 | Symptom | Cause | Where to look |
 |---|---|---|
-| Handshake does not complete, nothing in the log | A parameter shared with the server did not match: `s1`–`s4`, `h1`–`h4`, `header_protection_key` | compare with the server export byte for byte, [§4.4](#44-awg3-has-one-server-parameter-header_protection_key) |
-| `Received handshake response`, then `message too long` | `mtu` above the budget, and `udp_fragment: false` has set DF | [§5](#5-s4-eats-into-the-mtu-on-every-data-packet): `mtu ≤ 1440 − s4`, better 1280 |
+| Handshake does not complete: `retrying handshake` at the debug level, then `handshake timed out after … attempts, queued packets dropped: …` | A parameter shared with the server did not match: `s1`–`s4`, `h1`–`h4`, `header_protection_key` | compare with the server export byte for byte, [§4.4](#44-awg3-has-one-server-parameter-header_protection_key) |
+| `handshake complete`, then `message too long` | `mtu` above the budget, and `udp_fragment: false` has set DF | [§5](#5-s4-eats-into-the-mtu-on-every-data-packet): `mtu ≤ 1440 − s4`, better 1280 |
 | Handshake completes, websites open only now and then | `mtu` above the budget, the path loses IP fragments | [§5](#5-s4-eats-into-the-mtu-on-every-data-packet): lower `mtu` |
-| Handshake completes, data does not flow, no errors | `s4` or `h4` does not match the server; or the upper tunnel's `allowed_ips` does not cover the addresses | [§2.4](#24-awg-parameters-depend-on-each-other); `allowed_ips: ["0.0.0.0/0", "::/0"]` |
-| `headers must not overlap` at startup | `h1`–`h4` ranges overlap, or not all four are set | [§2.3](#23-magic-headers-h1h4) |
+| Handshake completes, data does not flow, no errors | `s4` or `h4` does not match the server; or `allowed_ips` is set and does not cover the addresses | [§2.4](#24-awg-parameters-depend-on-each-other); remove `allowed_ips` |
+| `amneziawg: h1 and h2 must not overlap` | `h1`–`h4` ranges overlap, or not all four are set | [§2.3](#23-magic-headers-h1h4) |
 | `… is too short for header_protection_key` | One of `s1`–`s4` is below 12 | [§4.1](#41-header-protection) |
-| `AmneziaWG (awg) support is not included in this build` | Build without `with_awg` | [§6.1](#61-obfuscation-lives-in-the-submodule-sing-box-passes-parameters-through) |
+| `AmneziaWG (awg) support is not included in this build` | Build without `with_awg` | [§6.1](#61-obfuscation-is-a-layer-between-wireguard-and-the-socket) |
 | Works directly, fails via `detour` | Oversized outer datagram; check whether `udp_fragment: false` is set | [§5](#5-s4-eats-into-the-mtu-on-every-data-packet) |
 | Uplink loses packets with `random_trailers` | Wide `h1`–`h4` ranges: the receiver of a reference-implementation server takes part of the data for a handshake | [§6.3](#63-receive-looks-for-a-live-receiver-index-first): narrow the ranges |
 | `id/ip/ib masquerade conflicts with an explicit i1` | Both the sugar and `i1` are set | [§3.3](#33-masquerade-sugar-id--ip--ib): keep one |
@@ -755,8 +736,7 @@ reason the fork does not accept the server-side `AdvancedSecurity`.
 | **UDP window** | The largest datagram that has already passed between client and peer; limits content padding and trailers |
 | **Server parameter** | Must match on both ends, otherwise there is no handshake |
 | **MTU budget** | `1500 − 28 − 32 − s4` over IPv4; recommendation 1280 |
-| **Graft** | The amneziawg-go obfuscation ported on top of sagernet/wireguard-go in a fork submodule |
-| **UAPI** | The text configuration interface of a WireGuard device, through which sing-box passes parameters |
+| **Layer** | The code between the WireGuard module and the UDP socket that puts the obfuscation on and takes it off |
 | **Receiver index** | Session identifier in a data packet; the fork classifies received packets by it |
 
 ---
@@ -780,7 +760,6 @@ reason the fork does not accept the server-side `AdvancedSecurity`.
   [DF and nested tunnels](../SPECS/TASKS/028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md),
   [parity audit](../SPECS/TASKS/031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md),
   [AWG3 header protection](../SPECS/TASKS/080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md),
-  [receive classification](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md),
-  [datagram headroom](../SPECS/TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md).
-- Code: `submodules/wireguard-go/device/` (graft), `option/wireguard_awg.go`
-  (fields and validation), `transport/wireguard/` (pass-through to device).
+  [receive classification](../SPECS/TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md).
+- Code: `option/wireguard_awg.go` (fields), `transport/wireguard/` (the layer and the
+  checks), `submodules/sing-wireguard` (the module).

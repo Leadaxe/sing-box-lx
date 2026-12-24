@@ -32,7 +32,7 @@ explicitly; `lx.detour` comes back as written.
 
 | Sub-block | What it does | Without it |
 |---|---|---|
-| [`wg`](#lxwg--wireguard--amneziawg-endpoints) | sleep of idle WireGuard / AmneziaWG endpoints, their buffers and socket | endpoints stay up, as upstream |
+| [`wg`](#lxwg--wireguard--amneziawg-endpoints) | sleep of idle WireGuard / AmneziaWG endpoints, their socket | endpoints stay up, as upstream |
 | [`masque`](#lxmasque--sleep-and-receive-queue-of-masque-client-endpoints) | one idle window and one receive queue size for every `masque-client` endpoint | tunnels stay up, no receive queue, as upstream |
 | [`trusttunnel`](#lxtrusttunnel--trusttunnel-outbounds) | one idle window for every `trusttunnel` node | 5 minutes |
 | [`detour`](#lxdetour--what-the-core-does-to-a-node-under-detour) | fits the packet size of a node under `detour`, filters TLS mechanisms that need a kernel socket | on |
@@ -40,7 +40,7 @@ explicitly; `lx.detour` comes back as written.
 | [`fast_fail`](#lxfast_fail--a-refusal-to-the-app-when-an-outbound-cannot-deliver-the-connection) | refuses at once a flow that an outbound cannot deliver, by its settings or by an IPv6 probe | off |
 | [`impair_profiles`](#lximpair_profiles--link-templates-for-impair-outbounds) | named link templates for `impair` outbounds | only the built-in templates |
 
-Every sub-block at once; the values show the form and are not a recommendation:
+Every sub-block at once, without the deprecated `wg.buffers`; the values show the form and are not a recommendation:
 
 ```jsonc
 "lx": {
@@ -52,10 +52,6 @@ Every sub-block at once; the values show the form and are not a recommendation:
       "lazy_build": true,
       "build_max": 4,
       "build_overflow": "wait"
-    },
-    "buffers": {
-      "send_by_mtu": true,
-      "receive_copy": "memory"
     },
     "connected_socket": true
   },
@@ -87,19 +83,17 @@ The `idle` sub-block works only in the mobile build (`with_lx_idle_suspend`). A 
 ignores it: if `idle` sets anything that takes effect (an idle window, an explicit
 `teardown` (`"0"` included), `lazy_build`, a non-zero `build_max` or `build_overflow: "build"`),
 the core starts, logs one warning and keeps every endpoint up. So a config made in L×Box, which
-writes `idle` by default, runs on a desktop as is. `buffers` and `connected_socket` work in every build.
+writes `idle` by default, runs on a desktop as is. `connected_socket` works in every build.
 
 | Key | Type | Default | What it sets |
 |---|---|---|---|
-| `idle.suspend` | duration | off | Idle threshold for an endpoint outside the active routing tree: past it the device goes Down (sockets closed, receive buffers freed), the next dial wakes it. Absent or `0` turns the mechanism off |
+| `idle.suspend` | duration | off | Idle threshold for an endpoint outside the active routing tree: past it the endpoint falls asleep: its sockets are closed with their receive buffers, its timers stop, the session keys stay. The next dial wakes it. Absent or `0` turns the mechanism off |
 | `idle.suspend_reachable` | duration | off | Second, longer threshold for endpoints in the tree (urltest pool member, selected node, final); without it they never sleep. Not less than `idle.suspend`, requires it |
 | `idle.teardown` | duration, explicit `"0"` allowed | as `idle.suspend_reachable` | How long an already-sleeping endpoint sleeps before its device and netstack are torn down, counted from falling asleep. `"0"` disables teardown. Requires `idle.suspend` |
 | `idle.lazy_build` | bool | `false` | Endpoints start torn down; the device is built on the first dial. Requires `idle.suspend` |
 | `idle.build_max` | integer ≥ 0 | `0` = no cap | At most N devices built at once |
 | `idle.build_overflow` | `wait` \| `build` | `wait` | When all `build_max` devices carry live connections: wait within the dial deadline, or build above the cap with a warning |
-| `buffers.read_datagram_count` | integer 1–128 | `128` | Deprecated: accepted, does nothing on the 1.15 line, a warning is printed |
-| `buffers.send_by_mtu` | bool | `false` | `false` — upstream's algorithm (read into the shared slab, copy into a small buffer). `true` — read a single packet straight into a buffer sized for the MTU plus the AWG layout, no copy |
-| `buffers.receive_copy` | `auto` \| `memory` \| `speed` | `memory` | Copy a received transport message into a small buffer: `auto` as upstream (darwin/ios only), `memory` on every platform, `speed` never |
+| `buffers.*` | — | — | Deprecated: the keys `read_datagram_count`, `send_by_mtu` and `receive_copy` are accepted and do nothing, see below |
 | `connected_socket` | bool | `false` | Connect the tunnel socket to the server address in single-peer mode. Linux and Android |
 
 **Sleep and device builds.** Timelines for the idle keys and the recommended mobile configuration
@@ -115,34 +109,21 @@ are in [lx-energy.md](lx-energy.md), the order in which `build_max` tears device
   on every switch, each dial paying a device build. It is a key for probe-heavy sessions, not a
   general memory saving.
 
-**The tunnel socket.** `buffers` and `connected_socket` apply only to a tunnel without `detour`:
-a tunnel through `detour` has no socket of its own.
+**Packet buffers have no settings.** A packet takes a buffer of its own size, so there is nothing left to
+tune. A config with `lx.wg.buffers` loads and logs a warning: `lx.wg.buffers (it has no effect: packet
+buffers are allocated by the size of the packet) is deprecated in sing-box 1.15.0 and will be removed in a
+future version.` The values are still checked, a wrong one is a load error. Remove the block.
 
-- `buffers.read_datagram_count`: deprecated, accepted and does nothing on the 1.15 line; loading a
-  config with it prints a deprecation warning. A batch is read into one buffer of about 128 KiB,
-  whatever the value. A value outside 1–128 is a load error.
-- `buffers.send_by_mtu`. `false` (default) is upstream's algorithm: a batch is read into the
-  shared slab, then each packet is copied into a small buffer. `true` is ours: a stack that hands
-  over one packet per read reads it straight into a buffer of its own, sized for the tunnel MTU
-  plus the AmneziaWG layout (S4 in front, AWG 3.x tail behind), with no copy.
-- `buffers.receive_copy` says whether a received transport message is copied into a small buffer.
-  `auto` is as upstream (copied on darwin and ios only); `memory` (default) copies on every
-  platform; `speed` never copies. A TUN that merges written packets in place keeps the slab
-  regardless of the value.
-- While an AmneziaWG layout is in use (`s4 > 0`, `content_padding_addition` or `random_trailers`),
-  every outbound packet sits in a buffer of its own laid out behind S4 with room for the tail (a
-  small buffer when it fits, otherwise a sized one), because packets in the shared slab are only
-  64 bytes apart. Plain WireGuard keeps upstream's path.
-  [Details](../SPECS/TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md).
-- `connected_socket` applies to a tunnel with one peer, a fixed server address and no
-  `listen_port`. The socket is connected to the server, so the kernel keeps the route instead of
-  looking it up per datagram; on a weak board that is a few percent of upload
-  ([measurements](../SPECS/TASKS/160-WG_DIRECT_SEND_COST/SPEC.md)). The price: a connected socket
-  hears only the server's address, and its source address is fixed at connect time. The core
-  reconnects the socket when a send fails and when a handshake goes unanswered, so a server that
-  answers from a new address is heard after the next handshake retry, not at once. The key is off by
-  default: on a phone that changes networks the source address goes stale with every change. macOS
-  always connects the socket in this mode.
+**The tunnel socket.** `connected_socket` applies to a tunnel with one peer whose address is an IP and
+not a domain, without `listen_port` and without `detour`. The socket is connected to the server, so
+the system keeps the route instead of looking it up per datagram. The price of the key:
+
+- Only the address from the config is heard: an answer from another one does not reach the tunnel.
+- The source address is fixed when the socket is connected. The core opens a new socket on a network
+  change, on an error of a send or a read, on unanswered handshakes and on a wake from sleep.
+
+The key is off by default. macOS always connects the socket of such a tunnel.
+[Details](../SPECS/TASKS/160-WG_DIRECT_SEND_COST/SPEC.md#41-on-the-115-line).
 
 **Load errors.**
 

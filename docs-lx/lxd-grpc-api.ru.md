@@ -92,7 +92,10 @@ code = Unimplemented desc = …`: отдельного кода у неё нет
   `CancelOpenVPNChallenge`;
 - общие VPN (IKEv2, SSTP): `SubscribeVPNStatus`, `SubmitVPNAuthResponse`,
   `CancelVPNAuthChallenge`;
-- USB/IP: `ProvideUSBDevices`, `SubscribeUSBIPServerStatus`.
+- USB/IP: `ProvideUSBDevices`, `SubscribeUSBIPServerStatus`;
+- NetBird: `SubscribeNetBirdStatus`, `StartNetBirdPing`, `SetNetBirdExitNode`,
+  `SetNetBirdNetworks`, `NetBirdLogin`, `NetBirdLogout`. В сборках форка endpoint'а
+  NetBird нет, и ответ на них — `NotFound`.
 
 REST-ручки для профилирования самого процесса демона (память, pprof, его
 собственный лог) — отдельная плоскость на admin-порту: `/admin/memory`,
@@ -515,7 +518,7 @@ DNS-правила; последняя запись каждого списка 
 |---|---|---|
 | `publicKey` | string | base64, как `public_key` в конфиге |
 | `endpoint` | string | последний известный `ip:port` пира; пусто, пока неизвестен |
-| `lastHandshakeUnix` | int64 | Unix-секунды последнего рукопожатия текущей сессии; `0` = ещё не было |
+| `lastHandshakeUnix` | int64 | Unix-секунды последнего рукопожатия; `0` = ещё не было или endpoint проспал срок сессии (180 с) |
 | `rxBytes`, `txBytes` | int64 | байты с момента сборки устройства, со служебным трафиком |
 | `sessionRxBytes`, `sessionTxBytes` | int64 | байты с начала текущей сессии: сборки, пробуждения или включения |
 
@@ -549,8 +552,9 @@ HTTP/3 промолчал 3 секунды и туннель поднялся п
 `lastError`.
 
 **`TailscaleEndpointStatus`** (`GetTailscaleStatus`) — апстримное сообщение из
-`SubscribeTailscaleStatus`; форк добавляет `health` — предупреждения бэкенда, пусто,
-когда всё в порядке, — и поля `TailscalePeer`:
+`SubscribeTailscaleStatus`; форк добавляет `health` — сообщения сервера
+управления, непригодный exit node, непройденная проверка Tailnet Lock; пусто, когда всё в порядке, —
+и поля `TailscalePeer`. Отвергнутого auth key в `health` нет: состояние — `NeedsLogin`, причина — в логе.
 
 | Поле | Тип | Смысл |
 |---|---|---|
