@@ -583,6 +583,9 @@ func (e *Endpoint) DialContext(ctx context.Context, network string, destination 
 	case N.NetworkUDP:
 		e.logger.InfoContext(ctx, "outbound packet connection to ", destination)
 	}
+	if err := e.waitUpLx(ctx); err != nil { // lx: SPEC 110 — a connection waits within the bring-up window of the tunnel
+		return nil, err
+	}
 	if !e.ready() || !e.client.Ready() {
 		return nil, E.New("endpoint is not ready yet")
 	}
@@ -601,6 +604,9 @@ func (e *Endpoint) DialContext(ctx context.Context, network string, destination 
 
 func (e *Endpoint) ListenPacketWithDestination(ctx context.Context, destination M.Socksaddr) (net.PacketConn, netip.Addr, error) {
 	e.logger.InfoContext(ctx, "outbound packet connection to ", destination)
+	if err := e.waitUpLx(ctx); err != nil { // lx: SPEC 110 — a connection waits within the bring-up window of the tunnel
+		return nil, netip.Addr{}, err
+	}
 	if !e.ready() || !e.client.Ready() {
 		return nil, netip.Addr{}, E.New("endpoint is not ready yet")
 	}

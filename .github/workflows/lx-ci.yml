@@ -182,7 +182,7 @@ jobs:
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" \
             ./common/lxtrace/ ./common/lxdatagram/ ./common/stun/ ./common/dialer/ ./daemon/ ./experimental/libbox/ ./route/ \
             ./dns/ ./dns/transport/ ./dns/transport/fakeip/ ./dns/transport/quic/ ./dns/transport/group/ ./protocol/dns/ ./service/resolved/ ./protocol/group/ ./protocol/chain/ \
-            ./common/trafficcontrol/ ./common/urltest/ ./protocol/tun/ ./log/ ./experimental/clashapi/ \
+            ./common/trafficcontrol/ ./common/urltest/ ./common/lxready/ ./protocol/tun/ ./log/ ./experimental/clashapi/ \
             ./common/lxhandshake/ ./protocol/socks/ ./transport/v2rayhttpupgrade/ \
             ./protocol/masque/... ./protocol/hysteria2/ ./protocol/tuic/ ./transport/v2rayxhttp/ ./lx-test/conntest/ \
             ./common/lxmtu/ ./common/lxmss/ ./common/sniff/ ./common/interrupt/ ./common/tlsfragment/ ./common/badh2/ ./common/grpcname/ \
