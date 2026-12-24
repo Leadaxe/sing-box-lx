@@ -37,7 +37,7 @@ var stateSamplesLx = []struct {
 	{"number value", `{"_machinekey":1}`, true},
 	{"bad base64", `{"_machinekey":"%%%"}`, true},
 	{"null", `null`, true},
-	{"tpm sealed", `{"key":"a","nonce":"b","data":"c"}`, false},
+	{"tpm sealed", `{"key":"a2V5","nonce":"bm9uY2U=","data":"ZGF0YQ=="}`, true},
 }
 
 func TestSetAsideCorruptState_LX(t *testing.T) {

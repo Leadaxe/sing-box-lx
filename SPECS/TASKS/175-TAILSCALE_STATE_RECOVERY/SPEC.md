@@ -33,7 +33,7 @@ At the Initialize stage, right after creating the directory, the endpoint reads 
 | parses | nothing |
 | does not parse | renames it to `tailscaled.state.corrupt-<unix>`, writes `WARN` |
 | `null` | the same: `NewFileStore` accepts it into an empty map, and the first state write crashes the process |
-| sealed by TPM (exactly the keys `key`, `nonce`, `data`) | nothing: this is not corruption, the file is carried by `ipn/store` |
+| sealed by TPM (exactly the keys `key`, `nonce`, `data`) | the same as with a file that does not parse. It is the format of the official client: `sing-tailscale` would take it for a state without a login and write its own over it |
 
 If the name `.corrupt-<unix>` is taken, `-2`, `-3` and so on are appended to it. After the move the earlier set-aside copies (`tailscaled.state.corrupt-*`, files only) are deleted: one, the latest, remains — the owner's decision 2026-12-07. The earlier copies hold the keys of a registration that no longer exists. A copy that could not be deleted gives a `WARN` and stays; the start is not stopped by it.
 

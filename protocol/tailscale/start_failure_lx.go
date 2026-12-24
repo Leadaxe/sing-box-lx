@@ -113,8 +113,8 @@ func (t *Endpoint) subscribeFailedStatusLx(ctx context.Context, fn func(*adapter
 
 // setAsideCorruptStateLx renames dir/tailscaled.state when the client would
 // fail to read it; an empty one is removed, as the client does not start on
-// it. A missing file is left alone (the node starts clean), so is a file that
-// cannot be read (the error stays the client's) and a TPM-sealed file.
+// it. A TPM-sealed one is set aside too. A missing file is left alone (the node
+// starts clean), so is a file that cannot be read (the error stays the client's).
 func setAsideCorruptStateLx(dir string, now time.Time, warn func(args ...any)) error {
 	statePath := filepath.Join(dir, stateFileNameLx)
 	content, err := os.ReadFile(statePath)
@@ -170,13 +170,15 @@ func removeOlderCorruptStatesLx(statePath string, keep string, warn func(args ..
 func stateFileParseErrorLx(content []byte) error {
 	var cache map[string][]byte
 	err := json.Unmarshal(content, &cache)
+	if stateFileSealedLx(content) {
+		// It decodes as a state without a login, and the client would write a new
+		// one over it.
+		return E.New("it is sealed with a TPM by the official client, which this version does not read")
+	}
 	if err == nil {
 		if cache == nil {
 			return E.New("the state is null")
 		}
-		return nil
-	}
-	if stateFileSealedLx(content) {
 		return nil
 	}
 	return err
