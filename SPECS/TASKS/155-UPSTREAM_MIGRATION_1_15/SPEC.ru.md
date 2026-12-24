@@ -488,7 +488,7 @@
     чтения в `common/lxdatagram`. Вершина `upstream/stable`, `404d5d746`, пришла вместе с `testing`.
   - Не взято: разделы changelog lx.60 и lx.61 (заметки в `docs-lx/releases/` взяты), форки
     `sing-quic`, `gvisor` и `wireguard-go` линии 1.14, outbound `masque`.
-  - После мержа: `protoc-gen-go-grpc` v1.6.2, как у апстрима, версия `gofumpt` запинена; `sing-tun` = `133f683`
+  - После мержа: `protoc-gen-go-grpc` v1.6.2, как у апстрима, версия `gofumpt` запинена; `sing-tun` = `bcbfab1`
     ([205](../205-GO_STACK_ZERO_WINDOW_PROBES/SPEC.ru.md)).
   - Сверка дельты: numstat по файлам против `upstream/testing` до и после мержа — отличаются только названные здесь
     файлы и записи о линии 1.14.

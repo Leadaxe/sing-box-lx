@@ -489,7 +489,7 @@ The build after resolving the conflicts will not pass without the work of §4: `
     of batched reads in `common/lxdatagram`. The tip of `upstream/stable`, `404d5d746`, had come with `testing`.
   - Not taken: the changelog sections of lx.60 and lx.61 (the notes in `docs-lx/releases/` are), the forks
     `sing-quic`, `gvisor` and `wireguard-go` of 1.14, the `masque` outbound.
-  - After the merge: `protoc-gen-go-grpc` v1.6.2 as in upstream, `gofumpt` pinned; `sing-tun` = `133f683`
+  - After the merge: `protoc-gen-go-grpc` v1.6.2 as in upstream, `gofumpt` pinned; `sing-tun` = `bcbfab1`
     ([205](../205-GO_STACK_ZERO_WINDOW_PROBES/SPEC.md)).
   - Delta check: per-file numstat against `upstream/testing` before and after the merge — only the files named here and
     the records of the 1.14 line differ.
