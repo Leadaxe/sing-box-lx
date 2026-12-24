@@ -3,7 +3,13 @@ package masque
 import (
 	"context"
 	"io"
+
+	E "github.com/sagernet/sing/common/exceptions"
 )
+
+// ErrReopenLx is what AroundOpen returns to open the tunnel once more, with a
+// deadline of its own and without the pause after a failed attempt.
+var ErrReopenLx = E.New("reopen the tunnel")
 
 // lx: SPEC 204 — an opening that takes several steps of its own
 // (handshake_detour of the masque-client endpoint). It holds a second tunnel and
@@ -21,6 +27,13 @@ func (c *Client) openAroundLx(ctx context.Context) (io.ReadWriteCloser, error) {
 	if err != nil {
 		// No connection of a failed opening is left for the next one.
 		c.httpClient.ResetConnections()
+		if err == ErrReopenLx {
+			// As after a network change: the loop does not count the attempt as
+			// a failed one.
+			c.access.Lock()
+			c.restarting = true
+			c.access.Unlock()
+		}
 		return nil, err
 	}
 	return stream, nil

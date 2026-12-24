@@ -36,9 +36,10 @@ type ClientLXOptions struct {
 	// AroundOpen runs one opening of the tunnel (lx: SPEC 204): it calls open
 	// and returns the stream the session gets. Its context ends early when a
 	// network change or a pause cuts the opening; after an error the
-	// connections of the HTTP client are closed. SniffGuardDial does not apply
-	// then: it guards the TLS handshake of HTTP/2, and handshake_detour has
-	// HTTP/3 only.
+	// connections of the HTTP client are closed. ErrReopenLx is not a failure:
+	// the loop begins the next opening at once. With AroundOpen SniffGuardDial
+	// does not apply: it guards the TLS handshake of HTTP/2, and
+	// handshake_detour has HTTP/3 only.
 	AroundOpen func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error)
 }
 
