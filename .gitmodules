@@ -22,3 +22,11 @@
 	path = submodules/utls
 	url = https://github.com/Leadaxe/utls-lx
 	branch = lx
+[submodule "submodules/sing-wireguard"]
+	path = submodules/sing-wireguard
+	url = https://github.com/Leadaxe/sing-wireguard-lx
+	branch = lx-1.15
+[submodule "submodules/sing-tailscale"]
+	path = submodules/sing-tailscale
+	url = https://github.com/Leadaxe/sing-tailscale-lx
+	branch = lx-1.15

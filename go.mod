@@ -142,7 +142,6 @@ require (
 	github.com/pion/dtls/v3 v3.1.16 // indirect
 	github.com/pion/logging v0.2.4 // indirect
 	github.com/pion/transport/v5 v5.0.0 // indirect
-	github.com/pires/go-proxyproto v0.15.0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/sagernet/cronet-go/lib/android_386 v0.0.0-20261219120536-6931229edef8 // indirect
 	github.com/sagernet/cronet-go/lib/android_amd64 v0.0.0-20261219120536-6931229edef8 // indirect
@@ -188,6 +187,7 @@ require (
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/tools v0.53.0 // indirect
+	golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260817212433-ac3dfec99bb1 // indirect
 	zombiezen.com/go/capnproto2 v2.18.2+incompatible // indirect
 )
@@ -202,6 +202,26 @@ replace github.com/sagernet/wireguard-go => ./submodules/wireguard-go
 
 // lx:end awg-reference
 
+// lx:begin sing-wireguard-fork (SPECS/TASKS/155)
+// Fork of sing-wireguard (branch lx-1.15) based on the go.mod revision. All of
+// AmneziaWG that a layer around the module can do is in transport/wireguard; the
+// fork has only what cannot be done from outside: the timings of AWG 3.x, MACs
+// over the type word of the wire, a handshake that keeps the session (WARP's
+// refusal, SPEC 195), a response told from data, a socket of one address family
+// (SPEC 069). Local-path replace, same scheme as sing-tun.
+replace github.com/sagernet/sing-wireguard => ./submodules/sing-wireguard
+
+// lx:end sing-wireguard-fork
+
+// lx:begin sing-tailscale-fork (SPECS/TASKS/155)
+// Fork of sing-tailscale (branch lx-1.15) based on the go.mod revision: the path
+// and the last handshake of a peer and the health warnings (SPEC 115), a login
+// with a new key without a restart (SPEC 149), a hook on a received Taildrop file
+// (SPEC 181). Local-path replace, same scheme as sing-tun.
+replace github.com/sagernet/sing-tailscale => ./submodules/sing-tailscale
+
+// lx:end sing-tailscale-fork
+
 // lx:begin singtun-selfheal (SPECS/TASKS/040)
 // Fork of sing-tun (branch lx-1.15) based on upstream 302c4921e72c (the go.mod
 // revision, upstream testing at v1.15.0-beta.3), plus our patches. SPEC 040:
@@ -212,7 +232,7 @@ replace github.com/sagernet/wireguard-go => ./submodules/wireguard-go
 // values it zeroed back on close (redirect_rpfilter_linux.go). Also
 // (SPECS/TASKS/186): a half-closed spliced connection of the go stack is closed
 // after 2 minutes without a byte (stack_go_splice_idle.go). Local-path
-// replace, same scheme as wireguard-go.
+// replace.
 replace github.com/sagernet/sing-tun => ./submodules/sing-tun
 
 // lx:end singtun-selfheal
@@ -232,7 +252,7 @@ replace github.com/sagernet/sing-tun => ./submodules/sing-tun
 // handshake (SPECS/TASKS/122). The primary source can't be used directly: metacubex/utls
 // carries the REALITY server and the go:linkname exports common/badtls and common/ktls
 // stand on, and metacubex itself takes no external PRs. Local-path replace, same scheme
-// as the other three submodules; the module path is unchanged so the linknames keep
+// as the other submodules; the module path is unchanged so the linknames keep
 // resolving.
 replace github.com/metacubex/utls => ./submodules/utls
 

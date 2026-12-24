@@ -352,26 +352,19 @@ jobs:
             exit 1
           fi
 
-      # The wireguard-go fork is a module of its own too. Its device package
-      # carries the AWG classifier and the hybrid (post-quantum) handshake
-      # recognition that Tailscale between two nodes depends on; a regression
-      # there drops handshakes silently. The whole package runs: it is our
-      # fork, and the suite takes seconds.
-      # conn carries the lx patches of the bind: SPEC 026, 069, 160.
-      - name: go test (wireguard-go fork, device and conn, race)
-        working-directory: submodules/wireguard-go
-        run: go test -race -count=1 -v ./device/ ./conn/
+      # The sing-wireguard fork is a module of its own too. The whole package
+      # runs: our seams sit in the handshake and in the timers, and the suite
+      # takes seconds. AmneziaWG is tested in transport/wireguard, against the
+      # wireguard-go fork, which no build carries any more.
+      - name: go test (sing-wireguard fork, race)
+        working-directory: submodules/sing-wireguard
+        run: go test -race -count=1 -v ./...
 
-      # The sing-quic fork is a module of its own as well. SPEC 193, issue #97:
-      # the hysteria2, tuic and hysteria clients must hand received datagrams to
-      # the session queue in QUIC receive order, and a full queue must drop
-      # without holding up another session. Only the lx tests run.
-      - name: go test (sing-quic fork, SPEC 193 datagram order, race)
-        working-directory: submodules/sing-quic
-        run: |
-          set -o pipefail
-          go test -race -count=1 -v -run 'TestClientReceive' ./hysteria2/ ./tuic/ ./hysteria/ 2>&1 | tee "$RUNNER_TEMP/run.log"
-          if grep -q 'no tests to run' "$RUNNER_TEMP/run.log"; then exit 1; fi
+      # The sing-tailscale fork: path, health, login, the hook on a received
+      # file. The whole module runs, for the same reason.
+      - name: go test (sing-tailscale fork, race)
+        working-directory: submodules/sing-tailscale
+        run: go test -race -count=1 ./...
 
       # The utls fork: the Chrome 155 fingerprint and the release of the handshake
       # state after it completes. Only the lx tests run.
