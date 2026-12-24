@@ -8,12 +8,10 @@
 |------|----------|
 | Type | F (feature) — files received over Taildrop under the daemon belong to an unprivileged owner; the Taildrop folders stay root's and only root writes them |
 | Status | I (implemented) 2026-12-11, released in `v1.14.8-lx.53` and `v1.15.0-lx.1-rc.2` — owner's decisions 2026-12-10, model of 2026-12-11 ([HISTORY](HISTORY.md)); unit tests on macOS, the root tests in lx-ci, cross-built for Linux and Windows; not run on a router ([report](IMPLEMENTATION_REPORT.md)) |
-| Branch | `lx`; on `lx-1.15` (Tailscale `v1.106.3-sing-box-1.15-mod.1`) the hook sits in the same place, sing-box's own Taildrop receiver right after the partial file is opened, so it runs on every receive, a resumed one included; the test file is built there under `with_tailscale && unix` |
-| Build tag | `with_lxd` (the daemon); `common/lxtaildrop` (the hook, no tag); one `// lx:` block in `protocol/tailscale/taildrop.go` and the `tailscale-taildrop` blocks of [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) extended (`with_tailscale`) |
+| Branch | `lx`, `lx-1.15`. On 1.15 the Taildrop receiver is in `sing-tailscale`, and the hook reaches it through `InboxOptions.OnCreate`, a field of our fork; on 1.14 the receiver is sing-box's own `protocol/tailscale/taildrop.go`. §5 describes 1.15 and names the difference |
+| Build tag | `with_lxd` (the daemon); `common/lxtaildrop` (the hook, no tag); one `// lx:` line in `protocol/tailscale/taildrop.go` and the insertions of `disable_taildrop` of [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) (`with_tailscale`) |
 | Release | lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) |
 | Related | [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) (`tailscale.taildrop_dir`, the start checks, §6 paths), [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) (the Taildrop term, cleanup of node folders), [135](../135-LXD_HOOKS/SPEC.md) (the hooks' owner gate), [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) §4 (the sender of a file), `disable_taildrop` |
-
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The owner of a received file is set through the hook `InboxOptions.OnCreate` of our `sing-tailscale` fork.
 
 ## Contents
 
@@ -166,13 +164,14 @@ A folder in a user's home does not work: a user owns their home and could replac
 
 ### 5.1 The hook in the core
 
-Every file the core creates in a Taildrop folder on unix is a partial file: `putFile` opens it with `root.OpenFile(partialName, O_CREATE|O_RDWR, 0o666)` (`protocol/tailscale/taildrop.go:461`), and a finished file is the same inode renamed (`Root.Rename`, line 550), so it keeps its owner. The other create, the deletion marker (line 864), runs on Windows only.
+Every file the core creates in a Taildrop folder on unix is a partial file: the receiver of `sing-tailscale` opens it with `root.OpenFile(partial, O_CREATE|O_WRONLY, 0o666)` (`writePartial` in `submodules/sing-tailscale/taildrop/receive.go`), and a finished file is the same inode renamed (`root.Rename` in `savePartial`), so it keeps its owner. The other create, the deletion marker (`Inbox.Delete`), runs on Windows only.
 
-- `common/lxtaildrop` (new, no build tag) holds one variable: `var FileCreated func(*os.File) error`. Outside the daemon it is `nil`.
-- `taildrop.go` gets one `// lx:` block right after the partial file is opened and the error checked: when `FileCreated` is set, it is called with the file; an error closes the file and fails the receive like any other write error (the core's timer removes the partial file, line 463 and on).
+- `common/lxtaildrop` (no build tag) holds one variable: `var FileCreated func(*os.File) error`. Outside the daemon it is `nil`.
+- `protocol/tailscale/taildrop.go` hands it to the receiver when the endpoint starts: `InboxOptions.OnCreate`, one `// lx:` line. The receiver calls it right after the partial file is opened, before the content; an error closes the file and fails the receive like any other write error (the timer of the receiver removes the partial file an hour later).
 - The daemon sets `FileCreated` before the core starts: `fchown` to `taildrop_owner` and its group, then `fchmod 0600`, on the descriptor. On a resumed receive the call repeats on the existing partial file, which also takes back a mode the owner changed.
-- One block plus the import of `common/lxtaildrop` in the same file; besides it, only the blocks of §5.4.
+- Besides this line and the import, only the insertions of §5.4.
 - Between the create and `fchown` the partial file is root's `0644` (the umask of the daemon) in a folder only root writes and only the group lists: nothing outside reaches it. A crash in that window leaves a root's file; §5.2 gives it away on the next start.
+- On the 1.14 line `putFile` of `protocol/tailscale/taildrop.go` opens the file and calls `FileCreated` itself, in one `// lx:` block.
 
 ### 5.2 The start pass
 
@@ -202,13 +201,13 @@ So the core keeps its upstream code: no file manager of the daemon, no opening o
 
 ### 5.4 A node with Taildrop off
 
-`disable_taildrop` of [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) refuses receiving and sending, but the core still uses the folder: it creates it at start (`MkdirAll`, `protocol/tailscale/endpoint.go:289`; a failure fails the node's start), walks it for old partial files (`taildrop.start`, line 511), and reads, opens and deletes in it for the API (`inbox`, `openFile`, `deleteFile` in `taildrop.go`). For a folder that failed §4.2 that is root acting in a foreign directory: `MkdirAll` through another user's link, a delete through a name the other user chose, a file in place of the folder failing the node. So the `tailscale-taildrop` blocks of [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) are extended. With `disable_taildrop` the core:
+`disable_taildrop` of [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) refuses receiving and sending. That alone is not enough: the core uses the folder without a transfer too. It creates it at start (`MkdirAll` in `StartStateInitialize`, a failure fails the start of the node), walks it for old partial files (`Inbox.sweep`), and reads, opens and deletes in it for the API (`Inbox.Files`, `Open`, `Delete`). For a folder that failed §4.2 that is root acting in a foreign directory: `MkdirAll` through another user's link, a delete through a name the other user chose, a file in place of the folder failing the node. So with `disable_taildrop` the core:
 
 - does not create the folder: the `MkdirAll` of `StartStateInitialize` is skipped;
-- does not start the walk of `taildrop.start`;
-- answers the API with an empty inbox, and with `ErrTaildropDisabled` on opening and deleting a file.
+- makes no inbox: there is neither the walk nor a receiver in the peer API;
+- answers the API with `ErrTaildropDisabled` on the list of received files, on opening and on deleting a file. On the 1.14 line the list is empty instead of an error.
 
-This holds outside the daemon as well: a node with `disable_taildrop` set by the user (libbox, the CLI) no longer creates its folder, and files received before the flag stay on disk and do not show in the API until the flag is removed.
+This holds outside the daemon as well: a node with `disable_taildrop` set by the user (libbox, the CLI) does not create its folder, and files received before the flag stay on disk and do not show in the API until the flag is removed.
 
 ## 6. A daemon that does not run as root, Windows
 
@@ -231,15 +230,15 @@ This holds outside the daemon as well: a node with `disable_taildrop` set by the
 - **`hooks.unsafe_skip_owner_check: true`** turns the hooks' gate off; received files still cannot reach `<state_dir>/hooks` (§4.1, §4.3).
 - **A file system without owners** (`vfat`, `exfat`, `ntfs` on a USB disk): `fchown` fails or does nothing, every file shows the owner of the mount, and no folder there passes §4.2 unless mounted as root. The daemon sees it at start (after `fchown` of a folder it made, the folder does not have the expected owner and group): Taildrop is off on the nodes of that folder (§4.2), with `WARN lxd: tailscale.taildrop_dir <path>: the file system does not keep owners (vfat); received files cannot belong to nobody. Taildrop is off on the nodes without taildrop_directory. Use a file system with owners, or set another tailscale.taildrop_dir`. Mount options (`uid=`, `gid=`) give every file one owner and do not help.
 - **Files already in a folder that fails** stay on disk untouched; while Taildrop is off the API does not show them; they show again once the folder passes.
-- **`disable_taildrop` set by the user** (in the launcher, in L×Box): no check and no `WARN`; the core does not touch the folder, whatever `taildrop_directory` says (§5.4). Files received earlier are not deleted, but the list of received files is empty and the user cannot download them while Taildrop is off; they show again once it is turned on.
+- **`disable_taildrop` set by the user** (in the launcher, in L×Box): no check and no `WARN`; the core does not touch the folder, whatever `taildrop_directory` says (§5.4). Files received earlier are not deleted, but while Taildrop is off the user neither sees nor downloads them; they show again once it is turned on.
 - **`taildrop_owner` changes** while the daemon runs: it takes effect on the next start, like every key of `daemon.json`; §5.2 then changes the group of the folders and the owner of the files.
 - **A file a peer sends while the hook fails** (for example, the owner's uid was removed from the system): the receive fails, the core's timer removes the partial file. On the next start a name that is not found turns Taildrop off with its `WARN` (§2); a number is taken as is and keeps working.
 
 ## 9. Tests
 
-`lxd/` with `with_lxd`, `protocol/tailscale/` with `with_tailscale`; unix; the owner tests run as root (`os.Geteuid() == 0`, skipped otherwise; lx-ci runs as an unprivileged user, so a `sudo go test` step for the owner tests is added to it).
+`lxd/` with `with_lxd`, `protocol/tailscale/` with `with_tailscale`, on 1.15 also `submodules/sing-tailscale/taildrop/`; unix; the owner tests run as root (`os.Geteuid() == 0`, skipped otherwise; lx-ci runs as an unprivileged user, so a `sudo go test` step for the owner tests is added to it).
 
-- **The hook**: a receive under the daemon — the partial file and the finished file belong to `taildrop_owner` and its group, `0600`, under umask `000`; a resumed receive after the owner made the file `0755` — `0600` again; a failing hook — the receive fails, no root's file stays after the core's timer; outside the daemon — upstream modes and owner.
+- **The hook**: a receive under the daemon — the partial file and the finished file belong to `taildrop_owner` and its group, `0600`, under umask `000`; a resumed receive after the owner made the file `0755` — `0600` again; a failing hook — the receive fails, no root's file stays after the core's timer; outside the daemon — upstream modes and owner. On the 1.15 line this is covered in two halves: `TestOnCreate` of the fork (the call on a new and a resumed file, a failing hook) and `TestTaildropRootOwnerReadsOnly` in `lxd` (the hook of the daemon gives a file away, as root). No test there receives a file with the hook of the daemon in place.
 - **Owners and modes** of every folder of §3: `root:<group> 0750`; the owner reads a file, cannot create, rename or delete an entry.
 - **The start pass**: a root's file `0644` in `<taildrop_dir>/<node>` and in `<tailscale_dir>/<node>/taildrop` — after a start `taildrop_owner` and `0600`, one `INFO` line; a second start changes nothing and writes no line; a link and a FIFO put there by root — untouched, `WARN`; a changed `taildrop_owner` — the folders get the new group and the files the new owner; a root's file in a connection's explicit folder — untouched.
 - **The owner's operations**: the owner makes a hard link to a received file from `/tmp`, sets `+x` and setuid — the Taildrop term, a deletion through the API, a rename, a download and the start pass stay inside the file; the setgid bit cannot be set to group `0`.
@@ -251,14 +250,15 @@ This holds outside the daemon as well: a node with `disable_taildrop` set by the
 - **§4.4**: `taildrop_dir` given through a link to `<state_dir>/hooks` — refused; a link of another user inside the target of a root's link — refused; more than 40 links — refused; `/tmp` on macOS through `/private/tmp` — the default works.
 - **The hooks' gate** rejects a received file put into `<state_dir>/hooks`.
 - **A file system without owners**: a `vfat` image as `taildrop_dir` — Taildrop off with its `WARN`.
-- **Taildrop off in the core** (`protocol/tailscale/`): with `disable_taildrop` no folder is created (a file or a link in its place neither fails the start nor is followed), no walk, an empty inbox, `ErrTaildropDisabled` on open and delete.
+- **Taildrop off in the core** (`protocol/tailscale/`): with `disable_taildrop` no folder is created (a file or a link in its place neither fails the start nor is followed), no walk and no receiver, `ErrTaildropDisabled` on the list, open and delete (on 1.14 an empty list).
 - **Not root, Windows**: the key ignored with its `WARN`; files written as before; a failed check of [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) §3.2 step 5 — Taildrop off.
 
 ## 10. Files
 
 - `common/lxtaildrop/` (new, no tag): the variable `FileCreated`.
-- `protocol/tailscale/taildrop.go`: one `// lx:` block after the partial file is opened (§5.1) and the import; the `tailscale-taildrop` blocks extended (§5.4).
-- `protocol/tailscale/endpoint.go`: the `tailscale-taildrop` block extended: no `MkdirAll` and no walk with `disable_taildrop` (§5.4).
+- `protocol/tailscale/taildrop.go`: the line `OnCreate` (§5.1) and the import; no inbox and the refusals with `disable_taildrop` (§5.4).
+- `protocol/tailscale/endpoint.go`: no `MkdirAll` with `disable_taildrop` (§5.4).
+- `submodules/sing-tailscale/taildrop/inbox.go`, `receive.go`: the field `OnCreate` and its call (§5.1).
 - `lxd/taildrop_owner.go` (new, `+_unix.go`, `_other.go`): the key, the hook, §4.2, §5.2.
 - `lxd/dirs.go`: the overlap checks on resolved paths (§4.1, §4.4), the creation of `<temp>/sing-box-lxd` (§4.2), owner, group and mode of the daemon's folders.
 - `lxd/tailscale_path.go`: the `422` of §4.3, `disable_taildrop: true` for a node whose folder fails §4.2, `prepareNodeDirs` with the owner, group and mode of §3.

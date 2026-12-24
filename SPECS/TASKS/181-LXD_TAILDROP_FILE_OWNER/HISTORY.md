@@ -124,3 +124,9 @@
 ## 2026-12-11 — выключенный Taildrop в `path_problems` (lx.54)
 
 По находке на NanoPi (через AI PM): Taildrop, выключенный из-за папки или `taildrop_owner`, был виден только в журнале службы, `path_problems` пуст, лаунчер показывал ложную строку про tailnet. Теперь записи `tailscale.taildrop_dir` и `tailscale.taildrop_owner` с советом исправить и перезапустить службу; живут до перезапуска, автоснятия нет (решение AI PM лаунчера).
+
+## 2026-12-24 — линия 1.15: приёмник Taildrop в `sing-tailscale`
+
+**Было.** Приёмник был собственный, sing-box: `putFile` в `protocol/tailscale/taildrop.go` открывал недокачанный файл и звал `FileCreated`. Тесты хука принимали файл целиком, один — от root (`protocol/tailscale/taildrop_owner_lx_test.go`). С `disable_taildrop` peer API отвечал 403, список входящих был пуст.
+
+**Стало.** Апстрим перенёс приёмник в `sing-tailscale`. Хук передаётся ему полем `InboxOptions.OnCreate`, его добавил наш форк. С `disable_taildrop` приёмника нет вовсе: отправитель видит 404, а список входящих отвечает ошибкой `ErrTaildropDisabled`. Прежний тестовый файл удалён; хук проверяют `TestOnCreate` в форке и тесты `lxd` от root, каждый свою половину. На линии 1.14 всё по-прежнему.

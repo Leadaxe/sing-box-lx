@@ -12,6 +12,8 @@
 | База | `be6558602` (v1.14.2-lx.11 + merge upstream/stable) |
 | Связано | Issue [#34](https://github.com/Leadaxe/sing-box-lx/issues/34); [SPEC 111](../111-TAILSCALE_CONTROL_NOISE_443/SPEC.ru.md), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) (соседние tailscale-задачи); `lxd/apply.go` (Stop/Apply) |
 
+> **На линии 1.15 этого дефекта нет с 2026-12-24.** Tailscale там — `sing-tailscale` ([SPEC 155](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)): ни magicsock, ни `blockForeverConn`, а переменных `TS_*` библиотека не читает, `TS_DEBUG_ALWAYS_USE_DERP` тоже. Переключателя «только DERP» там тоже нет. Ниже — линия 1.14.
+
 **Задевает:** ничего. Патчу нужен форк `sagernet/tailscale` (модуль из GOMODCACHE, не
 сабмодуль) или новая опция в `protocol/tailscale`. Оба пути описаны ниже и отложены.
 
@@ -87,8 +89,7 @@ Upstream `tailscale/tailscale` main на 2026-10-06 содержит тот же
 
 **B. Опция endpoint'а вместо переменной.** lx-поле `force_derp` в `TailscaleEndpointOptions`:
 при нём `Endpoint.listenPacket` (`protocol/tailscale/endpoint.go:386`, крючок
-`netns.SetListenPacketFunc`; на линии 1.15 `systemBinding.listenPacket` в
-`protocol/tailscale/system_binding.go`, `ListenPacket` из `netmon.Hooks`) возвращает ошибку вместо сокета. `bindSocket` не биндит ни один
+`netns.SetListenPacketFunc`) возвращает ошибку вместо сокета. `bindSocket` не биндит ни один
 порт и уходит в хвостовую ветку «failed to bind any ports», где прежний сокет уже закрыт циклом
 — утечки нет. Без UDP нет STUN и своих endpoint'ов, узел общается через DERP. Без форка, но:
 крючок стоит только в ветке без platform-интерфейса (десктоп, lxd; на Android и Apple не

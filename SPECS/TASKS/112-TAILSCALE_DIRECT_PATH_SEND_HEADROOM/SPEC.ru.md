@@ -12,7 +12,7 @@
 | База | `350f92ae1` (v1.14.2-lx.9) |
 | Связано | Issue [#33](https://github.com/Leadaxe/sing-box-lx/issues/33); [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) (инвариант `MessageEncapsulatingTransportSize`: был 0, стал 8); [SPEC 051](../051-UPSTREAM_MERGES/SPEC.ru.md) (перепрививка); полевой разбор 2026-09-29 |
 
-> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Снято: Tailscale больше не ходит через наш форк WireGuard.
+> **На линии 1.15 этого кода нет с 2026-12-24.** Tailscale там — `sing-tailscale` поверх `sing-wireguard` ([SPEC 155](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)); `replace` нашего форка `wireguard-go` нужен только тестам AmneziaWG, и `offset`, о котором должны договориться две библиотеки, там нет. AmneziaWG — слой ядра, туннеля Tailscale он не касается. Ниже — линия 1.14.
 
 **Задевает:** `submodules/wireguard-go` (`device/noise-protocol.go`, возможно `device/send.go`,
 `device/peer.go`), [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) (раздел про несущие инварианты и процедуру перепрививки).

@@ -13,7 +13,7 @@
 | Источник | Дамп горутин с роутера с lxd, ядро `v1.14.6-lx.43`, 2026-12-10 (тот же дамп, что в [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.ru.md)): процесс работал 4 суток и держал 1097 UDP-сессий из tailnet возрастом от 7 часов до 3 суток |
 | Связано | [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.ru.md) (зависание закрытия, найденное в том же дампе) |
 
-> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Снято: молчащий поток UDP апстрим закрывает сам.
+> **На линии 1.15 этого кода нет с 2026-12-24.** Endpoint и входящий `tailcat` отдают срок сетевому стеку (`UDPTimeout` у `transport/device`: `udp_timeout` endpoint'а, у `tailcat` — 5 минут), и молчащий поток закрывает сам стек ([SPEC 155](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Ниже — линия 1.14.
 
 ## Оглавление
 
@@ -131,7 +131,8 @@ endpoint'а через настоящий исходящий `direct` на UDP-�
 - Поток, который молчит дольше `udp_timeout` и потом возобновляется, уходит
   новой сессией с новым исходящим портом. Кому нужна более долгая тишина,
   ставит больший `udp_timeout` на endpoint.
-- На линии 1.15 (ветка `lx-1.15`) тот же дефект в другой точке входа.
+- На линии 1.15 (ветка `lx-1.15`) был тот же дефект в другой точке входа;
+  дальше в этом пункте — её состояние до 2026-12-24.
   netstack её tailscale отдаёт каждый UDP-поток из tailnet в
   `Endpoint.NewPacketConnectionEx` (endpoint — `NetstackHandler` у tsnet) с
   выключенным сроком NAT-записи, а неиспользуемое поле `udpTimeout` апстрим
@@ -148,7 +149,7 @@ endpoint'а через настоящий исходящий `direct` на UDP-�
   outbound — порт общего стека (вердикт `ActionFlow` в `JudgeFlow`), через
   `NewPacketConnectionEx` не проходят.
 - У входящего `tailcat` линии 1.15 (на линии 1.14 tailcat нет) был тот же
-  дефект: его серверный узел работает на том же netstack, обработчик — сам
+  дефект, тоже до 2026-12-24: его серверный узел работает на том же netstack, обработчик — сам
   входящий, и `TailcatInbound.NewPacketConnectionEx` отдавал поток
   маршрутизатору без срока на соединении и без `metadata.UDPTimeout`, так что
   поток неизвестного протокола жил до остановки ядра. Опции `udp_timeout` у
@@ -169,7 +170,7 @@ endpoint'а через настоящий исходящий `direct` на UDP-�
 - `protocol/tailscale/endpoint.go` — UDP-обработчик в `postStart`, одна строка `// lx: SPEC 179`; удалена 2026-12-14
 - `protocol/tailscale/inbound_udp_timeout_lx_test.go` — тесты стенда (новый)
 - На линии 1.15 часть endpoint'а (`inbound_udp_timeout_lx.go`, три строки `// lx: SPEC 179`
-  в `endpoint.go`) снята 2026-12-19, см. §7. Нашим там остаётся:
+  в `endpoint.go`) снята 2026-12-19, см. §7, остальное — 2026-12-24:
   `tailcat_inbound_udp_timeout_lx.go` — `withTailcatUDPTimeoutLx`;
   `tailcat_inbound.go` — одна строка `// lx: SPEC 179` в
   `NewPacketConnectionEx`; `tailcat_inbound_udp_timeout_lx_test.go` и

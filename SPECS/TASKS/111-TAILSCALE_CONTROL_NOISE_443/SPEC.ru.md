@@ -12,7 +12,7 @@
 | База | `1f08c056c` (v1.14.2-lx.8) |
 | Связано | Полевой разбор 2026-09-29, роутер RouteRich (OpenWrt), `tailscale` endpoint с `advertise_exit_node` |
 
-> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Снято: апстрим заменил клиент управления, который правила эта задача, своим; вместе с ним ушла `TS_FORCE_NOISE_443`.
+> **На линии 1.15 этого кода нет с 2026-12-24.** Tailscale там — `sing-tailscale` со своим клиентом управления ([SPEC 155](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)): схему и порт он берёт из `control_url` (по умолчанию `https://controlplane.tailscale.com`), Noise ведёт внутри этого HTTPS-соединения и порт 80 не пробует, так что переключать нечего. `TS_FORCE_NOISE_443` не читается. Ниже — линия 1.14.
 
 **Задевает:** реестр HOTFIXES (новая строка). Апстримные файлы не тронуты: один новый файл
 `protocol/tailscale/control_https_lx.go` (+ тест).

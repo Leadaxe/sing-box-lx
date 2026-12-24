@@ -18,14 +18,14 @@
 
 | `path` | Строка | Откуда детали |
 |---|---|---|
-| `DIRECT` | `direct 1.2.3.4:41641` | `endpoint`; домашний регион в `derpRegionCode` — справочно («home fra») |
+| `DIRECT` | `direct 1.2.3.4:41641` | `endpoint`; регион в `derpRegionCode` — справочно («home fra») |
 | `PEER_RELAY` | `peer relay` | `peerRelay` |
 | `DERP` | `relay fra` | `derpRegionCode` |
 | `NONE` | пусто | узел ни разу не слал пиру |
 
-`DIRECT` у idle-пира — нормально: путь выбран, трафика нет. Точку активности рисуйте по `active`, как раньше. `lastHandshake` показывайте возрастом (`now − lastHandshake`), давность снимка на это не влияет; `0` — «хендшейка не было».
+`path` — куда ушёл бы следующий пакет. Примерно через минуту после того, как трафик к пиру стих, `DIRECT` сменяется на `DERP`: прямой путь больше не подтверждён и ищется заново со следующим пакетом. Это не поломка; пока трафик идёт, `DERP` означает, что прямого пути нет. Точку активности рисуйте по `active`, как раньше. `lastHandshake` показывайте возрастом (`now − lastHandshake`), давность снимка на это не влияет; `0` — «хендшейка не было».
 
-**Состояние exit-node.** `exitNode.online` — виден control-plane; `exitNode.path != NONE` и свежий `lastHandshake` — с ним есть туннель; `health` — что мешает: нет DERP, exit-node offline.
+**Состояние exit-node.** `exitNode.online` — виден control-plane; `exitNode.path != NONE` и свежий `lastHandshake` — с ним есть туннель; `health` — что мешает: `exit node unavailable: …`, сообщения сервера управления, неудачная проверка Tailnet Lock. Отвергнутого auth key в `health` нет: узел в `NeedsLogin`, причина — в логе.
 
 ## 3. Ошибки
 

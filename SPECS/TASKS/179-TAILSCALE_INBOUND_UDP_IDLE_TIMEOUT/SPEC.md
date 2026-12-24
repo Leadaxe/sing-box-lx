@@ -13,7 +13,7 @@
 | Source | The goroutine dump of a router with lxd, core `v1.14.6-lx.43`, 2026-12-10 (the same dump as [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md)): the process had run for 4 days and held 1097 UDP sessions from the tailnet, from 7 hours to 3 days old |
 | Related | [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md) (the close hang found in the same dump) |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Removed: upstream closes a silent UDP flow of the endpoint itself.
+> **This code is not on the 1.15 line since 2026-12-24.** The endpoint and the `tailcat` inbound give the timeout to the network stack (`UDPTimeout` of `transport/device`: `udp_timeout` of the endpoint, for `tailcat` 5 minutes), and the stack closes a silent flow itself ([SPEC 155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Below is the 1.14 line.
 
 ## Contents
 
@@ -128,8 +128,8 @@ stays bounded over a day, and goes down after the clients go quiet.
 - Flows that stay silent longer than `udp_timeout` and then resume go out in
   a new session with a new outbound port. Users who need longer silence set
   a larger `udp_timeout` on the endpoint.
-- The 1.15 line (branch `lx-1.15`) has the same defect at another entry
-  point. The netstack of its tailscale hands every UDP flow from the tailnet
+- The 1.15 line (branch `lx-1.15`) had the same defect at another entry
+  point; the rest of this item is its state before 2026-12-24. The netstack of its tailscale hands every UDP flow from the tailnet
   to `Endpoint.NewPacketConnectionEx` (the endpoint is the `NetstackHandler`
   of tsnet) with the timeout of the NAT entry turned off, and upstream
   removed the unused `udpTimeout` field. The fix there wraps the connection
@@ -147,7 +147,7 @@ stays bounded over a day, and goes down after the clients go quiet.
   a port of the shared stack (the `ActionFlow` verdict of `JudgeFlow`) do not
   pass through `NewPacketConnectionEx`.
 - The `tailcat` inbound of the 1.15 line (there is no tailcat on the 1.14
-  line) had the same defect: its server node runs the same netstack with
+  line) had the same defect, also before 2026-12-24: its server node runs the same netstack with
   the inbound as its handler, and `TailcatInbound.NewPacketConnectionEx`
   routed the flow with neither a timeout on the connection nor
   `metadata.UDPTimeout`, so a flow of an unknown protocol stayed open until
@@ -169,7 +169,7 @@ stays bounded over a day, and goes down after the clients go quiet.
 - `protocol/tailscale/endpoint.go` — the UDP handler in `postStart`, one line `// lx: SPEC 179`; removed 2026-12-14
 - `protocol/tailscale/inbound_udp_timeout_lx_test.go` — stand tests (new)
 - On the 1.15 line the endpoint part (`inbound_udp_timeout_lx.go`, three `// lx: SPEC 179`
-  lines in `endpoint.go`) was removed 2026-12-19, see §7. What stays ours there:
+  lines in `endpoint.go`) was removed 2026-12-19, see §7, the rest on 2026-12-24:
   `tailcat_inbound_udp_timeout_lx.go` — `withTailcatUDPTimeoutLx`;
   `tailcat_inbound.go` — one `// lx: SPEC 179` line in
   `NewPacketConnectionEx`; `tailcat_inbound_udp_timeout_lx_test.go` and the

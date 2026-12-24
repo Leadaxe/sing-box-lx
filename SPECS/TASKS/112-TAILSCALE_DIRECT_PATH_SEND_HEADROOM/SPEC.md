@@ -12,7 +12,7 @@
 | Base | `350f92ae1` (v1.14.2-lx.9) |
 | Related | Issue [#33](https://github.com/Leadaxe/sing-box-lx/issues/33); [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) (the invariant `MessageEncapsulatingTransportSize`: was 0, now 8); [SPEC 051](../051-UPSTREAM_MERGES/SPEC.md) (re-graft); field analysis 2026-09-29 |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Removed: Tailscale does not go through our WireGuard fork any more.
+> **This code is not on the 1.15 line since 2026-12-24.** Tailscale there is `sing-tailscale` on top of `sing-wireguard` ([SPEC 155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)); the `replace` of our `wireguard-go` fork serves only the AmneziaWG tests, and there is no `offset` agreed between two libraries. AmneziaWG is a layer of the core and does not reach the Tailscale tunnel. Below is the 1.14 line.
 
 **Touches:** `submodules/wireguard-go` (`device/noise-protocol.go`, possibly `device/send.go`,
 `device/peer.go`), [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) (the section on load-bearing invariants and the re-graft procedure).

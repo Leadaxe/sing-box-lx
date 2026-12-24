@@ -12,7 +12,7 @@
 | Base | `1f08c056c` (v1.14.2-lx.8) |
 | Related | Field analysis 2026-09-29, RouteRich router (OpenWrt), a `tailscale` endpoint with `advertise_exit_node` |
 
-> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Removed: upstream's own control client replaced the one this task patched, and with it `TS_FORCE_NOISE_443`.
+> **This code is not on the 1.15 line since 2026-12-24.** Tailscale there is `sing-tailscale` with a control client of its own ([SPEC 155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)): it takes the scheme and the port from `control_url` (`https://controlplane.tailscale.com` by default), runs Noise inside that HTTPS connection and never tries port 80, so there is nothing to force. `TS_FORCE_NOISE_443` is not read. Below is the 1.14 line.
 
 **Touches:** the HOTFIXES register (a new row). Upstream files are untouched: one new file
 `protocol/tailscale/control_https_lx.go` (+ a test).

@@ -12,6 +12,8 @@
 | Base | `be6558602` (v1.14.2-lx.11 + merge upstream/stable) |
 | Related | Issue [#34](https://github.com/Leadaxe/sing-box-lx/issues/34); [SPEC 111](../111-TAILSCALE_CONTROL_NOISE_443/SPEC.md), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) (sibling tailscale tasks); `lxd/apply.go` (Stop/Apply) |
 
+> **The defect is not on the 1.15 line since 2026-12-24.** Tailscale there is `sing-tailscale` ([SPEC 155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)): no magicsock, no `blockForeverConn`, and the library reads no `TS_*` variables, `TS_DEBUG_ALWAYS_USE_DERP` included. There is no "DERP only" switch there either. Below is the 1.14 line.
+
 **Touches:** nothing. A patch would need a fork of `sagernet/tailscale` (a GOMODCACHE module,
 not a submodule) or a new option in `protocol/tailscale`. Both paths are written down below and
 deferred.
@@ -87,8 +89,7 @@ a patch check on every `sagernet/tailscale` bump.
 
 **B. An endpoint option instead of the variable.** An lx field `force_derp` in
 `TailscaleEndpointOptions`: when set, `Endpoint.listenPacket` (`protocol/tailscale/endpoint.go:386`,
-the `netns.SetListenPacketFunc` hook; on the 1.15 line `systemBinding.listenPacket` in
-`protocol/tailscale/system_binding.go`, the `ListenPacket` of `netmon.Hooks`) returns an error instead of a socket. `bindSocket` binds no
+the `netns.SetListenPacketFunc` hook) returns an error instead of a socket. `bindSocket` binds no
 port and takes the tail branch "failed to bind any ports", where the previous socket was already
 closed by the loop — no leak. Without UDP there is no STUN and no own endpoints; the node talks
 through DERP. No fork, but: the hook is installed only in the branch without a platform interface
