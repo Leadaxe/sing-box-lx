@@ -21,7 +21,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 #### v1.15.0-lx.1-rc.11
 
-Следующий пререлиз линии 1.15, ещё не выпущен. Новых ключей в конфиге нет.
+Пререлиз линии 1.15 (2026-12-24). Новых ключей в конфиге нет.
 
 - 🐛 **WARP по MASQUE называет причину, когда регистрация удалена или ключ не от неё** ([ожидание готовности туннеля](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#15-ожидание-готовности-туннеля), решение владельца 2026-12-24). Для узлов `masque-client` с `profile: cloudflare`.
   - Было: узел писал `remote error: tls: unknown certificate` или `…registration-stale` и на каждой попытке шёл ещё и на HTTP/2, где получал тот же отказ.
