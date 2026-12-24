@@ -25,6 +25,9 @@ type MASQUEStatus struct {
 	// HTTP3Error is why HTTP/3 last gave way to a lower version.
 	HTTP3Error     string
 	HTTP3ErrorTime time.Time
+	// HandshakeDetour is the tag of the node the current tunnel was opened
+	// through (lx: SPEC 204); only in EndpointStateUp.
+	HandshakeDetour string
 }
 
 // MASQUEStatusReporter is implemented by the masque-client endpoint. The call

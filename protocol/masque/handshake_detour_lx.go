@@ -1,0 +1,406 @@
+package masque
+
+// lx: SPEC 204 — `handshake_detour`: the connection of a WARP tunnel is opened
+// through another node, the helper, and then moves to the direct line. WARP
+// ties the exit country to the address a connection was opened from. The rules
+// are SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/ALGORITHM.md; the letters below
+// refer to them.
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/dialer"
+	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/option"
+	transportHTTP "github.com/sagernet/sing-box/transport/http"
+	"github.com/sagernet/sing-box/transport/masque"
+	"github.com/sagernet/sing/common"
+	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/common/logger"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service"
+)
+
+// The values of section 2.
+const (
+	carrierTriesLx     = 3
+	largeDatagramWait  = time.Second
+	moveAttemptLx      = 1600 * time.Millisecond
+	moveAllAttemptsLx  = 5 * time.Second
+	foreignServerError = "unrecognized peer certificate" // common/tls.VerifyPinnedCertificate
+)
+
+// handshakeDetourLx is the dialer of the HTTP/3 client of an endpoint with
+// handshake_detour and the order of one opening. Openings go one at a time: the
+// loop of the tunnel client makes them.
+type handshakeDetourLx struct {
+	ctx       context.Context
+	logger    log.ContextLogger
+	outbounds adapter.OutboundManager
+	helper    string
+	direct    N.Dialer // the direct line (M3)
+	options   option.MASQUEClientEndpointOptions
+	authority string
+	headers   http.Header
+	// wide is the sign of SPEC 197 for the connection in force. It stays
+	// unset: a connection opened through a helper keeps the small MSS until its
+	// end, and the datagrams of the direct line are not counted. Section 6 (W1)
+	// will set it in open from movableConnLx.wide.
+	wide atomic.Bool
+}
+
+// newHandshakeDetourLx returns nil without the key. direct is the dialer the
+// endpoint would use without it.
+func newHandshakeDetourLx(ctx context.Context, logger log.ContextLogger, options option.MASQUEClientEndpointOptions, authority string, headers http.Header, direct N.Dialer) (*handshakeDetourLx, error) {
+	if options.HandshakeDetour == "" {
+		return nil, nil
+	}
+	if transportHTTP.NewHTTP3Client == nil {
+		return nil, E.Cause(C.ErrQUICNotIncluded, "handshake_detour")
+	}
+	outbounds := service.FromContext[adapter.OutboundManager](ctx)
+	if outbounds == nil {
+		return nil, E.New("missing outbound manager")
+	}
+	if width, isWidth := direct.(*pathWidthLx); isWidth {
+		direct = width.Dialer // the counting of SPEC 197 does not run here (W3)
+	}
+	return &handshakeDetourLx{
+		ctx:       ctx,
+		logger:    logger,
+		outbounds: outbounds,
+		helper:    options.HandshakeDetour,
+		direct:    direct,
+		options:   options,
+		authority: authority,
+		headers:   headers,
+	}, nil
+}
+
+// around is masque.ClientLXOptions.AroundOpen of the endpoint, nil without the
+// key.
+func (d *handshakeDetourLx) around() func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
+	if d == nil {
+		return nil
+	}
+	return d.open
+}
+
+// status adds the helper to the status of a tunnel that is up (SPEC 203).
+func (d *handshakeDetourLx) status(status adapter.MASQUEStatus) adapter.MASQUEStatus {
+	if d != nil && status.State == adapter.EndpointStateUp {
+		status.HandshakeDetour = d.helper
+	}
+	return status
+}
+
+type detourOpeningKeyLx struct{}
+
+// detourOpeningLx is one opening, found by the dialer in its context.
+type detourOpeningLx struct {
+	cancel context.CancelCauseFunc
+	conn   *movableConnLx // nil when no new connection was dialed
+	err    error          // F1
+}
+
+// open is one opening (section 4). The tunnel client closes the connections of
+// the HTTP client after an error, the main connection among them (F4).
+func (d *handshakeDetourLx) open(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
+	opening := &detourOpeningLx{}
+	ctx, opening.cancel = context.WithCancelCause(ctx)
+	defer opening.cancel(nil)
+	ctx = context.WithValue(ctx, detourOpeningKeyLx{}, opening)
+	stream, err := open(ctx)
+	if err != nil {
+		return nil, d.openError(ctx, opening, err)
+	}
+	conn := opening.conn
+	if conn == nil {
+		// One more tunnel on a connection that has moved already: a failed
+		// opening leaves none behind.
+		return stream, nil
+	}
+	moved, err := d.move(ctx, conn, stream)
+	if err != nil {
+		conn.unbind()
+		stream.Close()
+		return nil, err
+	}
+	return moved, nil
+}
+
+// openError is the error of an opening that got no tunnel: F1 when the carrier
+// is to blame, F2 otherwise.
+func (d *handshakeDetourLx) openError(ctx context.Context, opening *detourOpeningLx, err error) error {
+	if opening.err != nil {
+		return opening.err
+	}
+	if ctx.Err() != nil {
+		cause := context.Cause(ctx)
+		if !errors.Is(cause, context.DeadlineExceeded) {
+			return cause // the carrier broke (F1), or the opening is cut (O10)
+		}
+		err = E.New("the server did not answer in time")
+	}
+	if opening.conn == nil {
+		return err
+	}
+	// dialConn puts ErrHTTP3Unavailable in front of the cause.
+	if joined, isJoined := err.(interface{ Unwrap() []error }); isJoined {
+		if parts := joined.Unwrap(); len(parts) == 2 && parts[0] == transportHTTP.ErrHTTP3Unavailable {
+			err = parts[1]
+		}
+	}
+	return E.Cause(err, "handshake through ", d.helper)
+}
+
+func (d *handshakeDetourLx) carrierError(cause error) error {
+	return E.Cause(cause, "handshake detour ", d.helper)
+}
+
+func (d *handshakeDetourLx) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	return nil, os.ErrInvalid
+}
+
+// DialContext gives QUIC the socket of a new main connection: it starts in a
+// carrier opened here. Nothing else is dialed: F4.
+func (d *handshakeDetourLx) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	opening, _ := ctx.Value(detourOpeningKeyLx{}).(*detourOpeningLx)
+	if opening == nil || N.NetworkName(network) != N.NetworkUDP {
+		return nil, E.New("handshake_detour has HTTP/3 only")
+	}
+	conn, err := d.dialCarried(ctx, opening, destination)
+	if err != nil {
+		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+			err = E.New("the temporary tunnel did not open in time")
+		}
+		opening.err = d.carrierError(err)
+		return nil, opening.err
+	}
+	d.logger.Debug("handshake detour ", d.helper, ": carrier open")
+	opening.conn = conn
+	return conn, nil
+}
+
+// dialCarried is O1–O3.
+func (d *handshakeDetourLx) dialCarried(ctx context.Context, opening *detourOpeningLx, destination M.Socksaddr) (*movableConnLx, error) {
+	var local netip.Addr
+	for _, prefix := range d.options.Address {
+		if prefix.Addr().Is4() {
+			local = prefix.Addr()
+			break
+		}
+	}
+	if !local.IsValid() {
+		return nil, E.New("the tunnel has no IPv4 address")
+	}
+	server, err := d.resolve(ctx, destination)
+	if err != nil {
+		return nil, err
+	}
+	for try := 1; ; try++ {
+		var conn *movableConnLx
+		conn, err = d.openCarrier(ctx, opening, server, local)
+		if err == nil {
+			return conn, nil
+		}
+		if ctx.Err() != nil || !strings.Contains(err.Error(), foreignServerError) {
+			return nil, err
+		}
+		if try == carrierTriesLx {
+			return nil, E.Cause(err, "the server that answered is not WARP, ", carrierTriesLx, " tries")
+		}
+	}
+}
+
+// resolve is C4: the endpoint looks the name up itself, to IPv4 alone; the
+// helper and the direct line get the same address.
+func (d *handshakeDetourLx) resolve(ctx context.Context, destination M.Socksaddr) (netip.AddrPort, error) {
+	destination = destination.Unwrap()
+	if destination.IsIPv4() {
+		return destination.AddrPort(), nil
+	}
+	if !destination.IsDomain() {
+		return netip.AddrPort{}, E.New("not an IPv4 server: ", destination)
+	}
+	queryOptions, err := dialer.NewDNSQueryOptions(d.ctx, d.options.DomainResolver, true)
+	if err != nil {
+		return netip.AddrPort{}, err
+	}
+	queryOptions.Strategy = C.DomainStrategyIPv4Only
+	addresses, err := service.FromContext[adapter.DNSRouter](d.ctx).Lookup(log.ContextWithOverrideLevel(ctx, log.LevelDebug), destination.Fqdn, queryOptions)
+	if err != nil {
+		return netip.AddrPort{}, E.Cause(err, "resolve the server")
+	}
+	for _, address := range addresses {
+		if address = address.Unmap(); address.Is4() {
+			return netip.AddrPortFrom(address, destination.Port), nil
+		}
+	}
+	return netip.AddrPort{}, E.New("the server has no IPv4 address: ", destination.Fqdn)
+}
+
+// openCarrier opens the temporary tunnel (M4) with a client of its own, which
+// shares no state with the endpoint (S2). It outlives the opening's context and
+// lives until the conn releases it.
+func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpeningLx, server netip.AddrPort, local netip.Addr) (*movableConnLx, error) {
+	tlsOptions := common.PtrValueOrDefault(d.options.TLS)
+	tlsOptions.ALPN = nil // the config may name HTTP/3 there
+	helperDialer := dialer.NewSessionDialerLx(dialer.NewDetour(d.outbounds, d.helper, true))
+	httpClient, err := transportHTTP.NewClientWithTLS(d.ctx, logger.NOP(), helperDialer, option.ServerOptions{
+		Server:     server.Addr().String(),
+		ServerPort: server.Port(),
+	}, tlsOptions, d.options.DomainResolver, transportHTTP.ClientOptions{
+		Authority:              d.authority,
+		Username:               d.options.Username,
+		Password:               d.options.Password,
+		Headers:                d.headers,
+		Version:                2,
+		DisableVersionFallback: true,
+		HTTP2Options:           d.options.HTTP3Options.HTTP2Options,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Another port for every connection: the late datagrams of the one before it
+	// come to the same address of the tunnel.
+	conn := newMovableConnLx(server, netip.AddrPortFrom(local, innerPortLx()))
+	var carrier *masque.Client
+	var tried bool // the loop of the carrier alone
+	carrier, err = masque.NewClient(masque.ClientOptions{
+		Context:              d.ctx,
+		Logger:               logger.NOP(),
+		HTTPClient:           httpClient,
+		Protocol:             d.options.Protocol,
+		Path:                 d.options.Path,
+		HTTP2ConnectMode:     d.options.HTTP2ConnectMode,
+		OmitCapsuleContextID: d.options.CapsuleIncludeContextID != nil && !*d.options.CapsuleIncludeContextID,
+		Address:              d.options.Address,
+		Handler:              conn,
+		LX: masque.ClientLXOptions{AroundOpen: func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
+			if tried {
+				// A carrier serves one opening: its end while it carries
+				// the connection is the end of the opening.
+				if conn.line.Load() == nil {
+					opening.cancel(d.carrierError(E.New("the temporary tunnel broke: ", carrier.StatusLx().LastError)))
+				}
+				return nil, net.ErrClosed
+			}
+			tried = true
+			return open(ctx)
+		}},
+	})
+	if err != nil {
+		httpClient.Close()
+		return nil, err
+	}
+	carrier.Start()
+	err = carrier.WaitReady(ctx)
+	if err != nil {
+		go carrier.Close()
+		return nil, err
+	}
+	conn.carry(carrier, httpClient)
+	return conn, nil
+}
+
+// move is O5–O8.
+func (d *handshakeDetourLx) move(ctx context.Context, conn *movableConnLx, stream io.ReadWriteCloser) (io.ReadWriteCloser, error) {
+	datagrams, isDatagrams := stream.(transportHTTP.DatagramStream)
+	if !isDatagrams {
+		return nil, E.New("handshake through ", d.helper, ": not an HTTP/3 tunnel")
+	}
+	question, err := newPathQuestionLx(conn.local.Addr())
+	if err != nil {
+		return nil, err
+	}
+	conn.wide = conn.waitLarge(ctx, largeDatagramWait)
+	d.logger.Debug("handshake through ", d.helper, " done, moving to the direct line")
+	moveCtx, cancel := context.WithTimeout(ctx, moveAllAttemptsLx)
+	defer cancel()
+	for moveCtx.Err() == nil {
+		line, dialErr := d.direct.DialContext(moveCtx, N.NetworkUDP, M.SocksaddrFromNetIP(conn.server))
+		if dialErr != nil {
+			err = dialErr
+			break
+		}
+		conn.bind(line)
+		var answered bool
+		answered, err = question.ask(moveCtx, conn, datagrams)
+		if err != nil {
+			break
+		}
+		if answered {
+			conn.settle()
+			d.logger.Info("moved to the direct line, ", line.LocalAddr(), " -> ", conn.server)
+			return &pathQuestionStreamLx{DatagramStream: datagrams, question: question, until: time.Now().Add(pathQuestionLateLx)}, nil
+		}
+	}
+	if ctx.Err() != nil && !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+		return nil, context.Cause(ctx)
+	}
+	if err != nil && moveCtx.Err() == nil {
+		return nil, E.Cause(err, "move to the direct line")
+	}
+	return nil, E.New("move to the direct line: no answer; UDP to the server may be blocked")
+}
+
+// waitLarge is O5: whether WARP has begun to measure the path with a large
+// datagram, which came through the carrier.
+func (c *movableConnLx) waitLarge(ctx context.Context, timeout time.Duration) bool {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-c.large:
+		return true
+	case <-timer.C:
+	case <-ctx.Done():
+	case <-c.closed:
+	}
+	return false
+}
+
+// ask is one attempt of the move from one local port. The answer counts when
+// the direct line brought it: until the server has checked the new address it
+// may answer through the carrier, then the next question decides. An error is
+// the end of the connection.
+func (q *pathQuestionLx) ask(ctx context.Context, conn *movableConnLx, stream transportHTTP.DatagramStream) (bool, error) {
+	attemptCtx, cancelAttempt := context.WithTimeout(ctx, moveAttemptLx)
+	defer cancelAttempt()
+	for attemptCtx.Err() == nil {
+		err := stream.SendDatagram(q.datagram)
+		if errors.Is(err, transportHTTP.ErrDatagramUnsupported) {
+			return false, err
+		}
+		answerCtx, cancel := context.WithTimeout(attemptCtx, pathQuestionIntervalLx)
+		for {
+			var datagram []byte
+			datagram, err = stream.ReceiveDatagram(answerCtx)
+			if err != nil {
+				break
+			}
+			if q.isAnswer(datagram) && conn.lastDirect.Load() {
+				cancel()
+				return true, nil
+			}
+		}
+		ended := answerCtx.Err() == nil
+		cancel()
+		if ended {
+			return false, err
+		}
+	}
+	return false, nil
+}
