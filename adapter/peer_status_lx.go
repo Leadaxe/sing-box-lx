@@ -4,8 +4,8 @@ import "time"
 
 // lx: SPEC 114 — per-peer status of a WG/AWG endpoint for observability.
 
-// PeerStatus is a snapshot of one WireGuard peer, read from the device's UAPI
-// dump. The core reports raw facts and makes no "connected" verdict: the
+// PeerStatus is a snapshot of one WireGuard peer, as the link of the endpoint
+// counts it. The core reports raw facts and makes no "connected" verdict: the
 // liveness threshold depends on (possibly ranged) AWG rekey timings, so the
 // consumer derives it.
 type PeerStatus struct {
@@ -17,12 +17,13 @@ type PeerStatus struct {
 	// packet, and WireGuard roaming updates it whenever the peer moves. Empty
 	// until known. It is the last known address, not a liveness signal.
 	Endpoint string
-	// LastHandshake is the time of the last completed handshake of the current
-	// session; zero if none. A session starts when the device is built and
-	// again at every Up after a Down (enable, wake from sleep, network wake):
-	// Down destroys the keys, so an older handshake is not reported (SPEC 145).
+	// LastHandshake is the time of the last completed handshake; zero if there
+	// is none to rely on. The current session starts when the tunnel is built and
+	// again with every wake (enable, dial after a sleep, network wake). The keys
+	// outlive a sleep, so a handshake from before the wake is reported while they
+	// are valid, and not after that (SPEC 145).
 	LastHandshake time.Time
-	// RxBytes and TxBytes are the device totals since it was built, service
+	// RxBytes and TxBytes are the totals since the tunnel was built, service
 	// traffic (handshakes, keepalives) included.
 	RxBytes uint64
 	TxBytes uint64

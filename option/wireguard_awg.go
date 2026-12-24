@@ -14,8 +14,7 @@ import (
 // the magic headers H1..H4 (e.g. "43613244-384550127"); AWG 3.x uses it for
 // every ranged knob — content padding addition, the timing overrides, the
 // per-peer persistent keepalive. It holds the canonical spec string the
-// device layer understands (UintRange.FromString in the vendored
-// wireguard-go): "N" for a single value, "N-M" for a range, "" for unset.
+// AmneziaWG layer parses (transport/wireguard, parseAWGRange): "N" for a single value, "N-M" for a range, "" for unset.
 //
 // The underlying type is string so AmneziaWGOptions stays comparable (IsSet
 // relies on o != AmneziaWGOptions{}) and the zero value means "not set", as
@@ -85,9 +84,9 @@ func (r AWGRange) DescribeSchema(builder schema.Builder) (*schema.Node, error) {
 
 const awgRangePattern = `^\s*\d+\s*(-\s*\d+\s*)?$`
 
-// Spec re-validates the value and returns the canonical IpcSet spec (""
+// Spec re-validates the value and returns the canonical spec (""
 // when unset). The device layer calls it so options constructed in code
-// (libbox/launcher, bypassing JSON) are still checked before IpcSet.
+// (libbox/launcher, bypassing JSON) are still checked before the layer gets them.
 func (r AWGRange) Spec() (string, error) {
 	normalized, err := normalizeAWGRange(string(r))
 	return string(normalized), err
@@ -124,8 +123,7 @@ func (r AWGRange) IsRange() bool {
 
 // normalizeAWGRange validates spec as "N" or "N-M" (both uint32, N ≤ M) and
 // returns the canonical form: "" for unset/zero, "N" for a single value
-// (including "N-N"), "N-M" for a range — mirroring UintRange.FromString in
-// the vendored wireguard-go.
+// (including "N-N"), "N-M" for a range.
 func normalizeAWGRange(spec string) (AWGRange, error) {
 	spec = strings.TrimSpace(spec)
 	if spec == "" {
