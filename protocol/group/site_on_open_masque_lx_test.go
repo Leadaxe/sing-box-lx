@@ -40,7 +40,7 @@ func TestSiteOnOpen_masqueClient(t *testing.T) {
 	})
 	endpoints := endpoint.NewManager(log.NewNOPFactory().Logger(), registry)
 	require.NoError(t, endpoints.Create(context.Background(), nil, nil, "warp", C.TypeMASQUEClient, &option.MASQUEClientEndpointOptions{}))
-	outbounds := outbound.NewManager(outbound.NewRegistry(), endpoints, "")
+	outbounds := outbound.NewManager(outbound.NewRegistry(), endpoints, option.OutboundReference{})
 	node, loaded := outbounds.Outbound("warp")
 	require.True(t, loaded)
 	for name, ctx := range map[string]context.Context{

@@ -799,7 +799,7 @@ Outbound `masque` линии 1.14 с `lx-1.15` удалён (решение вл
 | Апстримный ключ | Что ставит профиль |
 |---|---|
 | `protocol` | `cf-connect-ip` |
-| `capsule_include_context_id` | `false` |
+| `disable_capsule_context_id` | `true` |
 | `http2_connect_mode` | `plain` |
 | `mtu` | `1300`, на h3 и на h2 (решение владельца 2026-12-22, [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md#ipv6-через-warp-только-целые-пакеты)). Без профиля остаются апстримные 1280 |
 | `keep_alive_period` | `30s`, на h3 и на h2 (решение владельца 2026-12-20: «у наших же клиентов работает» — с ним живёт outbound `masque`). Без профиля остаются апстримные 10 с |
@@ -841,7 +841,7 @@ Outbound `masque` линии 1.14 с `lx-1.15` удалён (решение вл
   },
   "headers": { "Host": "cloudflareaccess.com", "Cf-Connect-Proto": "cf-connect-ip", "Pq-Enabled": "false" },
   "protocol": "cf-connect-ip",
-  "capsule_include_context_id": false,
+  "disable_capsule_context_id": true,
   "http2_connect_mode": "plain",
   "keep_alive_period": "30s",
   "address": ["172.16.0.2/32", "<IPv6 регистрации>/128"],

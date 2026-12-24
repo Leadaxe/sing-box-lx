@@ -186,7 +186,7 @@ func hy2(server, detour string, packetSize int) *option.Hysteria2OutboundOptions
 	options := &option.Hysteria2OutboundOptions{}
 	options.Server = server
 	options.ServerPort = 443
-	options.Detour = detour
+	options.Detour = option.OutboundReference{Tag: detour}
 	options.InitialPacketSize = packetSize
 	options.DisableChromeParrot = true // the parrot has a size of its own: parrot_test.go
 	return options
@@ -196,13 +196,13 @@ func masque(server, detour string, mtu uint32) *option.MASQUEClientEndpointOptio
 	options := &option.MASQUEClientEndpointOptions{}
 	options.MTU = mtu
 	options.Server = server
-	options.Detour = detour
+	options.Detour = option.OutboundReference{Tag: detour}
 	return options
 }
 
 func wg(peer, detour string, mtu uint32) *option.WireGuardEndpointOptions {
 	options := &option.WireGuardEndpointOptions{MTU: mtu, Peers: []option.WireGuardPeer{{Address: peer, Port: 51820}}}
-	options.Detour = detour
+	options.Detour = option.OutboundReference{Tag: detour}
 	return options
 }
 
@@ -256,10 +256,10 @@ func TestResolverTUICAndHysteria(t *testing.T) {
 	t.Parallel()
 	tuic := &option.TUICOutboundOptions{UDPRelayMode: "quic"}
 	tuic.Server = "1.2.3.4"
-	tuic.Detour = "warp"
+	tuic.Detour = option.OutboundReference{Tag: "warp"}
 	hy := &option.HysteriaOutboundOptions{}
 	hy.Server = "2606:4700:104::2"
-	hy.Detour = "warp"
+	hy.Detour = option.OutboundReference{Tag: "warp"}
 	g := (&graph{}).ep("warp", C.TypeMASQUEClient, masque("162.159.192.1", "", 0)).out("tuic", C.TypeTUIC, tuic).out("hy", C.TypeHysteria, hy)
 	g.align(t, Policy{})
 	if tuic.InitialPacketSize != 1252 || !tuic.DisablePathMTUDiscovery || hy.InitialPacketSize != 1232 || !hy.DisablePathMTUDiscovery {
@@ -338,9 +338,9 @@ func TestResolverGroups(t *testing.T) {
 			out("hy2", C.TypeHysteria2, node)
 		var group any
 		if groupType == C.TypeSelector {
-			group = &option.SelectorOutboundOptions{Outbounds: []string{"vless", "wg", "warp"}}
+			group = &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "vless"}, {Tag: "wg"}, {Tag: "warp"}}}
 		} else {
-			group = &option.URLTestOutboundOptions{Outbounds: []string{"vless", "wg", "warp"}}
+			group = &option.URLTestOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "vless"}, {Tag: "wg"}, {Tag: "warp"}}}
 		}
 		g.out("sel", groupType, group)
 		return node, g.align(t, Policy{})
@@ -359,8 +359,8 @@ func TestResolverGroups(t *testing.T) {
 		node := hy2("1.2.3.4", "outer", 0)
 		(&graph{}).
 			ep("warp", C.TypeMASQUEClient, masque("162.159.192.1", "", 0)).
-			out("inner", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []string{"warp"}}).
-			out("outer", C.TypeURLTest, &option.URLTestOutboundOptions{Outbounds: []string{"inner"}}).
+			out("inner", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "warp"}}}).
+			out("outer", C.TypeURLTest, &option.URLTestOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "inner"}}}).
 			out("hy2", C.TypeHysteria2, node).align(t, Policy{})
 		if node.InitialPacketSize != 1252 {
 			t.Fatalf("%d", node.InitialPacketSize)
@@ -370,7 +370,7 @@ func TestResolverGroups(t *testing.T) {
 		node := hy2("1.2.3.4", "sel", 0)
 		decisions := (&graph{}).
 			out("vless", C.TypeVLESS, &option.VLESSOutboundOptions{}).
-			out("sel", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []string{"vless", "missing"}}).
+			out("sel", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "vless"}, {Tag: "missing"}}}).
 			out("hy2", C.TypeHysteria2, node).align(t, Policy{})
 		if node.InitialPacketSize != 0 || node.DisablePathMTUDiscovery || len(decisions) != 0 {
 			t.Fatalf("%+v %v", node.QUICOptions, decisions)
@@ -385,7 +385,7 @@ func TestResolverProxyBoundary(t *testing.T) {
 	t.Run("hy2 over vless over masque is not aligned", func(t *testing.T) {
 		node := hy2("2606:4700:104::2", "vless", 0)
 		vless := &option.VLESSOutboundOptions{}
-		vless.Detour = "warp"
+		vless.Detour = option.OutboundReference{Tag: "warp"}
 		decisions := (&graph{}).
 			out("hy2", C.TypeHysteria2, node).
 			out("vless", C.TypeVLESS, vless).
@@ -397,9 +397,9 @@ func TestResolverProxyBoundary(t *testing.T) {
 	t.Run("datagram proxies are boundaries too", func(t *testing.T) {
 		// shadowsocks / socks with a detour: the documented loss of SPEC 144 §5.
 		ss := &option.ShadowsocksOutboundOptions{}
-		ss.Detour = "warp"
+		ss.Detour = option.OutboundReference{Tag: "warp"}
 		socks := &option.SOCKSOutboundOptions{}
-		socks.Detour = "warp"
+		socks.Detour = option.OutboundReference{Tag: "warp"}
 		overSS := wg("1.2.3.4", "ss", 0)
 		overSocks := wg("1.2.3.4", "socks", 0)
 		decisions := (&graph{}).
@@ -420,13 +420,13 @@ func TestResolverProxyBoundary(t *testing.T) {
 		chain.Address = prefixes("172.16.0.2/32", "2606:4700:110:8a36::1/128")
 		home := wg("203.0.113.1", "", 1280)
 		vless := &option.VLESSOutboundOptions{}
-		vless.Detour = "vpn-2"
+		vless.Detour = option.OutboundReference{Tag: "vpn-2"}
 		decisions := (&graph{}).
 			ep("chain", C.TypeWireGuard, chain).
-			out("relay", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []string{"vless", "direct"}}).
+			out("relay", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "vless"}, {Tag: "direct"}}}).
 			out("vless", C.TypeVLESS, vless).
 			out("direct", C.TypeDirect, &option.DirectOutboundOptions{}).
-			out("vpn-2", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []string{"home"}}).
+			out("vpn-2", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "home"}}}).
 			ep("home", C.TypeWireGuard, home).align(t, Policy{})
 		if chain.MTU != 1280 || len(decisions) != 0 {
 			t.Fatalf("mtu %d decisions %v", chain.MTU, decisions)
@@ -434,14 +434,14 @@ func TestResolverProxyBoundary(t *testing.T) {
 	})
 	t.Run("group of a stream proxy and a QUIC proxy over wg 1280 is unlimited", func(t *testing.T) {
 		vless := &option.VLESSOutboundOptions{}
-		vless.Detour = "wg-in"
+		vless.Detour = option.OutboundReference{Tag: "wg-in"}
 		h := hy2("1.2.3.4", "wg-in", 0)
 		exit := wg("1.2.3.4", "sel", 0)
 		decisions := (&graph{}).
 			ep("wg-in", C.TypeWireGuard, wg("1.2.3.4", "", 1280)).
 			out("vless", C.TypeVLESS, vless).
 			out("hy2", C.TypeHysteria2, h).
-			out("sel", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []string{"vless", "hy2"}}).
+			out("sel", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "vless"}, {Tag: "hy2"}}}).
 			ep("wg-exit", C.TypeWireGuard, exit).align(t, Policy{})
 		if exit.MTU != 0 || findDecision(decisions, "wg-exit", "mtu") != nil {
 			t.Fatalf("mtu %d %v", exit.MTU, decisions)
@@ -456,7 +456,7 @@ func TestResolverProxyBoundary(t *testing.T) {
 		decisions := (&graph{}).
 			ep("wg-in", C.TypeWireGuard, wg("1.2.3.4", "", 1340)).
 			out("vless", C.TypeVLESS, &option.VLESSOutboundOptions{}).
-			out("sel", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []string{"vless", "wg-in"}}).
+			out("sel", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "vless"}, {Tag: "wg-in"}}}).
 			ep("wg-exit", C.TypeWireGuard, exit).align(t, Policy{})
 		d := findDecision(decisions, "wg-exit", "mtu")
 		if exit.MTU != 1280 || d == nil || !strings.Contains(d.Reason, "wg-in[wireguard] mtu 1340 via sel") {
@@ -654,7 +654,7 @@ func TestResolverWarnings(t *testing.T) {
 		// SPEC 144 §2.1: tuic fragments oversize UDP messages itself.
 		tuic := &option.TUICOutboundOptions{}
 		tuic.Server = "1.2.3.4"
-		tuic.Detour = "warp"
+		tuic.Detour = option.OutboundReference{Tag: "warp"}
 		node := hy2("1.2.3.4", "tuic", 0)
 		decisions := (&graph{}).ep("warp", C.TypeMASQUEClient, masque("162.159.192.1", "", 0)).out("tuic", C.TypeTUIC, tuic).out("hy2", C.TypeHysteria2, node).align(t, Policy{})
 		if node.InitialPacketSize != 0 || findDecision(decisions, "hy2", "initial_packet_size") != nil {
@@ -668,10 +668,10 @@ func TestResolverWarnings(t *testing.T) {
 	t.Run("openvpn over a tunnel warns only", func(t *testing.T) {
 		ovpn := &option.OpenVPNClientEndpointOptions{}
 		ovpn.Server = "1.2.3.4"
-		ovpn.Detour = "warp"
+		ovpn.Detour = option.OutboundReference{Tag: "warp"}
 		ovpn.MTU = 1500
 		oc := &option.OpenConnectEndpointOptions{Server: "vpn.example.com"}
-		oc.Detour = "warp"
+		oc.Detour = option.OutboundReference{Tag: "warp"}
 		decisions := (&graph{}).ep("warp", C.TypeMASQUEClient, masque("162.159.192.1", "", 0)).ep("ovpn", C.TypeOpenVPNClient, ovpn).ep("oc", C.TypeOpenConnect, oc).align(t, Policy{})
 		if ovpn.MTU != 1500 {
 			t.Fatal("openvpn mtu must not be touched")
@@ -721,7 +721,7 @@ func TestResolverМ2ChainHop(t *testing.T) {
 	t.Parallel()
 	socks := &option.SOCKSOutboundOptions{}
 	socks.Server = "1.2.3.4"
-	socks.Detour = "virt#0"
+	socks.Detour = option.OutboundReference{Tag: "virt#0"}
 	exit := wg("5.6.7.8", "virt#1", 1420)
 	hy := hy2("9.9.9.9", "virt", 0)
 	decisions := (&graph{}).

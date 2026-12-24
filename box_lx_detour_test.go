@@ -199,7 +199,7 @@ func TestPrePassТ1LxBox233(t *testing.T) {
 		if len(changes) == 0 || changes[0].Field != "detour" || changes[0].From != "o-ru" || changes[0].To != "c-proton#0" {
 			t.Fatalf("Т1: %s changes %+v", tag, changes)
 		}
-		if got := endpointOptions[option.WireGuardEndpointOptions](t, run.options, tag).Detour; got != "c-proton#0" {
+		if got := endpointOptions[option.WireGuardEndpointOptions](t, run.options, tag).Detour.Tag; got != "c-proton#0" {
 			t.Fatalf("Т1: %s detour %s", tag, got)
 		}
 	}
@@ -350,7 +350,7 @@ func TestPrePassД1IgnoredUnderDetour(t *testing.T) {
 
 func TestPrePassД3ReadByProtocol(t *testing.T) {
 	anytls := &option.AnyTLSOutboundOptions{}
-	anytls.Detour = "x"
+	anytls.Detour = option.OutboundReference{Tag: "x"}
 	anytls.TCPFastOpen = true
 	anytls.RoutingMark = 7
 	changed, changes, err := withoutIgnoredDialFields(C.TypeAnyTLS, anytls)
@@ -376,7 +376,7 @@ func TestPrePassИ5DetourFalse(t *testing.T) {
 // Д3: impair applies connect_timeout itself, under detour too.
 func TestPrePassД3ImpairConnectTimeout(t *testing.T) {
 	impair := &option.ImpairOutboundOptions{}
-	impair.Detour = "x"
+	impair.Detour = option.OutboundReference{Tag: "x"}
 	impair.ConnectTimeout = badoption.Duration(time.Second)
 	impair.RoutingMark = 7
 	_, changes, err := withoutIgnoredDialFields(C.TypeImpair, impair)
@@ -392,8 +392,8 @@ func TestPrePassД3ImpairConnectTimeout(t *testing.T) {
 func TestPrePassЛ3NestedGroupsWarned(t *testing.T) {
 	logger := &mtuTestLog{Logger: log.NewNOPFactory().Logger()}
 	options := option.Options{Outbounds: []option.Outbound{
-		{Type: C.TypeSelector, Tag: "Inner", Options: &option.SelectorOutboundOptions{Outbounds: []string{"x"}}},
-		{Type: C.TypeURLTest, Tag: "Dir", Options: &option.URLTestOutboundOptions{Outbounds: []string{"Inner", "y"}}},
+		{Type: C.TypeSelector, Tag: "Inner", Options: &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "x"}}}},
+		{Type: C.TypeURLTest, Tag: "Dir", Options: &option.URLTestOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "Inner"}, {Tag: "y"}}}},
 		{Type: C.TypeChainHop, Tag: "c#1", Options: &option.ChainHopOutboundOptions{Chain: "c", Position: 1, Outbound: "Dir", Below: "c#0"}},
 	}}
 	warnChainGroups(&options, logger)

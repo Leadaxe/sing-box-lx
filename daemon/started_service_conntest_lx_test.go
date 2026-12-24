@@ -395,10 +395,10 @@ func routerService(t *testing.T) (*StartedService, func()) {
 			Log: &option.LogOptions{Disabled: true},
 			Outbounds: []option.Outbound{
 				{Type: C.TypeDirect, Tag: "direct"},
-				{Type: C.TypeSelector, Tag: "sel", Options: &option.SelectorOutboundOptions{Outbounds: []string{"direct"}}},
+				{Type: C.TypeSelector, Tag: "sel", Options: &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "direct"}}}},
 			},
 			Route: &option.RouteOptions{
-				Final: "sel",
+				Final: option.OutboundReference{Tag: "sel"},
 				Rules: []option.Rule{{
 					Type: C.RuleTypeDefault,
 					DefaultOptions: option.DefaultRule{

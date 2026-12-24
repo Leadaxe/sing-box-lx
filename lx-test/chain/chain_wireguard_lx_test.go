@@ -81,22 +81,22 @@ func TestChainWireGuardOnPositionТ1(t *testing.T) {
 					AllowedIPs: option.LegacyListable[netip.Prefix]{netip.MustParsePrefix("10.77.0.1/32")},
 				}},
 				// Its own detour is dead: only the chain's path works.
-				DialerOptions: option.DialerOptions{Detour: "o-dead"},
+				DialerOptions: option.DialerOptions{Detour: option.OutboundReference{Tag: "o-dead"}},
 			}},
 		},
 		Outbounds: []option.Outbound{
 			ssClient("o-in", inPort),
 			ssClient("o-dead", deadPort),
 			{Type: C.TypeDirect, Tag: "direct"},
-			{Type: C.TypeURLTest, Tag: "o-wg", Options: &option.URLTestOutboundOptions{Outbounds: []string{"wg-node"}}},
+			{Type: C.TypeURLTest, Tag: "o-wg", Options: &option.URLTestOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "wg-node"}}}},
 			{Type: C.TypeChain, Tag: "c-wg", Options: &option.ChainOutboundOptions{Outbounds: []string{"o-in", "o-wg"}}},
 		},
 		Route: &option.RouteOptions{
-			Final: "c-wg",
+			Final: option.OutboundReference{Tag: "c-wg"},
 			Rules: []option.Rule{
 				{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultRule{
 					RawDefaultRule: option.RawDefaultRule{Inbound: []string{"srv-in"}},
-					RuleAction:     option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{Outbound: "direct"}},
+					RuleAction:     option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{Outbound: option.OutboundReference{Tag: "direct"}}},
 				}},
 				// The WG server lets the tunnel reach the local target: the
 				// netstack drops loopback destinations, so the client asks for
@@ -104,7 +104,7 @@ func TestChainWireGuardOnPositionТ1(t *testing.T) {
 				{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultRule{
 					RawDefaultRule: option.RawDefaultRule{Inbound: []string{"wg-srv"}},
 					RuleAction: option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{
-						Outbound: "direct", RawRouteOptionsActionOptions: option.RawRouteOptionsActionOptions{OverrideAddress: "127.0.0.1", OverridePort: uint16(targetPort)},
+						Outbound: option.OutboundReference{Tag: "direct"}, RawRouteOptionsActionOptions: option.RawRouteOptionsActionOptions{OverrideAddress: "127.0.0.1", OverridePort: uint16(targetPort)},
 					}},
 				}},
 			},
@@ -171,11 +171,11 @@ func TestChainGroupMeasuresChainPathКритерий1(t *testing.T) {
 		return option.Endpoint{Type: C.TypeWireGuard, Tag: tag, Options: &option.WireGuardEndpointOptions{
 			Address: prefix(address), PrivateKey: private, MTU: 1300,
 			Peers:         []option.WireGuardPeer{{Address: "127.0.0.1", Port: port, PublicKey: serverPublic, AllowedIPs: option.LegacyListable[netip.Prefix](prefix("10.77.0.1/32"))}},
-			DialerOptions: option.DialerOptions{Detour: "direct"},
+			DialerOptions: option.DialerOptions{Detour: option.OutboundReference{Tag: "direct"}},
 		}}
 	}
 	toTarget := option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{
-		Outbound: "direct", RawRouteOptionsActionOptions: option.RawRouteOptionsActionOptions{OverrideAddress: "127.0.0.1", OverridePort: uint16(targetPort)},
+		Outbound: option.OutboundReference{Tag: "direct"}, RawRouteOptionsActionOptions: option.RawRouteOptionsActionOptions{OverrideAddress: "127.0.0.1", OverridePort: uint16(targetPort)},
 	}}
 	options := option.Options{
 		Log:      &option.LogOptions{Level: "error"},
@@ -190,14 +190,14 @@ func TestChainGroupMeasuresChainPathКритерий1(t *testing.T) {
 			ssClient("o-in", inPort),
 			{Type: C.TypeDirect, Tag: "direct"},
 			{Type: C.TypeURLTest, Tag: "o-wg", Options: &option.URLTestOutboundOptions{
-				Outbounds: []string{"NL-2", "NL-1"}, URL: "http://10.77.0.1/", Interval: badoption.Duration(10 * time.Minute),
+				Outbounds: []option.OutboundReference{{Tag: "NL-2"}, {Tag: "NL-1"}}, URL: "http://10.77.0.1/", Interval: badoption.Duration(10 * time.Minute),
 			}},
 			// The entry is a group, as o-direct in LxBox#233.
-			{Type: C.TypeSelector, Tag: "o-entry", Options: &option.SelectorOutboundOptions{Outbounds: []string{"o-in"}}},
+			{Type: C.TypeSelector, Tag: "o-entry", Options: &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "o-in"}}}},
 			{Type: C.TypeChain, Tag: "c-wg", Options: &option.ChainOutboundOptions{Outbounds: []string{"o-entry", "o-wg"}}},
 		},
 		Route: &option.RouteOptions{
-			Final: "c-wg",
+			Final: option.OutboundReference{Tag: "c-wg"},
 			Rules: []option.Rule{
 				// The path of the chain does not reach the second server.
 				{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultRule{
@@ -206,7 +206,7 @@ func TestChainGroupMeasuresChainPathКритерий1(t *testing.T) {
 				}},
 				{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultRule{
 					RawDefaultRule: option.RawDefaultRule{Inbound: []string{"srv-in"}},
-					RuleAction:     option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{Outbound: "direct"}},
+					RuleAction:     option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{Outbound: option.OutboundReference{Tag: "direct"}}},
 				}},
 				{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultRule{
 					RawDefaultRule: option.RawDefaultRule{Inbound: []string{"wg-srv1", "wg-srv2"}},

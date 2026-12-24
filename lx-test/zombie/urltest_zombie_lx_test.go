@@ -112,7 +112,7 @@ func newStandBox(t *testing.T, ctx context.Context, serverAddr string) *box.Box 
 					Type: C.TypeURLTest,
 					Tag:  "auto",
 					Options: &option.URLTestOutboundOptions{
-						Outbounds: []string{"hangs"},
+						Outbounds: []option.OutboundReference{{Tag: "hangs"}},
 						URL:       "http://127.0.0.1:1/generate_204",
 						Interval:  badoption.Duration(time.Minute),
 					},

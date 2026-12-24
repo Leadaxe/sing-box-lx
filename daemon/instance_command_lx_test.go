@@ -56,7 +56,7 @@ func TestCaptureRunningConfig_LX(t *testing.T) {
 func TestCaptureRunningConfig_canonicalLXBlock_LX(t *testing.T) {
 	zero := badoption.Duration(0)
 	options := option.Options{
-		Route: &option.RouteOptions{Final: "direct-out"},
+		Route: &option.RouteOptions{Final: option.OutboundReference{Tag: "direct-out"}},
 		LX: &option.LXOptions{
 			WG: &option.LXWGOptions{
 				Idle: &option.LXWGIdleOptions{

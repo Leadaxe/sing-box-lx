@@ -18,7 +18,7 @@ func hy2Obfs(node *option.Hysteria2OutboundOptions, obfsType string, geckoMax in
 func hy1Obfs(obfs string) *option.HysteriaOutboundOptions {
 	node := &option.HysteriaOutboundOptions{Obfs: obfs}
 	node.Server = "1.2.3.4"
-	node.Detour = "wg-in"
+	node.Detour = option.OutboundReference{Tag: "wg-in"}
 	return node
 }
 

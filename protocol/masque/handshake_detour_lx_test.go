@@ -493,6 +493,11 @@ type detourOutbounds struct {
 	helper adapter.Outbound
 }
 
+func (o *detourOutbounds) BindReference(reference option.OutboundReference, tag *string) error {
+	*tag = reference.Tag
+	return nil
+}
+
 func (m *detourOutbounds) Outbound(tag string) (adapter.Outbound, bool) {
 	return m.helper, tag == detourHelperTag
 }

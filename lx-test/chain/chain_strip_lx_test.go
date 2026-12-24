@@ -88,10 +88,10 @@ func TestChainStripС2FragmentOnLiveNode(t *testing.T) {
 				{Type: C.TypeChain, Tag: "c", Options: &option.ChainOutboundOptions{Outbounds: []string{"o-in", "o-trojan"}}},
 			},
 			Route: &option.RouteOptions{
-				Final: "c",
+				Final: option.OutboundReference{Tag: "c"},
 				Rules: []option.Rule{{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultRule{
 					RawDefaultRule: option.RawDefaultRule{Inbound: []string{"srv-in", "srv-trojan"}},
-					RuleAction:     option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{Outbound: "direct"}},
+					RuleAction:     option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{Outbound: option.OutboundReference{Tag: "direct"}}},
 				}}},
 			},
 		}

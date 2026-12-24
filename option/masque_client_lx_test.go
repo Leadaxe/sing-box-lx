@@ -93,7 +93,7 @@ func TestMASQUEClientProfileEqualsUpstreamKeys(t *testing.T) {
 		},
 		"headers": { "Host": "cloudflareaccess.com", "Cf-Connect-Proto": "cf-connect-ip", "Pq-Enabled": "false" },
 		"protocol": "cf-connect-ip",
-		"capsule_include_context_id": false,
+		"disable_capsule_context_id": true,
 		"http2_connect_mode": "plain",
 		"address": ["172.16.0.2/32", "2001:db8::2/128"],
 		"mtu": 1280,
@@ -221,7 +221,6 @@ func TestMASQUEClientProfileExplicitWins(t *testing.T) {
 		expanded, _ := expandMASQUEClient(t, keys.node(""))
 		return expanded
 	}
-	includeContextID := true
 	for _, testCase := range []struct {
 		name  string
 		extra string
@@ -229,7 +228,6 @@ func TestMASQUEClientProfileExplicitWins(t *testing.T) {
 		apply func(want *option.MASQUEClientEndpointOptions)
 	}{
 		{"protocol", `"protocol": "connect-ip"`, "protocol", func(want *option.MASQUEClientEndpointOptions) { want.Protocol = "connect-ip" }},
-		{"context id", `"capsule_include_context_id": true`, "capsule_include_context_id", func(want *option.MASQUEClientEndpointOptions) { want.CapsuleIncludeContextID = &includeContextID }},
 		{"connect mode", `"http2_connect_mode": "extended"`, "http2_connect_mode", func(want *option.MASQUEClientEndpointOptions) { want.HTTP2ConnectMode = "extended" }},
 		{"host", `"headers": {"Host": "h.example"}`, "headers.Host", func(want *option.MASQUEClientEndpointOptions) {
 			want.Headers["Host"] = badoption.Listable[string]{"h.example"}
@@ -330,7 +328,7 @@ func TestMASQUEClientProfileRejects(t *testing.T) {
 func TestMASQUEClientNoProfile(t *testing.T) {
 	for _, content := range []string{
 		`{"server": "a.example", "server_port": 443, "tls": {"enabled": true}}`,
-		`{"server": "162.159.198.2", "server_port": 443, "protocol": "cf-connect-ip", "capsule_include_context_id": false,
+		`{"server": "162.159.198.2", "server_port": 443, "protocol": "cf-connect-ip", "disable_capsule_context_id": true,
 		  "http2_connect_mode": "plain", "headers": {"Host": "cloudflareaccess.com"}, "address": ["172.16.0.2/32"],
 		  "tls": {"enabled": true, "client_certificate": ["C"], "client_key": ["K"]}}`,
 	} {
@@ -405,7 +403,7 @@ func TestMASQUEClientProfileChangesCarryValues(t *testing.T) {
 	}
 	require.Equal(t, []string{
 		"profile", "private_key", "public_key",
-		"protocol", "capsule_include_context_id", "http2_connect_mode", "keep_alive_period",
+		"protocol", "disable_capsule_context_id", "http2_connect_mode", "keep_alive_period",
 		"headers.Host", "headers.Cf-Connect-Proto", "headers.Pq-Enabled",
 		"tls.enabled", "tls.server_name", "tls.client_certificate", "tls.client_key", "tls.certificate_public_key_sha256",
 	}, fields)

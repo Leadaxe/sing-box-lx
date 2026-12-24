@@ -227,7 +227,7 @@ func newStand(t *testing.T) *stand {
 			return &fakeOutbound{
 				Adapter: outbound.NewAdapterWithDialerOptions(typeName, tag, []string{N.NetworkTCP, N.NetworkUDP}, options),
 				manager: service.FromContext[adapter.OutboundManager](ctx),
-				detour:  options.Detour,
+				detour:  options.Detour.Tag,
 			}, nil
 		}
 	}
@@ -247,7 +247,7 @@ func newStand(t *testing.T) *stand {
 		return &fakeOutbound{Adapter: outbound.NewAdapter(typeNoDial, tag, []string{N.NetworkTCP}, nil), manager: service.FromContext[adapter.OutboundManager](ctx)}, nil
 	})
 	outbound.Register[option.URLTestOutboundOptions](registry, C.TypeURLTest, func(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.URLTestOutboundOptions) (adapter.Outbound, error) {
-		return &fakeGroup{Adapter: outbound.NewAdapter(C.TypeURLTest, tag, []string{N.NetworkTCP, N.NetworkUDP}, options.Outbounds), manager: service.FromContext[adapter.OutboundManager](ctx), tags: options.Outbounds}, nil
+		return &fakeGroup{Adapter: outbound.NewAdapter(C.TypeURLTest, tag, []string{N.NetworkTCP, N.NetworkUDP}, option.OutboundTagsLx(options.Outbounds)), manager: service.FromContext[adapter.OutboundManager](ctx), tags: option.OutboundTagsLx(options.Outbounds)}, nil
 	})
 	// direct под фейковым конструктором: настоящему нужен DNS-менеджер.
 	direct := newFake(C.TypeDirect)
@@ -266,7 +266,7 @@ func newStand(t *testing.T) *stand {
 	ctx = service.ContextWith[adapter.EndpointRegistry](ctx, epRegistry)
 	ctx = service.ContextWith[log.Factory](ctx, logFactory)
 	epManager := endpoint.NewManager(logFactory.NewLogger("endpoint"), epRegistry)
-	manager := outbound.NewManager(registry, epManager, "")
+	manager := outbound.NewManager(registry, epManager, option.OutboundReference{})
 	ctx = service.ContextWith[adapter.OutboundManager](ctx, manager)
 	ctx = service.ContextWith[adapter.EndpointManager](ctx, epManager)
 	s.ctx, s.outbound, s.endpoint, s.registry = ctx, manager, epManager, registry
@@ -281,14 +281,14 @@ func (s *stand) add(tag, typeName string, options any) {
 func (s *stand) fake(tag string, detour ...string) *fakeOptions {
 	options := &fakeOptions{}
 	if len(detour) > 0 {
-		options.Detour = detour[0]
+		options.Detour.Tag = detour[0]
 	}
 	s.add(tag, typeFake, options)
 	return options
 }
 
 func (s *stand) selector(tag string, members ...string) {
-	s.add(tag, C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: members})
+	s.add(tag, C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: references(members)})
 }
 
 func (s *stand) chain(tag string, positions ...string) *option.ChainOutboundOptions {
@@ -390,7 +390,7 @@ func (s *stand) detourOf(tag string) string {
 	for _, item := range s.options.Outbounds {
 		if item.Tag == tag {
 			if wrapper, ok := item.Options.(option.DialerOptionsWrapper); ok {
-				return wrapper.TakeDialerOptions().Detour
+				return wrapper.TakeDialerOptions().Detour.Tag
 			}
 			return ""
 		}
@@ -468,7 +468,7 @@ func TestRewriteП2П3Detour(t *testing.T) {
 	if s.detourOf("exit") != "virt#0" {
 		t.Fatalf("П2: exit detour %s", s.detourOf("exit"))
 	}
-	if original.(*fakeOptions).Detour != "relay" {
+	if original.(*fakeOptions).Detour.Tag != "relay" {
 		t.Fatal("the caller's options struct must not be written through")
 	}
 	changes := s.changes["exit"]
@@ -496,7 +496,7 @@ func TestRewriteП4GroupsOfAnyDepth(t *testing.T) {
 		t.Fatal("П2: every leaf of the group is taken over")
 	}
 	for _, item := range s.options.Outbounds {
-		if item.Tag == "outer" && !slices.Equal(item.Options.(*option.SelectorOutboundOptions).Outbounds, []string{"a", "inner", "direct"}) {
+		if item.Tag == "outer" && !slices.Equal(option.OutboundTagsLx(item.Options.(*option.SelectorOutboundOptions).Outbounds), []string{"a", "inner", "direct"}) {
 			t.Fatal("П4: the group is not changed")
 		}
 	}
@@ -702,7 +702,7 @@ func TestHopХ8DirectPickedPerConnection(t *testing.T) {
 	s.fake("in")
 	s.add("direct", C.TypeDirect, &option.DirectOutboundOptions{})
 	s.fake("m")
-	s.add("pool", C.TypeURLTest, &option.URLTestOutboundOptions{Outbounds: []string{"direct", "m"}})
+	s.add("pool", C.TypeURLTest, &option.URLTestOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "direct"}, {Tag: "m"}}})
 	s.fake("exit")
 	s.chain("virt", "in", "pool", "exit")
 	s.build()
@@ -711,7 +711,7 @@ func TestHopХ8DirectPickedPerConnection(t *testing.T) {
 	s = newStand(t)
 	s.add("direct", C.TypeDirect, &option.DirectOutboundOptions{})
 	s.fake("m")
-	s.add("pool", C.TypeURLTest, &option.URLTestOutboundOptions{Outbounds: []string{"direct", "m"}})
+	s.add("pool", C.TypeURLTest, &option.URLTestOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "direct"}, {Tag: "m"}}})
 	s.fake("exit")
 	s.chain("virt", "pool", "exit")
 	s.build()
@@ -1004,7 +1004,7 @@ func TestRewriteК1RingsStopAtUpstream(t *testing.T) {
 			s.fake("X")
 			s.selector("Inner", "A")
 			s.selector("Mid", "Inner", "B")
-			s.add("Pool", C.TypeURLTest, &option.URLTestOutboundOptions{Outbounds: []string{"X", "Inner"}})
+			s.add("Pool", C.TypeURLTest, &option.URLTestOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "X"}, {Tag: "Inner"}}})
 			s.chain("c", "Mid", "Pool")
 		},
 	} {
@@ -1115,4 +1115,12 @@ func TestRewriteК1WithoutRingsWorks(t *testing.T) {
 	s.build()
 	assertTrace(t, s.dial("c"), "X[c#0]", "A[]")
 	assertTrace(t, s.dial("other"), "Z[other#0]", "B[]")
+}
+
+func references(tags []string) []option.OutboundReference {
+	result := make([]option.OutboundReference, 0, len(tags))
+	for _, tag := range tags {
+		result = append(result, option.OutboundReference{Tag: tag})
+	}
+	return result
 }

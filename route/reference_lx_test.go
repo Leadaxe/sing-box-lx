@@ -125,7 +125,7 @@ func routeRule(outbound string) option.Rule {
 			RawDefaultRule: option.RawDefaultRule{Domain: []string{outbound + ".example"}},
 			RuleAction: option.RuleAction{
 				Action:       C.RuleActionTypeRoute,
-				RouteOptions: option.RouteActionOptions{Outbound: outbound},
+				RouteOptions: option.RouteActionOptions{Outbound: option.OutboundReference{Tag: outbound}},
 			},
 		},
 	}

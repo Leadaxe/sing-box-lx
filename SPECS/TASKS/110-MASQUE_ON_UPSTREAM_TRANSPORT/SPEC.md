@@ -800,7 +800,7 @@ key, the same as for the `masque` outbound. Rules:
 | Upstream key | What the profile sets |
 |---|---|
 | `protocol` | `cf-connect-ip` |
-| `capsule_include_context_id` | `false` |
+| `disable_capsule_context_id` | `true` |
 | `http2_connect_mode` | `plain` |
 | `mtu` | `1300`, on h3 and h2 (the owner's decision 2026-12-22, [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md#ipv6-through-warp-only-whole-packets)). Without the profile upstream's 1280 stays |
 | `keep_alive_period` | `30s`, on h3 and h2 (the owner's decision 2026-12-20: the `masque` outbound runs with it on the clients). Without the profile upstream's 10 s stay |
@@ -842,7 +842,7 @@ above and compares it with this sample, in both languages. Secrets omitted:
   },
   "headers": { "Host": "cloudflareaccess.com", "Cf-Connect-Proto": "cf-connect-ip", "Pq-Enabled": "false" },
   "protocol": "cf-connect-ip",
-  "capsule_include_context_id": false,
+  "disable_capsule_context_id": true,
   "http2_connect_mode": "plain",
   "keep_alive_period": "30s",
   "address": ["172.16.0.2/32", "<registration IPv6>/128"],

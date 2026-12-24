@@ -48,7 +48,7 @@
       },
       "headers": { "Host": "cloudflareaccess.com", "Cf-Connect-Proto": "cf-connect-ip", "Pq-Enabled": "false" },
       "protocol": "cf-connect-ip",
-      "capsule_include_context_id": false,
+      "disable_capsule_context_id": true,
       "http2_connect_mode": "plain",
       "address": ["172.16.0.2/32", "2001:db8::2/128"],
       "on_demand": true

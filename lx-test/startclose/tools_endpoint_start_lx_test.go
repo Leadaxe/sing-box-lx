@@ -50,7 +50,7 @@ func toolsTestEndpoint(t *testing.T, tag, address, detour string, port uint16) o
 			AllowedIPs: option.LegacyListable[netip.Prefix]{netip.MustParsePrefix("0.0.0.0/0")},
 		}},
 	}
-	options.Detour = detour
+	options.Detour = option.OutboundReference{Tag: detour}
 	return option.Endpoint{Type: C.TypeWireGuard, Tag: tag, Options: options}
 }
 
@@ -146,9 +146,9 @@ func TestHandshakeDetourHelperKeptAwake_LX(t *testing.T) {
 			},
 			Outbounds: []option.Outbound{
 				{Type: C.TypeDirect, Tag: "direct"},
-				{Type: C.TypeSelector, Tag: "group", Options: &option.SelectorOutboundOptions{Outbounds: []string{"wg-member"}}},
+				{Type: C.TypeSelector, Tag: "group", Options: &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "wg-member"}}}},
 			},
-			Route: &option.RouteOptions{Final: "direct"},
+			Route: &option.RouteOptions{Final: option.OutboundReference{Tag: "direct"}},
 		},
 	})
 	require.NoError(t, err)
@@ -202,7 +202,7 @@ func TestToolsEndpointStartThroughOutbound_LX(t *testing.T) {
 		options := &option.SOCKSOutboundOptions{}
 		options.Server = "127.0.0.1"
 		options.ServerPort = 21010
-		options.Detour = detour
+		options.Detour = option.OutboundReference{Tag: detour}
 		return option.Outbound{Type: C.TypeSOCKS, Tag: tag, Options: options}
 	}
 	start := func(t *testing.T) *box.Box {
@@ -218,7 +218,7 @@ func TestToolsEndpointStartThroughOutbound_LX(t *testing.T) {
 				},
 				Outbounds: []option.Outbound{
 					proxy("proxy", "wg-base"),
-					{Type: C.TypeSelector, Tag: "group", Options: &option.SelectorOutboundOptions{Outbounds: []string{"wg-base"}}},
+					{Type: C.TypeSelector, Tag: "group", Options: &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "wg-base"}}}},
 				},
 			},
 		})

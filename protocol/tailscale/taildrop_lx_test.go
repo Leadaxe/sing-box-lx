@@ -6,101 +6,81 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
-	"net/netip"
-	"strings"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
-	"github.com/sagernet/tailscale/ipn/ipnlocal"
-	"github.com/sagernet/tailscale/tailcfg"
+	"github.com/sagernet/sing-tailscale"
+	"github.com/sagernet/sing-tailscale/taildrop"
 )
 
-// lx: SPEC 149 — disable_taildrop refuses peer uploads, local sends and the
-// share flag; received files carry the sender's stable node ID.
+// lx: SPEC 149, 181 — disable_taildrop refuses uploads, local sends and the
+// share flag and leaves the folder alone; received files carry the sender's
+// stable node ID. The owner of a received file is tested where the file is
+// created: OnCreate in sing-tailscale.
 
-type taildropTestHandler struct {
-	backend *ipnlocal.LocalBackend
-}
-
-func (h taildropTestHandler) Peer() tailcfg.NodeView               { return tailcfg.NodeView{} }
-func (h taildropTestHandler) PeerCaps() tailcfg.PeerCapMap         { return nil }
-func (h taildropTestHandler) CanDebug() bool                       { return false }
-func (h taildropTestHandler) Self() tailcfg.NodeView               { return tailcfg.NodeView{} }
-func (h taildropTestHandler) LocalBackend() *ipnlocal.LocalBackend { return h.backend }
-func (h taildropTestHandler) IsSelfUntagged() bool                 { return true }
-func (h taildropTestHandler) RemoteAddr() netip.AddrPort           { return netip.AddrPort{} }
-func (h taildropTestHandler) Logf(format string, a ...any)         {}
-
-func TestTaildropDisabledRefusesPeerRequests_LX(t *testing.T) {
-	backend := new(ipnlocal.LocalBackend)
-	// taildrop is nil: reaching handlePeerRequest would panic.
-	registerTaildropEndpoint(backend, &Endpoint{taildropDisabled: true})
-	defer unregisterTaildropEndpoint(backend)
-	for _, method := range []string{http.MethodPut, http.MethodGet} {
-		recorder := httptest.NewRecorder()
-		request := httptest.NewRequest(method, "/v0/put/file.txt", strings.NewReader("content"))
-		handleTaildropRequest(taildropTestHandler{backend: backend}, recorder, request)
-		if recorder.Code != http.StatusForbidden {
-			t.Fatalf("%s: status %d", method, recorder.Code)
-		}
-		if !strings.Contains(recorder.Body.String(), adapter.ErrTaildropDisabled.Error()) {
-			t.Fatalf("%s: body %q", method, recorder.Body.String())
-		}
-	}
+func newTestTaildropManager(directory string) *taildropManager {
+	return newTaildropManager(context.Background(), log.NewNOPFactory().NewLogger("taildrop"), "ts", directory, nil)
 }
 
 func TestTaildropDisabledRefusesSend_LX(t *testing.T) {
-	// server is nil: reaching the backend would panic.
+	// client is nil: reaching it would panic.
 	for _, started := range []bool{false, true} {
-		endpoint := &Endpoint{taildropDisabled: true}
+		endpoint := &Endpoint{taildrop: newTestTaildropManager(t.TempDir())}
+		endpoint.taildrop.disabled = true
 		endpoint.started.Store(started)
 		err := endpoint.SendTaildropFile(context.Background(), "peer", "file.txt", 1, bytes.NewReader([]byte{0}), nil)
 		if !errors.Is(err, adapter.ErrTaildropDisabled) {
 			t.Fatalf("started=%v: %v", started, err)
 		}
-		canShareFiles, targets := endpoint.taildropTargets()
+		canShareFiles, targets := endpoint.taildropTargetsLx(&tailscale.Snapshot{})
 		if canShareFiles || targets != nil {
 			t.Fatalf("started=%v: canShareFiles=%v targets=%v", started, canShareFiles, targets)
+		}
+		err = endpoint.SubscribeTaildropInbox(context.Background(), func(*adapter.TaildropInbox) {})
+		if !errors.Is(err, adapter.ErrTaildropDisabled) {
+			t.Fatalf("inbox: %v", err)
 		}
 	}
 }
 
-func TestTaildropInboxSenderID_LX(t *testing.T) {
-	manager := newTaildropManager(context.Background(), log.NewNOPFactory().NewLogger("tailscale"), "ts", t.TempDir(), nil)
-	content := []byte("hello")
-	err := manager.putFile("nSENDER1CNTRL", "phone", "note.txt", bytes.NewReader(content), 0, int64(len(content)), func() {})
-	if err != nil {
+// No inbox is made, so no handler of the peer API either: uploads are refused by
+// the client, and the folder is neither created nor walked.
+func TestTaildropDisabledDoesNotTouchFolder_LX(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "inbox")
+	manager := newTestTaildropManager(directory)
+	manager.disabled = true
+	manager.start(nil) // a nil client: registering a handler would panic
+	if manager.inbox.Load() != nil {
+		t.Fatal("an inbox with disable_taildrop")
+	}
+	if _, err := os.Stat(directory); !os.IsNotExist(err) {
+		t.Fatalf("folder created: %v", err)
+	}
+	if err := manager.close(); err != nil {
 		t.Fatal(err)
 	}
-	inbox := manager.inbox()
-	if len(inbox.Files) != 1 {
-		t.Fatalf("files: %d", len(inbox.Files))
+}
+
+func TestTaildropSenderID_LX(t *testing.T) {
+	manager := newTestTaildropManager(t.TempDir())
+	manager.handleEvent(taildrop.Event{Type: taildrop.EventReceiveStarted, SenderID: "nSENDER1CNTRL", SenderName: "phone", Name: "note.txt"})
+	listed := taildrop.ReceivedFile{Name: "note (1).txt", SenderName: "phone"}
+	if id := manager.senderID(listed); id != "" {
+		t.Fatalf("before the end: %q", id)
 	}
-	file := inbox.Files[0]
-	if file.SenderID != "nSENDER1CNTRL" || file.SenderName != "phone" {
-		t.Fatalf("sender: id=%q name=%q", file.SenderID, file.SenderName)
+	manager.handleEvent(taildrop.Event{Type: taildrop.EventReceiveFinished, SenderID: "nSENDER1CNTRL", SenderName: "phone", Name: "note.txt", SavedName: "note (1).txt"})
+	if id := manager.senderID(listed); id != "nSENDER1CNTRL" {
+		t.Fatalf("sender %q", id)
 	}
-	err = manager.deleteFile(file.Name)
-	if err != nil {
-		t.Fatal(err)
+	// Deleted, and a file of the same name put there by somebody else.
+	if id := manager.senderID(taildrop.ReceivedFile{Name: "note (1).txt"}); id != "" {
+		t.Fatalf("the ID outlived its file: %q", id)
 	}
-	manager.access.Lock()
-	_, found := manager.senderIDs[file.Name]
-	manager.access.Unlock()
-	if found {
-		t.Fatal("sender ID left after delete")
-	}
-	// A file found on disk without a record (received before a restart).
-	restarted := newTaildropManager(context.Background(), log.NewNOPFactory().NewLogger("tailscale"), "ts", manager.directory, nil)
-	err = manager.putFile("nSENDER1CNTRL", "phone", "kept.txt", bytes.NewReader(content), 0, int64(len(content)), func() {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	inbox = restarted.inbox()
-	if len(inbox.Files) != 1 || inbox.Files[0].SenderID != "" || inbox.Files[0].SenderName != "" {
-		t.Fatalf("restarted inbox: %+v", inbox.Files)
+	manager.handleEvent(taildrop.Event{Type: taildrop.EventReceiveFinished, SenderID: "nSENDER1CNTRL", Name: "bad.txt", Err: errors.New("failed")})
+	if len(manager.senderIDs) != 0 {
+		t.Fatalf("a failed receive left %v", manager.senderIDs)
 	}
 }

@@ -43,7 +43,7 @@ func listenUDPForDF(t *testing.T, options option.DialerOptions) syscall.Conn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listenerControl, _ := d.UDPListenerControl()
+	listenerControl := d.UDPListenerControl()
 	listenConfig := net.ListenConfig{Control: listenerControl}
 	packetConn, err := listenConfig.ListenPacket(context.Background(), "udp4", "127.0.0.1:0")
 	if err != nil {

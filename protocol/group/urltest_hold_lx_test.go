@@ -405,7 +405,7 @@ func testHold_udpHeldSeparately(t *testing.T) {
 // field.
 func TestHold_config(t *testing.T) {
 	_, err := NewURLTest(context.Background(), nil, logger.NOP(), "g", option.URLTestOutboundOptions{
-		Outbounds: []string{"a"},
+		Outbounds: []option.OutboundReference{{Tag: "a"}},
 		Tolerance: &option.URLTestTolerance{Never: true},
 		Balancer:  &option.URLTestBalancerOptions{Pool: 2},
 	})
@@ -414,7 +414,7 @@ func TestHold_config(t *testing.T) {
 	}
 
 	outbound, err := NewURLTest(context.Background(), nil, logger.NOP(), "g", option.URLTestOutboundOptions{
-		Outbounds: []string{"a"},
+		Outbounds: []option.OutboundReference{{Tag: "a"}},
 		Tolerance: &option.URLTestTolerance{Never: true},
 	})
 	if err != nil {
@@ -429,7 +429,7 @@ func TestHold_config(t *testing.T) {
 	}
 
 	outbound, err = NewURLTest(context.Background(), nil, logger.NOP(), "g", option.URLTestOutboundOptions{
-		Outbounds: []string{"a"},
+		Outbounds: []option.OutboundReference{{Tag: "a"}},
 		Tolerance: &option.URLTestTolerance{Value: 100},
 	})
 	if err != nil {

@@ -61,7 +61,7 @@ func TestResolverOverMASQUEHTTP3Limit(t *testing.T) {
 				exit := wg(tc.server, detour, 1420)
 				g := (&graph{}).ep("warp", C.TypeMASQUEClient, warp).
 					ep("exit", C.TypeWireGuard, exit).
-					out("sel", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []string{"warp"}}).
+					out("sel", C.TypeSelector, &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "warp"}}}).
 					out("hy2", C.TypeHysteria2, node)
 				decisions := g.align(t, Policy{})
 				if node.InitialPacketSize != tc.wantHY2 || exit.MTU != tc.wantWG {

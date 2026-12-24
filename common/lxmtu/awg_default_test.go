@@ -24,7 +24,7 @@ func TestResolverAWGDefaultMTU(t *testing.T) {
 		require.Equal(t, uint32(1280-60), exit.MTU)
 		tuic := &option.TUICOutboundOptions{}
 		tuic.Server = "1.2.3.4"
-		tuic.Detour = "awg"
+		tuic.Detour = option.OutboundReference{Tag: "awg"}
 		(&graph{}).ep("awg", C.TypeWireGuard, awg("")).out("tuic", C.TypeTUIC, tuic).align(t, Policy{})
 		require.Equal(t, 1280-28, tuic.InitialPacketSize)
 	})

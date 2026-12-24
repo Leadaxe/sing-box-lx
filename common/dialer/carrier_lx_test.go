@@ -45,6 +45,11 @@ type mapOutboundManager struct {
 	outbounds map[string]adapter.Outbound
 }
 
+func (m *mapOutboundManager) BindReference(reference option.OutboundReference, tag *string) error {
+	*tag = reference.Tag
+	return nil
+}
+
 func (m *mapOutboundManager) Outbound(tag string) (adapter.Outbound, bool) {
 	outbound, loaded := m.outbounds[tag]
 	return outbound, loaded
@@ -97,7 +102,10 @@ func TestDetourHidesSniffGuardAttempt(t *testing.T) {
 			adapter.RecordCarrier(ctx, hop)
 			return nil
 		})
-		detour := NewDetour(manager, relayTag, true)
+		detour, err := NewDetour(manager, option.OutboundReference{Tag: relayTag}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
 		node := create("node", func(ctx context.Context) error {
 			outerAttempt = lxsniffguard.AttemptFromContext(ctx)
 			outerRecord = adapter.CarrierRecordFromContext(ctx)

@@ -18,8 +18,6 @@ import (
 	F "github.com/sagernet/sing/common/format"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
-	"github.com/sagernet/tailscale/ipn/store"
-	"github.com/sagernet/tailscale/tsnet"
 )
 
 // lx: SPEC 175 — a state file that does not parse is set aside, and a failed
@@ -40,38 +38,6 @@ var stateSamplesLx = []struct {
 	{"bad base64", `{"_machinekey":"%%%"}`, true},
 	{"null", `null`, true},
 	{"tpm sealed", `{"key":"a","nonce":"b","data":"c"}`, false},
-}
-
-// TestStateParseMatchesStore_LX: the check sets aside exactly the files the
-// FileStore fails to load, plus a null, which it loads into a nil map.
-func TestStateParseMatchesStore_LX(t *testing.T) {
-	for _, sample := range stateSamplesLx {
-		t.Run(sample.name, func(t *testing.T) {
-			statePath := filepath.Join(t.TempDir(), stateFileNameLx)
-			if err := os.WriteFile(statePath, []byte(sample.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			parseErr := stateFileParseErrorLx([]byte(sample.content))
-			if (parseErr != nil) != sample.corrupt {
-				t.Fatalf("parse error %v, want corrupt=%v", parseErr, sample.corrupt)
-			}
-			_, storeErr := store.New(t.Logf, statePath)
-			switch sample.name {
-			case "null":
-				// Loads, and the first WriteState would panic on the nil map.
-				if storeErr != nil {
-					t.Fatalf("store: %v", storeErr)
-				}
-			case "tpm sealed":
-				// Not ours to set aside: the store migrates it (or reports that
-				// it cannot).
-			default:
-				if (storeErr != nil) != sample.corrupt {
-					t.Fatalf("store error %v, want corrupt=%v", storeErr, sample.corrupt)
-				}
-			}
-		})
-	}
 }
 
 func TestSetAsideCorruptState_LX(t *testing.T) {
@@ -103,10 +69,6 @@ func TestSetAsideCorruptState_LX(t *testing.T) {
 				if !strings.Contains(warnings[0], "needs a new login") {
 					t.Fatalf("warning %q", warnings[0])
 				}
-				// tsnet then starts clean in the same directory.
-				if _, storeErr := store.New(t.Logf, statePath); storeErr != nil {
-					t.Fatalf("store after the move: %v", storeErr)
-				}
 			} else if statErr != nil || movedErr == nil || len(warnings) != 0 {
 				t.Fatalf("touched: state %v, moved %v, warnings %q", statErr, movedErr, warnings)
 			}
@@ -127,8 +89,9 @@ func TestSetAsideCorruptStateLeavesMissingAndEmpty_LX(t *testing.T) {
 	if err := setAsideCorruptStateLx(dir, time.Now(), warn); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(statePath); err != nil {
-		t.Fatal(err)
+	// The client does not start on an empty file.
+	if _, err := os.Stat(statePath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the empty file stayed: ", err)
 	}
 }
 
@@ -177,15 +140,15 @@ func newStartTestEndpointLx(t *testing.T, stateDirectory string) *Endpoint {
 	logger := log.NewNOPFactory().NewLogger("tailscale")
 	ctx := context.Background()
 	return &Endpoint{
-		ctx:      ctx,
-		logger:   logger,
-		server:   &tsnet.Server{Dir: stateDirectory},
-		taildrop: newTaildropManager(ctx, logger, "ts", filepath.Join(t.TempDir(), "Taildrop"), nil),
+		ctx:            ctx,
+		logger:         logger,
+		stateDirectory: stateDirectory,
+		taildrop:       newTaildropManager(ctx, logger, "ts", filepath.Join(t.TempDir(), "Taildrop"), nil),
 	}
 }
 
 // TestStartSetsAsideCorruptState_LX: the Initialize stage of the endpoint
-// moves the broken file before anything can start tsnet.
+// moves the broken file before anything can start the client.
 func TestStartSetsAsideCorruptState_LX(t *testing.T) {
 	stateDirectory := filepath.Join(t.TempDir(), "tailscale", "node")
 	if err := os.MkdirAll(stateDirectory, 0o700); err != nil {
@@ -216,7 +179,7 @@ func TestStartSetsAsideCorruptState_LX(t *testing.T) {
 // TestStartFailureFailsEndpointOnly_LX: a start error is not returned to the
 // box, the endpoint's scope is closed, later stages are skipped, and every
 // entry the daemon uses answers with the failure instead of panicking on the
-// tsnet server that never ran.
+// client that never ran.
 func TestStartFailureFailsEndpointOnly_LX(t *testing.T) {
 	parent := t.TempDir()
 	blocker := filepath.Join(parent, "file")

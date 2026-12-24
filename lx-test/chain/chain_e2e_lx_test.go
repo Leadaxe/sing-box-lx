@@ -90,18 +90,18 @@ func TestChainEndToEndShadowsocksHops(t *testing.T) {
 				ssClient("mid", midPort),
 				ssClient("exit", exitPort),
 				{Type: C.TypeDirect, Tag: "direct"},
-				{Type: C.TypeSelector, Tag: "sel-mid", Options: &option.SelectorOutboundOptions{Outbounds: []string{"mid", "direct"}, InterruptExistConnections: true}},
+				{Type: C.TypeSelector, Tag: "sel-mid", Options: &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "mid"}, {Tag: "direct"}}, InterruptExistConnections: true}},
 				{Type: C.TypeChain, Tag: "virt", Options: &option.ChainOutboundOptions{Outbounds: []string{"in", "sel-mid", "exit"}}},
 			},
 			Route: &option.RouteOptions{
-				Final: "virt",
+				Final: option.OutboundReference{Tag: "virt"},
 				Rules: []option.Rule{{
 					Type: C.RuleTypeDefault,
 					DefaultOptions: option.DefaultRule{
 						// Серверные половины хопов выпускают свой трафик напрямую —
 						// иначе ss-сервер отправил бы следующий хоп снова в цепочку.
 						RawDefaultRule: option.RawDefaultRule{Inbound: []string{"srv-in", "srv-mid", "srv-exit"}},
-						RuleAction:     option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{Outbound: "direct"}},
+						RuleAction:     option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{Outbound: option.OutboundReference{Tag: "direct"}}},
 					},
 				}},
 			},
@@ -187,12 +187,12 @@ func TestChainRuntimeToggleEndToEnd(t *testing.T) {
 			{Type: C.TypeChain, Tag: "virt", Options: &option.ChainOutboundOptions{Outbounds: []string{"in", "mid", "exit"}}},
 		},
 		Route: &option.RouteOptions{
-			Final: "virt",
+			Final: option.OutboundReference{Tag: "virt"},
 			Rules: []option.Rule{{
 				Type: C.RuleTypeDefault,
 				DefaultOptions: option.DefaultRule{
 					RawDefaultRule: option.RawDefaultRule{Inbound: []string{"srv-in", "srv-mid", "srv-exit"}},
-					RuleAction:     option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{Outbound: "direct"}},
+					RuleAction:     option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{Outbound: option.OutboundReference{Tag: "direct"}}},
 				},
 			}},
 		},
@@ -296,7 +296,7 @@ func TestChainRingFailsAtUpstreamCheck(t *testing.T) {
 			Outbounds: []option.Outbound{
 				ssClient("A", inPort),
 				ssClient("X", xPort),
-				{Type: C.TypeSelector, Tag: "Dir", Options: &option.SelectorOutboundOptions{Outbounds: []string{"A", "X"}}},
+				{Type: C.TypeSelector, Tag: "Dir", Options: &option.SelectorOutboundOptions{Outbounds: []option.OutboundReference{{Tag: "A"}, {Tag: "X"}}}},
 				{Type: C.TypeChain, Tag: "c", Options: &option.ChainOutboundOptions{Outbounds: []string{"A", "Dir"}}},
 			},
 		},

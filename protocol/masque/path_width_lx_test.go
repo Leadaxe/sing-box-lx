@@ -40,7 +40,7 @@ import (
 const (
 	widePathLineLx = "path carries full-size packets, new TCP connections over IPv6 use them"
 	narrowMSSLx    = 1087
-	warpNodeLx     = `, "protocol": "cf-connect-ip", "capsule_include_context_id": false`
+	warpNodeLx     = `, "protocol": "cf-connect-ip", "disable_capsule_context_id": true`
 )
 
 // widthJournal counts the lines of S8.

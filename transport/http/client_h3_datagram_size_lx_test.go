@@ -184,7 +184,7 @@ func TestLXHTTP3DatagramSize(t *testing.T) {
 }
 
 // sendInnerLx sends an inner packet of size bytes as the MASQUE client does.
-func sendInnerLx(stream *http3RequestDatagramStream, size int) error {
+func sendInnerLx(stream *datagramStream, size int) error {
 	datagram := PrependContextID(buf.As(make([]byte, size)))
 	defer datagram.Release()
 	return stream.SendDatagram(datagram.Bytes())
@@ -193,7 +193,7 @@ func sendInnerLx(stream *http3RequestDatagramStream, size int) error {
 // waitInnerLx sends a marker and reads until it arrives. Datagrams keep their
 // order on loopback, so whatever was sent before the marker and did not come
 // ahead of it was dropped.
-func waitInnerLx(t *testing.T, stream *http3RequestDatagramStream, received <-chan int, size int) (arrived bool, complete bool) {
+func waitInnerLx(t *testing.T, stream *datagramStream, received <-chan int, size int) (arrived bool, complete bool) {
 	t.Helper()
 	if err := sendInnerLx(stream, markerSizeLx); err != nil {
 		t.Fatal(err)
@@ -217,7 +217,7 @@ func waitInnerLx(t *testing.T, stream *http3RequestDatagramStream, received <-ch
 // openDatagramStreamLx opens the request with the given number to a server that
 // chose connection IDs of connectionIDLength bytes. The sizes of the inner
 // packets the server gets go to the returned channel.
-func openDatagramStreamLx(t *testing.T, connectionIDLength int, number int) (*wireConnLx, *http3RequestDatagramStream, <-chan int) {
+func openDatagramStreamLx(t *testing.T, connectionIDLength int, number int) (*wireConnLx, *datagramStream, <-chan int) {
 	t.Helper()
 	// httptest only lends its certificate.
 	certSource := httptest.NewTLSServer(http.NotFoundHandler())
@@ -313,10 +313,10 @@ func openDatagramStreamLx(t *testing.T, connectionIDLength int, number int) (*wi
 	if got := int(stream.StreamID() / 4); got != number {
 		t.Fatalf("request number %d, expected %d", got, number)
 	}
-	datagrams := &http3RequestDatagramStream{
-		stream:           stream,
-		datagramsEnabled: true,
-		onClose:          func() { impl.release(conn, false) },
+	datagrams := &datagramStream{
+		http3DatagramStream: stream,
+		datagramsEnabled:    true,
+		onClose:             func() { impl.release(conn, false) },
 	}
 	t.Cleanup(func() { datagrams.Close() })
 	return wire, datagrams, received

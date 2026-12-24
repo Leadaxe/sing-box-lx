@@ -16,6 +16,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/option"
 	M "github.com/sagernet/sing/common/metadata"
 	"github.com/sagernet/sing/service"
 )
@@ -540,6 +541,10 @@ func (m *testOutboundManager) Outbound(tag string) (adapter.Outbound, bool) {
 	return o, ok
 }
 func (m *testOutboundManager) Default() adapter.Outbound { return nil }
+func (m *testOutboundManager) BindReference(reference option.OutboundReference, tag *string) error {
+	*tag = reference.Tag
+	return nil
+}
 func (m *testOutboundManager) Create(context.Context, adapter.Router, log.ContextLogger, string, string, any) error {
 	return nil
 }

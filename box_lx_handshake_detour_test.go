@@ -89,7 +89,7 @@ func TestApplyLXOptionsHandshakeDetourLeftOut(t *testing.T) {
 		}
 		require.Equal(t, []string{"c", "c2"}, chains)
 		if position == `"group"` {
-			require.Equal(t, "c#0", endpointOptions[option.MASQUEClientEndpointOptions](t, run.options, "plain").Detour)
+			require.Equal(t, "c#0", endpointOptions[option.MASQUEClientEndpointOptions](t, run.options, "plain").Detour.Tag)
 		}
 		content, err := run.effective.Content()
 		require.NoError(t, err)

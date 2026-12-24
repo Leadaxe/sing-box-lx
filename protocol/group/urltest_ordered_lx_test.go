@@ -433,7 +433,7 @@ func TestMode_namesAndFormerNames(t *testing.T) {
 		t.Fatal("an unknown mode must fail")
 	}
 	outbound, err := NewURLTest(context.Background(), nil, logger.NOP(), "g", option.URLTestOutboundOptions{
-		Outbounds: []string{"a", "b"},
+		Outbounds: []option.OutboundReference{{Tag: "a"}, {Tag: "b"}},
 		Mode:      C.URLTestModeFailover,
 	})
 	if err != nil {

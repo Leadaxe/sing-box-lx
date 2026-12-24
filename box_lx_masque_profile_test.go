@@ -90,7 +90,7 @@ func TestApplyLXOptionsMASQUEProfileUnderChain(t *testing.T) {
 		"endpoints": [`+warpProfileNode(privateKey, publicKey, "")+`]
 	}`)
 	warp := endpointOptions[option.MASQUEClientEndpointOptions](t, run.options, "warp")
-	require.Equal(t, "c#0", warp.Detour)
+	require.Equal(t, "c#0", warp.Detour.Tag)
 	require.Equal(t, "s.example", warp.TLS.ServerName)
 	require.Equal(t, "cf-connect-ip", warp.Protocol)
 	require.NotEmpty(t, warp.TLS.ClientCertificate)
