@@ -35,6 +35,10 @@ type MASQUEClientLXOptions struct {
 	// PublicKey is the key of the WARP server (base64 of the DER PKIX public
 	// key): the server is authenticated by it.
 	PublicKey string `json:"public_key,omitempty"`
+	// HandshakeDetour is the tag of the node the tunnel's connection is opened
+	// through before it moves to the direct line (SPEC 204). It needs the
+	// profile and, unlike the keys above, stays in the expanded options.
+	HandshakeDetour string `json:"handshake_detour,omitempty" reference:"outbound"`
 	// MTUByProfile marks an mtu filled in by the profile (SPEC 196): the
 	// alignment (SPEC 120) treats it as a default, not as a written value.
 	MTUByProfile bool `json:"-"`
@@ -83,6 +87,9 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 		if o.PrivateKey != "" || o.PublicKey != "" {
 			return nil, nil, E.New("private_key and public_key require profile: ", MASQUEProfileCloudflare)
 		}
+		if o.HandshakeDetour != "" {
+			return nil, nil, E.New("handshake_detour requires profile: ", MASQUEProfileCloudflare)
+		}
 		return nil, nil, nil
 	case MASQUEProfileCloudflare:
 	default:
@@ -93,6 +100,9 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 	}
 	if o.PublicKey == "" {
 		return nil, nil, E.New("profile cloudflare requires public_key")
+	}
+	if err := o.checkHandshakeDetour(); err != nil {
+		return nil, nil, err
 	}
 	// WARP has no tunnel over HTTP/1.1 (SPEC 110 §12).
 	if o.Version == 1 {
@@ -139,7 +149,7 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 		})
 	}
 
-	expanded.MASQUEClientLXOptions = MASQUEClientLXOptions{}
+	expanded.MASQUEClientLXOptions = MASQUEClientLXOptions{HandshakeDetour: o.HandshakeDetour}
 	record("profile", o.Profile, nil, masqueProfileRemovedReason)
 	record("private_key", o.PrivateKey, nil, masqueProfileRemovedReason)
 	record("public_key", o.PublicKey, nil, masqueProfileRemovedReason)
