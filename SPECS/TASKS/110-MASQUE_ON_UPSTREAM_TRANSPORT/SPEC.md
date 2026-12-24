@@ -944,10 +944,9 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
 - **G7.** The idle sleep comes first: a tunnel that sleeps or is waking up is led by the rules R4–R6 of
   [ALGORITHM.md](ALGORITHM.md). While a connection waits by G3, the sleep timer does not put the tunnel to sleep.
 - **G8.** Closing the endpoint ends the wait.
-- **G9.** The opening of the tunnel waits 3 s for HTTP/3 before it goes to HTTP/2 — the value of the fork's `masque`
+- **G9.** The opening of the tunnel waits 3 s for HTTP/3 before it starts HTTP/2 — the value of the fork's `masque`
   outbound ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)). Upstream's is 5 s (`C.TCPConnectTimeout`); the other HTTP
-  clients of the core stay on 5 s. There is no key in the config. The price: with QUIC that answers later than 3 s
-  the tunnel goes to HTTP/2 earlier and stays on it until the next opening.
+  clients of the core stay on 5 s. There is no key in the config. What happens to HTTP/3 after the 3 s is G12.
 
 - **G10.** A working session dropped with an error: the first pause before the retry (1 s) is waited through, as by
   G3. The first one only: once the retry has failed, the refusal at once of G4 is back.
@@ -960,7 +959,44 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
   once the stream is open, and the answer is waited for during the whole attempt, 15 s, with no fallback. The rule
   is in force where the fallback to HTTP/2 is allowed, for the other HTTP clients that open a tunnel too, with their
   wait of 5 s; without a fallback and for a plain CONNECT nothing changes. The price: when the answer takes longer
-  than the wait, the tunnel goes to HTTP/2.
+  than the wait, the tunnel goes to HTTP/2. In `masque-client` the end of the 3 s does not end HTTP/3 (G12): there
+  its wait is the whole attempt, and the connection is retired when HTTP/3 has lost or the attempt has ended.
+- **G12.** The two versions race. The rule is in force for the opening of the tunnel of `masque-client` while the
+  fallback is allowed and HTTP/3 is tried at all: it is not remembered as failed or unsupported.
+  - **Start.** HTTP/3 starts alone. It has answered within the 3 s of G9 — the tunnel is over HTTP/3, and HTTP/2 is
+    not started: no TCP connection is opened. It has failed within them — HTTP/2 starts at once and alone, as before.
+    The 3 s have passed with neither — HTTP/2 starts next to it, HTTP/3 goes on. HTTP/2 here is everything the
+    client does below HTTP/3, with its own fallback to HTTP/1.1.
+  - **How long HTTP/3 lives.** Until its answer, its own failure, the victory of HTTP/2 or the end of the attempt,
+    whichever is first. Its own failure includes the bounds of QUIC: 5 s without a packet from the server during the
+    handshake and 10 s for the whole handshake. A failed HTTP/3 is not started again in the same attempt.
+  - **Winner.** The version that has got a positive answer to its tunnel request first. A failure of one version
+    after the 3 s does not end the attempt while the other one is running. Both have failed — the attempt fails at
+    once with the error of HTTP/2.
+  - **Loser.** It is cancelled at once, and the tunnel does not wait for it. Its request stream is closed, and so is
+    the connection the opening had: a QUIC connection as in G11 (no new streams, closes with its last one), a TCP
+    connection in any stage. An answer that comes in the same moment is closed the same way.
+  - **Bound.** One for both, the 15 s of the attempt (`C.TCPTimeout`), counted from the start of HTTP/3.
+  - **Memory of the HTTP/3 failure.** Written when the 3 s pass, as before (5 s, then twice as long, up to 5 min):
+    an opening that comes meanwhile goes to HTTP/2. A victory of HTTP/3 erases it. A failure of HTTP/3 after the 3 s
+    does not extend it; "the server has no extended CONNECT over HTTP/3" is remembered as such.
+  - **Status ([203](../203-MASQUE_STATUS/SPEC.md)) and the log line.** `transport` is the winner. After a victory of
+    HTTP/2, and when both have failed, `http3Error` is the error of HTTP/3 if it had failed by itself, otherwise
+    `HTTP/3 unavailable: no answer in 3s`. A victory of HTTP/3 writes no `http3Error`, however late it is.
+  - **Network change ([199](../199-MASQUE_RESTART_VERSION_MARKS/SPEC.md)).** It ends the attempt that is running,
+    once the connections of the old network are closed and the memory is cleared; the next attempt starts at once
+    with HTTP/3. Without that an HTTP/3 of the old network would hold the attempt after the reset has closed its
+    HTTP/2.
+  - **`lx.sniff_guard` ([060](../060-TLS_FRAGMENT_AUTO_ON_DETOUR/SPEC.md)).** The versions do not share an attempt of
+    the guard. HTTP/3 is judged at its UDP socket, by an attempt and a carrier record of its own. HTTP/2 started next
+    to it gets its own attempt and record too: a fast error of HTTP/2 is retried with the opposite decision at once,
+    while HTTP/3 is still running, not after the end of the whole opening. A cancelled HTTP/2 says nothing about the
+    path: its attempt is withdrawn, it leaves no pending pair and does not close one. A cancelled HTTP/3 counts as
+    failed, as before: it was silent for 3 s.
+  - **Not touched.** HTTP/3 only (`disable_version_fallback`), HTTP/2 only (`version: 2`), an attempt made while
+    HTTP/3 is remembered as failed, and every other HTTP client of the core: they open as before.
+  - **The price.** From the third second on a slow network carries two handshakes. If HTTP/2 is refused quickly and
+    HTTP/3 is silent, the attempt lasts until HTTP/3 ends, 15 s at most, and not 3 s; the connections wait by G3.
 
 The packets of a forwarded flow (the `tun` inbound, no connection inside the device) are not touched by the rules:
 while the tunnel is not ready they are dropped, as upstream's, and the sender repeats them itself.
