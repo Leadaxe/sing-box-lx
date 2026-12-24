@@ -1153,6 +1153,7 @@ in your own country without a word. The connection fails, the node tries again a
 | `handshake detour <tag>: the server that answered is not WARP, 3 tries: …` | over TCP another Cloudflare server stands at the address: take another helper or another `server` |
 | `handshake through <tag>: <cause>` | the temporary tunnel is open, the connection inside it is not |
 | `move to the direct line: no answer; UDP to the server may be blocked` | the direct line does not pass UDP to the server |
+| `move to the direct line: <cause>` | the direct socket did not open or the connection broke during the move |
 
 What the key asks for and what it costs:
 
@@ -1164,8 +1165,12 @@ What the key asks for and what it costs:
 - The helper must not go through this node: not by `detour`, not in a chain, not as a member of a group.
 - A [`chain`](lx-chain.md) leaves such a node out: the node gets no `detour`, and `GetOutboundConfig`
   names the reason.
-- TCP over IPv6 uses smaller segments for the whole life of the connection (12–14% more packets), and
-  large UDP packets over IPv6 may not pass ([§3.7](#37-http-version)).
+- TCP over IPv6 starts with smaller segments (12–14% more packets). New connections use the full size
+  after two signs: the large packet of WARP came before the move, and one more large packet came to the
+  direct line after it; the log then has the same DEBUG line as in [§3.7](#37-http-version). Without
+  either sign the segments stay small until the connection ends, and large UDP packets over IPv6 may not
+  pass. On a line that does not pass large packets it is always so.
+- On such a line the tunnel now and then takes 10–20 s to start working after an opening.
 - Inside Cloudflare the traffic goes to the helper's country, so a far helper is slower: 10 MB took
   1.5–1.8 s without the key, 1.7–2.0 s with a helper in Europe and 3.7–4.3 s with one in the USA.
 - Cloudflare may change this behaviour. The core does not check the exit country.

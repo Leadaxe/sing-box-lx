@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — a WARP node over HTTP/3 opens its connection through another node and then carries the traffic directly; the exit country is the one of that other node |
-| Status | S (specified) — no code; the mechanism and the country are checked by a throwaway build on the board against a live WARP on 2026-12-24 ([ALGORITHM](ALGORITHM.md), section 8) |
+| Status | S (specified) — the code is in the branch `lx-1.15-handshake-detour`, the final build is not checked against a live WARP, not released; the mechanism and the country were checked by throwaway builds on the board on 2026-12-24 ([ALGORITHM](ALGORITHM.md), section 8) |
 | Source | the owner's decision of 2026-12-24 ([HISTORY](HISTORY.md)); the idea is `--handshake-via` of [Aether](https://github.com/CluvexStudio/Aether/wiki/Exit-country) |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 | Lines | 1.15 only (the `masque-client` endpoint) |
@@ -91,8 +91,11 @@ no `profile: cloudflare`.
 - TCP over IPv6 uses small segments (12–14% more packets, as in
   [197](../197-MASQUE_PATH_PROBE/SPEC.md)) until two things are seen: the large packet of WARP
   before the move and a large datagram on the direct line after it. On a line that does not
-  pass large datagrams, and when the packet of WARP did not come in 1 s, the segments stay
-  small until the end of the connection, and UDP over IPv6 with large datagrams does not pass.
+  pass large datagrams, when the packet of WARP did not come in 1 s, and when the only large
+  datagram after the move was lost, the segments stay small until the end of the connection, and UDP over IPv6 with large datagrams does not pass.
+- On a line that does not pass large datagrams an opening with the key now and then gives a pause
+  of 10–20 s: 2 tunnels of 50 were silent after the move and 1 move of 50 was not confirmed, on
+  throwaway builds. The rule for this case is not decided ([ALGORITHM](ALGORITHM.md), O9).
 - The config the core prints with `GetEffectiveConfig` does not load back with the key: the
   short form `profile` is expanded there. It is for reading; `GetRunningConfig` gives the
   config to load.
@@ -115,16 +118,32 @@ is `up`. A failed opening is in `lastError` with the texts below.
 | Event | Level |
 |---|---|
 | `handshake detour <tag>: carrier open` | DEBUG |
+| `handshake through <tag>: large packet of WARP before the move: <true or false>, waited <N> ms` | DEBUG |
 | `handshake through <tag> done, moving to the direct line` | DEBUG |
 | `moved to the direct line, <local> -> <server>` | INFO |
+| `large datagram on the direct line: <N> bytes, <N> ms after the move began`, the first five of a connection | DEBUG |
+| `path carries full-size packets, new TCP connections over IPv6 use them`, as in [197](../197-MASQUE_PATH_PROBE/SPEC.md) | DEBUG |
 | `handshake detour <tag>: <cause>` — the helper or the temporary tunnel | ERROR, as any failed opening |
 | `handshake through <tag>: <cause>` | ERROR |
 | `move to the direct line: no answer; UDP to the server may be blocked` | ERROR |
+| `move to the direct line: <cause>` — the socket could not be bound or the connection broke | ERROR |
+
+The causes the core words itself; any other is the error of the helper, of TLS or of QUIC as it is:
+
+| Cause | What it means |
+|---|---|
+| `handshake detour <tag>: the temporary tunnel did not open in time` | the deadline of the opening ended: the helper is silent |
+| `handshake detour <tag>: the temporary tunnel broke: <error>` | it ended before the move |
+| `handshake detour <tag>: the server that answered is not WARP, 3 tries: <error>` | O2 |
+| `handshake detour <tag>: the tunnel has no IPv4 address` | O3 |
+| `handshake detour <tag>: the server has no IPv4 address: <domain>` | C4 |
+| `handshake detour <tag>: resolve the server: <error>` | C4 |
+| `handshake through <tag>: the server did not answer in time` | the deadline of the opening ended inside the temporary tunnel |
 
 ## Acceptance
 
 1. The load errors of the config, one test each.
-2. Loopback, a `masque-server` over HTTP/2 and HTTP/3 and a socks helper: the tunnel opens, the
+2. Loopback, a server that speaks the tunnel over HTTP/2 and HTTP/3 and a socks helper: the tunnel opens, the
    server sees the HTTP/3 connection first from the address of the temporary tunnel and then from
    the direct socket; the temporary tunnel is closed after the move; traffic passes.
 3. The helper refuses connections: the opening fails, no packet leaves the direct socket for the
@@ -135,9 +154,9 @@ is `up`. A failed opening is in `lastError` with the texts below.
    through the helper again.
 6. The helper accepts the connection and says nothing: the opening fails at its deadline. A
    server that is not WARP answers the temporary tunnel: it is opened again, up to 3 tries.
-7. The large datagram comes before the move: full MSS; it does not: small MSS until the end of
-   the connection, whatever comes to the direct line; full MSS only after a large datagram on
-   the direct line too.
+7. A large datagram before the move and one on the direct line after it: full MSS. Only the first,
+   or only the second: small MSS until the end of the connection. One that came through the
+   temporary tunnel after the move began does not count.
 8. A chain leaves the endpoint with the key out and names it.
 9. Without the key the endpoint dials as before: the existing tests of the package pass unchanged.
 10. On the board against a live WARP: the time of 20 openings with the key, and a start without
@@ -151,5 +170,5 @@ is `up`. A failed opening is in `lastError` with the texts below.
 - [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — the endpoint `masque-client`, the WARP
   profile and the sleep.
 - [197](../197-MASQUE_PATH_PROBE/SPEC.md) — the MSS rule; a connection opened with the key
-  gets its sign before the move instead.
+  gets its sign by two proofs instead, one before the move and one after it.
 - [203](../203-MASQUE_STATUS/SPEC.md) — the status call that gets the new field.

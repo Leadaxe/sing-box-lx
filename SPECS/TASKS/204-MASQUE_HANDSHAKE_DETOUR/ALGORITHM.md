@@ -4,8 +4,9 @@
 
 **Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
 
-Status: checked by the stand of 2026-12-24 on the board against a live WARP (section 8); under
-review before the code. The values of section 2 come from that stand.
+Status: the rules of sections 3–7 are in the code of the branch `lx-1.15-handshake-detour`; O9 is
+not decided. The mechanism and the values of section 2 were checked by throwaway builds on the board
+against a live WARP on 2026-12-24 (section 8); the final build was not.
 
 ## 1. Model
 
@@ -17,7 +18,7 @@ review before the code. The values of section 2 come from that stand.
 - **M3.** The **direct line** is the UDP socket the endpoint would dial without the key: its own
   dialer with the wrappers it has today (the truncation of long datagrams, the read deadline,
   `udp_fragment`, `bind_interface` and so on). `lx.sniff_guard` does not judge this socket: no
-  handshake happens on it, and a rebinding of O8 is not a failed handshake.
+  handshake happens on it.
 - **M4.** The **carrier** is a temporary second tunnel to the same server with the same
   credentials, over HTTP/2. Its TCP connection is dialed through the helper. It carries only the
   UDP datagrams of the main connection, as IPv4 packets from the tunnel's own IPv4 address to
@@ -44,7 +45,10 @@ review before the code. The values of section 2 come from that stand.
 | Wait for the first large datagram before the move (O5) | up to 1 s | stand: it comes after 0.24–0.36 s, 0.7–0.8 s with a helper in the USA |
 | A large datagram | a UDP datagram from 1333 bytes, as in [197](../197-MASQUE_PATH_PROBE/ALGORITHM.md) | 197 |
 | The question that proves the move | a DNS query for `cloudflare.com`, type A, to `1.1.1.1` through the tunnel, at once and every 450 ms | stand; as in Aether |
+| Questions per opening | at most 12 | the time of the move at one per 450 ms |
+| Source port of the question | one of 20000–31999, random for each opening | the ports of the applications' connections begin at 32768 |
 | Time of the move | 5 s | proposed: fits the deadline of the opening |
+| Full MSS (W2) | one large datagram from the direct line | stand: 12 of 12 on a line that passes everything, 0 of 276 on a narrow one |
 
 ## 3. Config
 
@@ -92,9 +96,10 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **O6.** Then the stage becomes `moving`: bind the direct line (M3), send from it, and send the
   question of section 2 through the tunnel. Reading continues from both the carrier and the
   direct line.
-- **O7.** The move is confirmed when the answer to the question has come and the direct line
-  has delivered a datagram of the server. The answer itself is not tied to the socket it came
-  through: the server sends to the direct line only after it accepted the new address. Then:
+- **O7.** The move is confirmed when the answer to the question has come and the last datagram
+  read before it that could hold an answer (from 61 bytes) came through the direct line. When it
+  came through the carrier, the next question decides. The content of a datagram is encrypted, so
+  the answer itself is not tied to the socket it came through. Then:
   stage `direct`, close the carrier, report the tunnel as open. Only now does the endpoint
   carry traffic. In the status ([203](../203-MASQUE_STATUS/SPEC.md)) `state` is `connecting`
   and `transport` is empty until then.
@@ -135,14 +140,15 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 ## 6. The size of TCP segments over IPv6
 
 The rule of [197](../197-MASQUE_PATH_PROBE/ALGORITHM.md) decides by two large datagrams read
-from the socket. Right after a move one to three datagrams of 1452 bytes come to the direct
-line whatever WARP decided, so for a connection opened with the key the sign is set another way:
+from the socket. After a move there are not two: on a line that passes everything exactly one
+datagram of 1452 bytes comes to the direct line (12 of 12), on a narrow line none did (0 of 276
+sent). So for a connection opened with the key the sign is set another way:
 
 - **W1.** A connection starts with the small MSS (1087).
 - **W2.** It gets the full MSS when both hold: it is **wide** by O5 (WARP chose large packets),
-  and one large datagram has been read from the direct line after the move (the direct line
-  carries them). The stand: on a line that passes large datagrams exactly one such datagram
-  comes after the move, on a line that does not — none.
+  and one large datagram has been read from the direct socket after it was bound in O6 (the direct
+  line carries them). What came through the carrier does not count. A large datagram is the one of
+  197: from 1333 bytes. The journal line about it is the one of 197, at most once per connection.
 - **W3.** A **narrow** connection keeps the small MSS until its end, whatever comes to the
   direct line.
 - **W4.** The counting of 197 (two datagrams) does not run on a connection opened with the key.
@@ -151,19 +157,19 @@ line whatever WARP decided, so for a connection opened with the key the sign is 
 
 - **S1.** After O7 the main connection is the endpoint's ordinary HTTP/3 connection: the MTU
   limit ([196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md)), sleep (110).
-- **S6.** The helper counts as referenced by the endpoint: an `on_demand` helper is not put to
+- **S2.** The helper counts as referenced by the endpoint: an `on_demand` helper is not put to
   sleep, and a group that is only a helper is not held back, while the endpoint exists.
-- **S2.** The carrier is not an endpoint: it has no tag, no routes, no place in groups, in the
+- **S3.** The carrier is not an endpoint: it has no tag, no routes, no place in groups, in the
   status or in the connection test, and carries nothing but M4. It has an HTTP client of its
   own and touches no state of the endpoint: the memory of an HTTP/3 failure and the version
   marks ([199](../199-MASQUE_RESTART_VERSION_MARKS/SPEC.md)), the counters and fields of the
   status (203), the carrier record of `lx.sniff_guard`.
-- **S3.** A connection that sleeps and wakes pays a whole opening again; the helper has to be
+- **S4.** A connection that sleeps and wakes pays a whole opening again; the helper has to be
   reachable every time, not once.
-- **S4.** A rotation of the connection works as without the key: the endpoint has one tunnel,
+- **S5.** A rotation of the connection works as without the key: the endpoint has one tunnel,
   and the next one opens after the old one ended, by section 4. The traffic waits for the time
   of an opening.
-- **S5.** A delay measurement does not wait for the opening (110, G6) and a group repeats it
+- **S6.** A delay measurement does not wait for the opening (110, G6) and a group repeats it
   after 5, 15 and 30 s ([019](../019-URLTEST/ALGORITHM.md)): nothing changes. `lx.fast_fail`
   ([187](../187-FAST_FAIL/ALGORITHM.md)) reads the addresses of the endpoint and never dials:
   it does not apply to the dial through the helper.
@@ -224,10 +230,11 @@ The board, a home line in Israel, a live WARP, server `162.159.198.2:443`, a thr
 | 6 | Wi-Fi gave way to a mobile network | the same |
 | 7 | The helper died after the move | nothing changes until the next opening; then 2 |
 | 8 | The key without `profile: cloudflare`, with `detour`, or with `version: 2` | load error |
-| 9 | The endpoint is in a urltest group, the helper is down | the endpoint fails its checks, the group uses the other nodes (S5) |
+| 9 | The endpoint is in a urltest group, the helper is down | the endpoint fails its checks, the group uses the other nodes (S6) |
 | 10 | The network changes while the connection is `carried` or `moving` | the opening ends, a new one starts from the helper (O10) |
 | 11 | The core has just started | the first opening begins after the outbounds started (C5) |
 | 12 | A chain covers every node of the config | the endpoint with the key is left out and named in the list of changes (C7) |
 | 13 | The large datagram did not come in 1 s | the move goes on, TCP over IPv6 uses small segments until the end of the connection (W3) |
-| 16 | The direct line passes no large datagrams | the tunnel works, TCP over IPv6 uses small segments (W2) |
-| 15 | The helper accepts the connection and says nothing | F1 at the deadline of the opening |
+| 14 | The direct line passes no large datagrams | the tunnel works, TCP over IPv6 uses small segments (W2) |
+| 15 | The only large datagram after the move was lost on a wide line | small segments until the end of the connection; an accepted price, nothing is repeated (W2) |
+| 16 | The helper accepts the connection and says nothing | F1 at the deadline of the opening |

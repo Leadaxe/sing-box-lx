@@ -39,13 +39,14 @@ The fields `id`/`ip`/`ib` in [AWG](../003-AWG/FEATURE.md) are another mechanism:
 
 ## Controlled parameters
 
-Three fork keys inside a `masque-client` endpoint; the node's other keys are upstream's.
+Four fork keys inside a `masque-client` endpoint; the node's other keys are upstream's.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `profile` | `cloudflare` | none | Fills in the upstream keys WARP needs: the protocol token, plain CONNECT on h2, headers, 30 s keepalive, MTU 1300, TLS with a neutral server name, the client certificate, the server key pin. Without it the behaviour is upstream's |
 | `private_key` | base64 | — | The registration key; required with the profile. The client certificate is issued from it at load |
 | `public_key` | base64 | — | The WARP server key; required with the profile. The server is authenticated by it |
+| `handshake_detour` | tag | — | The tunnel is opened through this node, the traffic then goes directly, the exit country is that node's ([SPEC 204](../../TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.md)). With `profile: cloudflare` only |
 
 With the profile the upstream key `address` is required too: WARP does not send the addresses. A
 key written in the config wins over the profile; key material given twice (`private_key` and a
