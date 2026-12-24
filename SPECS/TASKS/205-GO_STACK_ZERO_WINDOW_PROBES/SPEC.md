@@ -24,7 +24,7 @@ The other timers of the same stack do give up: a retransmission after 8 attempts
 
 | Case | Before | Now |
 |---|---|---|
-| The peer is gone, its window was closed | probes once a minute until the core stops | after 15 unanswered probes in a row the connection is closed with a reset, 8–15 minutes after the last answer: the longer the window had been closed, the rarer the probes, up to once a minute |
+| The peer is gone, its window was closed | probes once a minute until the core stops | after 15 unanswered probes in a row the connection is closed with a reset, 9–16 minutes after the last answer: the longer the window had been closed, the rarer the probes, up to once a minute |
 | The peer is alive and does not read | kept without a limit | the same: any segment from it starts the count again, and a live TCP answers every probe |
 | No unsent data: a silent push connection, SSH | not probed this way | the same |
 
