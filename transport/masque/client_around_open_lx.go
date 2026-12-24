@@ -30,7 +30,12 @@ func (c *Client) openAroundLx(ctx context.Context) (io.ReadWriteCloser, error) {
 func (c *Client) cancelInterruptedLx(ctx context.Context, cancel context.CancelFunc) {
 	for {
 		c.access.Lock()
-		interrupted := c.suspended || c.restarting
+		interrupted := (c.suspended || c.restarting) && ctx.Err() == nil
+		if interrupted {
+			// The loop judges the end of the opening by these marks, and a
+			// quick Resume takes the first one off before that.
+			c.restarting = true
+		}
 		stateUpdated := c.stateUpdated
 		c.access.Unlock()
 		if interrupted {

@@ -1,0 +1,48 @@
+package masque
+
+import (
+	"context"
+	"io"
+	"testing"
+	"time"
+
+	transportHTTP "github.com/sagernet/sing-box/transport/http"
+	"github.com/sagernet/sing/common/logger"
+	M "github.com/sagernet/sing/common/metadata"
+
+	"github.com/stretchr/testify/require"
+)
+
+// lx: SPEC 204, O10 — a pause taken back before the cut opening has returned is
+// not the failure of that opening: the next one begins at once.
+func TestAroundOpenQuickSleepAndWake(t *testing.T) {
+	t.Parallel()
+	httpClient, err := transportHTTP.NewClient(transportHTTP.ClientOptions{Server: M.ParseSocksaddr("127.0.0.1:1"), Version: 1})
+	require.NoError(t, err)
+	begun := make(chan struct{}, 16)
+	var client *Client
+	client, err = NewClient(ClientOptions{
+		Context:    t.Context(),
+		Logger:     logger.NOP(),
+		HTTPClient: httpClient,
+		LX: ClientLXOptions{AroundOpen: func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
+			begun <- struct{}{}
+			<-ctx.Done()
+			client.Resume()
+			return nil, ctx.Err()
+		}},
+	})
+	require.NoError(t, err)
+	client.Start()
+	defer client.Close()
+	<-begun
+	for range 20 {
+		client.Suspend()
+		select {
+		case <-begun:
+		case <-time.After(reconnectBackoffInitial / 2):
+			t.Fatal("the next opening waits for a pause after a failure")
+		}
+		require.Empty(t, client.StatusLx().LastError)
+	}
+}
