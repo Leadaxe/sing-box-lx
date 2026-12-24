@@ -5,6 +5,7 @@ package masque
 import (
 	"context"
 	"net"
+	"net/netip"
 	"strconv"
 	"testing"
 	"time"
@@ -182,6 +183,19 @@ func TestHandshakeDetourSniffGuard(t *testing.T) {
 			require.True(t, bind(lxdatagram.Dialer(ctx, "warp", N.SystemDialer, stand.journal)))
 		})
 	}
+}
+
+// The probes of the packet size do not go through the carrier.
+func TestMovableConnDropsProbes(t *testing.T) {
+	t.Parallel()
+	conn := newMovableConnLx(netip.MustParseAddrPort("192.0.2.1:443"), netip.MustParseAddrPort("172.16.0.2:20000"), 1331)
+	defer conn.Close()
+	for _, size := range []int{1200, 1332, 1331, 1391} {
+		n, err := conn.Write(make([]byte, size))
+		require.NoError(t, err)
+		require.Equal(t, size, n)
+	}
+	require.Len(t, conn.upward, 2)
 }
 
 // The helper is a reference, so it is not put to sleep, and not a dependency,

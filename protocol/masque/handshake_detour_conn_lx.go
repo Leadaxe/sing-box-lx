@@ -23,6 +23,8 @@ const (
 	// carrierDrainLx is how long the last datagrams, the close of the
 	// connection among them, may take to leave through the carrier.
 	carrierDrainLx = time.Second
+	// quicMinimumPacketLx is what QUIC takes for a smaller initial_packet_size.
+	quicMinimumPacketLx = 1200
 )
 
 // movableConnLx is the UDP socket under the main connection (lx: SPEC 204
@@ -32,6 +34,11 @@ const (
 type movableConnLx struct {
 	server netip.AddrPort
 	local  netip.AddrPort // inside the temporary tunnel
+
+	// largestCarried is the size QUIC starts with. Above it are only its probes
+	// of the packet size: the carrier is a stream and would pass any, and the
+	// size found there would stay in force on the direct line.
+	largestCarried int
 
 	carrier     *masque.Client
 	carrierHTTP *transportHTTP.Client
@@ -73,17 +80,18 @@ type directLineLx struct {
 	pumped chan struct{} // closed when the pump has ended
 }
 
-func newMovableConnLx(server netip.AddrPort, local netip.AddrPort) *movableConnLx {
+func newMovableConnLx(server netip.AddrPort, local netip.AddrPort, initialPacketSize int) *movableConnLx {
 	return &movableConnLx{
-		server:   server,
-		local:    local,
-		upward:   make(chan *buf.Buffer, movableQueueLx),
-		released: make(chan struct{}),
-		received: make(chan movableDatagramLx, movableQueueLx),
-		large:    make(chan struct{}),
-		settled:  make(chan struct{}),
-		deadline: pipe.MakeDeadline(),
-		closed:   make(chan struct{}),
+		server:         server,
+		local:          local,
+		largestCarried: max(initialPacketSize, quicMinimumPacketLx),
+		upward:         make(chan *buf.Buffer, movableQueueLx),
+		released:       make(chan struct{}),
+		received:       make(chan movableDatagramLx, movableQueueLx),
+		large:          make(chan struct{}),
+		settled:        make(chan struct{}),
+		deadline:       pipe.MakeDeadline(),
+		closed:         make(chan struct{}),
 	}
 }
 
@@ -264,6 +272,9 @@ func (c *movableConnLx) Write(p []byte) (int, error) {
 	}
 	line := c.line.Load()
 	if line == nil {
+		if len(p) > c.largestCarried {
+			return len(p), nil // lost, as on a path that does not carry it
+		}
 		packet := buf.NewSize(masque.PacketHeadroom + udp4HeaderSizeLx + len(p))
 		packet.Resize(masque.PacketHeadroom, 0)
 		content := packet.Extend(udp4HeaderSizeLx + len(p))

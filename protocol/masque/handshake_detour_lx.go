@@ -287,7 +287,7 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 	}
 	// Another port for every connection: the late datagrams of the one before it
 	// come to the same address of the tunnel.
-	conn := newMovableConnLx(server, netip.AddrPortFrom(local, innerPortLx()))
+	conn := newMovableConnLx(server, netip.AddrPortFrom(local, innerPortLx()), d.options.HTTP3Options.InitialPacketSize)
 	var carrier *masque.Client
 	var tried bool // the loop of the carrier alone
 	carrier, err = masque.NewClient(masque.ClientOptions{

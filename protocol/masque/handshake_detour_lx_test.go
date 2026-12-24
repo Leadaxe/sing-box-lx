@@ -922,7 +922,7 @@ func TestMovableConnDeadline(t *testing.T) {
 	peer, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	require.NoError(t, err)
 	defer peer.Close()
-	conn := newMovableConnLx(M.SocksaddrFromNet(peer.LocalAddr()).AddrPort(), netip.MustParseAddrPort("172.16.0.2:20000"))
+	conn := newMovableConnLx(M.SocksaddrFromNet(peer.LocalAddr()).AddrPort(), netip.MustParseAddrPort("172.16.0.2:20000"), 1331)
 	defer conn.Close()
 	require.NoError(t, conn.WriteInboundBuffers([]*buf.Buffer{buf.As(make([]byte, 5))}), "not a packet")
 	read := func() (int, error) { return conn.Read(make([]byte, 100)) }
