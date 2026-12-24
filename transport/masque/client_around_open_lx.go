@@ -6,9 +6,10 @@ import (
 )
 
 // lx: SPEC 204 — an opening that takes several steps of its own
-// (handshake_detour of the masque-client endpoint). Upstream lets an opening
-// cut by a network change or a pause run to its end and drops the result; here
-// it holds a second tunnel and has to end at once (ALGORITHM O10).
+// (handshake_detour of the masque-client endpoint). It holds a second tunnel and
+// has to end at once with a network change or a pause (ALGORITHM O10). openingLx
+// ends every opening with a network change; an opening cut by a pause upstream
+// lets run to its end and drops the result, so the pause is watched here.
 
 func (c *Client) openAroundLx(ctx context.Context) (io.ReadWriteCloser, error) {
 	ctx, cancel := context.WithCancel(ctx)
