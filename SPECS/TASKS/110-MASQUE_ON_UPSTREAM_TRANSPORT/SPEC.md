@@ -958,21 +958,23 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
   not retire the connection. Upstream's wait ends
   once the stream is open, and the answer is waited for during the whole attempt, 15 s, with no fallback. The rule
   is in force where the fallback to HTTP/2 is allowed, for the other HTTP clients that open a tunnel too, with their
-  wait of 5 s; without a fallback and for a plain CONNECT nothing changes. The price: when the answer takes longer
+  wait of 5 s; without a fallback and for a plain CONNECT nothing changes. The rule is about silence; what WARP
+  answers within the wait is G13. The price: when the answer takes longer
   than the wait, the tunnel goes to HTTP/2. In `masque-client` the end of the 3 s does not end HTTP/3 (G12): there
   its wait is the whole attempt, and the connection is retired when HTTP/3 has lost or the attempt has ended.
 - **G12.** The two versions race. The rule is in force for the opening of the tunnel of `masque-client` while the
   fallback is allowed and HTTP/3 is tried at all: it is not remembered as failed or unsupported.
   - **Start.** HTTP/3 starts alone. It has answered within the 3 s of G9 — the tunnel is over HTTP/3, and HTTP/2 is
-    not started: no TCP connection is opened. It has failed within them — HTTP/2 starts at once and alone, as before.
+    not started: no TCP connection is opened. It has failed within them — HTTP/2 starts at once and alone, as before
+    (for WARP — by G13).
     The 3 s have passed with neither — HTTP/2 starts next to it, HTTP/3 goes on. HTTP/2 here is everything the
     client does below HTTP/3, with its own fallback to HTTP/1.1.
   - **How long HTTP/3 lives.** Until its answer, its own failure, the victory of HTTP/2 or the end of the attempt,
     whichever is first. Its own failure includes the bounds of QUIC: 5 s without a packet from the server during the
     handshake and 10 s for the whole handshake. A failed HTTP/3 is not started again in the same attempt.
   - **Winner.** The version that has got a positive answer to its tunnel request first. A failure of one version
-    after the 3 s does not end the attempt while the other one is running. Both have failed — the attempt fails at
-    once with the error of HTTP/2.
+    after the 3 s does not end the attempt while the other one is running, unless it is a refused registration
+    (G13). Both have failed — the attempt fails at once with the error of HTTP/2.
   - **Loser.** It is cancelled at once, and the tunnel does not wait for it. Its request stream is closed, and so is
     the connection the opening had: a QUIC connection as in G11 (no new streams, closes with its last one), a TCP
     connection in any stage. An answer that comes in the same moment is closed the same way.
@@ -998,17 +1000,51 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
     HTTP/3 is remembered as failed, and every other HTTP client of the core: they open as before, except for the end by a network change in `masque-client`.
   - **The price.** From the third second on a slow network carries two handshakes. If HTTP/2 is refused quickly and
     HTTP/3 is silent, the attempt lasts until HTTP/3 ends, 15 s at most, and not 3 s; the connections wait by G3.
+- **G13.** What WARP answers when it does not open the tunnel (the owner, 2026-12-24). The rule is in force for a node
+  with `profile: cloudflare` alone; for the same keys written in full, for other servers of `masque-client` and for the
+  other HTTP clients of the core nothing changes.
+  - **A refused registration** is told by the code, not by the text. Over HTTP/3 the server closes the QUIC connection
+    with the application code `0x57525003`, before or after CONNECT. Over HTTP/2 it sends the TLS alert 46
+    (`certificate_unknown`) after the handshake. The alert counts only then: in TLS 1.3 it is encrypted, so it comes
+    from the server whose key the node has checked, and all it can be about is the client certificate, which is the
+    same for both versions. An alert in the middle of the handshake may come from anyone on the path and does not count.
+  - **It ends the attempt at once**, whichever version has brought it: HTTP/2 is not started, or the version that is
+    still running is cancelled as the loser of G12. HTTP/3 is not remembered as failed when the refusal has come over
+    it. The next attempt comes after the usual pause: a deleted registration goes on opening tunnels for about 40 s,
+    and a new one may be refused for a while, so a refusal is not final.
+  - **The text** is one for both versions, `WARP refused the registration: it is deleted, or the key is not its own:
+    <cause>`: WARP answers a deleted registration and a key of another one in the same way. It is in the journal, in the
+    refusal of G4 and in `lastError`; an open tunnel that WARP closes with the same code gets it too. With
+    `disable_version_fallback` and `version: 2` the text is all that changes.
+  - **`http3Error`** is not written by a refusal that has come over HTTP/3: the field tells why HTTP/3 gave way to
+    HTTP/2, and it has not. When HTTP/2 has brought the refusal after the 3 s, HTTP/3 has its error by G12.
+  - **Any other answer over HTTP/3 within the 3 s** — an HTTP status, the connection closed by the server, the stream
+    reset or ended — starts HTTP/2 at once and alone. HTTP/3 is not remembered as failed, and the memory of earlier
+    failures is erased: its path works, so the next attempt begins with it. The reason is in `http3Error`, the QUIC
+    connection is closed. If HTTP/2 fails too, its error is the error of the attempt. Before the rule such an attempt
+    ended without HTTP/2, or HTTP/3 was remembered as failed, depending on the moment of the answer.
+  - **No answer** — silence, a failure of the network, a QUIC handshake the server has not answered, a connection that
+    broke on our side: HTTP/2 with the memory, as in G11 and G12. "The server has no extended CONNECT over HTTP/3" is
+    remembered as such.
+  - **`handshake_detour` ([204](../204-MASQUE_HANDSHAKE_DETOUR/ALGORITHM.md))** comes first: the node has HTTP/3 only,
+    so no answer leads to HTTP/2 or past the jump server (F4). A refused registration is named in F1 and F2.
+  - **`lx.sniff_guard`.** A refused registration says nothing about the path: the attempt over HTTP/2 is withdrawn
+    and not retried. Over HTTP/3 a connection that the server has answered on after the handshake counts as a success,
+    although it closes at once; before the rule an early close counted as a failure of the path.
+  - **The price.** While WARP answers over HTTP/3 with an error, every attempt begins with it and costs one more QUIC
+    handshake.
 
 The packets of a forwarded flow (the `tun` inbound, no connection inside the device) are not touched by the rules:
 while the tunnel is not ready they are dropped, as upstream's, and the sender repeats them itself.
 
 Code: `protocol/masque/ready_wait_lx.go` (G1–G8), `transport/masque/client_ready_lx.go` (the wait, the sign of a drop of G10 and the bound of
 G9), `transport/http/tunnel_race_lx.go` with two `// lx:` inserts in `tunnel_client.go`, `guardLowerLx` in
-`transport/masque/client_lx.go` and `openingLx` in `client_restart_lx.go` (G12), `transport/http/client_h3_connect_wait_lx.go` and five `// lx:` inserts in `transport/http/client_h3.go` (G11), `transport/http/handshake_lx.go` and one `// lx:` line in the same file (the HTTP/3 wait from
+`transport/masque/client_lx.go` and `openingLx` in `client_restart_lx.go` (G12), `transport/http/client_h3_connect_wait_lx.go` and five `// lx:` inserts in `transport/http/client_h3.go` (G11), `transport/http/warp_refusal_lx.go` and `warp_refusal_h3_lx.go` with one insert in each of `client_h3.go`, `client_h2.go`, `client.go` and two in `tunnel_client.go`, `connectLx` and `withdrawAttemptLx` in `transport/masque/client_lx.go`, `common/lxdatagram/passed.go`, the mark `WARP` of the expanded profile (G13), `transport/http/handshake_lx.go` and one `// lx:` line in the same file (the HTTP/3 wait from
 the context of the opening, in force for its own client only: the HTTP client of a `detour` node stays on 5 s); in `protocol/masque/client.go` one marked line of the PostStart stage is changed. Tests:
 `protocol/masque/ready_wait_lx_test.go`, `TestToolsWaitEndpointReady`, `TestLXHTTP3FallbackTimeout`, `TestLXTunnelSilentAfterHandshakeFallsBack`,
 `TestLXTunnelRace*`, `TestLXLateConnectionNotTakenAgain`, `TestTunnelRace*`,
-`TestNetworkChangeForgetsOpeningHTTP3`.
+`TestNetworkChangeForgetsOpeningHTTP3`, `TestLXWARP*`, `TestLXRefusalOfOtherServers`, `TestWARP*`,
+`TestTunnelRaceGuardIgnoresRefusal`, `TestDialedHandshakePassed`.
 
 **The other client endpoints of upstream.** `openvpn-client`, `openconnect`, `sstp-client` and `ikev2-client`
 without `on_demand` refused in the same way. Their tunnel clients are external libraries of upstream: outwards they

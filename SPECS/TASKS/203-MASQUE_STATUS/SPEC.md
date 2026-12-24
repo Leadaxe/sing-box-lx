@@ -82,6 +82,9 @@ Errors are not cleared by a successful attempt: `lastErrorUnix` before
   versions fail, `lastError` names the HTTP/2 error and `http3Error` the HTTP/3 one.
 - With `disable_version_fallback` an HTTP/3 error is the error of the attempt: it is in
   `lastError`, `http3Error` stays empty.
+- A registration WARP has refused is in `lastError`, whichever version brought the refusal; one that came
+  over HTTP/3 leaves `http3Error` as it is
+  ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#15-waiting-for-the-tunnel), G13).
 
 ## 5. No traffic counters
 

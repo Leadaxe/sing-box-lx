@@ -82,6 +82,9 @@ message MasqueStatusRequest {
   ошибка HTTP/2, в `http3Error` — HTTP/3.
 - С `disable_version_fallback` ошибка HTTP/3 и есть ошибка попытки: она в `lastError`,
   `http3Error` пуст.
+- Отказ WARP в регистрации — в `lastError`, какая бы версия его ни принесла; пришедший по HTTP/3
+  `http3Error` не меняет
+  ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#15-ожидание-готовности-туннеля), G13).
 
 ## 5. Счётчиков трафика нет
 
