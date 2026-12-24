@@ -381,6 +381,7 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 	if err != nil {
 		return nil, err
 	}
+	httpClient.SetWARPLx(d.options.WARP) // SPEC 110 §15, G13
 	// Another port for every connection: the late datagrams of the one before it
 	// come to the same address of the tunnel.
 	conn := newMovableConnLx(server, netip.AddrPortFrom(local, innerPortLx()), d.options.HTTP3Options.InitialPacketSize)

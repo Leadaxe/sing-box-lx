@@ -188,6 +188,7 @@ func (d *truncDialer) DialContext(ctx context.Context, network string, destinati
 	d.access.Lock()
 	d.last = wrapped
 	d.access.Unlock()
+	setDialed(ctx, wrapped)
 	return wrapped, nil
 }
 

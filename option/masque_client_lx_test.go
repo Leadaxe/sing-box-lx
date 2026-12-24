@@ -83,6 +83,7 @@ func TestMASQUEClientProfileEqualsUpstreamKeys(t *testing.T) {
 	certificate, clientKey := expanded.TLS.ClientCertificate, expanded.TLS.ClientKey
 	expanded.TLS.ClientCertificate = badoption.Listable[string]{"CERTIFICATE"}
 	expanded.TLS.ClientKey = badoption.Listable[string]{"KEY"}
+	expanded.WARP = false // not a key of the node
 	require.Equal(t, decodeMASQUEClient(t, `{
 		"server": "162.159.198.2", "server_port": 443,
 		"tls": {
@@ -166,7 +167,7 @@ func TestMASQUEClientProfileEqualsSPECSamples(t *testing.T) {
 			expanded, _ := expandMASQUEClient(t, encode(short))
 			expanded.TLS.ClientCertificate = badoption.Listable[string]{"CERTIFICATE"}
 			expanded.TLS.ClientKey = badoption.Listable[string]{"KEY"}
-			expanded.MTUByProfile = false // not a key of the node
+			expanded.MTUByProfile, expanded.WARP = false, false // not keys of the node
 			require.Equal(t, decodeMASQUEClient(t, encode(full)), expanded, path)
 		})
 	}
@@ -355,7 +356,7 @@ func TestMASQUEClientProfileKeepsCallerOptions(t *testing.T) {
 	expanded, _, err := options.ExpandLXProfile()
 	require.NoError(t, err)
 	require.Equal(t, decodeMASQUEClient(t, content), options)
-	require.Zero(t, expanded.MASQUEClientLXOptions)
+	require.Equal(t, option.MASQUEClientLXOptions{WARP: true}, expanded.MASQUEClientLXOptions)
 	again, changes, err := expanded.ExpandLXProfile()
 	require.NoError(t, err)
 	require.Nil(t, again, "expanded options are upstream options")
@@ -368,7 +369,7 @@ func TestMASQUEClientHandshakeDetour(t *testing.T) {
 	keys := newWARPKeys(t)
 	for _, extra := range []string{``, `, "version": 3`, `, "server": "engage.example"`} {
 		expanded, changes := expandMASQUEClient(t, keys.node(`, "handshake_detour": "de"`+extra))
-		require.Equal(t, option.MASQUEClientLXOptions{MTUByProfile: expanded.MTUByProfile, HandshakeDetour: "de"}, expanded.MASQUEClientLXOptions)
+		require.Equal(t, option.MASQUEClientLXOptions{MTUByProfile: expanded.MTUByProfile, HandshakeDetour: "de", WARP: true}, expanded.MASQUEClientLXOptions)
 		for _, change := range changes {
 			require.NotEqual(t, "handshake_detour", change.Field)
 		}

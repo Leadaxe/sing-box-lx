@@ -63,7 +63,7 @@ func (c *Client) openTunnel(ctx context.Context, request *ClientTunnelRequest) (
 		return c.openTunnelRaceLx(ctx, request)
 	}
 	if !c.skipsHTTP3Lx(ctx) && c.http3Available() && !c.http3ExtendedConnectUnsupported.Load() { // lx: SPEC 110
-		stream, err := c.http3.OpenTunnel(ctx, request)
+		stream, err := c.openTunnelHTTP3Lx(ctx, request) // lx: SPEC 110
 		if err == nil {
 			c.clearHTTP3Broken()
 			return nil, stream, nil
@@ -83,6 +83,7 @@ func (c *Client) openTunnel(ctx context.Context, request *ClientTunnelRequest) (
 	http2Available := c.http2 != nil && !c.http2Unsupported.Load()
 	if http2Available && (request.http2PlainConnect || !c.http2ExtendedConnectUnsupported.Load()) {
 		stream, fallback, err := c.openTunnelHTTP2(ctx, request)
+		err = c.RefusalLx(err) // lx: SPEC 110
 		if fallback != nil {
 			return c.openTunnelHTTP1AndClose(ctx, fallback, request)
 		}

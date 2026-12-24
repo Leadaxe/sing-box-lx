@@ -9,6 +9,7 @@ import (
 	"github.com/sagernet/sing-box/common/lxsniffguard"
 	"github.com/sagernet/sing-box/option"
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
+	E "github.com/sagernet/sing/common/exceptions"
 
 	"github.com/stretchr/testify/require"
 )
@@ -85,4 +86,20 @@ func TestTunnelRaceGuardIgnoresNetworkChange(t *testing.T) {
 		require.False(t, decideTLS(ctx), "a network change left a pending pair")
 		return nil
 	})
+}
+
+// SPEC 110 §15, G13: a refused registration is the answer of WARP, not damage on
+// the path: the guard neither retries it nor remembers it.
+func TestTunnelRaceGuardIgnoresRefusal(t *testing.T) {
+	client := newRaceGuardClient(t)
+	calls := 0
+	refused := E.Cause1(transportHTTP.ErrRegistrationRefusedLx, errors.New("remote error: tls: unknown certificate"))
+	for range 2 {
+		require.ErrorIs(t, client.guardLowerLx(t.Context(), func(ctx context.Context) error {
+			calls++
+			require.False(t, decideTLS(ctx))
+			return refused
+		}), transportHTTP.ErrRegistrationRefusedLx)
+	}
+	require.Equal(t, 2, calls)
 }

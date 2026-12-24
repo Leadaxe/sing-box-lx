@@ -287,7 +287,7 @@ func (c *http3ClientImpl) openStream(ctx context.Context, request *http.Request,
 		stream.CancelRead(0)
 		stream.Close()
 		c.release(conn, keepSession)
-		return nil, nil, statusError(response)
+		return nil, nil, answeredStatusLx(response) // lx: SPEC 110
 	}
 	return stream, conn, nil
 }

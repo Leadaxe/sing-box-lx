@@ -34,7 +34,7 @@ func (c *Client) initHTTP2(dialer tlsDialer, options ClientOptions) error {
 func (c *Client) dialHTTP2(ctx context.Context, dialer tlsDialer) (net.Conn, bool, error) {
 	conn, err := dialer.DialTLSContext(ctx, c.server)
 	if err != nil {
-		return nil, false, err
+		return nil, false, c.tlsHandshakeFailedLx(err) // lx: SPEC 110
 	}
 	if conn.ConnectionState().NegotiatedProtocol != "h2" {
 		if c.disableVersionFallback {

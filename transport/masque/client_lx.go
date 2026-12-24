@@ -6,6 +6,7 @@ package masque
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/netip"
 	"sync/atomic"
@@ -43,6 +44,13 @@ type ClientLXOptions struct {
 	AroundOpen func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error)
 }
 
+// connectLx is connect with a refused registration named in the error, also when
+// it ends a tunnel that is open (lx: SPEC 110 §15, G13).
+func (c *Client) connectLx() (bool, error) {
+	established, err := c.connect()
+	return established, c.httpClient.RefusalLx(err)
+}
+
 // openTunnelLx opens the tunnel stream, under lx.sniff_guard when the
 // endpoint is covered. The carrier record lets the TLS hook tell which
 // outbound carries the attempt.
@@ -73,7 +81,7 @@ func (c *Client) openGuardedLx(ctx context.Context) (io.ReadWriteCloser, error) 
 		ctx, _ = adapter.ContextWithCarrierRecord(ctx)
 		var err error
 		stream, err = c.httpClient.OpenTunnel(ctx, c.request)
-		withdrawCancelledLx(ctx, err)
+		withdrawAttemptLx(ctx, err)
 		return err
 	})
 	return stream, err
@@ -86,15 +94,21 @@ func (c *Client) guardLowerLx(ctx context.Context, open func(ctx context.Context
 	return c.lx.SniffGuardDial(ctx, func(ctx context.Context) error {
 		ctx, _ = adapter.ContextWithCarrierRecord(ctx)
 		err := open(ctx)
-		withdrawCancelledLx(ctx, err)
+		withdrawAttemptLx(ctx, err)
 		return err
 	})
 }
 
-// withdrawCancelledLx drops the attempt of the guard that was cancelled by the
-// victory of HTTP/3 or by a network change: that is no outcome of the path.
-func withdrawCancelledLx(ctx context.Context, err error) {
+// withdrawAttemptLx drops the attempt of the guard that was cancelled by the
+// victory of HTTP/3 or by a network change, and the one WARP has answered with a
+// refusal of the registration (lx: SPEC 110 §15, G13): that is no outcome of the
+// path.
+func withdrawAttemptLx(ctx context.Context, err error) {
 	if err == nil {
+		return
+	}
+	if errors.Is(err, transportHTTP.ErrRegistrationRefusedLx) {
+		lxsniffguard.AttemptFromContext(ctx).Withdraw()
 		return
 	}
 	switch context.Cause(ctx) {

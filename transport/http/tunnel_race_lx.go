@@ -96,7 +96,7 @@ func (c *Client) openTunnelRaceLx(ctx context.Context, request *ClientTunnelRequ
 	http3Ctx, cancelHTTP3 := context.WithCancelCause(context.WithoutCancel(ctx))
 	http3Done := make(chan tunnelLegLx, 1)
 	go func() {
-		stream, err := c.http3.OpenTunnel(c.WithHTTP3FallbackTimeoutLx(http3Ctx, limit), request)
+		stream, err := c.openTunnelHTTP3Lx(c.WithHTTP3FallbackTimeoutLx(http3Ctx, limit), request)
 		http3Done <- tunnelLegLx{stream: stream, err: err}
 	}()
 	lowerCtx := context.WithValue(ctx, tunnelRaceKeyLx{}, tunnelRaceLx{owner: c, lowerOnly: true})
@@ -111,6 +111,12 @@ func (c *Client) openTunnelRaceLx(ctx context.Context, request *ClientTunnelRequ
 		}
 		if ctx.Err() != nil { // a network change, which has closed the connection
 			return nil, nil, ctx.Err()
+		}
+		if c.warpLx && !errors.Is(leg.err, errHTTP3ExtendedConnectUnsupported) { // G13
+			if !c.leavesHTTP3Lx(ctx, leg.err) {
+				return nil, nil, leg.err
+			}
+			return c.openTunnel(lowerCtx, request)
 		}
 		c.http3FailureLx.store(leg.err)
 		switch {
@@ -170,9 +176,17 @@ func (c *Client) openTunnelRaceLx(ctx context.Context, request *ClientTunnelRequ
 				loseLower()
 				return nil, leg.stream, nil
 			}
+			if errors.Is(leg.err, ErrRegistrationRefusedLx) { // G13: HTTP/2 would hear the same
+				cancelHTTP3(nil)
+				c.clearHTTP3Broken()
+				loseLower()
+				return nil, nil, leg.err
+			}
 			http3Failure = &HTTP3FailureLx{Err: leg.err, At: time.Now()}
 			if errors.Is(leg.err, errHTTP3ExtendedConnectUnsupported) {
 				c.http3ExtendedConnectUnsupported.Store(true)
+			} else if answered, _ := http3AnsweredLx(leg.err); answered && c.warpLx { // G13
+				c.http3.CloseIdleConnections()
 			}
 		case leg := <-lowerDone:
 			lowerRunning = false
@@ -182,6 +196,11 @@ func (c *Client) openTunnelRaceLx(ctx context.Context, request *ClientTunnelRequ
 				return leg.conn, leg.stream, nil
 			}
 			lowerErr = leg.err
+			if errors.Is(lowerErr, ErrRegistrationRefusedLx) { // G13: so would HTTP/3
+				cancelLower(nil)
+				loseHTTP3()
+				return nil, nil, lowerErr
+			}
 		case <-ctx.Done():
 			loseHTTP3()
 			loseLower()

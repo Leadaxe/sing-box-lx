@@ -42,6 +42,10 @@ type MASQUEClientLXOptions struct {
 	// MTUByProfile marks an mtu filled in by the profile (SPEC 196): the
 	// alignment (SPEC 120) treats it as a default, not as a written value.
 	MTUByProfile bool `json:"-"`
+	// WARP marks a node expanded from `profile: cloudflare`: its server is WARP,
+	// and its refusals are read as such (SPEC 110 §15, G13). The same keys
+	// written in full do not set it.
+	WARP bool `json:"-"`
 }
 
 // What the profile fills in.
@@ -149,7 +153,7 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 		})
 	}
 
-	expanded.MASQUEClientLXOptions = MASQUEClientLXOptions{HandshakeDetour: o.HandshakeDetour}
+	expanded.MASQUEClientLXOptions = MASQUEClientLXOptions{HandshakeDetour: o.HandshakeDetour, WARP: true}
 	record("profile", o.Profile, nil, masqueProfileRemovedReason)
 	record("private_key", o.PrivateKey, nil, masqueProfileRemovedReason)
 	record("public_key", o.PublicKey, nil, masqueProfileRemovedReason)

@@ -52,7 +52,7 @@ func TestApplyLXOptionsMASQUEProfile(t *testing.T) {
 		]
 	}`)
 	warp := endpointOptions[option.MASQUEClientEndpointOptions](t, run.options, "warp")
-	require.Zero(t, warp.MASQUEClientLXOptions)
+	require.Equal(t, option.MASQUEClientLXOptions{WARP: true}, warp.MASQUEClientLXOptions)
 	require.Equal(t, "cf-connect-ip", warp.Protocol)
 	require.NotEmpty(t, warp.TLS.ClientKey)
 	info, covered := sniffGuardNodeInfo("masque-client", warp)

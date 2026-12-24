@@ -69,6 +69,11 @@ type detourServer struct {
 	probe       bool        // sends a large datagram after the reply and one after the move, as WARP does
 	holdDirect  atomic.Bool // does not send the second one
 	transport   *quic.Transport
+	certificate stdtls.Certificate
+	accepts     atomic.Int64 // TCP connections
+	// answer, when set, stands for WARP that does not open the tunnel over
+	// HTTP/3.
+	answer atomic.Pointer[func(writer http.ResponseWriter, conn *quic.Conn)]
 
 	access  sync.Mutex
 	exits   map[string]bool // addresses of the forwarding sockets
@@ -111,9 +116,13 @@ func startDetourServer(t *testing.T, probe bool) *detourServer {
 	require.NoError(t, err)
 	server.address = M.SocksaddrFromNet(listener.Addr())
 	certificate, publicKey := detourCertificate(t)
-	server.publicKey = publicKey
+	server.publicKey, server.certificate = publicKey, certificate
 	tlsConfig := &stdtls.Config{Certificates: []stdtls.Certificate{certificate}, NextProtos: []string{"h2"}}
-	http2Server := &http.Server{Handler: http.HandlerFunc(server.serveCarrier), ErrorLog: nil}
+	http2Server := &http.Server{Handler: http.HandlerFunc(server.serveCarrier), ErrorLog: nil, ConnState: func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			server.accepts.Add(1)
+		}
+	}}
 	go http2Server.Serve(stdtls.NewListener(listener, tlsConfig))
 	http3Server := &http3.Server{
 		Handler:         http.HandlerFunc(server.serveTunnel),
@@ -200,6 +209,11 @@ func (s *detourServer) serveCarrier(writer http.ResponseWriter, request *http.Re
 }
 
 func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Request) {
+	if answer := s.answer.Load(); answer != nil {
+		_, conn, _ := s.lastConn()
+		(*answer)(writer, conn)
+		return
+	}
 	writer.WriteHeader(http.StatusOK)
 	writer.(http.Flusher).Flush()
 	stream := writer.(http3.HTTPStreamer).HTTPStream()
@@ -545,6 +559,7 @@ type detourOptions struct {
 	node    string // more keys of the endpoint
 	tls     string // more keys of its tls
 	idle    time.Duration
+	warp    bool // as `profile: cloudflare` marks it
 	guard   *lxsniffguard.Guard
 	prepare func(stand *detourStand)
 }
@@ -578,6 +593,7 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 		"address": ["172.16.0.2/32", "2606:4700:110::2/128"], "http2_connect_mode": "plain", "mtu": 1280,
 		"handshake_detour": "`+detourHelperTag+`",
 		"tls": {"enabled": true, "server_name": "example.com", `+tlsKeys+`}`+warpNodeLx+options.node+`}`), &endpointOptions))
+	endpointOptions.WARP = options.warp
 	created, err := NewClientEndpoint(ctx, nil, stand.journal, "warp", endpointOptions)
 	require.NoError(t, err)
 	stand.widthStand = &widthStand{endpoint: created.(*ClientEndpoint), packets: stand.server.packets}

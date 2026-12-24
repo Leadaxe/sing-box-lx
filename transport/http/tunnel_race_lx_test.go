@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -329,7 +330,14 @@ func TestLXTunnelRaceCallerCancel(t *testing.T) {
 // A network change cancels the opening and then resets the client: the failure
 // of an HTTP/3 whose connection the reset has closed is not remembered.
 func TestLXTunnelRaceCancelledFailureForgotten(t *testing.T) {
+	for _, isWARP := range []bool{false, true} { // G13 changes nothing here
+		t.Run(strconv.FormatBool(isWARP), func(t *testing.T) { testCancelledFailureForgotten(t, isWARP) })
+	}
+}
+
+func testCancelledFailureForgotten(t *testing.T, isWARP bool) {
 	client, accepted := startTunnelServers(t, nil, false)
+	client.SetWARPLx(isWARP)
 	for range 20 {
 		ctx, cancel := context.WithCancel(t.Context())
 		opened := make(chan error, 1)

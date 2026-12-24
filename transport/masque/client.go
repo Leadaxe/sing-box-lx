@@ -150,7 +150,7 @@ func (c *Client) loop() {
 				return
 			}
 		}
-		established, err := c.connect()
+		established, err := c.connectLx() // lx: SPEC 110
 		if c.ctx.Err() != nil {
 			return
 		}
