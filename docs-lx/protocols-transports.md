@@ -1014,7 +1014,7 @@ The config is rejected at load time if:
   - with `version: 1` or `2` → `handshake_detour requires HTTP/3: remove version …`;
   - with an IPv6 address in `server` → `handshake_detour requires an IPv4 server: …`;
   - the tag names nothing → `handshake_detour: unknown outbound/endpoint tag: …`;
-  - the tag is the node itself, or the path of the helper goes through it →
+  - the tag is the node itself, or the path of the jump server goes through it →
     `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp`.
 
 ## 3.10 Migrating from the `masque` outbound
@@ -1105,8 +1105,8 @@ sleep and wake-up work, and nested WireGuard and AmneziaWG with `detour` to the 
 ## 3.13 Opening through another node — `handshake_detour`
 
 WARP gives an exit in the country the tunnel was opened from and does not review it later. With
-`handshake_detour` the node opens its connection through another node, the helper, and then moves it to
-the direct line: the exit country is the helper's, and the traffic no longer goes through the helper.
+`handshake_detour` the node opens its connection through another node, the jump server, and then moves
+it to the direct line: the exit country is that of the jump server, and the traffic no longer goes through it.
 
 ```jsonc
 {
@@ -1128,10 +1128,10 @@ the direct line: the exit country is the helper's, and the traffic no longer goe
 }
 ```
 
-The helper is any outbound, group or endpoint of the same config that carries TCP. On every opening the
+The jump server is any outbound, group or endpoint of the same config that carries TCP. On every opening the
 node:
 
-1. opens a temporary tunnel to the same server over HTTP/2 through the helper;
+1. opens a temporary tunnel to the same server over HTTP/2 through the jump server;
 2. opens its own connection over HTTP/3 inside it;
 3. waits up to 1 s for the first large packet of WARP, moves the connection to the direct line and waits
    there for the answer to a DNS query for `cloudflare.com` sent to `1.1.1.1` through the tunnel;
@@ -1142,7 +1142,7 @@ node:
 
 | Line | With the key | Without it |
 |---|---|---|
-| ordinary | about 1 s (with a helper in the USA 2–3 s) | 0.3 s |
+| ordinary | about 1 s (with a jump server in the USA 2–3 s) | 0.3 s |
 | does not pass large packets: another VPN under the tunnel, PPPoE, some mobile networks | about 3 s, about 10 s at worst; after every network change and at most once an hour | 0.3 s |
 
 **A line that does not pass large packets.** If the packet of step 4 did not come, the node opens the
@@ -1155,17 +1155,17 @@ has the INFO line `the direct line carries no large datagrams, reopening for a n
 one that does not pass large packets and works without them for an hour: with 20% of losses it was so in 6
 openings of 30.
 
-**The helper is needed on every opening**: at the start, after a break, after a network change and every
+**The jump server is needed on every opening**: at the start, after a break, after a network change and every
 time the node wakes from sleep. Between them it may be off.
 
-**Without the helper there is no tunnel.** The node never opens it directly instead: that would be an exit
+**Without the jump server there is no tunnel.** The node never opens it directly instead: that would be an exit
 in your own country without a word. The connection fails, the node tries again after 1 s, doubling up to
 1 minute, and a `urltest` group uses its other nodes meanwhile.
 
 | Text in the log and in `lastError` | What happened |
 |---|---|
-| `handshake detour <tag>: <cause>` | the helper does not answer or the temporary tunnel did not open |
-| `handshake detour <tag>: the server that answered is not WARP, 3 tries: …` | over TCP another Cloudflare server stands at the address: take another helper or another `server` |
+| `handshake detour <tag>: <cause>` | the jump server does not answer or the temporary tunnel did not open |
+| `handshake detour <tag>: the server that answered is not WARP, 3 tries: …` | over TCP another Cloudflare server stands at the address: take another jump server or another `server` |
 | `handshake through <tag>: <cause>` | the temporary tunnel is open, the connection inside it is not |
 | `move to the direct line: no answer; UDP to the server may be blocked` | the direct line does not pass UDP to the server |
 | `move to the direct line: <cause>` | the direct socket did not open or the connection broke during the move |
@@ -1177,7 +1177,7 @@ What the key asks for and what it costs:
   back to HTTP/2.
 - `server` is an IPv4 address or a domain; a domain is resolved to IPv4.
 - The server has to answer over HTTP/2 too: `162.159.198.2` does, `162.159.198.1` does not.
-- The helper must not go through this node: not by `detour`, not in a chain, not as a member of a group.
+- The jump server must not go through this node: not by `detour`, not in a chain, not as a member of a group.
 - A [`chain`](lx-chain.md) leaves such a node out: the node gets no `detour`, and `GetOutboundConfig`
   names the reason.
 - TCP over IPv6 starts with smaller segments (12–14% more packets). New connections use the full size
@@ -1185,11 +1185,11 @@ What the key asks for and what it costs:
   direct line after it; the log then has the same DEBUG line as in [§3.7](#37-http-version). In the
   narrow mode, and when the first packet did not come in 1 s, the segments stay small until the connection
   ends, and large UDP packets over IPv6 may not pass.
-- Inside Cloudflare the traffic goes to the helper's country, so a far helper is slower: 10 MB took
-  1.5–1.8 s without the key, 1.7–2.0 s with a helper in Europe and 3.7–4.3 s with one in the USA.
+- Inside Cloudflare the traffic goes to the country of the jump server, so a far one is slower: 10 MB took
+  1.5–1.8 s without the key, 1.7–2.0 s with a jump server in Europe and 3.7–4.3 s with one in the USA.
 - Cloudflare may change this behaviour. The core does not check the exit country.
 
-The tag of the helper the tunnel was opened through is in `GetMasqueStatus`, the field `handshakeDetour`
+The tag of the jump server the tunnel was opened through is in `GetMasqueStatus`, the field `handshakeDetour`
 ([fields](lxd-grpc-api.md#message-field-reference)). The rules of the opening:
 [opening a WARP tunnel through another node](../SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.md).
 

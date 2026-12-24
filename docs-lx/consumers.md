@@ -231,7 +231,7 @@ There is one new config key, `handshake_detour`; existing configs load. `apiVers
 
 | rc.9 | rc.10 | What the client does |
 |---|---|---|
-| a WARP node gives the exit country of the user's own network | with `handshake_detour` on a `masque-client` node the tunnel is opened through another node, and the exit country is that node's: [how it works and what it costs](protocols-transports.md#313-opening-through-another-node--handshake_detour) | offer a choice of a node in the settings of a WARP node; warn that this node is needed on every opening of the tunnel |
+| a WARP node gives the exit country of the user's own network | with `handshake_detour` on a `masque-client` node the tunnel is opened through another node, the jump server, and the exit country is that node's: [how it works and what it costs](protocols-transports.md#313-opening-through-another-node--handshake_detour) | offer a choice of a node in the settings of a WARP node; warn that this node is needed on every opening of the tunnel |
 | `GetMasqueStatus` does not tell which node opened the tunnel | the field `handshakeDetour` (in libbox `HandshakeDetour`): the tag of that node while `state` is `up`, empty otherwise and without the key | show it in the card of the node |
 | the tunnel opens in about 0.3 s | with the key about 1 s, on a line that does not pass large packets about 3 s, about 10 s at worst; `state` is `connecting` all that time, a failed attempt gives `down` | do not take a long `connecting` for a failure |
 

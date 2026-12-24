@@ -13,6 +13,8 @@
 | Lines | 1.15 only (the `masque-client` endpoint) |
 | Related to | [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (the endpoint and its sleep), [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md), [197](../197-MASQUE_PATH_PROBE/SPEC.md), [203](../203-MASQUE_STATUS/SPEC.md) (the status call) |
 
+In the texts of this task "helper" means the jump server: the node `handshake_detour` opens the tunnel through.
+
 ## Problem
 
 What a person sees: WARP gives an exit in the person's own country, although the traffic already

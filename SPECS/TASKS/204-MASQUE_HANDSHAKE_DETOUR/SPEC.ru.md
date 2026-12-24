@@ -13,6 +13,8 @@
 | Линии | только 1.15 (endpoint `masque-client`) |
 | Связана с | [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) (endpoint и его сон), [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md), [197](../197-MASQUE_PATH_PROBE/SPEC.ru.md), [203](../203-MASQUE_STATUS/SPEC.ru.md) (вызов статуса) |
 
+В текстах этой задачи «помощник» (helper) — это jump-сервер (jump server): узел, через который `handshake_detour` открывает туннель.
+
 ## Проблема
 
 Что видит человек: WARP даёт выход в его собственной стране, хотя трафик и так уходит из неё
