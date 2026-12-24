@@ -19,11 +19,16 @@ import (
 // client may send makes it ask sooner.
 
 const (
-	verifyTimeLx     = time.Second // without an answer; with one, 4 round trips if that is more
-	verifyIntervalLx = 150 * time.Millisecond
-	// verifyAnswersLx is how many answers of a server that has not verified the
-	// address condemn the opening. The first may have crossed our PATH_RESPONSE.
-	verifyAnswersLx = 2
+	// verifyTimeLx is for a server that has not answered. With an answer it is
+	// verifyRoundsLx round trips if that is more, and moveTimeLx at most.
+	verifyTimeLx   = time.Second
+	verifyRoundsLx = 5
+	// verifyIntervalLx, or two round trips if that is more, is the wait for an
+	// answer. It is also how long after an answer of a server that keeps to the
+	// limit a question is sent whose answer can condemn the opening: on a line
+	// that works the limit goes 0.1 to 0.2 s after the move.
+	verifyIntervalLx = 200 * time.Millisecond
+	verifyPaceLx     = 50 * time.Millisecond // between two questions
 	// verifyReopenLx is how many openings in a row may end that way, and
 	// verifySeriesLx how long they may take together.
 	verifyReopenLx = 2
@@ -31,9 +36,12 @@ const (
 	// answerOverheadLx is what QUIC adds to a datagram with an answer in it when
 	// it does not pad it: headers, the tag and an ACK.
 	answerOverheadLx = 64
+	// questionOverheadLx is the least it adds to a question: the tag.
+	questionOverheadLx = 16
 
 	unverifiedReopenLx = "the server has not verified the address of the direct line, reopening"
 	unverifiedAcceptLx = "the server has not verified the address of the direct line, the tunnel is opened as it is"
+	unverifiedDoubtLx  = "it is not clear whether the server has verified the address of the direct line, no check for large datagrams"
 )
 
 // pathWatchLx takes the sizes of the datagrams of the direct line from its bind
@@ -79,6 +87,9 @@ const (
 	pathUnknownLx pathVerdictLx = iota
 	pathVerifiedLx
 	pathUnverifiedLx
+	// pathDoubtfulLx: the time has run out with a sign of the limit and no proof
+	// of its end. The large datagram of O9 may be held back by the limit.
+	pathDoubtfulLx
 )
 
 // verdict judges by what has come. More than three times what was sent is the
@@ -100,51 +111,64 @@ func (w *pathWatchLx) verdict(question int, answer int) pathVerdictLx {
 			holder = size
 		}
 	}
+	var padded bool
 	for first := range w.sent {
 		var sum int
 		var withQuestion bool
 		for _, size := range w.sent[first:min(first+3, len(w.sent))] {
 			sum += size
-			withQuestion = withQuestion || size > question
-			if holder == 3*sum {
-				if withQuestion {
-					return pathUnverifiedLx
-				}
-				return pathUnknownLx
+			withQuestion = withQuestion || size >= question+questionOverheadLx
+			if holder != 3*sum {
+				continue
 			}
+			if withQuestion {
+				return pathUnverifiedLx
+			}
+			padded = true // to an ACK of ours
 		}
 	}
-	if holder > 0 && holder <= answer+answerOverheadLx {
+	if !padded && holder > 0 && holder <= answer+answerOverheadLx {
 		return pathVerifiedLx
 	}
 	return pathUnknownLx // padded for a reason of its own: a probe of the path
 }
 
-// verifyAddress is O16: questions through the tunnel, one at a time, until the
-// address is known to be verified or known not to be. Without a verdict in its
-// time the opening goes on.
+// verifyAddress is O16: questions through the tunnel until the address is known
+// to be verified or known not to be. Without a verdict in its time the opening
+// goes on.
 func (d *handshakeDetourLx) verifyAddress(ctx context.Context, conn *movableConnLx, stream transportHTTP.DatagramStream, question *pathQuestionLx) (pathVerdictLx, error) {
 	watch := conn.watch.Load()
 	watch.begin()
 	begun := time.Now()
 	asked := make(map[uint16]time.Time) // an answer may come after the next question
 	limit, interval := verifyTimeLx, pathQuestionIntervalLx
-	var unverified int
+	var lastAsked, nextAsk time.Time
+	var condemnFrom time.Time // zero without a sign of the limit
+	undecided := func() pathVerdictLx {
+		if condemnFrom.IsZero() {
+			return pathUnknownLx
+		}
+		return pathDoubtfulLx
+	}
 	for watch.verdict(0, 0) != pathVerifiedLx {
-		left := limit - time.Since(begun)
+		now := time.Now()
+		left := limit - now.Sub(begun)
 		if left <= 0 {
-			return pathUnknownLx, nil
+			return undecided(), nil
 		}
-		question.renew()
-		asked[question.id] = time.Now()
-		err := stream.SendDatagram(question.datagram)
-		if errors.Is(err, transportHTTP.ErrDatagramUnsupported) || err != nil && isClosedLx(conn.closed) {
-			return pathUnknownLx, E.Cause(err, "move to the direct line")
+		if !now.Before(nextAsk) {
+			question.renew()
+			asked[question.id] = now
+			lastAsked, nextAsk = now, now.Add(interval)
+			err := stream.SendDatagram(question.datagram)
+			if errors.Is(err, transportHTTP.ErrDatagramUnsupported) || err != nil && isClosedLx(conn.closed) {
+				return pathUnknownLx, E.Cause(err, "move to the direct line")
+			}
 		}
-		answer, askedAt, err := question.await(ctx, stream, asked, min(interval, left))
+		answer, askedAt, err := question.await(ctx, stream, asked, min(nextAsk.Sub(now), left))
 		if ctx.Err() != nil {
 			if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
-				return pathUnknownLx, nil
+				return pathDoubtfulLx, nil // the time of the opening, not of the line
 			}
 			return pathUnknownLx, context.Cause(ctx)
 		}
@@ -154,15 +178,18 @@ func (d *handshakeDetourLx) verifyAddress(ctx context.Context, conn *movableConn
 		if answer == 0 {
 			continue
 		}
-		roundTrip := time.Since(askedAt)
-		limit = max(limit, 4*roundTrip)
+		answered := time.Now()
+		roundTrip := answered.Sub(askedAt)
+		limit = min(max(limit, verifyRoundsLx*roundTrip), moveTimeLx)
 		interval = max(verifyIntervalLx, 2*roundTrip)
+		nextAsk = lastAsked.Add(verifyPaceLx)
 		switch watch.verdict(len(question.datagram), answer) {
 		case pathVerifiedLx:
 			return pathVerifiedLx, nil
 		case pathUnverifiedLx:
-			unverified++
-			if unverified == verifyAnswersLx {
+			if condemnFrom.IsZero() {
+				condemnFrom = answered.Add(interval)
+			} else if !askedAt.Before(condemnFrom) {
 				return pathUnverifiedLx, nil
 			}
 		}
@@ -200,16 +227,23 @@ func (d *handshakeDetourLx) proveAddress(ctx context.Context, opening *detourOpe
 	if err != nil {
 		return false, err
 	}
-	if verdict != pathUnverifiedLx {
+	switch verdict {
+	case pathUnverifiedLx:
+		if d.reopenUnverified(opening) {
+			d.logger.Info(unverifiedReopenLx)
+			return false, masque.ErrReopenLx
+		}
+		d.logger.Warn(unverifiedAcceptLx)
+		return false, nil
+	case pathVerifiedLx:
 		d.endSeries()
 		return true, nil
+	case pathDoubtfulLx:
+		d.logger.Debug(unverifiedDoubtLx)
+		return false, nil
+	default:
+		return true, nil
 	}
-	if d.reopenUnverified(opening) {
-		d.logger.Info(unverifiedReopenLx)
-		return false, masque.ErrReopenLx
-	}
-	d.logger.Warn(unverifiedAcceptLx)
-	return false, nil
 }
 
 // reopenUnverified counts an opening that ended with an address the server has
@@ -217,19 +251,38 @@ func (d *handshakeDetourLx) proveAddress(ctx context.Context, opening *detourOpe
 func (d *handshakeDetourLx) reopenUnverified(opening *detourOpeningLx) bool {
 	d.access.Lock()
 	defer d.access.Unlock()
+	if d.network != opening.network {
+		return true // the change of the network opens the tunnel again anyway
+	}
 	now := d.now()
-	if d.unverified == 0 || now.Sub(d.unverifiedSince) > verifySeriesLx {
-		d.unverified, d.unverifiedSince = 0, opening.begun
+	if d.unverified == 0 {
+		d.unverifiedSince = opening.begun
 	}
 	// The next one takes about as long as this one has.
 	if d.unverified == verifyReopenLx || now.Sub(d.unverifiedSince)+now.Sub(opening.begun) > verifySeriesLx {
-		d.unverified = 0
 		return false
 	}
 	d.unverified++
 	return true
 }
 
+// seriesRest is the time an opening has when it goes on a series: what is left
+// of verifySeriesLx. Zero for any other opening.
+func (d *handshakeDetourLx) seriesRest() time.Duration {
+	d.access.Lock()
+	defer d.access.Unlock()
+	if d.unverified == 0 {
+		return 0
+	}
+	rest := verifySeriesLx - d.now().Sub(d.unverifiedSince)
+	if rest <= 0 { // a pause came between
+		d.unverified = 0
+		return 0
+	}
+	return rest
+}
+
+// endSeries is for an opening that ended in another way than reopenUnverified.
 func (d *handshakeDetourLx) endSeries() {
 	d.access.Lock()
 	defer d.access.Unlock()

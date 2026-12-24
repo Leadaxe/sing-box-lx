@@ -149,6 +149,7 @@ is `up`. A failed opening is in `lastError` with the texts below.
 | `the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h` | INFO |
 | `the server has not verified the address of the direct line, reopening` | INFO |
 | `the server has not verified the address of the direct line, the tunnel is opened as it is`, after two openings more | WARN |
+| `it is not clear whether the server has verified the address of the direct line, no check for large datagrams` | DEBUG |
 | `the memory of the narrow direct line is over: 1h has passed`, at the next opening | DEBUG |
 | `the memory of the narrow direct line is over: the network changed` | DEBUG |
 | `handshake detour <tag>: <cause>` — the helper or the temporary tunnel | ERROR, as any failed opening |

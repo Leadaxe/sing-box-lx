@@ -49,7 +49,7 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
 | Source port of the question | one of 20000–31999, random for each opening | the ports of the applications' connections begin at 32768 |
 | Time of the move | 5 s | proposed: fits the deadline of the opening |
 | Wait for a large datagram on the direct line (O9) | up to 1 s after O16 | stand: on an ordinary line it came 0.03–0.05 s after the confirmation, 10 of 10; with 20% of losses 6 openings of 30 did not get it |
-| Questions of the check of the address (O16) | one at a time: the next one at the answer, without one after 450 ms, later after 2 round trips and at least 150 ms; the whole check 1 s, or 4 round trips if that is more | journals of the stand: a reply takes 60–80 ms |
+| Questions of the check of the address (O16) | the next one at the answer, not sooner than 50 ms after the last; without an answer after 450 ms, later after 2 round trips and at least 200 ms; the whole check 1 s, or 5 round trips if that is more, 5 s at most | journals of the stand: a reply takes 60–80 ms |
 | Openings in a row that O16 may end | 2, together with the next one inside 15 s | review: the window of a waiting request does not grow |
 | Memory of a narrow line (O14) | 1 hour, or until the network changes | review: on a router the network does not change for months |
 | Full MSS (W2) | one large datagram from the direct line | stand: 42 of 42 on a line that passes everything, 0 of 276 on a narrow one |
@@ -172,16 +172,22 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   - More bytes have come than three times those sent: the address is verified. The same when the datagram with
     an answer is as large as the answer needs. An ordinary opening ends the check at once or at the first answer.
   - The datagram with an answer is exactly three times the question, or the question with our small datagrams
-    next to it: the server pads to its limit. Two such answers: the address is not verified. One proves
-    nothing: it may have crossed our PATH_RESPONSE.
+    next to it: the server pads to its limit. One such answer proves nothing: on a line that works the limit goes
+    0.1–0.2 s after the move. The address is not verified when a second one answers a question sent at least
+    200 ms, or 2 round trips if that is more, after the first one came.
   - Not verified: close the main connection and start the next opening at once, from O1. Nothing is remembered
     about the line. At most 2 openings in a row end this way, and only while one more of the same length fits
-    into 15 s from the start of the first. After that the tunnel is reported as open as it is, without O9.
-  - No verdict in the time of the check: go on as if the address was verified. A slow line is not a reason to
-    open again.
+    into 15 s from the start of the first: an estimate. The next opening gets what is left of the 15 s for its
+    deadline. After the 2 the tunnel is reported as open as it is, without O9.
+  - No verdict in the time of the check and not one answer under the limit: go on to O9. A slow line is not a
+    reason to open again.
+  - No verdict, but one answer was under the limit, or the time of the opening ran out during the check: the tunnel
+    is reported as open without O9, and nothing is remembered about the line. The large datagram of O9 may be
+    held back by the limit, so its absence says nothing.
   - More questions do not make the server repeat the challenge: under the limit it answered up to 49 datagrams
     in 25 s and sent no new one. A new local port is ruled out by O8.
-  - The count of the 2 ends with a verified address and with a network change. In the status it is as in O9:
+  - The count of the 2 ends with a verified address, with a tunnel reported as open, with a failure (F1–F3) and
+    with a network change; an opening begun on the network before does not count. In the status it is as in O9:
     `state` is `connecting` through all the openings.
 
 ## 5. Failures

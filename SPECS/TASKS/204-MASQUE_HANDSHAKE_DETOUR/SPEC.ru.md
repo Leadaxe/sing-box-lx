@@ -147,6 +147,7 @@ socks, http и так далее. Это помощник.
 | `the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h` | INFO |
 | `the server has not verified the address of the direct line, reopening` | INFO |
 | `the server has not verified the address of the direct line, the tunnel is opened as it is`, после ещё двух открытий | WARN |
+| `it is not clear whether the server has verified the address of the direct line, no check for large datagrams` | DEBUG |
 | `the memory of the narrow direct line is over: 1h has passed`, при следующем открытии | DEBUG |
 | `the memory of the narrow direct line is over: the network changed` | DEBUG |
 | `handshake detour <tag>: <cause>` — помощник или временный туннель | ERROR, как любое неудачное открытие |

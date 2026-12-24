@@ -234,6 +234,17 @@ type detourOpeningLx struct {
 func (d *handshakeDetourLx) open(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
 	opening := &detourOpeningLx{begun: d.now()}
 	opening.narrow, opening.network = d.remembered()
+	if rest := d.seriesRest(); rest > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, rest)
+		defer cancel()
+	}
+	reopened := false
+	defer func() {
+		if !reopened {
+			d.endSeries()
+		}
+	}()
 	ctx, opening.cancel = context.WithCancelCause(ctx)
 	defer opening.cancel(nil)
 	ctx = context.WithValue(ctx, detourOpeningKeyLx{}, opening)
@@ -249,6 +260,7 @@ func (d *handshakeDetourLx) open(ctx context.Context, open func(ctx context.Cont
 	}
 	moved, err := d.move(ctx, opening, stream)
 	if err != nil {
+		reopened = err == masque.ErrReopenLx
 		conn.unbind()
 		stream.Close()
 		return nil, err
