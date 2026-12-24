@@ -28,6 +28,7 @@ import (
 	"github.com/sagernet/quic-go/http3"
 	"github.com/sagernet/quic-go/quicvarint"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/lxsniffguard"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -70,6 +71,7 @@ type detourServer struct {
 	exits   map[string]bool // addresses of the forwarding sockets
 	openers []string        // address each HTTP/3 connection was opened from
 	conns   []*quic.Conn
+	streams []*http3.Stream // of the tunnels over HTTP/3
 	packets chan []byte
 }
 
@@ -200,6 +202,9 @@ func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Req
 	stream := writer.(http3.HTTPStreamer).HTTPStream()
 	defer stream.Close()
 	defer stream.CancelRead(0)
+	s.access.Lock()
+	s.streams = append(s.streams, stream)
+	s.access.Unlock()
 	if s.probe {
 		opener, _, _ := s.lastConn()
 		time.AfterFunc(50*time.Millisecond, func() { s.sendLarge(opener, 1350) })
@@ -255,6 +260,13 @@ func (s *detourServer) lastConn() (opener string, conn *quic.Conn, isExit bool) 
 	return opener, s.conns[len(s.conns)-1], s.exits[opener]
 }
 
+// endTunnel ends the last tunnel and leaves its connection.
+func (s *detourServer) endTunnel() {
+	s.access.Lock()
+	defer s.access.Unlock()
+	s.streams[len(s.streams)-1].Close()
+}
+
 func (s *detourServer) connCount() int {
 	s.access.Lock()
 	defer s.access.Unlock()
@@ -264,7 +276,9 @@ func (s *detourServer) connCount() int {
 // socksHelper is a socks5 proxy for TCP.
 type socksHelper struct {
 	listener net.Listener
-	silent   atomic.Bool                      // accepts and says nothing
+	silent   atomic.Bool // accepts and says nothing
+	stuck    atomic.Bool // takes nothing more from its clients
+	stopped  chan struct{}
 	redirect func(dial int, to string) string // nil: where it is asked to
 	dials    atomic.Int64
 
@@ -276,7 +290,7 @@ func startSocksHelper(t *testing.T) *socksHelper {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	helper := &socksHelper{listener: listener, conns: make(map[net.Conn]bool)}
+	helper := &socksHelper{listener: listener, conns: make(map[net.Conn]bool), stopped: make(chan struct{})}
 	go func() {
 		for {
 			conn, err := listener.Accept()
@@ -290,7 +304,10 @@ func startSocksHelper(t *testing.T) *socksHelper {
 			go helper.serve(conn, int(helper.dials.Load()))
 		}
 	}()
-	t.Cleanup(helper.stop)
+	t.Cleanup(func() {
+		close(helper.stopped)
+		helper.stop()
+	})
 	return helper
 }
 
@@ -330,7 +347,20 @@ func (h *socksHelper) serve(conn net.Conn, dial int) {
 		defer conn.Close()
 		_, _ = io.Copy(conn, upstream)
 	}()
-	_, _ = io.Copy(upstream, conn)
+	buffer := make([]byte, 32*1024)
+	for {
+		n, err := conn.Read(buffer)
+		if h.stuck.Load() {
+			<-h.stopped
+			return
+		}
+		if err != nil {
+			return
+		}
+		if _, err = upstream.Write(buffer[:n]); err != nil {
+			return
+		}
+	}
 }
 
 func (h *socksHelper) open() int {
@@ -355,10 +385,27 @@ func (h *socksHelper) stop() {
 type detourOutbound struct {
 	N.Dialer
 	adapter.Outbound
+	open atomic.Int64 // connections the endpoint has not closed
+}
+
+type detourOutboundConn struct {
+	net.Conn
+	outbound *detourOutbound
+	once     sync.Once
+}
+
+func (c *detourOutboundConn) Close() error {
+	c.once.Do(func() { c.outbound.open.Add(-1) })
+	return c.Conn.Close()
 }
 
 func (o *detourOutbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
-	return o.Dialer.DialContext(ctx, network, destination)
+	conn, err := o.Dialer.DialContext(ctx, network, destination)
+	if err != nil {
+		return nil, err
+	}
+	o.open.Add(1)
+	return &detourOutboundConn{Conn: conn, outbound: o}, nil
 }
 
 func (o *detourOutbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
@@ -382,7 +429,7 @@ func (m *detourOutbounds) Outbound(tag string) (adapter.Outbound, bool) {
 type directLines struct {
 	N.Dialer
 	blocked atomic.Bool
-	sent    atomic.Int64
+	onDial  func(conn *movableConnLx)
 
 	access sync.Mutex
 	ports  []string
@@ -390,6 +437,10 @@ type directLines struct {
 }
 
 func (d *directLines) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	moving := ctx.Value(detourOpeningKeyLx{}).(*detourOpeningLx).conn
+	if d.onDial != nil {
+		d.onDial(moving)
+	}
 	conn, err := d.Dialer.DialContext(ctx, network, destination)
 	if err != nil {
 		return nil, err
@@ -397,7 +448,7 @@ func (d *directLines) DialContext(ctx context.Context, network string, destinati
 	d.access.Lock()
 	defer d.access.Unlock()
 	d.ports = append(d.ports, conn.LocalAddr().String())
-	d.wide = append(d.wide, ctx.Value(detourOpeningKeyLx{}).(*detourOpeningLx).conn.wide)
+	d.wide = append(d.wide, moving.wide)
 	return &directLinesConn{Conn: conn, lines: d}, nil
 }
 
@@ -422,7 +473,6 @@ type directLinesConn struct {
 }
 
 func (c *directLinesConn) Write(p []byte) (int, error) {
-	c.lines.sent.Add(1)
 	if c.lines.blocked.Load() {
 		return len(p), nil
 	}
@@ -457,6 +507,8 @@ type detourStand struct {
 	*widthStand
 	server  *detourServer
 	helper  *socksHelper
+	through *detourOutbound // the helper as the endpoint sees it
+	scope   *adapter.Scope
 	direct  *directLines
 	journal *detourJournal
 	begun   time.Time
@@ -467,6 +519,7 @@ type detourOptions struct {
 	node    string // more keys of the endpoint
 	tls     string // more keys of its tls
 	idle    time.Duration
+	guard   *lxsniffguard.Guard
 	prepare func(stand *detourStand)
 }
 
@@ -482,9 +535,11 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 		options.prepare(stand)
 	}
 	ctx := service.ContextWith[adapter.NetworkManager](context.Background(), keepAliveTestNetwork{})
-	ctx = service.ContextWith[adapter.OutboundManager](ctx, &detourOutbounds{helper: &detourOutbound{
-		Dialer: socks.NewClient(N.SystemDialer, M.SocksaddrFromNet(stand.helper.listener.Addr()), socks.Version5, "", ""),
-	}})
+	stand.through = &detourOutbound{Dialer: socks.NewClient(N.SystemDialer, M.SocksaddrFromNet(stand.helper.listener.Addr()), socks.Version5, "", "")}
+	ctx = service.ContextWith[adapter.OutboundManager](ctx, &detourOutbounds{helper: stand.through})
+	if options.guard != nil {
+		ctx = lxsniffguard.ContextWith(ctx, options.guard)
+	}
 	resolved, err := option.ResolveLX(&option.Options{LX: &option.LXOptions{MASQUE: &option.LXMASQUEOptions{IdleTimeout: badoption.Duration(options.idle)}}})
 	require.NoError(t, err)
 	ctx = service.ContextWithPtr(ctx, resolved)
@@ -503,6 +558,7 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	stand.direct.Dialer = stand.endpoint.handshakeDetour.direct
 	stand.endpoint.handshakeDetour.direct = stand.direct
 	scope := adapter.NewScope(ctx, stand.journal)
+	stand.scope = scope
 	t.Cleanup(func() { scope.Close() })
 	require.NoError(t, stand.endpoint.Start(adapter.StartStateInitialize, scope))
 	stand.begun = time.Now()
