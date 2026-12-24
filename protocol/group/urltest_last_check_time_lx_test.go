@@ -13,6 +13,10 @@ import (
 // scheduled runs; a tick skipped as too soon is not a check.
 
 func TestLastCheckTime_scheduledRunSetsItSkippedTickDoesNot(t *testing.T) {
+	onFakeClock(t, testLastCheckTime_scheduledRunSetsItSkippedTickDoesNot)
+}
+
+func testLastCheckTime_scheduledRunSetsItSkippedTickDoesNot(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 0)
 	g, _ := newOrderedTestGroup(t, a, b)
@@ -47,6 +51,10 @@ func TestLastCheckTime_scheduledRunSetsItSkippedTickDoesNot(t *testing.T) {
 // check: last_check_time moves while the held node answers, though the run over
 // every member is never reached. A tick skipped as too soon is not a check.
 func TestLastCheckTime_holdCountsTheCheckOfTheHeldNode(t *testing.T) {
+	onFakeClock(t, testLastCheckTime_holdCountsTheCheckOfTheHeldNode)
+}
+
+func testLastCheckTime_holdCountsTheCheckOfTheHeldNode(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 100*time.Millisecond)
 	g := newFailoverTestGroup(t, a, b)

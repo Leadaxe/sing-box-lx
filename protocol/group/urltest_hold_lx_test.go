@@ -5,8 +5,6 @@ package group
 import (
 	"context"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,7 +29,6 @@ type failoverNode struct {
 	networks []string
 	latency  time.Duration
 	err      atomic.Pointer[error]
-	addr     string
 	dials    atomic.Int32
 	spike    atomic.Int64 // one-shot extra latency for the next dial, ns
 	silent   atomic.Int64 // the dial keeps silent this long and then fails, ns
@@ -74,19 +71,14 @@ func (n *failoverNode) DialContext(ctx context.Context, network string, destinat
 	if spike := n.spike.Swap(0); spike > 0 {
 		time.Sleep(time.Duration(spike))
 	}
-	return net.Dial("tcp", n.addr)
+	return fakeProbeConn(), nil
 }
 
 func newFailoverTestGroup(t *testing.T, nodes ...*failoverNode) *URLTestGroup {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	t.Cleanup(server.Close)
 	byTag := make(map[string]adapter.Outbound, len(nodes))
 	outbounds := make([]adapter.Outbound, 0, len(nodes))
 	for _, node := range nodes {
-		node.addr = server.Listener.Addr().String()
 		byTag[node.tag] = node
 		outbounds = append(outbounds, node)
 	}
@@ -95,7 +87,7 @@ func newFailoverTestGroup(t *testing.T, nodes ...*failoverNode) *URLTestGroup {
 		outbound:       &fakeManager{byTag: byTag},
 		logger:         logger.NOP(),
 		outbounds:      outbounds,
-		link:           server.URL,
+		link:           probeTestLink,
 		interval:       time.Minute,
 		tolerance:      50,
 		history:        urltest.NewHistoryStorage(),
@@ -157,7 +149,9 @@ func assertDials(t *testing.T, node *failoverNode, want int32) {
 
 // §4.7 cold start: before any result the first listed node; after the first run
 // the fastest one, regardless of list order.
-func TestHold_coldStart(t *testing.T) {
+func TestHold_coldStart(t *testing.T) { onFakeClock(t, testHold_coldStart) }
+
+func testHold_coldStart(t *testing.T) {
 	slow := newFailoverNode("slow", 60*time.Millisecond)
 	fast := newFailoverNode("fast", 0)
 	g := newFailoverTestGroup(t, slow, fast)
@@ -174,7 +168,9 @@ func TestHold_coldStart(t *testing.T) {
 
 // §4.1 hold + §4.2 one probe: the held node turned slower than another live node;
 // the tick probes only the held node and keeps it.
-func TestHold_holdProbesOnlyCurrent(t *testing.T) {
+func TestHold_holdProbesOnlyCurrent(t *testing.T) { onFakeClock(t, testHold_holdProbesOnlyCurrent) }
+
+func testHold_holdProbesOnlyCurrent(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 100*time.Millisecond)
 	c := newFailoverNode("c", 120*time.Millisecond)
@@ -199,7 +195,9 @@ func TestHold_holdProbesOnlyCurrent(t *testing.T) {
 
 // §4.3 move on probe failure: the held node stops answering → full run, the
 // fastest live node wins; interrupt_exist_connections is honoured.
-func TestHold_moveOnProbeFailure(t *testing.T) {
+func TestHold_moveOnProbeFailure(t *testing.T) { onFakeClock(t, testHold_moveOnProbeFailure) }
+
+func testHold_moveOnProbeFailure(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 80*time.Millisecond)
 	c := newFailoverNode("c", 20*time.Millisecond)
@@ -248,6 +246,10 @@ func TestHold_moveOnProbeFailure(t *testing.T) {
 // third penalty makes it bad, the selection moves to the fastest good node without
 // Interrupt, and the new held node is probed at once.
 func TestHold_H6_H7_dialFailurePenaltiesThenMove(t *testing.T) {
+	onFakeClock(t, testHold_H6_H7_dialFailurePenaltiesThenMove)
+}
+
+func testHold_H6_H7_dialFailurePenaltiesThenMove(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 80*time.Millisecond)
 	c := newFailoverNode("c", 20*time.Millisecond)
@@ -288,6 +290,10 @@ func TestHold_H6_H7_dialFailurePenaltiesThenMove(t *testing.T) {
 // H7, scenario 35 — the new held node does not answer its probe: H3, the others
 // are probed and the fastest good live one is held.
 func TestHold_H7_newHeldSilentEscalates(t *testing.T) {
+	onFakeClock(t, testHold_H7_newHeldSilentEscalates)
+}
+
+func testHold_H7_newHeldSilentEscalates(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 80*time.Millisecond)
 	c := newFailoverNode("c", 20*time.Millisecond)
@@ -310,7 +316,9 @@ func TestHold_H7_newHeldSilentEscalates(t *testing.T) {
 }
 
 // §4.5 no fallback to the former best: it revived, the held node is alive → no move.
-func TestHold_noReturnToFormerBest(t *testing.T) {
+func TestHold_noReturnToFormerBest(t *testing.T) { onFakeClock(t, testHold_noReturnToFormerBest) }
+
+func testHold_noReturnToFormerBest(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 40*time.Millisecond)
 	g := newFailoverTestGroup(t, a, b)
@@ -332,7 +340,9 @@ func TestHold_noReturnToFormerBest(t *testing.T) {
 
 // §4.6 manual test: probes every node and re-selects the fastest even though
 // the held node is alive.
-func TestHold_manualTestReselects(t *testing.T) {
+func TestHold_manualTestReselects(t *testing.T) { onFakeClock(t, testHold_manualTestReselects) }
+
+func testHold_manualTestReselects(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	b := newFailoverNode("b", 40*time.Millisecond)
 	g := newFailoverTestGroup(t, a, b)
@@ -359,7 +369,9 @@ func TestHold_manualTestReselects(t *testing.T) {
 }
 
 // §4.8 UDP is held separately and moves on its own failure; TCP keeps its node.
-func TestHold_udpHeldSeparately(t *testing.T) {
+func TestHold_udpHeldSeparately(t *testing.T) { onFakeClock(t, testHold_udpHeldSeparately) }
+
+func testHold_udpHeldSeparately(t *testing.T) {
 	tcp := newFailoverNode("t", 0, N.NetworkTCP)
 	udp1 := newFailoverNode("u1", 0, N.NetworkUDP)
 	udp2 := newFailoverNode("u2", 40*time.Millisecond, N.NetworkUDP)

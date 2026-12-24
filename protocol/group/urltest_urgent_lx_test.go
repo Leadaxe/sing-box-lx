@@ -6,8 +6,6 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -31,7 +29,6 @@ import (
 type urgentNode struct {
 	adapter.Outbound
 	tag      string
-	addr     string
 	latency  time.Duration
 	silent   atomic.Int64 // ns
 	dead     atomic.Bool
@@ -67,23 +64,19 @@ func (n *urgentNode) DialContext(ctx context.Context, network string, destinatio
 			return nil, ctx.Err()
 		}
 	}
-	return net.Dial("tcp", n.addr)
+	return fakeProbeConn(), nil
 }
 
 // newUrgentGroup is a fastest group of count members whose probes take latency
 // each; tune changes a member before the group is built.
 func newUrgentGroup(t *testing.T, count int, latency time.Duration, tune func(index int, node *urgentNode)) (*URLTestGroup, []*urgentNode, *trackConn) {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	t.Cleanup(server.Close)
 	order := new(atomic.Int32)
 	nodes := make([]*urgentNode, count)
 	byTag := make(map[string]adapter.Outbound, count)
 	outbounds := make([]adapter.Outbound, count)
 	for i := range nodes {
-		node := &urgentNode{tag: fmt.Sprintf("m%d", i), addr: server.Listener.Addr().String(), latency: latency, order: order}
+		node := &urgentNode{tag: fmt.Sprintf("m%d", i), latency: latency, order: order}
 		if tune != nil {
 			tune(i, node)
 		}
@@ -96,7 +89,7 @@ func newUrgentGroup(t *testing.T, count int, latency time.Duration, tune func(in
 		outbound:       &fakeManager{byTag: byTag},
 		logger:         logger.NOP(),
 		outbounds:      outbounds,
-		link:           server.URL,
+		link:           probeTestLink,
 		interval:       time.Minute,
 		tolerance:      50,
 		history:        urltest.NewHistoryStorage(),
@@ -169,6 +162,10 @@ func storeDelay(g *URLTestGroup, tag string, delay uint16, age time.Duration) {
 // with Interrupt, long before the end of the run; the answers gathered so far are
 // in the storage at once; at the end S2 takes the fastest member by the tolerance.
 func TestUrgent_S1_S9_S10_deadSelectedInTheMiddle(t *testing.T) {
+	onFakeClock(t, testUrgent_S1_S9_S10_deadSelectedInTheMiddle)
+}
+
+func testUrgent_S1_S9_S10_deadSelectedInTheMiddle(t *testing.T) {
 	const count, middle, fastest = 300, 150, 260
 	g, nodes, connection := newUrgentGroup(t, count, 100*time.Millisecond, func(index int, node *urgentNode) {
 		if index == fastest {
@@ -219,7 +216,9 @@ func TestUrgent_S1_S9_S10_deadSelectedInTheMiddle(t *testing.T) {
 // S9, scenario 24: the cold start of a large group with the first member dead and
 // silent: the selection goes to the first member that answers long before the end
 // of the run, with Interrupt although there was no selection before.
-func TestUrgent_S9_coldStart(t *testing.T) {
+func TestUrgent_S9_coldStart(t *testing.T) { onFakeClock(t, testUrgent_S9_coldStart) }
+
+func testUrgent_S9_coldStart(t *testing.T) {
 	g, nodes, connection := newUrgentGroup(t, 200, 100*time.Millisecond, nil)
 	nodes[0].silent.Store(int64(3 * time.Second))
 	start := time.Now()
@@ -240,7 +239,9 @@ func TestUrgent_S9_coldStart(t *testing.T) {
 
 // S9, scenario 26: the selected member keeps silent while others answer; when its
 // probe fails the selection goes to the fastest of those that answered.
-func TestUrgent_S9_fastestOfAnswered(t *testing.T) {
+func TestUrgent_S9_fastestOfAnswered(t *testing.T) { onFakeClock(t, testUrgent_S9_fastestOfAnswered) }
+
+func testUrgent_S9_fastestOfAnswered(t *testing.T) {
 	g, nodes, _ := newUrgentGroup(t, 4, 0, func(index int, node *urgentNode) {
 		switch index {
 		case 1:
@@ -266,8 +267,13 @@ func TestUrgent_S9_fastestOfAnswered(t *testing.T) {
 // speed before the end of the run, and the answers are written in one batch at
 // its end.
 func TestUrgent_I11_S10_aliveSelectionWaitsForTheEnd(t *testing.T) {
-	g, nodes, connection := newUrgentGroup(t, 60, 100*time.Millisecond, func(index int, node *urgentNode) {
-		if index == 40 {
+	onFakeClock(t, testUrgent_I11_S10_aliveSelectionWaitsForTheEnd)
+}
+
+func testUrgent_I11_S10_aliveSelectionWaitsForTheEnd(t *testing.T) {
+	// Every probe starts at once: the order of the probes is not fixed.
+	g, nodes, connection := newUrgentGroup(t, urlTestProbeSlots, 100*time.Millisecond, func(index int, node *urgentNode) {
+		if index == 5 {
 			node.latency = 5 * time.Millisecond
 		}
 	})
@@ -275,24 +281,36 @@ func TestUrgent_I11_S10_aliveSelectionWaitsForTheEnd(t *testing.T) {
 	g.selectedOutboundTCP.Store(nodes[0])
 	g.selectedOutboundUDP.Store(nodes[0]) // no UDP selection would be urgent (the cold start of UDP)
 	done := runAsync(func() { _, _ = g.urlTest(context.Background(), false) })
-	waitUntil(t, func() bool { return nodes[45].dials.Load() > 0 }) // m40 answered by now
+	waitUntil(t, func() bool {
+		g.urgent.access.Lock()
+		defer g.urgent.access.Unlock()
+		_, answered := g.urgent.answered["m5"]
+		return answered || ended(done)
+	})
+	if ended(done) {
+		t.Fatal("the answer of m5 comes before the end of the run")
+	}
 	if g.selectedOutboundTCP.Load() != adapter.Outbound(nodes[0]) {
 		t.Fatal("no move by speed before the end of the run (I11)")
 	}
-	if g.history.LoadURLTestHistory("m40") != nil || g.history.LoadURLTestHistory("m1") != nil {
+	if g.history.LoadURLTestHistory("m5") != nil || g.history.LoadURLTestHistory("m1") != nil {
 		t.Fatal("without the urgent state the answers are written at the end (S10)")
 	}
 	if connection.closed.Load() {
 		t.Fatal("nothing moved, nothing interrupted")
 	}
 	<-done
-	if g.selectedOutboundTCP.Load() != adapter.Outbound(nodes[40]) {
+	if g.selectedOutboundTCP.Load() != adapter.Outbound(nodes[5]) {
 		t.Fatal("the end of the run: the fastest by S2")
 	}
 }
 
 // S9: a member the scheduled run skipped for its fresh history counts as answered.
 func TestUrgent_S9_freshCountsAsAnswered(t *testing.T) {
+	onFakeClock(t, testUrgent_S9_freshCountsAsAnswered)
+}
+
+func testUrgent_S9_freshCountsAsAnswered(t *testing.T) {
 	g, nodes, _ := newUrgentGroup(t, 20, 200*time.Millisecond, nil)
 	g.lastTickRunEnd.Store(rrClock(time.Now().Add(-30 * time.Second)))
 	storeDelay(g, "m15", 40, 0) // fresh: written after the previous tick run
@@ -315,6 +333,10 @@ func TestUrgent_S9_freshCountsAsAnswered(t *testing.T) {
 // answers slowly here: had it answered first, its own record would end the urgent
 // state with nothing to move (S9).
 func TestUrgent_S9_selectionWithoutHistoryAtStart(t *testing.T) {
+	onFakeClock(t, testUrgent_S9_selectionWithoutHistoryAtStart)
+}
+
+func testUrgent_S9_selectionWithoutHistoryAtStart(t *testing.T) {
 	g, nodes, _ := newUrgentGroup(t, 100, 100*time.Millisecond, func(index int, node *urgentNode) {
 		if index == 50 {
 			node.latency = 2 * time.Second
@@ -335,12 +357,23 @@ func TestUrgent_S9_selectionWithoutHistoryAtStart(t *testing.T) {
 // S9: the good before the bad in the urgent pick; S10: after the urgent move every
 // later answer is written as it comes.
 func TestUrgent_S9_S10_goodBeforeBadAndLaterAnswers(t *testing.T) {
-	g, nodes, _ := newUrgentGroup(t, 60, 200*time.Millisecond, func(index int, node *urgentNode) {
+	onFakeClock(t, testUrgent_S9_S10_goodBeforeBadAndLaterAnswers)
+}
+
+func testUrgent_S9_S10_goodBeforeBadAndLaterAnswers(t *testing.T) {
+	// As many members as probes in flight: every probe starts at once. The order of
+	// the probes after the selected member is not fixed, in a larger group m2 may
+	// still wait for its turn when m0 fails.
+	g, nodes, _ := newUrgentGroup(t, urlTestProbeSlots, 200*time.Millisecond, func(index int, node *urgentNode) {
 		switch index {
 		case 1:
 			node.latency = 5 * time.Millisecond
 		case 2:
 			node.latency = 20 * time.Millisecond
+		case 8:
+			node.latency = 700 * time.Millisecond
+		case 9:
+			node.latency = 900 * time.Millisecond
 		}
 	})
 	for i := 0; i < penaltyBad; i++ {
@@ -355,8 +388,8 @@ func TestUrgent_S9_S10_goodBeforeBadAndLaterAnswers(t *testing.T) {
 	if moved != adapter.Outbound(nodes[2]) {
 		t.Fatalf("the fastest answered member m1 is bad: the good m2 first, got %s", moved.Tag())
 	}
-	// m40 is probed in a later wave: its answer is in the storage before the end.
-	waitUntil(t, func() bool { return g.history.LoadURLTestHistory("m40") != nil || ended(done) })
+	// m8 answers after the move and before m9: its answer is in the storage before the end.
+	waitUntil(t, func() bool { return g.history.LoadURLTestHistory("m8") != nil || ended(done) })
 	if ended(done) {
 		t.Fatal("a later answer is written as it comes, before the end of the run")
 	}
@@ -366,6 +399,10 @@ func TestUrgent_S9_S10_goodBeforeBadAndLaterAnswers(t *testing.T) {
 // S4, S9: the two selections are urgent independently: the UDP member dies, TCP
 // keeps its member.
 func TestUrgent_S9_tcpAndUDPIndependent(t *testing.T) {
+	onFakeClock(t, testUrgent_S9_tcpAndUDPIndependent)
+}
+
+func testUrgent_S9_tcpAndUDPIndependent(t *testing.T) {
 	g, nodes, _ := newUrgentGroup(t, 40, 100*time.Millisecond, nil)
 	storeDelay(g, "m10", 100, 2*time.Minute)
 	storeDelay(g, "m20", 100, 2*time.Minute)
@@ -386,6 +423,10 @@ func TestUrgent_S9_tcpAndUDPIndependent(t *testing.T) {
 // R1, R2, S9, scenario 28: a manual test asked for while a run is in flight sees
 // the urgent move before the end of that run and gets its result at the end.
 func TestUrgent_R1_R2_manualTestDuringRun(t *testing.T) {
+	onFakeClock(t, testUrgent_R1_R2_manualTestDuringRun)
+}
+
+func testUrgent_R1_R2_manualTestDuringRun(t *testing.T) {
 	for _, forcedFirst := range []bool{false, true} {
 		g, nodes, _ := newUrgentGroup(t, 100, 100*time.Millisecond, nil)
 		nodes[0].dead.Store(true)
@@ -420,6 +461,10 @@ func TestUrgent_R1_R2_manualTestDuringRun(t *testing.T) {
 // move to the first one that answers, and at the end of the run the fastest good
 // live member is held (not the urgent pick).
 func TestUrgent_H3_holdEscalationEndsOnFastest(t *testing.T) {
+	onFakeClock(t, testUrgent_H3_holdEscalationEndsOnFastest)
+}
+
+func testUrgent_H3_holdEscalationEndsOnFastest(t *testing.T) {
 	g, nodes, connection := newUrgentGroup(t, 50, 300*time.Millisecond, func(index int, node *urgentNode) {
 		if index == 45 {
 			node.latency = 5 * time.Millisecond
@@ -450,6 +495,10 @@ func TestUrgent_H3_holdEscalationEndsOnFastest(t *testing.T) {
 // H4, I11: the held member answers, however slowly: the run is the held one only,
 // the selection stays.
 func TestUrgent_H4_holdKeepsSlowMember(t *testing.T) {
+	onFakeClock(t, testUrgent_H4_holdKeepsSlowMember)
+}
+
+func testUrgent_H4_holdKeepsSlowMember(t *testing.T) {
 	g, nodes, _ := newUrgentGroup(t, 5, 0, func(index int, node *urgentNode) {
 		if index == 0 {
 			node.latency = 150 * time.Millisecond
@@ -470,7 +519,9 @@ func TestUrgent_H4_holdKeepsSlowMember(t *testing.T) {
 
 // H5: the forced run of the hold probes every member, the held one first, with the
 // urgent move, and selects the fastest.
-func TestUrgent_H5_holdForcedRun(t *testing.T) {
+func TestUrgent_H5_holdForcedRun(t *testing.T) { onFakeClock(t, testUrgent_H5_holdForcedRun) }
+
+func testUrgent_H5_holdForcedRun(t *testing.T) {
 	g, nodes, _ := newUrgentGroup(t, 40, 50*time.Millisecond, func(index int, node *urgentNode) {
 		if index == 30 {
 			node.latency = 2 * time.Millisecond
@@ -498,7 +549,9 @@ const urlTestProbeSlots = 10
 
 // §11 item 22: the penalties with the halving, the tolerance, the hold, the
 // interval, the state of the run.
-func TestUrgent_status(t *testing.T) {
+func TestUrgent_status(t *testing.T) { onFakeClock(t, testUrgent_status) }
+
+func testUrgent_status(t *testing.T) {
 	g, nodes, _ := newUrgentGroup(t, 30, 100*time.Millisecond, nil)
 	s := &URLTest{outbound: g.outbound, logger: log.NewNOPFactory().NewLogger("test"), group: g}
 	g.penaltyAddAt("m1", time.Now())

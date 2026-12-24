@@ -71,8 +71,8 @@ func baseOf(node adapter.Outbound) *failoverNode {
 	return nil
 }
 
-// newRecheckGroup is a fastest group over nodes with the steps of the rechecks
-// shortened to 80, 240 and 480 ms. extra are nodes the manager knows that are not
+// newRecheckGroup is a fastest group over nodes. The rechecks take their real
+// steps, so the group belongs on the fake clock (onFakeClock). extra are nodes the manager knows that are not
 // members.
 func newRecheckGroup(t *testing.T, nodes []adapter.Outbound, extra ...adapter.Outbound) *URLTestGroup {
 	t.Helper()
@@ -89,8 +89,6 @@ func newRecheckGroup(t *testing.T, nodes []adapter.Outbound, extra ...adapter.Ou
 	ctx, cancel := context.WithCancel(context.Background())
 	g.ctx = ctx
 	g.policy = &fastestPolicy{g: g}
-	saved := recheckSteps
-	recheckSteps = []time.Duration{80 * time.Millisecond, 240 * time.Millisecond, 480 * time.Millisecond}
 	t.Cleanup(func() {
 		cancel()
 		waitUntil(t, func() bool {
@@ -98,7 +96,6 @@ func newRecheckGroup(t *testing.T, nodes []adapter.Outbound, extra ...adapter.Ou
 			defer g.rechecks.access.Unlock()
 			return !g.rechecks.working
 		})
-		recheckSteps = saved
 	})
 	return g
 }
@@ -122,6 +119,10 @@ func selectedTag(g *URLTestGroup) string {
 // node up and the selection moves to it by the tolerance. The other member is
 // not probed again.
 func TestRecheck_K2_fastestMovesToMemberThatCameUp(t *testing.T) {
+	onFakeClock(t, testRecheck_K2_fastestMovesToMemberThatCameUp)
+}
+
+func testRecheck_K2_fastestMovesToMemberThatCameUp(t *testing.T) {
 	w := newTunnelNode("w", 0)
 	b := newFailoverNode("b", 120*time.Millisecond)
 	g := newRecheckGroup(t, []adapter.Outbound{w, b})
@@ -153,6 +154,10 @@ func TestRecheck_K2_fastestMovesToMemberThatCameUp(t *testing.T) {
 // K4 — scenario 41: a tunnel that never comes up is rechecked three times and
 // then waits for the next run.
 func TestRecheck_K4_threeRechecksThenTheNextRun(t *testing.T) {
+	onFakeClock(t, testRecheck_K4_threeRechecksThenTheNextRun)
+}
+
+func testRecheck_K4_threeRechecksThenTheNextRun(t *testing.T) {
 	w := newTunnelNode("w", 0)
 	b := newFailoverNode("b", 0)
 	g := newRecheckGroup(t, []adapter.Outbound{w, b})
@@ -169,6 +174,10 @@ func TestRecheck_K4_threeRechecksThenTheNextRun(t *testing.T) {
 // K4 — a recheck that fails with the tunnel up is an ordinary death: the series
 // ends.
 func TestRecheck_K4_ordinaryDeathEndsTheSeries(t *testing.T) {
+	onFakeClock(t, testRecheck_K4_ordinaryDeathEndsTheSeries)
+}
+
+func testRecheck_K4_ordinaryDeathEndsTheSeries(t *testing.T) {
 	w := newTunnelNode("w", 0)
 	b := newFailoverNode("b", 0)
 	g := newRecheckGroup(t, []adapter.Outbound{w, b})
@@ -186,6 +195,10 @@ func TestRecheck_K4_ordinaryDeathEndsTheSeries(t *testing.T) {
 // K1 — a refusal of a node that reports no such state, and silence until the
 // deadline of a node that does, start no series.
 func TestRecheck_K1_onlyRefusalOfTunnelNotUp(t *testing.T) {
+	onFakeClock(t, testRecheck_K1_onlyRefusalOfTunnelNotUp)
+}
+
+func testRecheck_K1_onlyRefusalOfTunnelNotUp(t *testing.T) {
 	dead := newFailoverNode("dead", 0)
 	dead.setErr(E.New("connection refused"))
 	silent := newTunnelNode("silent", 0)
@@ -207,6 +220,10 @@ func TestRecheck_K1_onlyRefusalOfTunnelNotUp(t *testing.T) {
 // K1 — scenario 47: an outbound that dials through a tunnel node that is not ready
 // gets the series.
 func TestRecheck_K1_memberBehindTunnelNode(t *testing.T) {
+	onFakeClock(t, testRecheck_K1_memberBehindTunnelNode)
+}
+
+func testRecheck_K1_memberBehindTunnelNode(t *testing.T) {
 	w := newTunnelNode("w", 0)
 	m := &behindNode{failoverNode: newFailoverNode("m", 0), via: w}
 	b := newFailoverNode("b", 120*time.Millisecond)
@@ -221,6 +238,10 @@ func TestRecheck_K1_memberBehindTunnelNode(t *testing.T) {
 // K5, I16 — scenario 48: a recheck compares its member with the selection only;
 // a third member with a better record is not selected by it.
 func TestRecheck_K5_noThirdMemberSelected(t *testing.T) {
+	onFakeClock(t, testRecheck_K5_noThirdMemberSelected)
+}
+
+func testRecheck_K5_noThirdMemberSelected(t *testing.T) {
 	w := newTunnelNode("w", 120*time.Millisecond)
 	b := newFailoverNode("b", 120*time.Millisecond)
 	c := newFailoverNode("c", 200*time.Millisecond)
@@ -241,6 +262,10 @@ func TestRecheck_K5_noThirdMemberSelected(t *testing.T) {
 // K5 — scenario 40: every member was not ready; one recheck probes them all, and
 // the selection, which has no record, moves by S2.
 func TestRecheck_K5_allMembersWereNotReady(t *testing.T) {
+	onFakeClock(t, testRecheck_K5_allMembersWereNotReady)
+}
+
+func testRecheck_K5_allMembersWereNotReady(t *testing.T) {
 	w1 := newTunnelNode("w1", 150*time.Millisecond)
 	w2 := newTunnelNode("w2", 0)
 	g := newRecheckGroup(t, []adapter.Outbound{w1, w2})
@@ -258,6 +283,10 @@ func TestRecheck_K5_allMembersWereNotReady(t *testing.T) {
 // K5, L16 — scenario 44: the hold keeps the member it holds; the recheck only
 // writes the record.
 func TestRecheck_K5_holdKeepsItsMember(t *testing.T) {
+	onFakeClock(t, testRecheck_K5_holdKeepsItsMember)
+}
+
+func testRecheck_K5_holdKeepsItsMember(t *testing.T) {
 	w := newTunnelNode("w", 0)
 	b := newFailoverNode("b", 120*time.Millisecond)
 	g := newRecheckGroup(t, []adapter.Outbound{w, b})
@@ -274,6 +303,10 @@ func TestRecheck_K5_holdKeepsItsMember(t *testing.T) {
 // K5 — scenario 42: failover leaves the first member that is not ready by its
 // ladder, and the recheck is a run of the mode: the return upwards by two answers.
 func TestRecheck_K5_failoverReturnsUpwards(t *testing.T) {
+	onFakeClock(t, testRecheck_K5_failoverReturnsUpwards)
+}
+
+func testRecheck_K5_failoverReturnsUpwards(t *testing.T) {
 	w := newTunnelNode("w", 0)
 	b := newFailoverNode("b", 0)
 	g := newRecheckGroup(t, []adapter.Outbound{w, b})
@@ -292,6 +325,10 @@ func TestRecheck_K5_failoverReturnsUpwards(t *testing.T) {
 // K5, A5 — scenario 43: a member below a selected one that is alive gets no
 // recheck.
 func TestRecheck_K5_failoverSkipsMemberBelowLiveSelection(t *testing.T) {
+	onFakeClock(t, testRecheck_K5_failoverSkipsMemberBelowLiveSelection)
+}
+
+func testRecheck_K5_failoverSkipsMemberBelowLiveSelection(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	w := newTunnelNode("w", 0)
 	g := newRecheckGroup(t, []adapter.Outbound{a, w})
@@ -317,6 +354,10 @@ func TestRecheck_K5_failoverSkipsMemberBelowLiveSelection(t *testing.T) {
 // K5 — the balancer: the recheck writes the record; the member takes the slot of
 // a dead node and leaves a live slot alone.
 func TestRecheck_K5_balancerFillsDeadSlotOnly(t *testing.T) {
+	onFakeClock(t, testRecheck_K5_balancerFillsDeadSlotOnly)
+}
+
+func testRecheck_K5_balancerFillsDeadSlotOnly(t *testing.T) {
 	w := newTunnelNode("w", 0)
 	b := newFailoverNode("b", 0)
 	g := newRecheckGroup(t, []adapter.Outbound{w, b})
@@ -352,6 +393,10 @@ func TestRecheck_K5_balancerFillsDeadSlotOnly(t *testing.T) {
 
 // K2 — a recheck starts no series, and a member has one series.
 func TestRecheck_K2_oneSeriesAndNoneFromARecheck(t *testing.T) {
+	onFakeClock(t, testRecheck_K2_oneSeriesAndNoneFromARecheck)
+}
+
+func testRecheck_K2_oneSeriesAndNoneFromARecheck(t *testing.T) {
 	w := newTunnelNode("w", 0)
 	g := newRecheckGroup(t, []adapter.Outbound{w})
 	refused := E.New("endpoint is not ready yet")
@@ -375,6 +420,10 @@ func TestRecheck_K2_oneSeriesAndNoneFromARecheck(t *testing.T) {
 
 // K6 — a network change signal ends every series.
 func TestRecheck_K6_networkChangeEndsTheSeries(t *testing.T) {
+	onFakeClock(t, testRecheck_K6_networkChangeEndsTheSeries)
+}
+
+func testRecheck_K6_networkChangeEndsTheSeries(t *testing.T) {
 	w := newTunnelNode("w", 0)
 	b := newFailoverNode("b", 0)
 	g := newRecheckGroup(t, []adapter.Outbound{w, b})
@@ -403,6 +452,10 @@ func TestRecheck_K6_networkChangeEndsTheSeries(t *testing.T) {
 // rechecks are one recheck; a tick that comes during a recheck waits for it
 // instead of being skipped.
 func TestRecheck_K3_waitsForTheRunAndHoldsTheTick(t *testing.T) {
+	onFakeClock(t, testRecheck_K3_waitsForTheRunAndHoldsTheTick)
+}
+
+func testRecheck_K3_waitsForTheRunAndHoldsTheTick(t *testing.T) {
 	w := newTunnelNode("w", 0)
 	b := newFailoverNode("b", 0)
 	g := newRecheckGroup(t, []adapter.Outbound{w, b})
@@ -460,6 +513,10 @@ func TestRecheck_K3_waitsForTheRunAndHoldsTheTick(t *testing.T) {
 // probe failed in it, but not a record made after that probe failed: another
 // group measured the node meanwhile.
 func TestBatch_A4_keepsRecordNewerThanItsFailure(t *testing.T) {
+	onFakeClock(t, testBatch_A4_keepsRecordNewerThanItsFailure)
+}
+
+func testBatch_A4_keepsRecordNewerThanItsFailure(t *testing.T) {
 	dead := newFailoverNode("dead", 0)
 	dead.setErr(E.New("connection refused"))
 	stale := newFailoverNode("stale", 0)

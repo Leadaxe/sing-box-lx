@@ -34,6 +34,10 @@ func balancerOver(t *testing.T, base *URLTestGroup, pool []string, members ...ad
 // G1, I6 — the scheduled run of a balancer sends one request through a urltest
 // member: the hold inside keeps its node, its other nodes get no probe.
 func TestRuns_G1_balancerScheduledKeepsNestedHold(t *testing.T) {
+	onFakeClock(t, testRuns_G1_balancerScheduledKeepsNestedHold)
+}
+
+func testRuns_G1_balancerScheduledKeepsNestedHold(t *testing.T) {
 	g1 := newFailoverNode("g1", 80*time.Millisecond)
 	g2 := newFailoverNode("g2", 0)
 	x := newFailoverNode("x", 0)
@@ -68,6 +72,10 @@ func newNestedBalancer(base, inner *URLTestGroup, tag string) *URLTest {
 // parent does not lift the quarantine of the member and probes none of its other
 // nodes.
 func TestRuns_G1_balancerScheduledKeepsNestedQuarantine(t *testing.T) {
+	onFakeClock(t, testRuns_G1_balancerScheduledKeepsNestedQuarantine)
+}
+
+func testRuns_G1_balancerScheduledKeepsNestedQuarantine(t *testing.T) {
 	g1 := newFailoverNode("g1", 0)
 	g2 := newFailoverNode("g2", 0)
 	x := newFailoverNode("x", 0)
@@ -89,6 +97,10 @@ func TestRuns_G1_balancerScheduledKeepsNestedQuarantine(t *testing.T) {
 // ALGORITHM_BALANCER §5 — a run with no answer erases nothing, the record of the
 // leaf of a urltest member included: the request through it is a probe of the run.
 func TestRuns_G1_balancerNoAnswerKeepsNestedRecord(t *testing.T) {
+	onFakeClock(t, testRuns_G1_balancerNoAnswerKeepsNestedRecord)
+}
+
+func testRuns_G1_balancerNoAnswerKeepsNestedRecord(t *testing.T) {
 	g1 := newFailoverNode("g1", 0)
 	x := newFailoverNode("x", 0)
 	base := newFailoverTestGroup(t, g1, x)
@@ -113,6 +125,10 @@ func TestRuns_G1_balancerNoAnswerKeepsNestedRecord(t *testing.T) {
 // F4, I3 — in a forced run of failover the second answer of a urltest member above
 // the current one is a probe, not the ready result of its forced run (R3).
 func TestOrdered_F4_forcedConfirmsNestedWithProbe(t *testing.T) {
+	onFakeClock(t, testOrdered_F4_forcedConfirmsNestedWithProbe)
+}
+
+func testOrdered_F4_forcedConfirmsNestedWithProbe(t *testing.T) {
 	withForcedReuse(t, 5*time.Second)
 	g1 := newFailoverNode("g1", 0)
 	g2 := newFailoverNode("g2", 150*time.Millisecond)
@@ -163,6 +179,10 @@ func TestCloseCancelsRunOnForeignContext(t *testing.T) {
 // C4, F9 — a complaint that comes during a run starts nothing and spends nothing:
 // the next one after the run starts its probe; the limit counts from that probe.
 func TestComplaint_C4_duringRunSpendsNoLimit(t *testing.T) {
+	onFakeClock(t, testComplaint_C4_duringRunSpendsNoLimit)
+}
+
+func testComplaint_C4_duringRunSpendsNoLimit(t *testing.T) {
 	a := newFailoverNode("a", 150*time.Millisecond)
 	g := newFailoverTestGroup(t, a)
 	g.policy = nil
@@ -281,6 +301,9 @@ func withPauseManager(groups ...*URLTestGroup) {
 
 // N1, R1 — signals that come while the run of an earlier signal is in flight get
 // one more run after it: its first answers belong to the previous network.
+//
+// On the real clock: the signals that come during a run wait on a mutex, which holds
+// the fake one.
 func TestRuns_N1_signalDuringRunRepeatsOnce(t *testing.T) {
 	withForcedReuse(t, 5*time.Second)
 	a := newFailoverNode("a", 0)
@@ -315,6 +338,10 @@ func TestRuns_N1_signalsOutOfOrder(t *testing.T) {
 // N1, R3 — a signal that comes right after the run of the previous one does not
 // take its result: that run went in the previous network.
 func TestRuns_N1_signalAfterRunRunsAgain(t *testing.T) {
+	onFakeClock(t, testRuns_N1_signalAfterRunRunsAgain)
+}
+
+func testRuns_N1_signalAfterRunRunsAgain(t *testing.T) {
 	withForcedReuse(t, 5*time.Second)
 	a := newFailoverNode("a", 0)
 	g := newFailoverTestGroup(t, a)
@@ -334,7 +361,9 @@ func TestRuns_N1_signalAfterRunRunsAgain(t *testing.T) {
 // N1, R1, R3 — one signal reaches a parent and its nested group one after the
 // other: the cascade of the parent and the signal of the group converge into one
 // run, whether the signal finds it in flight or finished (scenario 17).
-func TestRuns_N1_oneSignalConverges(t *testing.T) {
+func TestRuns_N1_oneSignalConverges(t *testing.T) { onFakeClock(t, testRuns_N1_oneSignalConverges) }
+
+func testRuns_N1_oneSignalConverges(t *testing.T) {
 	withForcedReuse(t, 5*time.Second)
 	for _, finished := range []bool{false, true} {
 		g1 := newFailoverNode("g1", 150*time.Millisecond)

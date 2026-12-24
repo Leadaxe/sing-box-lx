@@ -79,7 +79,9 @@ func groupOver(t *testing.T, base *URLTestGroup, members ...adapter.Outbound) *U
 
 // R3 — a forced run asked for within the reuse age of the previous one probes
 // nothing and returns its result (scenario 20).
-func TestRuns_R3_forcedResultReused(t *testing.T) {
+func TestRuns_R3_forcedResultReused(t *testing.T) { onFakeClock(t, testRuns_R3_forcedResultReused) }
+
+func testRuns_R3_forcedResultReused(t *testing.T) {
 	withForcedReuse(t, 5*time.Second)
 	a := newFailoverNode("a", 0)
 	g := newFailoverTestGroup(t, a)
@@ -97,7 +99,9 @@ func TestRuns_R3_forcedResultReused(t *testing.T) {
 
 // R1 — a forced run asked for while one is in flight joins it: one probe, the
 // same result for both (scenario 17).
-func TestRuns_R1_forcedJoinsForced(t *testing.T) {
+func TestRuns_R1_forcedJoinsForced(t *testing.T) { onFakeClock(t, testRuns_R1_forcedJoinsForced) }
+
+func testRuns_R1_forcedJoinsForced(t *testing.T) {
 	a := newFailoverNode("a", 150*time.Millisecond)
 	g := newFailoverTestGroup(t, a)
 	g.policy = nil
@@ -123,6 +127,10 @@ func TestRuns_R1_forcedJoinsForced(t *testing.T) {
 // R2, R4 — a forced run waits for a scheduled one and then runs; a tick that
 // finds a run in flight is skipped.
 func TestRuns_R2_R4_forcedAfterScheduled(t *testing.T) {
+	onFakeClock(t, testRuns_R2_R4_forcedAfterScheduled)
+}
+
+func testRuns_R2_R4_forcedAfterScheduled(t *testing.T) {
 	a := newFailoverNode("a", 150*time.Millisecond)
 	g := newFailoverTestGroup(t, a)
 	g.policy = nil
@@ -144,7 +152,9 @@ func TestRuns_R2_R4_forcedAfterScheduled(t *testing.T) {
 }
 
 // R5 — the wait ends with the request.
-func TestRuns_R5_waitEndsWithRequest(t *testing.T) {
+func TestRuns_R5_waitEndsWithRequest(t *testing.T) { onFakeClock(t, testRuns_R5_waitEndsWithRequest) }
+
+func testRuns_R5_waitEndsWithRequest(t *testing.T) {
 	a := newFailoverNode("a", 300*time.Millisecond)
 	g := newFailoverTestGroup(t, a)
 	g.policy = nil
@@ -161,7 +171,9 @@ func TestRuns_R5_waitEndsWithRequest(t *testing.T) {
 
 // G3 — a selector in the list is not expanded: one request through its selected
 // member, in a scheduled run and in a forced one (scenario 18).
-func TestRuns_G3_selectorNotExpanded(t *testing.T) {
+func TestRuns_G3_selectorNotExpanded(t *testing.T) { onFakeClock(t, testRuns_G3_selectorNotExpanded) }
+
+func testRuns_G3_selectorNotExpanded(t *testing.T) {
 	s1 := newFailoverNode("s1", 0)
 	s2 := newFailoverNode("s2", 0)
 	s3 := newFailoverNode("s3", 0)
@@ -193,7 +205,9 @@ func TestRuns_G3_selectorNotExpanded(t *testing.T) {
 
 // G1, G2 — a urltest member gets one request through it in a scheduled run, and
 // runs its own forced run when a forced run reaches it (scenarios 16, 19).
-func TestRuns_G1_G2_nestedURLTest(t *testing.T) {
+func TestRuns_G1_G2_nestedURLTest(t *testing.T) { onFakeClock(t, testRuns_G1_G2_nestedURLTest) }
+
+func testRuns_G1_G2_nestedURLTest(t *testing.T) {
 	g1 := newFailoverNode("g1", 5*time.Millisecond)
 	g2 := newFailoverNode("g2", 120*time.Millisecond)
 	x := newFailoverNode("x", 0)
@@ -233,6 +247,10 @@ func TestRuns_G1_G2_nestedURLTest(t *testing.T) {
 // G2 — a forced run of failover does not reach the urltest member below the
 // first live one: its nodes get no probe (scenario 15, the parent's side).
 func TestRuns_G2_cascadeOnlyWhereThePolicyReached(t *testing.T) {
+	onFakeClock(t, testRuns_G2_cascadeOnlyWhereThePolicyReached)
+}
+
+func testRuns_G2_cascadeOnlyWhereThePolicyReached(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	g1 := newFailoverNode("g1", 0)
 	g2 := newFailoverNode("g2", 0)
@@ -283,6 +301,10 @@ func newNestedURLTest(base *URLTestGroup, tag string, inner *URLTestGroup) *URLT
 // node the member pointed at before the request, not of the node it re-selected
 // meanwhile: the live second node keeps its record.
 func TestRuns_G1_failedRequestErasesTheLeafBefore(t *testing.T) {
+	onFakeClock(t, testRuns_G1_failedRequestErasesTheLeafBefore)
+}
+
+func testRuns_G1_failedRequestErasesTheLeafBefore(t *testing.T) {
 	g1 := newFailoverNode("g1", 5*time.Millisecond)
 	g2 := newFailoverNode("g2", 120*time.Millisecond)
 	base := newFailoverTestGroup(t, g1, g2)
@@ -311,6 +333,10 @@ func TestRuns_G1_failedRequestErasesTheLeafBefore(t *testing.T) {
 // G1 — the walk of a scheduled failover run that reaches a urltest member sends
 // one request through it: the member's own forced run does not start.
 func TestRuns_G1_scheduledWalkSendsOneRequest(t *testing.T) {
+	onFakeClock(t, testRuns_G1_scheduledWalkSendsOneRequest)
+}
+
+func testRuns_G1_scheduledWalkSendsOneRequest(t *testing.T) {
 	a := newFailoverNode("a", 0)
 	g1 := newFailoverNode("g1", 0)
 	g2 := newFailoverNode("g2", 0)
