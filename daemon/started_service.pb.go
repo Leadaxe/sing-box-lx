@@ -11608,8 +11608,11 @@ type MasqueEndpointStatus struct {
 	// over h2 with no lastError at all. Stays like lastError.
 	Http3Error     string `protobuf:"bytes,7,opt,name=http3Error,proto3" json:"http3Error,omitempty"`
 	Http3ErrorUnix int64  `protobuf:"varint,8,opt,name=http3ErrorUnix,proto3" json:"http3ErrorUnix,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// SPEC 204 — tag of the node the current tunnel was opened through
+	// (handshake_detour); empty without the key and unless state is up.
+	HandshakeDetour string `protobuf:"bytes,9,opt,name=handshakeDetour,proto3" json:"handshakeDetour,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *MasqueEndpointStatus) Reset() {
@@ -11696,6 +11699,13 @@ func (x *MasqueEndpointStatus) GetHttp3ErrorUnix() int64 {
 		return x.Http3ErrorUnix
 	}
 	return 0
+}
+
+func (x *MasqueEndpointStatus) GetHandshakeDetour() string {
+	if x != nil {
+		return x.HandshakeDetour
+	}
+	return ""
 }
 
 // SPEC 115 — the same TailscaleEndpointStatus SubscribeTailscaleStatus streams,
@@ -13051,7 +13061,7 @@ const file_daemon_started_service_proto_rawDesc = "" +
 	"\x10idleSinceSeconds\x18\x03 \x01(\x03R\x10idleSinceSeconds\x12(\n" +
 	"\x05peers\x18\x04 \x03(\v2\x12.daemon.PeerStatusR\x05peers\"'\n" +
 	"\x13MasqueStatusRequest\x12\x10\n" +
-	"\x03tag\x18\x01 \x01(\tR\x03tag\"\xa8\x02\n" +
+	"\x03tag\x18\x01 \x01(\tR\x03tag\"\xd2\x02\n" +
 	"\x14MasqueEndpointStatus\x12 \n" +
 	"\vendpointTag\x18\x01 \x01(\tR\vendpointTag\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1c\n" +
@@ -13062,7 +13072,8 @@ const file_daemon_started_service_proto_rawDesc = "" +
 	"\n" +
 	"http3Error\x18\a \x01(\tR\n" +
 	"http3Error\x12&\n" +
-	"\x0ehttp3ErrorUnix\x18\b \x01(\x03R\x0ehttp3ErrorUnix\":\n" +
+	"\x0ehttp3ErrorUnix\x18\b \x01(\x03R\x0ehttp3ErrorUnix\x12(\n" +
+	"\x0fhandshakeDetour\x18\t \x01(\tR\x0fhandshakeDetour\":\n" +
 	"\x16TailscaleStatusRequest\x12 \n" +
 	"\vendpointTag\x18\x01 \x01(\tR\vendpointTag\"J\n" +
 	"\x10SetImpairRequest\x12 \n" +

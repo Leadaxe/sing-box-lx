@@ -43,6 +43,7 @@ func (s *StartedService) GetMasqueStatus(ctx context.Context, request *MasqueSta
 		LastErrorUnix:      unixOrZeroLx(masqueStatus.LastErrorTime),
 		Http3Error:         masqueStatus.HTTP3Error,
 		Http3ErrorUnix:     unixOrZeroLx(masqueStatus.HTTP3ErrorTime),
+		HandshakeDetour:    masqueStatus.HandshakeDetour,
 	}, nil
 }
 

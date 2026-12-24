@@ -1478,6 +1478,9 @@ message MasqueEndpointStatus {
   // over h2 with no lastError at all. Stays like lastError.
   string http3Error = 7;
   int64 http3ErrorUnix = 8;
+  // SPEC 204 — tag of the node the current tunnel was opened through
+  // (handshake_detour); empty without the key and unless state is up.
+  string handshakeDetour = 9;
 }
 
 // SPEC 115 — the same TailscaleEndpointStatus SubscribeTailscaleStatus streams,

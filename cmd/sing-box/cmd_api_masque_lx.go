@@ -50,7 +50,7 @@ func runAPIMasque(tag string) error {
 		tags = masqueEndpointTags(outbounds.GetOutbounds())
 	}
 	table := tableWriter{
-		header:       []string{"ENDPOINT", "STATE", "TRANSPORT", "CONNECTED", "LAST ERROR", "HTTP/3 ERROR"},
+		header:       []string{"ENDPOINT", "STATE", "TRANSPORT", "CONNECTED", "OPENED THROUGH", "LAST ERROR", "HTTP/3 ERROR"},
 		emptyMessage: "no masque-client endpoints",
 	}
 	now := time.Now()
@@ -63,7 +63,7 @@ func runAPIMasque(tag string) error {
 		if endpoint.GetConnectedSinceUnix() != 0 {
 			connected = formatHandshakeAge(now, endpoint.GetConnectedSinceUnix())
 		}
-		table.addRow(endpoint.GetEndpointTag(), endpoint.GetState(), endpoint.GetTransport(), connected,
+		table.addRow(endpoint.GetEndpointTag(), endpoint.GetState(), endpoint.GetTransport(), connected, endpoint.GetHandshakeDetour(),
 			formatMasqueError(now, endpoint.GetLastError(), endpoint.GetLastErrorUnix()),
 			formatMasqueError(now, endpoint.GetHttp3Error(), endpoint.GetHttp3ErrorUnix()))
 	}

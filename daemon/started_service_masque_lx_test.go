@@ -32,6 +32,7 @@ func TestGetMasqueStatus_LX(t *testing.T) {
 			State: "up", Transport: "h2", ConnectedSince: time.Unix(1790000010, 5),
 			LastError: "tcp blocked", LastErrorTime: time.Unix(1790000001, 0),
 			HTTP3Error: "udp blocked", HTTP3ErrorTime: time.Unix(1790000009, 0),
+			HandshakeDetour: "de",
 		},
 	}
 	fresh := &masqueEndpoint{listedEndpoint: listedEndpoint{tag: "fresh"}, status: adapter.MASQUEStatus{State: "connecting"}}
@@ -43,6 +44,7 @@ func TestGetMasqueStatus_LX(t *testing.T) {
 		EndpointTag: "warp", State: "up", Transport: "h2", ConnectedSinceUnix: 1790000010,
 		LastError: "tcp blocked", LastErrorUnix: 1790000001,
 		Http3Error: "udp blocked", Http3ErrorUnix: 1790000009,
+		HandshakeDetour: "de",
 	}, response), "%v", response)
 
 	response, err = service.GetMasqueStatus(context.Background(), &MasqueStatusRequest{Tag: "fresh"})

@@ -28,6 +28,10 @@ type MasqueEndpointStatus struct {
 	// HTTP3Error is why HTTP/3 last gave way to HTTP/2. Stays like LastError.
 	HTTP3Error     string
 	HTTP3ErrorUnix int64
+	// HandshakeDetour is the tag of the node the current tunnel was opened
+	// through (the key handshake_detour); empty without the key and unless
+	// State is up.
+	HandshakeDetour string
 }
 
 // GetMasqueStatus returns the status snapshot of one masque-client endpoint
@@ -49,6 +53,7 @@ func (c *CommandClient) GetMasqueStatus(tag string) (MasqueEndpointStatus, error
 			LastErrorUnix:      response.LastErrorUnix,
 			HTTP3Error:         response.Http3Error,
 			HTTP3ErrorUnix:     response.Http3ErrorUnix,
+			HandshakeDetour:    response.HandshakeDetour,
 		}, nil
 	})
 }
