@@ -78,6 +78,10 @@ change), and the pin in `upstream/stable` carries it — remove the `replace` an
 Until then every upstream bump of `sing-quic` means the same two commits on top of the new pin
 (runbook §1.1).
 
+**Met on the 1.14 line** 2026-12-24: the pin `4e091c605615` carries `1a2916e` by Grey0808, the same
+change for all three clients ([the sync](../051-UPSTREAM_MERGES/HISTORY.md#sync-2026-12-24)). The
+fork stays until a separate decision and adds only the order tests.
+
 ## Related
 
 - [150](../150-QUIC_DETOUR_OVERSIZE_DATAGRAM/SPEC.md) — another defect on the datagram path of the

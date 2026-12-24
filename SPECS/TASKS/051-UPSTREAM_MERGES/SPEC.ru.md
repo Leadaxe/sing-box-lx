@@ -8,7 +8,7 @@
 |------|----------|
 | Тип | R (sync) — постоянная задача: все мержи `upstream/stable` в `lx`. Каждый мерж — запись в [HISTORY.md](HISTORY.md) |
 | Статус | O (open) — живая; закрывается только вместе с форком |
-| База | `upstream/stable` = `b66874723` (v1.14.10, 2026-12-19), мерж `f5bd99fde`, дрейф 0 на момент мержа |
+| База | `upstream/stable` = `404d5d746` (v1.14.11 + 7, 2026-12-24), мерж `2d6273d73`, дрейф 0 на момент мержа |
 | Связано | [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.ru.md) (watchlist DROP / REWORK / HOLD / CONSTRAINT), [раннбук](../../../docs-lx/lx-release-runbook.ru.md) (ритуал), [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.ru.md) (реестр хотфиксов), [155](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md) (переход на линию 1.15 — отдельно) |
 
 С 2026-12-08 синки не получают своих номеров; все они ведутся здесь, под номером первой задачи синка (решение владельца). До этого крупный мерж был отдельной задачей: 051, 095, 102, 109, 117, 140, 154, 166, 169, 171, 177. Их тексты целиком лежат в [HISTORY.md](HISTORY.md): собственный текст 051 (мерж 235 коммитов `upstream/testing`) — запись [051](HISTORY.md#sync-051); каталогов 095–171 больше нет, их номера заняты строками Roadmap в [SPECS/README.md](../../README.ru.md) (решение владельца 2026-12-08); номер 177 отдан другой задаче. Каталог переименован из `051-UPSTREAM_MERGE_235` в `051-UPSTREAM_MERGES` (владелец 2026-12-08).
@@ -25,37 +25,40 @@
 
 | | Значение |
 |---|---|
-| `upstream/stable` в `lx` | `b66874723` — v1.14.10, мерж `f5bd99fde` (2026-12-19). Дрейф мерить раннбуком §2 перед каждым тегом |
-| `upstream.version` | `1.14.10` |
+| `upstream/stable` в `lx` | `404d5d746` — v1.14.11 + 7, мерж `2d6273d73` (2026-12-24). Дрейф мерить раннбуком §2 перед каждым тегом |
+| `upstream.version` | `1.14.11` |
 | Go | `go.version` = `go1.27.5`, самый свежий выпуск (решение владельца 2026-12-12); у апстрима и в ногах macOS 10.13 и Windows 7 — `1.26.12`; `go` в `go.mod` — `1.26.0` |
 | `go.mod` | пять `replace` на форк-сабмодули; `x/*`, `grpc`, `genproto`, `go-jose`, `klauspost/compress`, `pion/dtls`, `pion/transport` новее апстрима, помечены `lx:` |
 | `CRONET_GO_VERSION`, NDK, JDK, protoc | совпадают с апстримом или помечены `lx:` (NDK r28c) |
 
-Форк-сабмодули (гитлинки `lx` на 2026-12-22):
+Форк-сабмодули (гитлинки на 2026-12-24):
 
 | Сабмодуль | Гитлинк | Что держим поверх апстрима (в том числе) |
 |---|---|---|
-| `sing-tun` | `382ff0b` — мерж апстримного пина `72d5a0b` | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md) самолечение accept-цикла, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md) возврат `rp_filter` |
-| `wireguard-go` | `2774bce` — `2a1d5c9` (мерж апстримного пина `e688bed`) плюс наш коммит | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md), [195](../195-WG_WARP_SESSION_REFUSAL/SPEC.ru.md) |
+| `sing-tun` | `26306a0` — мерж апстримного пина `72d5a0b` плюс наш коммит | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md) самолечение accept-цикла, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md) возврат `rp_filter` |
+| `wireguard-go` | `b7b5490` — мерж апстримного пина `e688bed` плюс наши коммиты | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md), [195](../195-WG_WARP_SESSION_REFUSAL/SPEC.ru.md) |
 | `gvisor` | `117243a` | [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.ru.md) |
 | `utls` | `5b1d579` | [086](../086-UTLS_FORK/HISTORY.md#task-086), [087](../086-UTLS_FORK/HISTORY.md#task-087), [118](../086-UTLS_FORK/HISTORY.md#task-118), [122](../086-UTLS_FORK/HISTORY.md#task-122) |
-| `sing-quic` | `39411bc` — апстримный пин `a512d10` плюс наши коммиты | [193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md) |
+| `sing-quic` | `30e3acf` — мерж апстримного пина `4e091c6`; апстрим уже несёт ту же правку, форк добавляет только тесты | [193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md) |
 
 ## 3. Последний синк и что по нему осталось
 
-v1.14.10 (19 коммитов, мерж `f5bd99fde`, 2026-12-19) — запись [2026-12-19](HISTORY.md#sync-2026-12-19). Сборка под `LX_TAGS`, тесты затронутых пакетов и форка `sing-tun`, lx-ci; dry run релизной матрицы и прогон на устройстве по раннбуку §1.4 не делались.
+v1.14.11 + 7 (28 коммитов, мерж `2d6273d73`, 2026-12-24) — запись [2026-12-24](HISTORY.md#sync-2026-12-24). Сборка под `LX_TAGS`, тесты затронутых пакетов и форка `sing-quic`, lx-ci.
 
-Предыдущий: v1.14.9 + 34 (мерж `3adaf962a`, 2026-12-13) — запись [2026-12-13](HISTORY.md#sync-2026-12-13); вышел в `v1.14.9-lx.56`, хотфиксы [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.ru.md), [179](../179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.ru.md), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.ru.md) и части 1–2 [184](../184-CORE_RESTART_RETAINS_INSTANCE/SPEC.ru.md) сняты после выпуска.
+Предыдущий: v1.14.10 (мерж `f5bd99fde`, 2026-12-19) — запись [2026-12-19](HISTORY.md#sync-2026-12-19).
 
 Осталось:
 
-- ветка `lx-sync-20261219` суперпроекта ждёт приёмки и вливания в `lx`; ветка `lx` форка `sing-tun` уже на `382ff0b`.
-- прогон на устройстве по раннбуку §1.4 (тронут `sing-tun`) и dry run релизной матрицы (сменились версии зависимостей) — до тега.
+- после вливания в `lx`: сдвинуть ветку `lx` форка `sing-quic` на `30e3acf` и выключить апстримный workflow `update-packages.yml`;
+- dry run релизной матрицы (сменились версии зависимостей) и прогон на устройстве по раннбуку §1.4 — до тега;
+- решить, снимать ли форк `sing-quic` на этой линии ([193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md)).
 
 ## 4. Действующие изменения поведения от апстрима
 
 Эти изменения апстрима мы приняли без своей правки. Подробности и проверки — в записях истории.
 
+- **WireGuard** без `system` поднимает устройство на последней стадии старта, ошибка подъёма видна там же; **WebSocket-транспорт** без заголовка `Host` ставит в него имя сервера TLS; **`process_name` и `process_path`** на Windows и macOS не различают регистр; **API и Clash API** отказывают WebSocket с источника вне `access_control_allow_origin` (по умолчанию разрешены все) (1.14.11; [2026-12-24](HISTORY.md#sync-2026-12-24)).
+- **DNS:** FakeIP отвечает на HTTPS и SVCB пустым успехом; подсказки адресов из HTTPS-записей не попадают в обратную карту; имя из ECH ClientHello снова заменяет домен, найденный по карте (1.14.11; [2026-12-24](HISTORY.md#sync-2026-12-24)).
 - **TLS-фрагментация** режет и второй ClientHello после HelloRetryRequest (1.14.8; [177 §5](HISTORY.md#sync-177)).
 - **Сниффинг UDP/QUIC** ждёт не больше 16 буферов и один общий срок (1.14.8; [177 §5](HISTORY.md#sync-177)).
 - **TLS inbound:** `client_certificate_public_key_sha256` без `client_certificate` требует сертификат клиента, оба ключа вместе — ошибка конфига (1.14.8; [177 §5](HISTORY.md#sync-177)).
@@ -67,7 +70,7 @@ v1.14.10 (19 коммитов, мерж `f5bd99fde`, 2026-12-19) — запис�
 - **Действия правил:** неизвестный ключ в `route-options` (маршрут и DNS) и `reject` — ошибка загрузки; **`tcp_multi_path`** действует и на IPv6; **WireGuard:** ошибка неудачного подъёма после паузы сети на дайл больше не отдаётся (апстрим откатил своё изменение 1.14.9 + 34); **HTTP-прокси:** сторож ошибки чтения клиента из `sing` убран (1.14.10; [2026-12-19](HISTORY.md#sync-2026-12-19)).
 - **Tailscale:** UDP из tailnet закрывается по `udp_timeout`, срок ставит сам endpoint; **сниффер uTP** не принимает рукопожатие WireGuard (1.14.9 + 34 и 1.14.10; [2026-12-13](HISTORY.md#sync-2026-12-13)).
 - **REALITY:** при провале верификации ошибка сразу, маскировочный запрос к dest — в фоне ([171 §5](HISTORY.md#sync-171)).
-- **Пул DNS:** таймер простоя общего соединения — в мультиплексоре, вместе с EDNS0 TCP keepalive ([171 §5](HISTORY.md#sync-171)).
+- **Пул DNS:** таймер простоя общего соединения — в мультиплексоре, вместе с EDNS0 TCP keepalive ([171 §5](HISTORY.md#sync-171)); с 1.14.11 срока по умолчанию (10 с) нет, действует только названный сервером.
 - **TUN:** DNS на порт 53 по произвольному адресу на уровне TUN не перехватывается, его ловят правила `hijack-dns` ([171 §5](HISTORY.md#sync-171)).
 - **Дайлер:** при `auto_detect_interface` `route.default_interface` не перекрывает автоопределение ([171 §5](HISTORY.md#sync-171)).
 - **uTLS:** при ALPN без `h2` Chrome-отпечаток не шлёт ALPS ([171 §5](HISTORY.md#sync-171)).
@@ -79,11 +82,12 @@ v1.14.10 (19 коммитов, мерж `f5bd99fde`, 2026-12-19) — запис�
 
 ## 5. Хотфиксы FEATURE 004 после последнего синка
 
-Сводка итогов по хотфиксам из записей [166 §7](HISTORY.md#sync-166), [169 §7](HISTORY.md#sync-169), [171 §7](HISTORY.md#sync-171), [177 §7](HISTORY.md#sync-177), [2026-12-13](HISTORY.md#sync-2026-12-13) и [2026-12-19](HISTORY.md#sync-2026-12-19). Источник правды и условия снятия — реестр [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.ru.md).
+Сводка итогов по хотфиксам из записей [166 §7](HISTORY.md#sync-166), [169 §7](HISTORY.md#sync-169), [171 §7](HISTORY.md#sync-171), [177 §7](HISTORY.md#sync-177), [2026-12-13](HISTORY.md#sync-2026-12-13), [2026-12-19](HISTORY.md#sync-2026-12-19) и [2026-12-24](HISTORY.md#sync-2026-12-24). Источник правды и условия снятия — реестр [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.ru.md).
 
 | Хотфикс | Состояние |
 |---|---|
 | [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.ru.md), [179](../179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.ru.md), [085](../085-SOCKS5_UDP_ASSOCIATE_UNSPECIFIED_BIND/SPEC.ru.md), части 1–2 [184](../184-CORE_RESTART_RETAINS_INSTANCE/SPEC.ru.md) | сняты 2026-12-14 (`d5b7200f0`): апстрим закрыл их синком 2026-12-13. Часть 3 184 держим |
+| [193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md) | условие снятия выполнено синком 2026-12-24: пин `sing-quic` несёт ту же правку; форк держим до отдельного решения |
 | [185](../185-OPENVPN_INLINE_PEM_CR/SPEC.ru.md) | держим: бамп `sing-openvpn` загрузку материала не трогал |
 | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.ru.md) | держим: апстрим добавил в accept-цикл только `conn.Close()` для неизвестной сессии |
 | [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.ru.md) | держим: апстрим добавил возврат `rp_filter` и откатил его в той же пачке |
