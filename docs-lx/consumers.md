@@ -185,6 +185,9 @@ For those already built with one 1.15 pre-release and moving to the next.
 WireGuard, AmneziaWG and Tailscale work on new upstream libraries, `sing-wireguard` and `sing-tailscale`.
 Traffic on the wire, the keys of the nodes and the state of a Tailscale node stay the same. `apiVersion` is `7`.
 
+One state does not carry over: a `tailscaled.state` sealed with a TPM by the official client. The core sets it aside as
+`tailscaled.state.corrupt-<time>`, and the node asks for a new login.
+
 **The config.**
 
 | rc.11 | rc.12 | What the client does |
