@@ -87,10 +87,7 @@ func (w *Endpoint) SuspendIfIdle(reachable bool, threshold time.Duration, reacha
 	//    (keepalive + periodic rekey move rx/tx forever), so require a real byte
 	//    volume since the last decision; keepalive/rekey noise stays well under
 	//    the threshold and the endpoint still suspends.
-	sum := w.tunnel.TransferTotals()
-	delta := sum - w.lastTransferSum // uint64 wrap on anomaly → huge delta → harmless stamp
-	w.lastTransferSum = sum
-	if delta >= idleSuspendTransferThreshold {
+	if w.transferMovedLocked() {
 		w.stampActivity()
 		return
 	}
@@ -207,6 +204,7 @@ func (w *Endpoint) resumeOnDial(ctx context.Context) bool {
 		w.started.Store(true)
 		w.idleAsleep.Store(false)
 		w.sleepSince.Store(0)
+		w.onDemandAsleep.Store(false)
 		w.neverBuilt.Store(false)
 		w.budgetRegister()
 		w.logger.Info("lx idle: rebuild ", w.Tag(), " by=dial")
@@ -223,6 +221,7 @@ func (w *Endpoint) resumeOnDial(ctx context.Context) bool {
 	w.started.Store(true)
 	w.idleAsleep.Store(false)
 	w.sleepSince.Store(0)
+	w.onDemandAsleep.Store(false)
 	w.logger.Info("lx idle: wake ", w.Tag(), " by=dial")
 	return true
 }

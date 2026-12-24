@@ -13,43 +13,81 @@ import "time"
 // through it, so the idle tick, the build budget, the manual switch and
 // upstream's on_demand see one device with one state.
 
+// onDemandRetry is how soon a sleep on_demand asked for is tried again when a
+// live connection, a dial or a build has put it off. A var for the tests.
+var onDemandRetry = 30 * time.Second
+
 // setOnDemandKeepLx is the body of SetKeepIdleConnections.
 //
-// keep == false suspends at once, without the idle window and without the
-// live-traffic gates of the idle tick: that is what on_demand means upstream,
-// and the reference manager does not ask twice. The state gates stay — a
-// listening endpoint has inbound peers nothing would wake it for, a disabled
-// one is already down, a building one is in use.
+// keep == false suspends without the idle window, but not under a live
+// connection, as the idle tick: the reference manager asks as soon as nothing
+// references the endpoint, or the screen is off, whatever runs through it. It
+// asks again only with the next change of its own, so a sleep that was put off
+// is tried again from here. The state gates stay — a listening endpoint has
+// inbound peers nothing would wake it for, a disabled one is already down.
 //
 // keep == true wakes only what on_demand itself put to sleep. A lazily built or
 // idle-suspended endpoint keeps sleeping until traffic reaches it, and a
 // disabled one until it is enabled.
 func (w *Endpoint) setOnDemandKeepLx(keep bool) {
+	w.onDemandWanted.Store(!keep)
+	if !keep {
+		w.suspendOnDemand()
+		return
+	}
 	if w.building.Load() {
 		return
 	}
 	w.resumeMu.Lock()
 	defer w.resumeMu.Unlock()
-	if w.closing.Load() {
-		return
-	}
-	if !keep {
-		if w.listenMode || w.disabled.Load() || !w.started.Load() {
-			return
-		}
-		w.started.Store(false)
-		w.sleepSince.Store(time.Now().UnixNano())
-		w.idleAsleep.Store(true)
-		w.onDemandAsleep.Store(true)
-		w.tunnel.Suspend()
-		w.logger.Info("lx idle: suspend ", w.Tag(), " by=on_demand")
-		w.budget.Notify()
-		return
-	}
-	if !w.onDemandAsleep.CompareAndSwap(true, false) {
+	if w.closing.Load() || !w.onDemandAsleep.CompareAndSwap(true, false) {
 		return
 	}
 	w.wakeLocked("on_demand")
+}
+
+// suspendOnDemand carries out the sleep on_demand asked for, now or later. It
+// does not wait for a build: that one may wait for its budget, and the caller is
+// the single loop of the reference manager.
+func (w *Endpoint) suspendOnDemand() {
+	if w.building.Load() || !w.resumeMu.TryLock() {
+		w.retryOnDemand()
+		return
+	}
+	defer w.resumeMu.Unlock()
+	if w.closing.Load() || !w.onDemandWanted.Load() || w.listenMode || w.disabled.Load() || !w.started.Load() {
+		return
+	}
+	busy := func() bool { return w.dialsInFlight.Load() > 0 }
+	if w.tunnel.ActiveTCPFlows() > 0 || w.transferMovedLocked() || !w.fallAsleepLocked(busy) {
+		w.retryOnDemand()
+		return
+	}
+	w.onDemandAsleep.Store(true)
+	w.logger.Info("lx idle: suspend ", w.Tag(), " by=on_demand")
+	w.budget.Notify()
+}
+
+func (w *Endpoint) retryOnDemand() {
+	if w.closing.Load() || !w.onDemandRetrying.CompareAndSwap(false, true) {
+		return
+	}
+	time.AfterFunc(onDemandRetry, func() {
+		w.onDemandRetrying.Store(false)
+		if w.onDemandWanted.Load() && !w.closing.Load() {
+			w.suspendOnDemand()
+		}
+	})
+}
+
+// transferMovedLocked reports live traffic past TCP: at least
+// idleSuspendTransferThreshold bytes since the previous decision, by the idle
+// tick or by on_demand. Caller holds resumeMu.
+func (w *Endpoint) transferMovedLocked() bool {
+	sum := w.tunnel.TransferTotals()
+	delta := sum - w.lastTransferSum // uint64 wrap on anomaly → huge delta → harmless
+	w.lastTransferSum = sum
+	return delta >= idleSuspendTransferThreshold
 }
 
 // wakeLocked brings an asleep device up and records it. It does nothing for a
@@ -66,5 +104,6 @@ func (w *Endpoint) wakeLocked(by string) {
 	w.started.Store(true)
 	w.idleAsleep.Store(false)
 	w.sleepSince.Store(0)
+	w.onDemandAsleep.Store(false)
 	w.logger.Info("lx idle: wake ", w.Tag(), " by=", by)
 }

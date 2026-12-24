@@ -264,16 +264,17 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 
 func (w *Endpoint) initialize() error {
 	var link *lxwireguard.Link                // lx: awg
+	var tunnelDevice device.Device            // lx: this tunnel's own, w.device is another one after a rebuild
 	wgOptions := wireguard.Options[struct{}]{ // lx: awg — upstream passes the literal to NewDevice
 		Logger:     w.logger,
 		PrivateKey: w.privateKey,
 		MTU:        int(w.deviceOptions.MTU),
 		Workers:    w.workers,
 		WriteInbound: func(_ *wireguard.Peer[struct{}], packetBuffers []*buf.Buffer) error {
-			return w.device.WriteInboundBuffers(packetBuffers)
+			return tunnelDevice.WriteInboundBuffers(packetBuffers) // lx: upstream: w.device
 		},
 		NewOutboundQueue: func(write func(packetBuffers []*buf.Buffer)) io.Closer {
-			return w.device.NewOutboundQueue(write)
+			return tunnelDevice.NewOutboundQueue(write) // lx: upstream: w.device
 		},
 	}
 	lxwireguard.ApplyOptions(&wgOptions, w.amneziaWG, func() *lxwireguard.Link { return link }) // lx: awg
@@ -292,7 +293,7 @@ func (w *Endpoint) initialize() error {
 		}
 		return queue.(*tun.OutboundQueue)
 	}
-	tunnelDevice, err := newDeviceLx(deviceOptions) // lx: SPEC 097 — counted in tests; upstream: device.New
+	tunnelDevice, err = newDeviceLx(deviceOptions) // lx: SPEC 097 — counted in tests; upstream: device.New
 	if err != nil {
 		wgDevice.Close()
 		return E.Cause(err, "create tunnel device")

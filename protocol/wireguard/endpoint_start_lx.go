@@ -27,8 +27,10 @@ type lifecycleLx struct {
 	lastActivity atomic.Int64
 	idleAsleep   atomic.Bool
 	// lx: SPEC 020 — asleep because upstream's on_demand asked (endpoint_ondemand_lx.go)
-	onDemandAsleep atomic.Bool
-	resumeMu       sync.Mutex
+	onDemandAsleep   atomic.Bool
+	onDemandWanted   atomic.Bool // on_demand wants it asleep, see suspendOnDemand
+	onDemandRetrying atomic.Bool
+	resumeMu         sync.Mutex
 	// listenMode marks an endpoint with listen_port (inbound peers may connect at
 	// any time). It has no dial path to wake it, so idle-suspend must skip it —
 	// suspending would silently drop remote peers with no recovery.

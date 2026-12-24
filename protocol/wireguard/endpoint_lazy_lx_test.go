@@ -413,3 +413,32 @@ func TestTunnelSwap_race(t *testing.T) {
 	close(stop)
 	readers.Wait()
 }
+
+// A packet the stack still has when the tunnel is taken down asks for the queue
+// of a peer. It gets one of its own stack, not a nil pointer of the endpoint
+// that has no tunnel any more: the device closes that queue.
+func TestTeardown_lateOutboundQueue(t *testing.T) {
+	var options device.Options
+	restore := newDeviceLx
+	newDeviceLx = func(o device.Options) (device.Device, error) {
+		options = o
+		return device.New(o)
+	}
+	t.Cleanup(func() { newDeviceLx = restore })
+	w := newLazyTestEndpoint(t, "wg-queue", nil)
+	startLazy(t, w)
+	dialer, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	_, _ = w.ListenPacket(dialer, M.ParseSocksaddr("10.0.0.9:53"))
+	state := w.tunnel.holder.current.Swap(nil)
+	if state == nil {
+		t.Fatal("not built")
+	}
+	if options.RouteByDestination(netip.MustParseAddr("10.0.0.10")) == nil {
+		t.Fatal("no queue")
+	}
+	if err := state.link.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = state.device.Close()
+}

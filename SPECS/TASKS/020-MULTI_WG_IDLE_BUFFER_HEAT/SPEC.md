@@ -109,8 +109,8 @@ device from the transport on the dial, listen and packet paths. Previously both 
 
 | Upstream call | What happens |
 |---|---|
-| `SetKeepIdleConnections(false)` | The node falls asleep immediately, without the threshold and without the live-traffic gates (this is how `on_demand` is meant to work), but through our accounting: `asleep`, the freeing clock, a ceiling notification. A listening, switched-off or being-built node is not touched |
-| `SetKeepIdleConnections(true)` | Only what `on_demand` itself put to sleep is woken. A node that fell asleep by the threshold or is not built waits for traffic; a switched-off one waits for the switch |
+| `SetKeepIdleConnections(false)` | The node falls asleep without the threshold, but not under live traffic: an open TCP connection, a dial in flight or 4096 bytes and more since the previous decision put the sleep off, and it is tried again every 30 s until `on_demand` takes the request back. A build puts it off the same way. The sleep goes through our accounting: `asleep`, the freeing clock, a ceiling notification. A listening or switched-off node is not touched |
+| `SetKeepIdleConnections(true)` | Only what `on_demand` itself put to sleep is woken; any other wake ends that sleep. A node that fell asleep by the threshold or is not built waits for traffic; a switched-off one waits for the switch |
 | Wake-up from the transport (`resume()`) | Goes through the `wakeByTrafficLx` hook: the state is cleared together with bringing the device up. A switched-off node is not woken, a freed one is built only by a dial through the ceiling |
 
 The last row closes a hole of the 1.15 line: a routed packet brought a suspended device up

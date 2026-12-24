@@ -80,3 +80,82 @@ func TestPacketWake_goesThroughState(t *testing.T) {
 		t.Fatal("a packet wake stamps activity: the next tick must not suspend at once")
 	}
 }
+
+func shortOnDemandRetry(t *testing.T) {
+	previous := onDemandRetry
+	onDemandRetry = 20 * time.Millisecond
+	t.Cleanup(func() { onDemandRetry = previous })
+}
+
+func requireOnDemandSleep(t *testing.T, w *Endpoint) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !w.idleAsleep.Load(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the sleep that was put off never came")
+		}
+	}
+}
+
+// The reference manager asks for the sleep with a selector moved away or the
+// screen off, whatever runs through the endpoint: a live connection and a dial
+// in flight put it off, and it comes when they are gone.
+func TestOnDemand_waitsForLiveConnections(t *testing.T) {
+	shortOnDemandRetry(t)
+	for name, hold := range map[string]func(w *Endpoint) (release func()){
+		"tcp": func(w *Endpoint) func() {
+			w.flows.established.Add(1)
+			return func() { w.flows.established.Add(-1) }
+		},
+		"dial": func(w *Endpoint) func() {
+			dial := w.enterDial()
+			return func() { w.leaveDial(dial) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newIdleTestEndpoint()
+			release := hold(w)
+			w.SetKeepIdleConnections(false)
+			time.Sleep(3 * onDemandRetry)
+			if w.idleAsleep.Load() || !w.started.Load() {
+				t.Fatal("suspended under a live connection")
+			}
+			release()
+			requireOnDemandSleep(t, w)
+		})
+	}
+
+	kept := newIdleTestEndpoint()
+	kept.flows.established.Add(1)
+	kept.SetKeepIdleConnections(false)
+	kept.SetKeepIdleConnections(true)
+	kept.flows.established.Add(-1)
+	time.Sleep(3 * onDemandRetry)
+	assertState(t, kept, adapter.EndpointStateUp)
+}
+
+// The request is not lost while the endpoint is being built.
+func TestOnDemand_duringBuild(t *testing.T) {
+	shortOnDemandRetry(t)
+	w := newIdleTestEndpoint()
+	w.building.Store(true)
+	w.SetKeepIdleConnections(false)
+	if w.idleAsleep.Load() {
+		t.Fatal("suspended under a build")
+	}
+	w.building.Store(false)
+	requireOnDemandSleep(t, w)
+}
+
+// A dial takes the endpoint out of the sleep of on_demand. The next sleep is the
+// idle tick's, and a "keep" must not end it.
+func TestOnDemand_dialEndsItsSleep(t *testing.T) {
+	w := newIdleTestEndpoint()
+	w.SetKeepIdleConnections(false)
+	if !w.resumeOnDial(t.Context()) {
+		t.Fatal("the dial must wake")
+	}
+	w.lastActivity.Store(time.Now().Add(-time.Hour).UnixNano())
+	w.SuspendIfIdle(false, time.Minute, 0)
+	w.SetKeepIdleConnections(true)
+	assertState(t, w, adapter.EndpointStateAsleep)
+}

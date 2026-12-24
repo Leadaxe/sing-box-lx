@@ -81,5 +81,6 @@ func (w *Endpoint) SetEnabled(enabled bool) error {
 	w.started.Store(true)
 	w.idleAsleep.Store(false)
 	w.sleepSince.Store(0)
+	w.onDemandAsleep.Store(false)
 	return nil
 }
