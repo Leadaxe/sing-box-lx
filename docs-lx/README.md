@@ -17,7 +17,6 @@ designed inside is in [SPECS/FEATURES](../SPECS/FEATURES/README.md).
 | A rule in `route.rules` does not fire, or the program waits instead of getting a refusal | [lx-connection-path.md](lx-connection-path.md) |
 | The group picks the wrong node or jumps between nodes | [lx-urltest.md](lx-urltest.md) |
 | The node is connected, but sites open with a delay or hang | [mtu-ipv6-quic.md](mtu-ipv6-quic.md) |
-| The node is connected, but sites hang or open with a delay | [mtu-ipv6-quic.md](mtu-ipv6-quic.md) |
 | Connections wait or get `endpoint is not ready yet` right after the VPN is switched on | [lx-connection-path.md](lx-connection-path.md#while-a-tunnel-is-coming-up-a-connection-waits); the log lines of WARP: [masque-explained.md](masque-explained.md#34-what-the-log-shows) |
 | The battery drains with many WireGuard nodes in the profile | [lx-energy.md](lx-energy.md) |
 | I want the core as a service on a computer or a router | [lxd-daemon.md](lxd-daemon.md) |
