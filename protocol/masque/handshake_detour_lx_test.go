@@ -766,7 +766,7 @@ func TestHandshakeDetourDirectLineBlocked(t *testing.T) {
 	stand.requireUp(t)
 }
 
-// O10, S3, scenarios 5, 6 and 10: a wake and a network change open the tunnel
+// O10, S4, scenarios 5, 6 and 10: a wake and a network change open the tunnel
 // through the helper again.
 func TestHandshakeDetourReopens(t *testing.T) {
 	t.Parallel()

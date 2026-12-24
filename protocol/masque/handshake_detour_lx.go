@@ -298,7 +298,7 @@ func (d *handshakeDetourLx) resolve(ctx context.Context, destination M.Socksaddr
 }
 
 // openCarrier opens the temporary tunnel (M4) with a client of its own, which
-// shares no state with the endpoint (S2). It outlives the opening's context and
+// shares no state with the endpoint (S3). It outlives the opening's context and
 // lives until the conn releases it.
 func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpeningLx, server netip.AddrPort, local netip.Addr) (*movableConnLx, error) {
 	tlsOptions := common.PtrValueOrDefault(d.options.TLS)

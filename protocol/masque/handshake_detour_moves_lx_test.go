@@ -158,7 +158,7 @@ func TestHandshakeDetourHelperStuck(t *testing.T) {
 	stand.requireEcho(t)
 }
 
-// S4: a connection past its rotation takes no new tunnel, the next one is
+// S5: a connection past its rotation takes no new tunnel, the next one is
 // opened through the helper. Without a rotation the moved connection takes it.
 func TestHandshakeDetourRotation(t *testing.T) {
 	t.Parallel()

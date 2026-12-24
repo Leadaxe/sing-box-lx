@@ -114,7 +114,7 @@ func Dialer(ctx context.Context, tag string, outboundDialer N.Dialer, logger log
 
 // UnguardedDialer is Dialer without lx.sniff_guard, for the sockets a QUIC
 // connection moves to after its handshake (lx: SPEC 204): there is nothing to
-// guard on them, and a socket closed soon is not a handshake that failed.
+// guard on them, and one closed soon is not a handshake that failed.
 func UnguardedDialer(outboundDialer N.Dialer, logger logger.Logger) N.Dialer {
 	return &truncDialer{Dialer: dialer.NewSessionDialerLx(outboundDialer), logger: logger}
 }
