@@ -9,6 +9,8 @@
 | Type | B (bug) |
 | Status | C (complete) — shipped in `v1.14.0-lx.27-rc.2`; merged into [SPEC 072](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md) on 2026-08-18, further changes go there |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The dial of a detour socket is bounded by `C.TCPTimeout` in [`link_detour_lx.go`](../../../transport/wireguard/link_detour_lx.go).
+
 This task is merged into [072-WG_DETOUR_LIFECYCLE_FREEZE](../072-WG_DETOUR_LIFECYCLE_FREEZE/SPEC.md),
 the single owner of the family of field failures in the WG endpoint lifecycle
 (owner's decision 2026-08-18, see [HISTORY](../072-WG_DETOUR_LIFECYCLE_FREEZE/HISTORY.md)).

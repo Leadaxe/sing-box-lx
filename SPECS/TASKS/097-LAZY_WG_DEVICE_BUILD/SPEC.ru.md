@@ -12,6 +12,8 @@
 | Build-tag | `with_lx_idle_suspend` (тот же, что у [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md): механизм общий) |
 | Связано | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) (уровни сна, `resumeOnDial`, `Rebuild`/`Teardown` — переиспользуются целиком), [030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md) (закрытие endpoint'ов), [019](../019-URLTEST/HISTORY.md#task-019) (пробы urltest будят endpoint'ы), [096](../096-NAIVE_ENGINE_POOL/SPEC.ru.md) (тот же класс для naive), LxBox 519 (профиль на эмуляторе 2026-09-24) |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Туннель endpoint строит через `newDeviceLx`; читатели идут через атомарное состояние, которое публикуется целиком ([`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)).
+
 ## 1. Проблема
 
 До этой задачи каждый WG/AWG-endpoint держал ≈17.5 МБ с момента старта, даже если через него не шёл трафик. В профиле LxBox на эмуляторе (11 endpoint'ов, ядро lx.8) пулы wireguard-go заняли 192 МБ, 93 % кучи; утечки нет, зависимость линейная. Причина — не `PopulatePools` (WaitPool ленивый), а стартовые батчи горутин `RoutineReadFromTUN` и `RoutineReceiveIncoming`: по 128 буферов на 64 КБ (на Android `MaxSegmentSize` = 64 КБ ради GRO, [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md)), для v4- и v6-бинда, выделяются сразу при `Start`. Подписка с десятком AWG-узлов на probe-сессии LxBox (лимит 150 МБ) — кандидат на OOM. Старт ядра при этом платит сборку всех устройств последовательно (на Mac 0.10 с на 11 узлов; на перегруженном хосте — десятки секунд, см. LxBox 519).

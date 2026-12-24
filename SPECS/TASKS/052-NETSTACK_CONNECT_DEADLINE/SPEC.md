@@ -64,16 +64,16 @@ The seams:
   `protocol/masque/server.go`). With `system` on, TCP goes through the
   system dialer, which carries `C.TCPConnectTimeout` itself.
 - **WireGuard/AWG** — the TCP branch of `stackDevice.DialContext` in
-  [transport/wireguard/device_stack.go](../../../transport/wireguard/device_stack.go),
+  [transport/device/stack.go](../../../transport/device/stack.go),
   through the forwarder `connectContextLx`
-  ([transport/wireguard/connect_deadline_lx.go](../../../transport/wireguard/connect_deadline_lx.go)).
+  ([transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go)).
 - **Tailscale** — the TCP branch before `t.stack.DialTCP` in
   [protocol/tailscale/endpoint.go](../../../protocol/tailscale/endpoint.go) and
   the TCP branch of `tailcatDialer.DialContext` in
   [protocol/tailscale/tailcat_outbound.go](../../../protocol/tailscale/tailcat_outbound.go)
   (after `acquire`: bringing the tunnel up is not part of the budget), through
   the forwarder `connectContextLx`
-  ([protocol/tailscale/connect_deadline_lx.go](../../../protocol/tailscale/connect_deadline_lx.go)).
+  ([transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go)).
 
 All seams carry the marker `// lx: SPEC 052`. At each site the ctx is used only
 by the dial call itself (the sing-tun `GoConn` does not hold it: `DialTCP` uses
@@ -138,6 +138,6 @@ SPEC gives that reaction its input: the error appears within 15s.
 
 - [transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go) — the budget + rationale (lx-owned)
 - [transport/device/connect_deadline_lx_test.go](../../../transport/device/connect_deadline_lx_test.go) — the budget test and the blackhole test
-- [transport/device/stack.go](../../../transport/device/stack.go), [transport/wireguard/device_stack.go](../../../transport/wireguard/device_stack.go), [protocol/tailscale/endpoint.go](../../../protocol/tailscale/endpoint.go), [protocol/tailscale/tailcat_outbound.go](../../../protocol/tailscale/tailcat_outbound.go) — the 2-line seams (upstream files)
-- [transport/wireguard/connect_deadline_lx.go](../../../transport/wireguard/connect_deadline_lx.go), [protocol/tailscale/connect_deadline_lx.go](../../../protocol/tailscale/connect_deadline_lx.go) — forwarders to `ConnectContextLx` (lx-owned)
-- [transport/wireguard/client_bind.go](../../../transport/wireguard/client_bind.go) — not a call site: the [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) detour-dial timeout takes the same `C.TCPTimeout` budget and refers here
+- [transport/device/stack.go](../../../transport/device/stack.go), [transport/device/stack.go](../../../transport/device/stack.go), [protocol/tailscale/endpoint.go](../../../protocol/tailscale/endpoint.go), [protocol/tailscale/tailcat_outbound.go](../../../protocol/tailscale/tailcat_outbound.go) — the 2-line seams (upstream files)
+- [transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go), [transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go) — forwarders to `ConnectContextLx` (lx-owned)
+- [transport/wireguard/link_detour_lx.go](../../../transport/wireguard/link_detour_lx.go) — not a call site: the [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) detour-dial timeout takes the same `C.TCPTimeout` budget and refers here

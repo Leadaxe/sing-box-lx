@@ -14,6 +14,8 @@
 | Base | суперпроект `53a0a51d7`, сабмодуль `wireguard-go` `334cad0` (`lx-awg2-v005`) |
 | Связано | [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) (её триггеры give-up/early/nudge умножают подверженность этому багу), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) (тот же файл, оба пути bind), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) (предыдущий хотфикс в `conn/`, с тех пор удалён) |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Правило стало опцией `AllowPartial` нашего форка `sing-wireguard`, она включена только на Windows: туннель слушает то семейство адресов, которое открылось.
+
 **Touches (код):** только форк-сабмодуль `submodules/wireguard-go` —
 `conn/bind_std.go` (`Open`, маркер `// lx: SPEC 069`), новые
 `conn/lx_family_default.go` + `conn/lx_family_windows.go` (платформенный

@@ -12,6 +12,8 @@
 | Build tag | `with_lx_idle_suspend` (the same as [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md): the mechanism is shared) |
 | Related | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (sleep levels, `resumeOnDial`, `Rebuild`/`Teardown` — reused as a whole), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (closing endpoints), [019](../019-URLTEST/HISTORY.md#task-019) (urltest probes wake endpoints), [096](../096-NAIVE_ENGINE_POOL/SPEC.md) (the same class for naive), LxBox 519 (a profile on the emulator 2026-09-24) |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The endpoint builds the tunnel through `newDeviceLx`; the readers go through an atomic state that is published complete ([`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)).
+
 ## 1. Problem
 
 Before this task each WG/AWG endpoint held ≈17.5 MB from the moment of start, even if no traffic went through it. In the LxBox profile on the emulator (11 endpoints, core lx.8) the wireguard-go pools took 192 MB, 93 % of the heap; there is no leak, the dependence is linear. The cause is not `PopulatePools` (WaitPool is lazy) but the start batches of the goroutines `RoutineReadFromTUN` and `RoutineReceiveIncoming`: 128 buffers of 64 KB each (on Android `MaxSegmentSize` = 64 KB for GRO, [SPEC 010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md)), for the v4 and v6 binds, allocated at once on `Start`. A subscription with a dozen AWG nodes in an LxBox probe session (a 150 MB limit) is an OOM candidate. Core start also pays for building all devices sequentially (0.10 s for 11 nodes on a Mac; on an overloaded host — tens of seconds, see LxBox 519).

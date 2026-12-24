@@ -13,6 +13,8 @@
 | Release | lx.53, together with [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) |
 | Related | [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) (`tailscale.taildrop_dir`, the start checks, §6 paths), [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.md) (the Taildrop term, cleanup of node folders), [135](../135-LXD_HOOKS/SPEC.md) (the hooks' owner gate), [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md) §4 (the sender of a file), `disable_taildrop` |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The owner of a received file is set through the hook `InboxOptions.OnCreate` of our `sing-tailscale` fork.
+
 ## Contents
 
 - [1. Threat](#1-threat)

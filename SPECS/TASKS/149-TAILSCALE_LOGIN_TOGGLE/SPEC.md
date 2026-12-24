@@ -12,6 +12,8 @@
 | Build tag | the core — no tag (methods without a call behave as upstream); the RPC — `with_lx_command` |
 | Related | [106](../106-WG_ENDPOINT_TOGGLE/SPEC.md) (the WG/AWG switch, the same RPC), [115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) (Tailscale node status) |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The switch suspends the client the way `on_demand` does; login with a new key is `Client.Login` of our `sing-tailscale` fork. The sender ID of a received file comes with the event of a finished receive.
+
 ## Contents
 
 - [1. Purpose](#1-purpose)

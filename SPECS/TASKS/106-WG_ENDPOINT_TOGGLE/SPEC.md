@@ -12,6 +12,8 @@
 | Build tag | core — no tag (the methods behave like upstream when not called); RPC — `with_lx_command` |
 | Related | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (sleep levels, `resumeOnDial`), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) (`IdleState`, build budget), [075](../073-CHAIN/HISTORY.md#task-075) (model for an RPC toggle) |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Switching on within the life of the session needs no new handshake: the keys survive the pause.
+
 ## 1. Purpose
 
 A client (the launcher through `lxd`) disables a WG/AWG node without editing the config or restarting the core: the device is brought down, and dials through the node are rejected until the node is enabled again. The owner's decision.

@@ -12,6 +12,8 @@
 | Build-tag | ядро — без тега (методы без вызова ведут себя как апстрим); RPC — `with_lx_command` |
 | Связано | [106](../106-WG_ENDPOINT_TOGGLE/SPEC.ru.md) (переключатель WG/AWG, тот же RPC), [115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.ru.md) (статус Tailscale-узла) |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Выключатель усыпляет клиента так же, как `on_demand`; вход с новым ключом — `Client.Login` нашего форка `sing-tailscale`. ID отправителя принятого файла приходит с событием о конце приёма.
+
 ## Оглавление
 
 - [1. Назначение](#1-назначение)

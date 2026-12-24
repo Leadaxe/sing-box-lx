@@ -13,6 +13,8 @@
 | Source | The goroutine dump of a router with lxd, core `v1.14.6-lx.43`, 2026-12-10 (the same dump as [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md)): the process had run for 4 days and held 1097 UDP sessions from the tailnet, from 7 hours to 3 days old |
 | Related | [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md) (the close hang found in the same dump) |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Removed: upstream closes a silent UDP flow of the endpoint itself.
+
 ## Contents
 
 - [1. What the user sees and what they should see](#1-what-the-user-sees-and-what-they-should-see)

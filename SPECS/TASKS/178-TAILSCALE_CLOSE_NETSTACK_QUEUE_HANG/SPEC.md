@@ -13,6 +13,8 @@
 | Source | A router with lxd, core `v1.14.6-lx.43`, 2026-12-10: a config apply hung, the goroutine dump of the close watchdog |
 | Related | [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) (another hang in the close of the same endpoint, in `device.Close`), [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) (the close watchdog that gave the dump), [146](../146-MASQUE_CLOSE_WEDGE_DETOUR_DEADLINE/SPEC.md) (the same class: a stop of the box that never returns) |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Removed: the netstack of Tailscale that hung is gone.
+
 ## Contents
 
 - [1. What the user sees and what they should see](#1-what-the-user-sees-and-what-they-should-see)

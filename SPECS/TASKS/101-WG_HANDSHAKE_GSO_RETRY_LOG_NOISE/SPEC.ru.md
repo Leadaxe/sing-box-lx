@@ -14,6 +14,8 @@ UDP GSO на хендшейк-путях форка давал два дефек
 | Ветка | `lx`; сабмодуль `submodules/wireguard-go`, ветка `lx-awg2-v007` |
 | Связано | [issue #82](https://github.com/Leadaxe/sing-box-lx/issues/82) (часть 2), [issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81) и [160](../160-WG_DIRECT_SEND_COST/SPEC.ru.md) (повтор отправки после отказа GSO), [153](../153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) (состав пачки и её фильтр), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) (хендшейк-пути форка), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.ru.md) (тот же класс, что часть 1), LxBox #95 |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Строки, о которой эта задача, больше нет вместе с `wireguard-go`: от UDP GSO модуль отступает сам. Каждая датаграмма обманки по-прежнему уходит отдельной отправкой, первая неудачная обрывает и обманку, и попытку.
+
 ## 1. Как bind обращается с GSO
 
 `conn/bind_std.go`, Linux и Android, endpoint без `detour`:

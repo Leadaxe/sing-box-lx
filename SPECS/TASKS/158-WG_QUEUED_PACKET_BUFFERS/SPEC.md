@@ -14,6 +14,8 @@
 | Source | [wireguard-go-awg2-lx#5](https://github.com/Leadaxe/wireguard-go-awg2-lx/pull/5) — KeenProxy: about 300 MiB on a router at 300–400 Mbit/s |
 | Related | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (permanent buffers of the receive routines), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) (batched socket reads), [148](../148-OOM_KILLER_RUNTIME_MEMORY/SPEC.md) (runtime memory limit — these buffers count toward it), [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) (layout of the `lx.wg` block), [160](../160-WG_DIRECT_SEND_COST/SPEC.md) (send cost on the direct path; done before part 2, edits the same read line) |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The buffers this task tuned are gone: the module allocates by the size of the packet. `lx.wg.buffers` is accepted and does nothing; loading a config with it logs a deprecation warning.
+
 Every packet waiting in the queues of a WireGuard tunnel held a 64 KiB buffer: about 300 MiB on a
 router at 300–400 Mbit/s. The change shrinks the queued buffer to the size of the packet and adds a
 setting for the number of permanent receive buffers. How the solution was reached and what was

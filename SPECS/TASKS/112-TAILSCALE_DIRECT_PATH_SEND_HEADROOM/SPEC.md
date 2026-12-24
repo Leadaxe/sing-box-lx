@@ -12,6 +12,8 @@
 | Base | `350f92ae1` (v1.14.2-lx.9) |
 | Related | Issue [#33](https://github.com/Leadaxe/sing-box-lx/issues/33); [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) (the invariant `MessageEncapsulatingTransportSize`: was 0, now 8); [SPEC 051](../051-UPSTREAM_MERGES/SPEC.md) (re-graft); field analysis 2026-09-29 |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Removed: Tailscale does not go through our WireGuard fork any more.
+
 **Touches:** `submodules/wireguard-go` (`device/noise-protocol.go`, possibly `device/send.go`,
 `device/peer.go`), [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) (the section on load-bearing invariants and the re-graft procedure).
 

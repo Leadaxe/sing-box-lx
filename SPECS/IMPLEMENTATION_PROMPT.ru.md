@@ -73,7 +73,7 @@ git tag v<X.Y.Z>-lx.<N> && git push origin v<X.Y.Z>-lx.<N>   # тег из СУ�
 
 - Не запускать интерактивные git-флаги (`-i`).
 - Ветку `lx` не форс-пушить; `--force-with-lease` — только на фичевых ветках.
-- Все форк-сабмодули (`submodules/wireguard-go` = Leadaxe/wireguard-go-awg2-lx, `submodules/sing-tun` = Leadaxe/sing-tun-lx, `submodules/utls` = Leadaxe/utls-lx, `submodules/sing-quic` = Leadaxe/sing-quic-lx) обновлять осознанно: пинить конкретный коммит, встречные upstream-бампы гитлинков на мерже не принимать вслепую. Коммит сабмодуля пушить до суперпроекта (иначе CI падает «not our ref»).
+- Все форк-сабмодули (`submodules/sing-wireguard` = Leadaxe/sing-wireguard-lx, `submodules/sing-tailscale` = Leadaxe/sing-tailscale-lx, `submodules/sing-tun` = Leadaxe/sing-tun-lx, `submodules/utls` = Leadaxe/utls-lx, `submodules/wireguard-go`, только для тестов) обновлять осознанно: пинить конкретный коммит, встречные upstream-бампы гитлинков на мерже не принимать вслепую. Коммит сабмодуля пушить до суперпроекта (иначе CI падает «not our ref»).
 
 ---
 

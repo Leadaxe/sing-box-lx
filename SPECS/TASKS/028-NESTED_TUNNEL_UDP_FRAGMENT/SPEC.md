@@ -102,7 +102,7 @@ both controls (the dialer and the listener) get `DisableUDPFragment()`. The flag
 reaches both real bind paths of the endpoint:
 
 - **StdNetBind** (no detour): `UDPListenerControl()` returns the listener controls
-  ([transport/wireguard/endpoint.go:276-286](../../../transport/wireguard/endpoint.go));
+  ([protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go));
 - **ClientBind** (the fallback path with a real socket): `DialContext`/`ListenPacket`
   of the dialer.
 

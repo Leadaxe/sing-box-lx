@@ -11,6 +11,8 @@
 | Владелец | Порядок и параллелизм закрытия в `box.Close()` / `endpoint.Manager` + гейт `closing` и `QuiesceForShutdown` в `wireguard`-endpoint + сторож закрытия `common/lxclosewatch`. `device.Close`-drain не трогаем |
 | Источник шага 5 | [issue #50](https://github.com/Leadaxe/sing-box-lx/issues/50): LxBox на Android, остановка сервиса зависает навсегда после ~6 ч простоя; один репорт, дампа нет |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Предварительный проход усыпляет туннель в своей горутине (`QuiesceForShutdown` в [`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)); `Close` от него не зависит.
+
 ## Оглавление
 
 - [0. TL;DR](#0-tldr)

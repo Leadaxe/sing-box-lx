@@ -11,6 +11,8 @@
 | Submodule | `submodules/wireguard-go` (branch `lx-1.15`; port of amneziawg-go `v0.2.19 → v3.1.20260828`, HEAD `b5928ef`) |
 | Related | [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) · [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) · [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) · [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) · [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) · [SPEC 031](../031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md) · [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Header protection, content padding and trailers are in the layer ([`awg_layer.go`](../../../transport/wireguard/awg_layer.go)); the timings, `disable_cookies` and the keepalive range are options of our `sing-wireguard` fork. A datagram with a live receiver index is still taken for data first.
+
 The core supports AmneziaWG 3.0/3.1: header protection (`HeaderProtectionKey`),
 content padding (`ContentPaddingAddition`), random trailers (`RandomTrailers`),
 disabling cookies (`DisableCookies`), ranged timings (`RekeyAfterTime`,

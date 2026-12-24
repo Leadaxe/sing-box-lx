@@ -11,6 +11,8 @@
 | Owner | The order and parallelism of closing in `box.Close()` / `endpoint.Manager` + the `closing` gate and `QuiesceForShutdown` in the `wireguard` endpoint + the close watchdog `common/lxclosewatch`. The `device.Close` drain is not touched |
 | Source of step 5 | [issue #50](https://github.com/Leadaxe/sing-box-lx/issues/50): LxBox on Android, the service stop hangs forever after ~6 h of idle; one report, no dump |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The pre-pass suspends the tunnel in a goroutine of its own (`QuiesceForShutdown` in [`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go)); `Close` does not depend on it.
+
 ## Contents
 
 - [0. TL;DR](#0-tldr)

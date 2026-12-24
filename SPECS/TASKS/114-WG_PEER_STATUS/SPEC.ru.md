@@ -12,6 +12,8 @@
 | Связано | [FEATURE 006](../../FEATURES/006-OBSERVABILITY/FEATURE.ru.md), [FEATURE 008](../../FEATURES/008-ENERGY/FEATURE.ru.md) (сон и тумблер), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md) (`endpointState`), [106](../106-WG_ENDPOINT_TOGGLE/SPEC.ru.md) (тумблер, `disabled`), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) (сон по простою), [071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.ru.md) (пауза сети), [115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.ru.md) (тот же паттерн для Tailscale) |
 | Собрана из | [114](HISTORY.md#task-114) (2026-10), [145](HISTORY.md#task-145) (2026-11) |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Числа даёт само соединение ([`link_lx.go`](../../../transport/wireguard/link_lx.go)), а не дамп uapi; рукопожатия и keepalive, как прежде, учитываются. Ключи переживают сон, поэтому рукопожатие, сделанное до него, показывается, пока сессия действительна, а потом считается прошлым; счётчики трафика сессии начинаются заново с каждым пробуждением (SPEC 145).
+
 Задача собирает всё, что делалось по статусу пиров WG/AWG: сам вызов `GetWireGuardStatus` ([114](HISTORY.md#task-114)) и статус по сессиям после выключения, сна и паузы сети ([145](HISTORY.md#task-145), меняет контракт 114 §2.1–2.3). Новые правки области идут сюда же: новое поведение — правкой этого SPEC.md и записью в [HISTORY.md](HISTORY.md), а не новым номером (решение владельца 2026-12-08).
 
 ## Оглавление

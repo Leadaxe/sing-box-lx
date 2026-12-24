@@ -13,6 +13,8 @@
 | Base | v1: 311eb0f9f (rc.4); v2: f7a7d1a2d (коммит 768398e12 + submodule f007282..1255464) |
 | Связанные | [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) (гейт сна), [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) (оба bind-пути), [SPEC 007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) (исходный анализ ClientBind); потребитель нуджа — LxBox-таска wake-nudge (USER_PRESENT-ресивер → `RebindStaleEndpoints()`, оформляется в репо LxBox) |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Самолечение живёт в [`link_heal_lx.go`](../../../transport/wireguard/link_heal_lx.go). Поводы и пауза те же (три запроса рукопожатия без ответа и без действующей сессии; конец цикла, с 75-й секунды; толчок от приложения; одно переоткрытие на 90 с). Запрос, на котором путь признан мёртвым, уходит только с нового сокета.
+
 ## Оглавление
 
 - [Проблема](#проблема)

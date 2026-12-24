@@ -9,7 +9,7 @@
 | Тип | R (sync) — перевод базы форка с линии 1.14 (`upstream/stable`) на линию 1.15 (`upstream/testing`) |
 | Статус | I (implemented) — 2026-11-05: `lx-1.15` содержит `upstream/testing` (alpha.13 + 2), дальше ветка синкается срез за срезом (текущий — строкой ниже, ход — §5a); сборка и тесты зелёные, живой прогон на NanoPi, пререлизы `v1.15.0-lx.1-rc.N`, первый — 2026-11-05; в `lx` не вливается (§5); остаются хвосты §5a и прогон на Android |
 | Ветка | `lx-1.15` от `lx` = `ec4b85566` (v1.14.4-lx.31), worktree `../sing-box-lx-1.15` с собственными копиями четырёх форк-сабмодулей (без симлинков) |
-| Срез апстрима | `upstream/testing` = `cabe4b238` (2026-12-19, тег `v1.15.0-beta.4`), девятый синк; первый проход шёл по `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). Ветка перезаливается force-push'ем: хеши в §2–§4 верны для среза первого прохода |
+| Срез апстрима | `upstream/testing` = `744473e94` (2026-12-24), десятый синк, в ветке `lx-1.15-sync-20261224`; первый проход шёл по `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). Ветка перезаливается force-push'ем: хеши в §2–§4 верны для среза первого прохода |
 | Связано | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) (MASQUE), [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.ru.md) (патч gvisor), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.ru.md) (снимается), [117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117) (scope уже у нас); миграция 1.14 шла в ветке `lx-1.14` |
 
 Решение владельца 2026-11-05: «сделаем ветку 1.15 и начнём в ней готовиться». Апстрим тогда
@@ -455,6 +455,32 @@
     `protocol/openvpn`, `protocol/openconnect`, `protocol/tailscale` (UDP), `experimental/libbox`, `daemon`;
     `lx-ci` на ветке.
   - Не проверено: AAR на устройстве и в L×Box, живой WARP, IKEv2 и SSTP против сервера.
+
+- **2026-12-24, десятый синк с `testing`** (`cabe4b238` → `744473e94`, 198 коммитов), в ветке
+  `lx-1.15-sync-20261224`. Апстрим вынес WireGuard и Tailscale из `wireguard-go` и форка Tailscale
+  в `sing-wireguard` и `sing-tailscale` (`916921c7f`).
+  - Форки. Новые: `sing-wireguard` (тайминги AWG 3.x, MAC по слову типа с провода, `RequestHandshake`,
+    `SendResponse`, `AllowPartial`, ответ с cookie не затирает байты за типом) и `sing-tailscale` (путь, последнее
+    рукопожатие, Health, вход с новым ключом, `OnCreate` у Taildrop). `sing-tun` = `eec8477`: `spliceCheckUpload`
+    больше нет, наш таймер полузакрытого соединения взводится в `spliceFlushUpload`. `sing-quic` снят
+    ([193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.ru.md)). `wireguard-go` остался собеседником для тестов AmneziaWG.
+  - WireGuard. `transport/wireguard` теперь целиком наш: `awg_layer.go` и `awg_template.go` (AmneziaWG),
+    `link_lx.go` (через него идёт каждая датаграмма), `link_heal_lx.go`, `link_refusal_lx.go`, `link_detour_lx.go`.
+    `protocol/wireguard/endpoint.go` — апстримный со швами; `tunnel_lx.go` делает туннель заменяемым,
+    `flows_lx.go` считает TCP-соединения, `endpoint_start_lx.go` — наши старт и закрытие.
+  - Сняты вместе с кодом, который правили: [111](../111-TAILSCALE_CONTROL_NOISE_443/SPEC.ru.md),
+    [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md), [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.ru.md),
+    остаток [179](../179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.ru.md); `lx.wg.buffers` ничего не делает
+    ([158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md)).
+  - `masque-client`: апстрим переименовал `capsule_include_context_id` в `disable_capsule_context_id` и перевернул
+    смысл. Старый ключ — ошибка загрузки с подсказкой, что писать; профиль `cloudflare` ставит новый.
+  - Ссылки на outbound теперь несут параметры (`OutboundReference`); наши проходы по конфигу читают теги.
+    Автослияние оставило неверные номера потоков в `started_service_grpc.pb.go`; файл перегенерирован.
+  - NetBird пришёл с кодом, в наши теги не входит.
+  - Проверено: `go vet` и тесты дерева с `LX_TAGS` на darwin; `lx-ci` на ветке; слой AmneziaWG против форка
+    (11 профилей, инициатор с обеих сторон, cookie под нагрузкой); два ядра через loopback, это против
+    `v1.15.0-lx.1-rc.10` в обе стороны (WireGuard, AWG 1, 2, 3.1).
+  - Не проверено: живые серверы WARP, AWG и Tailscale, устройство, AAR, цена на пакет на роутере.
 
 ## 6. Критерии приёмки
 

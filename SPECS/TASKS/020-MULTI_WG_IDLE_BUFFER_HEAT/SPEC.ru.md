@@ -11,6 +11,8 @@
 | Тег сборки | `with_lx_idle_suspend` (mobile-only, в AAR; не в desktop/CLI) |
 | Фича-флаг | `lx.wg.idle.suspend: "<duration>"` (отсутствует/`0` = выключена); до [SPEC 098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) ключи жили в `route` как `lx_idle_*` (алиасы удалены 2026-11-02), затем плоскими в `lx.wg` (до 2026-11-23, [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) §2.1) — имена `lx_idle_*` ниже исторические: `lx_idle_suspend` = `lx.wg.idle.suspend`, `lx_idle_suspend_reachable` = `lx.wg.idle.suspend_reachable`, `lx_idle_teardown` = `lx.wg.idle.teardown` |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Уровни 1–2 закрывают сокет и останавливают таймеры; ключи сессии сон теперь переживают, поэтому пробуждение, пока сессия действительна (180 с), обходится без рукопожатия. Выигрыша на буферах у этих уровней больше нет: спящий и простаивающий endpoint держат одинаковую память. Уровень 3, как прежде, освобождает сетевой стек, устройство и ключи. TCP-соединения считает сам endpoint ([`flows_lx.go`](../../../protocol/wireguard/flows_lx.go)), шаги — в [`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go).
+
 На Android простаивающие WG/AWG-эндпоинты греют устройство и держат память. Фича `lx_idle_suspend` гасит (`device.Down()`) эндпоинт, который недостижим из активного дерева маршрутизации и простаивает дольше порога. Пробуждение — лениво, на следующем дайле через эндпоинт (`device.Up()`). Опциональный второй порог `lx_idle_suspend_reachable` гасит и достижимые эндпоинты после более длинного окна простоя (см. «Конфигурация»).
 
 Первопричина нагрева и heap A/B — в [RESEARCH.ru.md](RESEARCH.ru.md). Хронология (найденный баг, отвергнутые альтернативы, эволюция путей) — в [HISTORY.md](HISTORY.md).
@@ -339,7 +341,6 @@ Idle-suspend опирается на стабильный device-API вендо�
 - [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go) — `//go:build !with_lx_idle_suspend` — заглушки (предупреждение и без усыпления, если опция задана, [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) §3; `OutboundReachable`→true).
 - [`route/reachability_common_lx.go`](../../../route/reachability_common_lx.go) — без тега: `lxWG`, `QuiesceForShutdown`.
 - [`protocol/wireguard/endpoint_ondemand_lx.go`](../../../protocol/wireguard/endpoint_ondemand_lx.go) — апстримные `on_demand` и пробуждение из транспорта через наш учёт.
-- [`transport/wireguard/endpoint_suspended_lx.go`](../../../transport/wireguard/endpoint_suspended_lx.go) — хук пробуждения; шов в `resume()` — три строки.
 
 Изменённые:
 - [`route/reference.go`](../../../route/reference.go) — три строки шва в `update()`.
@@ -350,9 +351,9 @@ Idle-suspend опирается на стабильный device-API вендо�
 - [`adapter/outbound.go`](../../../adapter/outbound.go) — интерфейсы `IdleSuspendable` (3-арг `SuspendIfIdle`), `ReachabilityReporter` (сейчас в `adapter/idle_suspend_lx.go`).
 - [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) — состояние (+`listenMode`, `lastTransferSum`), DNS-lookup до wake, `Close` под `resumeMu`, вставка `resumeOnDial` в гейты дайла (без тега — дёшево).
 - [`protocol/wireguard/endpoint_idle_lx.go`](../../../protocol/wireguard/endpoint_idle_lx.go) — `SuspendIfIdle`, `TeardownIfSlept`, `resumeOnDial` и часы, по которым они решают.
-- [`transport/wireguard/endpoint.go`](../../../transport/wireguard/endpoint.go) — `suspended`-флаг (pause-wake гейт).
-- [`transport/wireguard/endpoint_suspended_lx.go`](../../../transport/wireguard/endpoint_suspended_lx.go) — `Suspend()`, `Resume()`, `TransferTotals()`, `ActiveTCPFlows()`; [`transport/wireguard/endpoint_lazy_lx.go`](../../../transport/wireguard/endpoint_lazy_lx.go) — `Teardown()`, `Rebuild()`, `TornDown()`.
-- [`transport/wireguard/device_stack.go`](../../../transport/wireguard/device_stack.go) — поле `flows` устройства со стеком; [`device_stack_flows_lx.go`](../../../transport/wireguard/device_stack_flows_lx.go) — `CurrentEstablished()` (на 1.14 gauge gVisor, на 1.15 счёт TCP-соединений, которые кончаются в стеке).
+- [`protocol/wireguard/tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go) — `suspended`-флаг (pause-wake гейт).
+- [`protocol/wireguard/tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go) — `Suspend()`, `Resume()`, `TransferTotals()`, `ActiveTCPFlows()`; [`protocol/wireguard/tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go) — `Teardown()`, `Rebuild()`, `TornDown()`.
+- [`transport/device/stack.go`](../../../transport/device/stack.go) — поле `flows` устройства со стеком; [`flows_lx.go`](../../../protocol/wireguard/flows_lx.go) — `CurrentEstablished()` (на 1.14 gauge gVisor, на 1.15 счёт TCP-соединений, которые кончаются в стеке).
 - `protocol/group/urltest.go` — probe-гейт по `ReachabilityReporter`, `balancer.onChange` → `history.NotifyUpdated`. В `selector.go` шва SPEC 020 больше нет.
 
 ## Проверено
@@ -388,7 +389,7 @@ Idle-suspend опирается на стабильный device-API вендо�
 
 `Teardown` = `device.Down()` (если ещё не) + `device.Close()` + освобождение объекта: `stack.Close()` + `Abort()` cleanup-эндпоинтов + `stack.Wait()`. Уходит netstack, Device, Peer'ы, bind, очереди шифрования — на спящую-снесённую ноду не остаётся ничего, кроме конфига в памяти.
 
-**Объект одноразовый.** `stackDevice.Close` использует `closeOnce` и закрывает каналы `done`/`events` ([device_stack.go](../../../transport/wireguard/device_stack.go)) — повторный `Start` на нём невозможен. Поэтому пробуждение = rebuild: создать новый `wireguard.Endpoint` из сохранённых `EndpointOptions` и пройти обе стадии `Start` (включая резолв peer-домена). Отсюда требование: `protocol/wireguard.Endpoint` хранит свои `wireguard.EndpointOptions` (сегодня они живут только внутри `NewEndpoint`).
+**Объект одноразовый.** `stackDevice.Close` использует `closeOnce` и закрывает каналы `done`/`events` ([stack.go](../../../transport/device/stack.go)) — повторный `Start` на нём невозможен. Поэтому пробуждение = rebuild: создать новый `wireguard.Endpoint` из сохранённых `EndpointOptions` и пройти обе стадии `Start` (включая резолв peer-домена). Отсюда требование: `protocol/wireguard.Endpoint` хранит свои `wireguard.EndpointOptions` (сегодня они живут только внутри `NewEndpoint`).
 
 ### Цена и почему она принята
 

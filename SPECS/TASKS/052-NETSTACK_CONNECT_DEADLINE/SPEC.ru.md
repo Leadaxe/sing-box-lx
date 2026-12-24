@@ -62,16 +62,16 @@ defer cancel()
   `protocol/masque/server.go`). С включённым `system` TCP идёт через
   системный дайлер, у которого есть свой `C.TCPConnectTimeout`.
 - **WireGuard/AWG** — TCP-ветка `stackDevice.DialContext` в
-  [transport/wireguard/device_stack.go](../../../transport/wireguard/device_stack.go),
+  [transport/device/stack.go](../../../transport/device/stack.go),
   через пересылку `connectContextLx`
-  ([transport/wireguard/connect_deadline_lx.go](../../../transport/wireguard/connect_deadline_lx.go)).
+  ([transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go)).
 - **Tailscale** — TCP-ветка перед `t.stack.DialTCP` в
   [protocol/tailscale/endpoint.go](../../../protocol/tailscale/endpoint.go) и
   TCP-ветка `tailcatDialer.DialContext` в
   [protocol/tailscale/tailcat_outbound.go](../../../protocol/tailscale/tailcat_outbound.go)
   (после `acquire`: подъём туннеля в бюджет не входит), через пересылку
   `connectContextLx`
-  ([protocol/tailscale/connect_deadline_lx.go](../../../protocol/tailscale/connect_deadline_lx.go)).
+  ([transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go)).
 
 Все швы несут маркер `// lx: SPEC 052`. На каждом сайте ctx используется только
 самим вызовом дайла (`GoConn` из sing-tun его не держит: `DialTCP` использует
@@ -137,6 +137,6 @@ ctx только в `awaitHandshake`), поэтому дедлайн не мож
 
 - [transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go) — бюджет + обоснование (lx-owned)
 - [transport/device/connect_deadline_lx_test.go](../../../transport/device/connect_deadline_lx_test.go) — тест бюджета и blackhole-тест
-- [transport/device/stack.go](../../../transport/device/stack.go), [transport/wireguard/device_stack.go](../../../transport/wireguard/device_stack.go), [protocol/tailscale/endpoint.go](../../../protocol/tailscale/endpoint.go), [protocol/tailscale/tailcat_outbound.go](../../../protocol/tailscale/tailcat_outbound.go) — 2-строчные швы (апстримные файлы)
-- [transport/wireguard/connect_deadline_lx.go](../../../transport/wireguard/connect_deadline_lx.go), [protocol/tailscale/connect_deadline_lx.go](../../../protocol/tailscale/connect_deadline_lx.go) — пересылки в `ConnectContextLx` (lx-owned)
-- [transport/wireguard/client_bind.go](../../../transport/wireguard/client_bind.go) — не точка вызова: таймаут detour-дайла [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.ru.md) берёт тот же бюджет `C.TCPTimeout` и ссылается сюда
+- [transport/device/stack.go](../../../transport/device/stack.go), [transport/device/stack.go](../../../transport/device/stack.go), [protocol/tailscale/endpoint.go](../../../protocol/tailscale/endpoint.go), [protocol/tailscale/tailcat_outbound.go](../../../protocol/tailscale/tailcat_outbound.go) — 2-строчные швы (апстримные файлы)
+- [transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go), [transport/device/connect_deadline_lx.go](../../../transport/device/connect_deadline_lx.go) — пересылки в `ConnectContextLx` (lx-owned)
+- [transport/wireguard/link_detour_lx.go](../../../transport/wireguard/link_detour_lx.go) — не точка вызова: таймаут detour-дайла [SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.ru.md) берёт тот же бюджет `C.TCPTimeout` и ссылается сюда

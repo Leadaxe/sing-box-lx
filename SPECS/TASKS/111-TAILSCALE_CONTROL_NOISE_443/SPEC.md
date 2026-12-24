@@ -12,6 +12,8 @@
 | Base | `1f08c056c` (v1.14.2-lx.8) |
 | Related | Field analysis 2026-09-29, RouteRich router (OpenWrt), a `tailscale` endpoint with `advertise_exit_node` |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Removed: upstream's own control client replaced the one this task patched, and with it `TS_FORCE_NOISE_443`.
+
 **Touches:** the HOTFIXES register (a new row). Upstream files are untouched: one new file
 `protocol/tailscale/control_https_lx.go` (+ a test).
 

@@ -143,10 +143,10 @@ the feature is rethought, not item 1.
   testing" banner is not drift, and `rev-list` counters are wrong after a force-push. Ritual —
   [docs-lx/lx-release-runbook.md](../docs-lx/lx-release-runbook.md).
 - `origin` = `Leadaxe/sing-box-lx`, `upstream` = `SagerNet/sing-box`; tags are pulled from `upstream`.
-- **Fork submodules are part of the delta:** `submodules/wireguard-go`
-  ([Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx)),
-  `submodules/sing-tun` (Leadaxe/sing-tun-lx),
-  `submodules/utls` (Leadaxe/utls-lx), `submodules/sing-quic` (Leadaxe/sing-quic-lx) — connected by `replace` in `go.mod`. Submodule drift is closed
+- **Fork submodules are part of the delta:** `submodules/sing-wireguard` (Leadaxe/sing-wireguard-lx),
+  `submodules/sing-tailscale` (Leadaxe/sing-tailscale-lx), `submodules/sing-tun` (Leadaxe/sing-tun-lx),
+  `submodules/utls` (Leadaxe/utls-lx), and `submodules/wireguard-go`
+  ([Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx), tests only, not updated) — connected by `replace` in `go.mod`. Submodule drift is closed
   before the core merge; a counter-bump of these dependencies from upstream is not accepted blindly — it would silently
   roll back our patches.
 - **Removing our own in favor of upstream's.** When upstream provides a capability or fixes a bug that we

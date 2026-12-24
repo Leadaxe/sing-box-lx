@@ -10,6 +10,8 @@
 | Status | C (complete) — functional, verified against a live AWG2 server |
 | Build tag | `with_awg` (obfuscation); the stack needs no tag of its own (on the 1.15 line it is `tun.Go` from sing-tun; on the 1.14 line `with_gvisor`) |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). AmneziaWG is a layer around the module: [`awg_layer.go`](../../../transport/wireguard/awg_layer.go), the templates `i1`–`i5` in `awg_template.go`. The behaviour on the wire is that of the `wireguard-go` fork, which stays in the tree as the peer of the tests only (`awg_reference_test.go`). `H1`–`H4`, `i1`–`i5` and the sizes are parsed when the config is loaded, so `sing-box check` finds an error that used to show at start.
+
 A client AmneziaWG 2.0 endpoint: a regular sing-box WireGuard endpoint plus DPI obfuscation (junk packets, magic headers, size padding, CPS packets `I1–I5`). Without the `with_awg` tag it is plain upstream WireGuard; AWG fields in the config produce an explicit "not built" error.
 
 ---

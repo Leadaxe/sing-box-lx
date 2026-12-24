@@ -13,6 +13,8 @@
 | Связано | [114](../114-WG_PEER_STATUS/HISTORY.md#task-114) (тот же паттерн для WG/AWG), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) (прямой путь не работал; такой отказ виден в статусе без `trace`), [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.ru.md) |
 | Потребителям | [CONSUMERS.md](CONSUMERS.ru.md) |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Путь, последнее рукопожатие и предупреждения Health отдаёт наш форк `sing-tailscale` (`Client.PeerPath`, `Snapshot.Warnings`).
+
 ## 1. Назначение
 
 Без этой задачи клиент не видит, каким путём Tailscale-узел шлёт пакеты пиру. Путь — прямой UDP, peer relay или DERP — magicsock выбирает сам и может сменить на любом пакете. Ядро знало этот выбор (`ipnstate.PeerStatus.CurAddr` / `PeerRelay` / `Relay`), но наружу не отдавало: в `TailscalePeer` были только `online` и `active`, а путь узнавали поштучным `StartTailscalePing`. Исправность exit-node была видна только как «выбран и подключён к control-plane».

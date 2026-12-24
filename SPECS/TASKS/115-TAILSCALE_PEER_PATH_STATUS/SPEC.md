@@ -13,6 +13,8 @@
 | Related | [114](../114-WG_PEER_STATUS/HISTORY.md#task-114) (the same pattern for WG/AWG), [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) (the direct path did not work; such a failure is visible in the status without `trace`), [113](../113-TAILSCALE_ALWAYS_DERP_REBIND_LEAK/SPEC.md) |
 | For consumers | [CONSUMERS.md](CONSUMERS.md) |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The path, the last handshake and the health warnings come from our `sing-tailscale` fork (`Client.PeerPath`, `Snapshot.Warnings`).
+
 ## 1. Purpose
 
 Without this task a client does not see which path a Tailscale node uses to send packets to a peer. The path — direct UDP, a peer relay or DERP — is chosen by magicsock itself and may change on any packet. The core knew this choice (`ipnstate.PeerStatus.CurAddr` / `PeerRelay` / `Relay`) but did not expose it: `TailscalePeer` had only `online` and `active`, and the path could be learned only with a one-by-one `StartTailscalePing`. The health of an exit node was visible only as "selected and connected to the control plane".

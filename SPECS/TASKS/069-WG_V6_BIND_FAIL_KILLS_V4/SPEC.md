@@ -14,6 +14,8 @@
 | Base | superproject `53a0a51d7`, submodule `wireguard-go` `334cad0` (`lx-awg2-v005`) |
 | Related | [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (its give-up/early/nudge triggers multiply the exposure of this bug), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) (same file, both bind paths), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) (prior `conn/` hotfix, since removed) |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The rule is the option `AllowPartial` of our `sing-wireguard` fork, set on Windows only: the tunnel listens on the address family that opens.
+
 **Touches (code):** fork submodule `submodules/wireguard-go` only —
 `conn/bind_std.go` (`Open`, marker `// lx: SPEC 069`), new
 `conn/lx_family_default.go` + `conn/lx_family_windows.go` (platform

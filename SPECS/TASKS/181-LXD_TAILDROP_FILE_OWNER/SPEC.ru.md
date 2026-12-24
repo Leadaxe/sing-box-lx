@@ -13,6 +13,8 @@
 | Релиз | lx.53, вместе с [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md) |
 | Связанные | [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md) (`tailscale.taildrop_dir`, проверки на старте, пути §6), [176](../176-LXD_TAILSCALE_STATE_GC/SPEC.ru.md) (срок файлов Taildrop, чистка папок узлов), [135](../135-LXD_HOOKS/SPEC.ru.md) (проверка владельца у хуков), [149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.ru.md) §4 (отправитель файла), `disable_taildrop` |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Владельца принятого файла ставит обработчик `InboxOptions.OnCreate` нашего форка `sing-tailscale`.
+
 ## Оглавление
 
 - [1. Угроза](#1-угроза)

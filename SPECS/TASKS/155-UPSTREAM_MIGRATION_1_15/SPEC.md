@@ -9,7 +9,7 @@
 | Type | R (sync) — moving the fork base from the 1.14 line (`upstream/stable`) to the 1.15 line (`upstream/testing`) |
 | Status | I (implemented) — 2026-11-05: `lx-1.15` contains `upstream/testing` (alpha.13 + 2), from then on the branch is synced slice by slice (the current one — in the row below, the progress — §5a); build and tests are green, live run on the NanoPi, prereleases `v1.15.0-lx.1-rc.N`, the first one 2026-11-05; not merged into `lx` (§5); the tails of §5a and a run on Android remain |
 | Branch | `lx-1.15` from `lx` = `ec4b85566` (v1.14.4-lx.31), worktree `../sing-box-lx-1.15` with its own copies of the four fork submodules (no symlinks) |
-| Upstream slice | `upstream/testing` = `cabe4b238` (2026-12-19, the tag `v1.15.0-beta.4`), the ninth sync; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
+| Upstream slice | `upstream/testing` = `744473e94` (2026-12-24), the tenth sync, in the branch `lx-1.15-sync-20261224`; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
 | Related | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (MASQUE), [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) (gvisor patch), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) (is removed), [117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117) (scope is already ours); the 1.14 migration went in the `lx-1.14` branch |
 
 Owner's decision, 2026-11-05: "let's make a 1.15 branch and start preparing in it". At that moment upstream
@@ -456,6 +456,32 @@ The build after resolving the conflicts will not pass without the work of §4: `
     `protocol/wireguard`, `protocol/openvpn`, `protocol/openconnect`, `protocol/tailscale` (UDP),
     `experimental/libbox`, `daemon`; `lx-ci` on the branch.
   - Not checked: the AAR on a device and in L×Box, live WARP, IKEv2 and SSTP against a server.
+
+- **2026-12-24, the tenth sync with `testing`** (`cabe4b238` → `744473e94`, 198 commits), in the branch
+  `lx-1.15-sync-20261224`. Upstream moved WireGuard and Tailscale out of `wireguard-go` and the Tailscale fork
+  into `sing-wireguard` and `sing-tailscale` (`916921c7f`).
+  - Forks. New: `sing-wireguard` (timings of AWG 3.x, MACs over the type word of the wire, `RequestHandshake`,
+    `SendResponse`, `AllowPartial`, a cookie reply that keeps the bytes behind the type) and `sing-tailscale` (path, last
+    handshake, health, login with a new key, `OnCreate` of Taildrop). `sing-tun` = `eec8477`: `spliceCheckUpload` is
+    gone, our idle timer of a half-closed connection is armed in `spliceFlushUpload`. `sing-quic` dropped
+    ([193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md)). `wireguard-go` stays as the peer of the AmneziaWG tests.
+  - WireGuard. `transport/wireguard` is all ours now: `awg_layer.go` and `awg_template.go` (AmneziaWG),
+    `link_lx.go` (what every datagram passes), `link_heal_lx.go`, `link_refusal_lx.go`, `link_detour_lx.go`.
+    `protocol/wireguard/endpoint.go` is upstream's with seams; `tunnel_lx.go` makes the tunnel swappable,
+    `flows_lx.go` counts TCP flows, `endpoint_start_lx.go` has our start and close.
+  - Removed with the code they corrected: [111](../111-TAILSCALE_CONTROL_NOISE_443/SPEC.md),
+    [112](../112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md), [178](../178-TAILSCALE_CLOSE_NETSTACK_QUEUE_HANG/SPEC.md),
+    the rest of [179](../179-TAILSCALE_INBOUND_UDP_IDLE_TIMEOUT/SPEC.md); `lx.wg.buffers` does nothing
+    ([158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.md)).
+  - `masque-client`: upstream renamed `capsule_include_context_id` to `disable_capsule_context_id` and turned its
+    meaning over. The old key is a load error that says what to write; the `cloudflare` profile sets the new one.
+  - References to outbounds carry parameters now (`OutboundReference`); our passes over the config read the tags.
+    The auto-merge had left wrong stream numbers in `started_service_grpc.pb.go`; the file is regenerated.
+  - NetBird came with the code and is not in our tags.
+  - Checked: `go vet` and the tests of the tree with `LX_TAGS` on darwin; `lx-ci` on the branch; the AmneziaWG layer against
+    the fork (11 profiles, both initiators, cookies under load); two cores over the loopback, this one against
+    `v1.15.0-lx.1-rc.10` both ways (WireGuard, AWG 1, 2, 3.1).
+  - Not checked: live WARP, AWG and Tailscale servers, a device, the AAR, the cost per packet on a router.
 
 ## 6. Acceptance criteria
 

@@ -12,6 +12,8 @@
 | Related | [FEATURE 006](../../FEATURES/006-OBSERVABILITY/FEATURE.md), [FEATURE 008](../../FEATURES/008-ENERGY/FEATURE.md) (sleep and the toggle), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) (`endpointState`), [106](../106-WG_ENDPOINT_TOGGLE/SPEC.md) (toggle, `disabled`), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (idle suspend), [071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md) (network pause), [115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) (the same pattern for Tailscale) |
 | Consolidated from | [114](HISTORY.md#task-114) (2026-10), [145](HISTORY.md#task-145) (2026-11) |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The figures come from the link ([`link_lx.go`](../../../transport/wireguard/link_lx.go)), not from a uapi dump; handshakes and keepalives are counted, as before. The keys survive a sleep, so a handshake from before it is reported while the session is valid, and is history after that; the traffic counters of the session start again with every wake (SPEC 145).
+
 This consolidated task collects everything done on WG/AWG peer status: the `GetWireGuardStatus` call itself ([114](HISTORY.md#task-114)) and per-session status after disable, sleep and network pause ([145](HISTORY.md#task-145), changes the contract of 114 §2.1–2.3). New changes in this area go here too: new behavior is an edit of this SPEC.md plus a record in [HISTORY.md](HISTORY.md), not a new number (owner's decision 2026-12-08).
 
 ## Contents

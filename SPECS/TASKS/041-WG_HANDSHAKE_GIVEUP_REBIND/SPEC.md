@@ -13,6 +13,8 @@
 | Base | v1: 311eb0f9f (rc.4); v2: f7a7d1a2d (commit 768398e12 + submodule f007282..1255464) |
 | Related | [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (sleep gate), [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) (both bind paths), [SPEC 007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) (the original ClientBind analysis); the nudge consumer is the LxBox wake-nudge task (a USER_PRESENT receiver → `RebindStaleEndpoints()`, filed in the LxBox repo) |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The self-heal lives in [`link_heal_lx.go`](../../../transport/wireguard/link_heal_lx.go). The triggers and the debounce are the same (three unanswered initiations without a valid session; the end of the cycle, from 75 s on; the nudge; one rebind per 90 s). The initiation that found the path dead leaves on the new socket, not on both.
+
 ## Contents
 
 - [Problem](#problem)

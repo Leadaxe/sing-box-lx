@@ -136,8 +136,9 @@ SPEC.md описывает текущую архитектуру. Разделы
   правок не требуется.
 - **WireGuard — endpoint**: `protocol/wireguard/endpoint.go`, регистрация
   `endpoint.Register[option.WireGuardEndpointOptions](registry, C.TypeWireGuard, NewEndpoint)`,
-  проводка в `include/wireguard.go` (+ `wireguard_stub.go`). Девайс — `transport/wireguard`;
-  зависимость `github.com/sagernet/wireguard-go` заменена `replace` на форк-сабмодуль.
+  проводка в `include/wireguard.go` (+ `wireguard_stub.go`). Девайс —
+  `github.com/sagernet/sing-wireguard`, заменён `replace` на форк-сабмодуль; AmneziaWG и остальное
+  наше — соединение вокруг него, `transport/wireguard`.
 - **libbox command-протокол** — gRPC-сервис `StartedService` в `daemon/started_service.proto`
   (+ регенерируемые `*.pb.go`/`*_grpc.pb.go`), клиент `experimental/libbox/command_client.go`.
   Опциональные RPC гейтятся build-tag'ом по парному паттерну
@@ -151,8 +152,9 @@ SPEC.md описывает текущую архитектуру. Разделы
 Референсы — только как образец, код «как есть» не тянуть:
 
 - **AWG** — [`hoaxisr/amnezia-box`](https://github.com/hoaxisr/amnezia-box) (submodule +
-  `patches/amneziawg-go`) — исторический образец; фактическая схема своя: форк-сабмодуль
-  `submodules/wireguard-go` = [Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx).
+  `patches/amneziawg-go`) — исторический образец; фактическая схема своя: слой
+  `transport/wireguard/awg_layer.go`, проверяется против форка
+  [Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx) в `submodules/wireguard-go`.
 - **Спецификации протоколов** — Xray-core (XHTTP: `mode`/`path`/`host`/`extra`; REALITY: сервер
   в XTLS/REALITY; VLESS `encryption`), amneziawg-go / amneziawg-tools (AWG 2.0/3.x), Cloudflare
   WARP (MASQUE CONNECT-IP). Где смотреть — [docs-lx/lx-reference-cores.md](../docs-lx/lx-reference-cores.ru.md).

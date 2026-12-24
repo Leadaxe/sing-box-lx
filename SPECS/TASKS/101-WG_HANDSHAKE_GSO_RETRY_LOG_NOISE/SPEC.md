@@ -14,6 +14,8 @@ network card. The course of the investigation is in [HISTORY.md](HISTORY.md).
 | Branch | `lx`; submodule `submodules/wireguard-go`, branch `lx-awg2-v007` |
 | Related | [issue #82](https://github.com/Leadaxe/sing-box-lx/issues/82) (part 2), [issue #81](https://github.com/Leadaxe/sing-box-lx/issues/81) and [160](../160-WG_DIRECT_SEND_COST/SPEC.md) (resending after a GSO refusal), [153](../153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) (batch composition and its filter), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (the fork's handshake paths), [094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md) (the same class as part 1), LxBox #95 |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The line this task is about is gone with `wireguard-go`: the module falls back from UDP GSO itself. Every datagram of the burst is still a send of its own, and the first failed one ends the burst and the attempt.
+
 ## 1. How the bind handles GSO
 
 `conn/bind_std.go`, Linux and Android, an endpoint without `detour`:

@@ -11,6 +11,8 @@
 | Build tag | `with_lx_idle_suspend` (mobile-only, in the AAR; not in desktop/CLI) |
 | Feature flag | `lx.wg.idle.suspend: "<duration>"` (absent/`0` = off); before [SPEC 098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) the keys lived in `route` as `lx_idle_*` (aliases removed 2026-11-02), then flat in `lx.wg` (until 2026-11-23, [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §2.1) — the `lx_idle_*` names below are historical: `lx_idle_suspend` = `lx.wg.idle.suspend`, `lx_idle_suspend_reachable` = `lx.wg.idle.suspend_reachable`, `lx_idle_teardown` = `lx.wg.idle.teardown` |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Levels 1–2 close the socket and stop the timers; the session keys now survive the sleep, so a wake while the session is valid (180 s) costs no handshake. The buffer win of these levels is gone: a sleeping endpoint and an idle one hold the same memory. Level 3 frees the network stack, the device and the keys, as before. The TCP flows are counted at the endpoint ([`flows_lx.go`](../../../protocol/wireguard/flows_lx.go)), the steps are in [`tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go).
+
 On Android idle WG/AWG endpoints heat the device and hold memory. The `lx_idle_suspend` feature shuts down (`device.Down()`) an endpoint that is unreachable from the active routing tree and idle for longer than a threshold. Wake-up is lazy, on the next dial through the endpoint (`device.Up()`). An optional second threshold `lx_idle_suspend_reachable` also shuts down reachable endpoints after a longer idle window (see "Configuration").
 
 The root cause of the heating and the heap A/B are in [RESEARCH.md](RESEARCH.md). The chronology (the bug found, the rejected alternatives, the evolution of the paths) is in [HISTORY.md](HISTORY.md).
@@ -338,8 +340,7 @@ New (lx-owned):
 - [`route/reachability_lx.go`](../../../route/reachability_lx.go) — `//go:build with_lx_idle_suspend` — the idle tick (pause-registered), `suspendIdleEndpoints`, `startIdleSuspend`/`stopIdleSuspend`, `OutboundReachable`, `SelectionRefs`.
 - [`route/idle_suspend_stub_lx.go`](../../../route/idle_suspend_stub_lx.go) — `//go:build !with_lx_idle_suspend` — stubs (a warning and no suspend if the option is set, [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md) §3; `OutboundReachable`→true).
 - [`route/reachability_common_lx.go`](../../../route/reachability_common_lx.go) — no tag: `lxWG`, `QuiesceForShutdown`.
-- [`protocol/wireguard/endpoint_ondemand_lx.go`](../../../protocol/wireguard/endpoint_ondemand_lx.go) — upstream's `on_demand` and the wake-up from the transport through our accounting.
-- [`transport/wireguard/endpoint_suspended_lx.go`](../../../transport/wireguard/endpoint_suspended_lx.go) — the wake-up hook; the seam in `resume()` — three lines.
+- [`protocol/wireguard/endpoint_ondemand_lx.go`](../../../protocol/wireguard/endpoint_ondemand_lx.go) — upstream's `on_demand` and the wake-up by packets through our accounting.
 
 Changed:
 - [`route/reference.go`](../../../route/reference.go) — three seam lines in `update()`.
@@ -350,9 +351,9 @@ Changed:
 - [`adapter/outbound.go`](../../../adapter/outbound.go) — the interfaces `IdleSuspendable` (3-arg `SuspendIfIdle`), `ReachabilityReporter` (now in `adapter/idle_suspend_lx.go`).
 - [`protocol/wireguard/endpoint.go`](../../../protocol/wireguard/endpoint.go) — the state (+`listenMode`, `lastTransferSum`), DNS lookup before wake, `Close` under `resumeMu`, the `resumeOnDial` insertion into the dial gates (without the tag — cheap).
 - [`protocol/wireguard/endpoint_idle_lx.go`](../../../protocol/wireguard/endpoint_idle_lx.go) — `SuspendIfIdle`, `TeardownIfSlept`, `resumeOnDial` and the clocks they use.
-- [`transport/wireguard/endpoint.go`](../../../transport/wireguard/endpoint.go) — the `suspended` flag (the pause-wake gate).
-- [`transport/wireguard/endpoint_suspended_lx.go`](../../../transport/wireguard/endpoint_suspended_lx.go) — `Suspend()`, `Resume()`, `TransferTotals()`, `ActiveTCPFlows()`; [`transport/wireguard/endpoint_lazy_lx.go`](../../../transport/wireguard/endpoint_lazy_lx.go) — `Teardown()`, `Rebuild()`, `TornDown()`.
-- [`transport/wireguard/device_stack.go`](../../../transport/wireguard/device_stack.go) — the `flows` field of the stack device; [`device_stack_flows_lx.go`](../../../transport/wireguard/device_stack_flows_lx.go) — `CurrentEstablished()` (on 1.14 the gVisor gauge, on 1.15 the count of TCP connections that end in the stack).
+- [`protocol/wireguard/tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go) — the `suspended` flag (the pause-wake gate).
+- [`protocol/wireguard/tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go) — `Suspend()`, `Resume()`, `TransferTotals()`, `ActiveTCPFlows()`; [`protocol/wireguard/tunnel_lx.go`](../../../protocol/wireguard/tunnel_lx.go) — `Teardown()`, `Rebuild()`, `TornDown()`.
+- [`transport/device/stack.go`](../../../transport/device/stack.go) — the `flows` field of the stack device; [`flows_lx.go`](../../../protocol/wireguard/flows_lx.go) — `CurrentEstablished()` (on 1.14 the gVisor gauge, on 1.15 the count of TCP connections that end in the stack).
 - `protocol/group/urltest.go` — the probe gate by `ReachabilityReporter`, `balancer.onChange` → `history.NotifyUpdated`. `selector.go` no longer has a SPEC 020 seam.
 
 ## Verified
@@ -388,7 +389,7 @@ An example on the client defaults (`30s` / `5m` / teardown by default `5m`): an 
 
 `Teardown` = `device.Down()` (if not already) + `device.Close()` + releasing the object: `stack.Close()` + `Abort()` of the cleanup endpoints + `stack.Wait()`. The netstack, the Device, the Peers, the bind, the encryption queues all go — nothing is left of a sleeping-torn-down node except the config in memory.
 
-**The object is one-shot.** `stackDevice.Close` uses `closeOnce` and closes the `done`/`events` channels ([device_stack.go](../../../transport/wireguard/device_stack.go)) — a repeated `Start` on it is impossible. So wake-up = rebuild: create a new `wireguard.Endpoint` from the saved `EndpointOptions` and go through both `Start` stages (including the resolve of the peer domain). Hence the requirement: `protocol/wireguard.Endpoint` keeps its `wireguard.EndpointOptions` (today they live only inside `NewEndpoint`).
+**The object is one-shot.** `stackDevice.Close` uses `closeOnce` and closes the `done`/`events` channels ([stack.go](../../../transport/device/stack.go)) — a repeated `Start` on it is impossible. So wake-up = rebuild: create a new `wireguard.Endpoint` from the saved `EndpointOptions` and go through both `Start` stages (including the resolve of the peer domain). Hence the requirement: `protocol/wireguard.Endpoint` keeps its `wireguard.EndpointOptions` (today they live only inside `NewEndpoint`).
 
 ### The cost and why it was accepted
 

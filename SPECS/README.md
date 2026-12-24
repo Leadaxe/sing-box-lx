@@ -137,8 +137,9 @@ and rules). Facts of the upstream 1.14 line, to be checked on every merge:
   per-protocol changes are needed.
 - **WireGuard is an endpoint**: `protocol/wireguard/endpoint.go`, registered by
   `endpoint.Register[option.WireGuardEndpointOptions](registry, C.TypeWireGuard, NewEndpoint)`,
-  wired in `include/wireguard.go` (+ `wireguard_stub.go`). The device is `transport/wireguard`;
-  the dependency `github.com/sagernet/wireguard-go` is replaced via `replace` with the fork submodule.
+  wired in `include/wireguard.go` (+ `wireguard_stub.go`). The device is
+  `github.com/sagernet/sing-wireguard`, replaced via `replace` with the fork submodule; AmneziaWG and the
+  rest of ours is the link around it, `transport/wireguard`.
 - **libbox command protocol** is the gRPC service `StartedService` in `daemon/started_service.proto`
   (+ regenerated `*.pb.go`/`*_grpc.pb.go`), the client is `experimental/libbox/command_client.go`.
   Optional RPCs are gated by a build tag using the paired pattern
@@ -151,8 +152,9 @@ and rules). Facts of the upstream 1.14 line, to be checked on every merge:
 References are a model only; do not pull the code in as is:
 
 - **AWG** — [`hoaxisr/amnezia-box`](https://github.com/hoaxisr/amnezia-box) (submodule +
-  `patches/amneziawg-go`) is a historical model; the actual scheme is our own: the fork submodule
-  `submodules/wireguard-go` = [Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx).
+  `patches/amneziawg-go`) is a historical model; the actual scheme is our own: the layer
+  `transport/wireguard/awg_layer.go`, tested against the fork
+  [Leadaxe/wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx) in `submodules/wireguard-go`.
 - **Protocol specifications** — Xray-core (XHTTP: `mode`/`path`/`host`/`extra`; REALITY: the server
   in XTLS/REALITY; VLESS `encryption`), amneziawg-go / amneziawg-tools (AWG 2.0/3.x), Cloudflare
   WARP (MASQUE CONNECT-IP). Where to look: [docs-lx/lx-reference-cores.md](../docs-lx/lx-reference-cores.md).

@@ -10,6 +10,8 @@
 | Статус | C (complete) — функционален, проверен живым AWG2-сервером |
 | Тег сборки | `with_awg` (обфускация); стеку своего тега не нужно (на линии 1.15 это `tun.Go` из sing-tun; на линии 1.14 `with_gvisor`) |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). AmneziaWG — слой вокруг модуля: [`awg_layer.go`](../../../transport/wireguard/awg_layer.go), шаблоны `i1`–`i5` в `awg_template.go`. На проводе то же, что у форка `wireguard-go`; он остался в дереве только собеседником для тестов (`awg_reference_test.go`). `H1`–`H4`, `i1`–`i5` и размеры разбираются при загрузке конфига, поэтому ошибку, которая раньше всплывала на старте, находит `sing-box check`.
+
 Клиентский AmneziaWG 2.0 endpoint: обычный WireGuard-endpoint sing-box плюс обфускация DPI (junk-пакеты, магические заголовки, размерный padding, CPS-пакеты `I1–I5`). Без тега `with_awg` — обычный WireGuard upstream; AWG-поля в конфиге дают явную ошибку «не собрано».
 
 ---

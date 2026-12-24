@@ -11,6 +11,8 @@
 | Source | an L×Box emulator check 2026-12-20 (cores v1.14.9-lx.54 and v1.14.10-lx.57); probe runs against a live WARP 2026-12-20 and 2026-12-21 ([HISTORY](HISTORY.md)). The owner's decisions of 2026-12-21: the core learns to read WARP's refusal; the first byte `cf` stays a condition; the unknown byte of the session number is not compared; the packet counter is compared softly; the old keys are not wiped; the log shows the bytes |
 | Lines | 1.14 (`lx`) and 1.15 (`lx-1.15`); the change sits in the fork submodule `submodules/wireguard-go`: `device/lx_warp_refusal.go`, an insertion in `device/receive.go` and a field in `device/peer.go` |
 
+> **The 1.15 line since 2026-12-24** (WireGuard is `sing-wireguard`, Tailscale is `sing-tailscale`: [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). The code is [`link_refusal_lx.go`](../../../transport/wireguard/link_refusal_lx.go); the handshake that keeps the session is `Peer.RequestHandshake` of our `sing-wireguard` fork.
+
 ## Contents
 
 - [Problem](#problem)

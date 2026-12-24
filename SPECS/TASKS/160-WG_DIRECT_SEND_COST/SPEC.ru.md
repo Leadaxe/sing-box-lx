@@ -13,6 +13,8 @@
 | Источник | Замер [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) §6.1: отдача туннеля без `detour` примерно на 22 % медленнее (120 против 154 Мбит/с) и на 29 % дороже по процессору на байт, чем того же туннеля через `detour` → `direct`. Разбор 2026-11-23, сырые данные — `.work/spec158/send-cost-findings.md` и `.work/spec158/sendcost/` |
 | Связано | [158](../158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) (буферы WireGuard; её вторая часть, настройки буферов, правит ту же строку чтения), [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) (раскладка `lx.wg`), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) (самовосстановление с новым сокетом) |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). `lx.wg.connected_socket` включает в модуле опцию того же смысла; сам путь отправки теперь апстримный.
+
 ## Оглавление
 
 - [0. На пальцах](#0-на-пальцах)

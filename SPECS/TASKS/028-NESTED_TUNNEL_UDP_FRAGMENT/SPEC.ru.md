@@ -103,7 +103,7 @@ MASQUE-ноды `mtu 1280`, вложенные AWG-ноды.
 доезжает до обоих реальных бинд-путей endpoint'а:
 
 - **StdNetBind** (без detour): `UDPListenerControl()` отдаёт listener-контролы
-  ([transport/wireguard/endpoint.go:276-286](../../../transport/wireguard/endpoint.go));
+  ([protocol/wireguard/endpoint.go](../../../protocol/wireguard/endpoint.go));
 - **ClientBind** (fallback-путь с реальным сокетом): `DialContext`/`ListenPacket`
   дайлера.
 

@@ -11,6 +11,8 @@
 | Источник | проверка L×Box на эмуляторе 2026-12-20 (ядра v1.14.9-lx.54 и v1.14.10-lx.57); прогоны пробника на живом WARP 2026-12-20 и 2026-12-21 ([HISTORY](HISTORY.md)). Решения владельца 2026-12-21: ядро учится читать отказ WARP; первый байт `cf` остаётся условием; неизвестный байт номера сессии не сверяется; счётчик пакетов сверяется мягко; старые ключи не стираются; в лог пишутся байты |
 | Линии | 1.14 (`lx`) и 1.15 (`lx-1.15`); правка лежит в форк-сабмодуле `submodules/wireguard-go`: `device/lx_warp_refusal.go`, вставка в `device/receive.go` и поле в `device/peer.go` |
 
+> **Линия 1.15 с 2026-12-24** (WireGuard — `sing-wireguard`, Tailscale — `sing-tailscale`: [SPEC 155, ход работы](../155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ)). Код — [`link_refusal_lx.go`](../../../transport/wireguard/link_refusal_lx.go); рукопожатие без сброса сессии — `Peer.RequestHandshake` нашего форка `sing-wireguard`.
+
 ## Оглавление
 
 - [Проблема](#проблема)
