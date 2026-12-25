@@ -25,8 +25,8 @@ type lifecycleLx struct {
 	// on it. lossesSeen is written under stateAccess.
 	networkLosses atomic.Uint64
 	lossesSeen    atomic.Uint64
-	// openedAt and openedOn are the moment and the default interface of the last
-	// opening after a loss. Guarded by stateAccess.
+	// openedAt is the moment of the last opening after a loss, openedOn the default
+	// interface of that and of every reopening. Guarded by stateAccess.
 	openedAt time.Time
 	openedOn *control.Interface
 	// lossCheckPending keeps a series of events at one goroutine.

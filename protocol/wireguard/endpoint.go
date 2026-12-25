@@ -517,7 +517,7 @@ func (w *Endpoint) updateBind(ctx context.Context) {
 	if w.updateFollowsOpenLx() { // lx: SPEC 020 — the socket is as new as this event
 		return
 	}
-	err := w.link.Rebind()
+	err := w.rebindLx() // lx: upstream: w.link.Rebind()
 	if err != nil {
 		w.logger.Error(E.Cause(err, "update bind"))
 	}

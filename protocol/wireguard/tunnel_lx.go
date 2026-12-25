@@ -339,6 +339,13 @@ func (l tunnelLinkLx) Close() error {
 	return nil
 }
 
+func (l tunnelLinkLx) RebindSameNetwork() error {
+	if state := l.holder.load(); state != nil {
+		return state.link.RebindSameNetwork()
+	}
+	return nil
+}
+
 // openLx gives the stack of a peer its peer, after a rebuild again.
 func (s *peerStack) openLx(peer *wireguard.Peer[struct{}]) {
 	s.access.Lock()
@@ -409,6 +416,18 @@ func (w *Endpoint) openLinkLx() error {
 // stateAccess.
 func (w *Endpoint) updateFollowsOpenLx() bool {
 	return w.udpDialer != nil && time.Since(w.openedAt) < sameReturn && w.defaultInterfaceLx() == w.openedOn
+}
+
+// rebindLx reopens the socket for an interface update. Android announces a change
+// twice, 1.5 seconds apart, and the second time the interface is the same. Under
+// stateAccess.
+func (w *Endpoint) rebindLx() error {
+	previous := w.openedOn
+	w.openedOn = w.defaultInterfaceLx()
+	if w.openedOn != nil && w.openedOn == previous {
+		return w.link.RebindSameNetwork()
+	}
+	return w.link.Rebind()
 }
 
 func (w *Endpoint) defaultInterfaceLx() *control.Interface {

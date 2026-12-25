@@ -12,10 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	lxwireguard "github.com/sagernet/sing-box/transport/wireguard"
+	"github.com/sagernet/sing-tun"
+	"github.com/sagernet/sing/common/control"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
@@ -88,6 +91,7 @@ func (d openSocketDialer) ListenPacket(context.Context, M.Socksaddr) (net.Packet
 
 // returnStand is a client with a session on a balanced server.
 type returnStand struct {
+	network   oneInterface
 	opened    atomic.Int32 // sockets
 	balancer  *balancedServer
 	client    *Endpoint
@@ -95,6 +99,20 @@ type returnStand struct {
 	handler   *acceptHandler
 	connected bool
 }
+
+// oneInterface is a network manager that knows the default interface only.
+type oneInterface struct {
+	adapter.NetworkManager
+	monitor oneInterfaceMonitor
+}
+
+type oneInterfaceMonitor struct {
+	tun.DefaultInterfaceMonitor
+	current atomic.Pointer[control.Interface]
+}
+
+func (n *oneInterface) InterfaceMonitor() tun.DefaultInterfaceMonitor { return &n.monitor }
+func (m *oneInterfaceMonitor) DefaultInterface() *control.Interface   { return m.current.Load() }
 
 // openCounter counts the sockets of a link by its log.
 type openCounter struct {
@@ -140,6 +158,7 @@ func newReturnStand(t *testing.T, connected bool, amneziaWG *lxwireguard.Amnezia
 	server.peers[0].options.PersistentKeepalive = time.Second // opens its socket
 	s.client = newNode(1)
 	s.client.amneziaWG = amneziaWG
+	s.client.network = &s.network
 	s.client.logger = &openCounter{ContextLogger: s.client.logger, opened: &s.opened}
 	s.client.ctx = pause.WithDefaultManager(s.client.ctx)
 	s.pause = service.FromContext[pause.Manager](s.client.ctx)
@@ -369,5 +388,27 @@ func TestInterfaceChangeSilentServer(t *testing.T) {
 			t.Skip(err) // built without with_awg
 		}
 		check(t, newReturnStand(t, false, layer))
+	})
+}
+
+// The second update of a change finds the same interface: the session made on
+// the first one goes on, with no second handshake and no second burst of
+// AmneziaWG. The next change of the interface has one of its own.
+func TestSameInterfaceUpdate(t *testing.T) {
+	eachSocket(t, func(t *testing.T, s *returnStand) {
+		for index := range 2 {
+			s.network.monitor.current.Store(&control.Interface{Index: index + 1})
+			before := s.balancer.networkChanged()
+			s.client.InterfaceUpdated(t.Context())
+			settle()
+			require.NoError(t, s.dial(t.Context(), beforeRetry))
+			require.Equal(t, before+1, s.balancer.count())
+			time.Sleep(1500 * time.Millisecond)
+			s.client.InterfaceUpdated(t.Context())
+			settle()
+			require.NoError(t, s.dial(t.Context(), beforeSYNRepeats))
+			time.Sleep(1300 * time.Millisecond)
+			require.Equal(t, before+1, s.balancer.count())
+		}
 	})
 }

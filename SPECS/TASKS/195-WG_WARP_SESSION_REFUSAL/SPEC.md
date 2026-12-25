@@ -147,8 +147,14 @@ node over AmneziaWG got nothing for 14 seconds after Wi-Fi appeared: a 16-byte d
 would have been logged in any case. So when a change of the interface has reopened the socket,
 the first data on the new one takes a handshake along, without waiting for a refusal or for the 15 seconds. One for each
 reopening, for any server, at least a second after the last; the keys stay, and the data goes on in the old session until
-the new one is there. The price is a handshake that a server which roams did not need. Tests:
-`TestInterfaceChangeSilentServer`; `TestDataOnNewSocket` in the fork.
+the new one is there. The price is a handshake that a server which roams did not need.
+
+Android announces a change twice, 1.5 seconds apart, the second time with the same interface. With AmneziaWG every
+handshake is a burst of decoys and junk, so an update on the same interface makes none while the session is younger
+than 5 seconds and the server answers; with no answer for a second a handshake follows. A sleep takes the mark of the
+new socket off; if no data has met the change before the sleep, the keys go with it, and the wake starts with a
+handshake. Tests: `TestInterfaceChangeSilentServer`, `TestSameInterfaceUpdate`; `TestDataOnNewSocket`,
+`TestDataInSameNetwork` and `TestSleepOnNewSocket` in the fork.
 
 There is no option.
 
