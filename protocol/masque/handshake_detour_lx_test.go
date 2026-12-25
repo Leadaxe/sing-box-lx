@@ -579,6 +579,7 @@ type directLines struct {
 	N.Dialer
 	blocked atomic.Bool
 	narrow  atomic.Bool
+	mutes   int // so many first lines bring one datagram and no more
 	onDial  func(conn *movableConnLx)
 
 	access sync.Mutex
@@ -599,7 +600,7 @@ func (d *directLines) DialContext(ctx context.Context, network string, destinati
 	defer d.access.Unlock()
 	d.ports = append(d.ports, conn.LocalAddr().String())
 	d.wide = append(d.wide, moving.wide)
-	return &directLinesConn{Conn: conn, lines: d}, nil
+	return &directLinesConn{Conn: conn, lines: d, isMute: len(d.ports) <= d.mutes}, nil
 }
 
 func (d *directLines) last() (port string, wide bool) {
@@ -619,7 +620,9 @@ func (d *directLines) count() int {
 
 type directLinesConn struct {
 	net.Conn
-	lines *directLines
+	lines  *directLines
+	isMute bool
+	hasOne bool // the reader's alone
 }
 
 func (c *directLinesConn) Write(p []byte) (int, error) {
@@ -632,6 +635,10 @@ func (c *directLinesConn) Write(p []byte) (int, error) {
 func (c *directLinesConn) Read(p []byte) (int, error) {
 	for {
 		n, err := c.Conn.Read(p)
+		if err == nil && c.isMute && c.hasOne {
+			continue
+		}
+		c.hasOne = true
 		if err != nil || n <= 1312 || !c.lines.narrow.Load() {
 			return n, err
 		}

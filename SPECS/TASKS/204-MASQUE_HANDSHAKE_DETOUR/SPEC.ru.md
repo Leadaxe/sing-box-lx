@@ -86,8 +86,10 @@ socks, http и так далее. Это помощник.
   IPv6 его должны пропускать и jump-сервер, и прямая линия, а в `address` нужен адрес IPv6. Домен
   разрешается в IPv4, а если адреса IPv4 нет — в IPv6. Из адресов,
   испытанных на плате, туннель открывают `2606:4700:103::2` и `2606:4700:104::2`, порт 443; `2606:4700:103::3`
-  отвечает сертификатом чужого сервера, `2606:4700:102::2` отвергает регистрацию. TCP по IPv6 с таким сервером
-  идёт малыми сегментами.
+  отвечает сертификатом чужого сервера, `2606:4700:102::2` отвергает регистрацию. Такое открытие
+  всегда для узкой линии: TCP по IPv6 идёт малыми сегментами, а большие датаграммы UDP по IPv6 могут не пройти. На линии, где
+  IPv6 пропускает меньше 1500 байт, в сборках до этого правила первый переезд не удавался в 5–20 открытиях из 100.
+  Если сервер замолчал во время переезда, следующее открытие начинается примерно через 1,8 с.
 - Цепочка не ставит `detour` на endpoint с ключом и называет его в своём списке изменений как
   пропущенный.
 - Временный туннель — не узел: тега у него нет, его не видно ни в группах, ни в статусе, ни в
@@ -153,6 +155,7 @@ socks, http и так далее. Это помощник.
 | `the large packet of WARP was acknowledged before the move, TCP over IPv6 keeps small segments` | DEBUG |
 | `path carries full-size packets, new TCP connections over IPv6 use them`, как в [197](../197-MASQUE_PATH_PROBE/SPEC.ru.md) | DEBUG |
 | `the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h` | INFO |
+| `the server has gone silent on the direct line, reopening`, только IPv6 | INFO |
 | `the server has not verified the address of the direct line, reopening, smallest datagram N bytes` или `, no datagram came` | INFO |
 | `the server has not verified the address of the direct line, the tunnel is opened as it is`, с тем же концом, после ещё двух открытий или когда следующему осталось бы меньше 5 с | WARN |
 | `the memory of the narrow direct line is over: 1h has passed`, при следующем открытии | DEBUG |

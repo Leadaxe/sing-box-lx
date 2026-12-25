@@ -86,8 +86,10 @@ reachable.
   an IPv6 one both the jump server and the direct line have to pass IPv6, and the endpoint needs an IPv6 address
   in `address`. A domain is resolved to IPv4, and to IPv6 when there is no IPv4 address. Of the
   addresses tried on the board `2606:4700:103::2` and `2606:4700:104::2` open the tunnel, port 443; `2606:4700:103::3`
-  answers with the certificate of another server, `2606:4700:102::2` refuses the registration. TCP over IPv6 uses small
-  segments with such a server.
+  answers with the certificate of another server, `2606:4700:102::2` refuses the registration. Such an opening
+  is always for a narrow line: TCP over IPv6 uses small segments, and UDP over IPv6 with large datagrams may not pass. On a line
+  that carries less than 1500 bytes over IPv6 the first move failed in 5 to 20 openings of 100 in the builds
+  before that rule. When the server goes silent in the move, the next opening begins after about 1.8 s.
 - A chain does not put a `detour` on an endpoint with the key and names it in its list of
   changes as left out.
 - The temporary tunnel is not a node: it has no tag and is seen in no group, status or check.
@@ -155,6 +157,7 @@ is `up`. A failed opening is in `lastError` with the texts below.
 | `the large packet of WARP was acknowledged before the move, TCP over IPv6 keeps small segments` | DEBUG |
 | `path carries full-size packets, new TCP connections over IPv6 use them`, as in [197](../197-MASQUE_PATH_PROBE/SPEC.md) | DEBUG |
 | `the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h` | INFO |
+| `the server has gone silent on the direct line, reopening`, IPv6 only | INFO |
 | `the server has not verified the address of the direct line, reopening, smallest datagram N bytes`, or `, no datagram came` | INFO |
 | `the server has not verified the address of the direct line, the tunnel is opened as it is`, with the same end, after two openings more or when less than 5 s are left for the next one | WARN |
 | `the memory of the narrow direct line is over: 1h has passed`, at the next opening | DEBUG |

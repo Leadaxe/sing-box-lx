@@ -53,10 +53,14 @@ const (
 	// the ones of a jump server without it do not name the cause.
 	needsIPv6Lx = "; the server address is IPv6, the jump server has to support IPv6"
 
+	silentMoveLx = "the server has gone silent on the direct line, reopening"
+
 	narrowLineLx        = "the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h"
 	narrowLineOverLx    = "the memory of the narrow direct line is over: 1h has passed"
 	narrowLineChangedLx = "the memory of the narrow direct line is over: the network changed"
 )
+
+var errSilentMoveLx = E.New(silentMoveLx)
 
 // handshakeDetourLx is the dialer of the HTTP/3 client of an endpoint with
 // handshake_detour and the order of one opening. Openings go one at a time: the
@@ -331,7 +335,10 @@ func (d *handshakeDetourLx) DialContext(ctx context.Context, network string, des
 	}
 	d.logger.Debug("handshake detour ", d.helper, ": carrier open")
 	opening.conn = conn
-	conn.narrow = opening.narrow
+	// A server on IPv6 whose large datagram is acknowledged from the carrier sends
+	// packets of 1500 bytes to the direct line from the first moment, and many
+	// lines carry less over IPv6: the move fails there (section 8).
+	conn.narrow = opening.narrow || opening.ipv6
 	conn.directLarge = func(size int) { d.directLarge(conn, size) }
 	conn.onClose = func() { d.ended(conn) }
 	d.begin(conn)
@@ -537,7 +544,9 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 	if err != nil {
 		return nil, err
 	}
-	if conn.narrow {
+	if opening.ipv6 {
+		d.logger.Debug("handshake through ", d.helper, ": the server is on IPv6, no wait for the large packet of WARP")
+	} else if conn.narrow {
 		d.logger.Debug("handshake through ", d.helper, ": opening for a narrow line, no wait for the large packet of WARP")
 	} else {
 		replied := time.Now()
@@ -556,6 +565,14 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 		}
 		var answered bool
 		answered, err = question.ask(moveCtx, conn, datagrams)
+		if err == errSilentMoveLx {
+			if d.reopenUnverified(opening) {
+				d.logger.Info(silentMoveLx)
+				return nil, masque.ErrReopenLx
+			}
+			cancel() // F3
+			err = nil
+		}
 		if answered {
 			conn.settle()
 			d.logger.Info("moved to the direct line, ", line.LocalAddr(), " -> ", conn.server)
@@ -626,9 +643,12 @@ func (c *movableConnLx) waitLarge(ctx context.Context, timeout time.Duration) bo
 // socket: a new local port is a new address for the server (O8). The answer
 // counts when the last datagram before it that could hold one came to the
 // direct line (O7); otherwise the next question decides. An error is the end of
-// the connection.
+// the connection, or errSilentMoveLx.
 func (q *pathQuestionLx) ask(ctx context.Context, conn *movableConnLx, stream transportHTTP.DatagramStream) (answered bool, err error) {
 	for ctx.Err() == nil {
+		if q.local.Addr().Is6() && conn.watch.Load().wentSilent(conn.boundAt) {
+			return false, errSilentMoveLx
+		}
 		err = stream.SendDatagram(q.datagram)
 		if errors.Is(err, transportHTTP.ErrDatagramUnsupported) || err != nil && isClosedLx(conn.closed) {
 			return false, err // a read below does not see the end of the connection

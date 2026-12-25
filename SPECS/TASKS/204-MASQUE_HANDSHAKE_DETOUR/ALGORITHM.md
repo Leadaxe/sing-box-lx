@@ -126,6 +126,9 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   every 450 ms, the local port does not change. A new local port is a new address for the
   server, and it starts its check of the address from the largest packet again. No confirmation
   within the time of the move → F3.
+  Over IPv6 a move also ends when a datagram has come to the direct line and then none for 1.5 s, or for 10 times the
+  time of the first one if that is more: close the main connection and start the next opening at once, from O1. It
+  counts among the 2 openings of O16; past them it is F3. Without any datagram the move runs to its end.
 - **O9.** The check of the direct line, for a wide connection only: wait until a large datagram has
   come to the direct socket since it was bound, at most 1 s from the end of O16 and not longer than
   the opening may last. It is the same datagram as the second proof of W2.
@@ -147,7 +150,9 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **O13.** An **opening for a narrow line** is the one that begins while O14 holds. It differs in
   three things: the large datagrams of the main connection that come through the carrier are not
   given to QUIC from the stage `carried` on; there is no wait of O5, the connection is narrow; O9
-  does not run. The rest, F4 included, is the same.
+  does not run. The rest, F4 included, is the same. Every opening to a server on IPv6 is one too, whatever O14
+  holds: a server that has got the acknowledgement of a large datagram sends 1500-byte packets to the direct line
+  from the first moment, and many lines carry less over IPv6 (section 8).
 - **O14.** The endpoint remembers "the direct line is narrow" for 1 hour or until the network
   changes, whichever comes first. Then the next opening tries a wide connection again. Sleep does not
   end the memory. It is set by O9 alone: a connection that is narrow by O5 is not remembered. The
@@ -417,6 +422,19 @@ builds, more than 100 openings; the build with the rules as they are now is at t
   - Not explained: the failed moves and the other half. A guess: acknowledgements half a second late made WARP
     take the line for a slow one.
 
+- **The failed moves over IPv6**, the board, 2026-12-25, a build without the hold before the reply. 20 openings of 100 by
+  the first move; in turns with the build before it 4 of 40 against 2 of 40; over IPv4 beside them 0 of 20. A failure cost
+  about 6 s.
+  - All the moves begin alike: the first question, 366 bytes of the server, our answer to its check. Then nothing for
+    0.35 s. In 165 of 180 moves that went well two datagrams of 1200 bytes came one round trip after our second pair of probes. In
+    the failed ones nothing came any more, whatever we asked.
+  - No datagram above 1394 bytes came to the direct line over IPv6 in 275 connections. Over IPv4 every opening began with
+    datagrams of 1452. The line of the board carries 1412 over IPv6, and a datagram of 1452 is a packet of 1500 there.
+  - So the first datagrams after the check were lost for their size. Seen is their absence, not the datagrams themselves: the
+    journal is taken on the board. Whether the opening without large datagrams (O13) ends the failures is for
+    the board to show.
+  - In the 240 moves that went well the second datagram came after 0.51 s at most, with 20% of losses 0.96 s.
+
 ## 9. Scenarios
 
 | № | Situation | Result |
@@ -444,3 +462,4 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 20 | The server has not verified the address of the direct line: its question or our answer to it was lost | the tunnel is opened again at once, at most twice (O16): 1–2 s of the check and a whole opening each time. No opening begins with less than 5 s left of the 15 s; the tunnel is then taken as it is. An opening of the series that fails is F1–F3, then F5 |
 | 20a | A wide connection, nothing comes to the direct line for 1 s after the move, and the line is an ordinary one: Wi-Fi dropped out | taken for a narrow line (O16): one more opening and an hour without large packets. An accepted price, as № 15: the endpoint cannot tell the two apart |
 | 21 | The move is late | the large datagram waits for it (O5, O6); later than 0.5 s TCP over IPv6 uses small segments |
+| 22 | A server on IPv6 goes silent during the move | the next opening begins after about 1.8 s (O8), at most twice; the third silence is F3 |
