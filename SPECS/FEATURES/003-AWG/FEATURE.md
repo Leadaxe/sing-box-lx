@@ -209,6 +209,8 @@ padding and headers are read from the same buffer. A whole class of edge cases c
   is rejected at validation — before the tunnel starts.
 - **`ip` is required** if `id` or `ib` is set.
 - **`jmin > jmax` is rejected at load** as a config error ([SPEC 008](../../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md)).
+- **`i1`–`i5`, `h1`–`h4` and the keys are read when the endpoint is built**, a lazy one too, by the
+  device's own parser ([SPEC 207](../../TASKS/207-AWG_CHECK_AT_BUILD/SPEC.md)): `sing-box check` names the node and the field.
 - **Sizes that crash the process, take its memory or fit no datagram are rejected at load, naming the
   field:** `jc`, `jmax`, `s1`–`s4`, `persistent_keepalive_interval`. A size that only keeps this node from
   coming up gives a warning in the log, the other nodes work. The numbers are in the same spec, §3.1–3.2.
@@ -267,6 +269,7 @@ padding and headers are read from the same buffer. A whole class of edge cases c
 | [007 — AWG_OVER_WIREGUARD_DETOUR_GUARD](../../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) | The guard against AWG over WG; removed, the cause is eliminated | C |
 | [101 — WG_HANDSHAKE_GSO_RETRY_LOG_NOISE](../../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.md) | UDP GSO on the handshake paths of the wireguard-go fork. Part 1: a successful resend without GSO is Verbose, not ERROR (LxBox #95). Part 2: the burst before initiation goes one datagram per bind call — 1–3 byte junk does not end up in GSO and does not hang cards with hardware segmentation (issue #82) | D (part 2 — I) |
 | [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | The masquerade burst through a `detour`: the fork hook `SetHandshakeBurstFunc` and the burst filter, the seam for the `lx.sniff_guard.quic` byte (issue #64). The task's keys `lx.awg_masquerade` and `lx.quic_sniff_decoy` are removed | C |
+| [207 — AWG_CHECK_AT_BUILD](../../TASKS/207-AWG_CHECK_AT_BUILD/SPEC.md) | What the device refuses at the start is refused when the endpoint is built, so `sing-box check` finds it | I |
 | [112 — TAILSCALE_DIRECT_PATH_SEND_HEADROOM](../../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) | The 8-byte headroom before the datagram in `Bind.Send()` is kept on all send paths: without it a Tailscale node (the same fork) does not send traffic over the direct UDP path (issue #33) | D |
 
 ## Documentation

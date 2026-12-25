@@ -132,6 +132,10 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 		}
 		peers = append(peers, peer)
 	}
+	// lx: SPEC 207 — a key of a wrong length fails here, not at the start.
+	if err = checkKeys(privateKey, peers); err != nil {
+		return nil, err
+	}
 	var allowedPrefixBuilder netipx.IPSetBuilder
 	for _, peer := range options.Peers {
 		for _, prefix := range peer.AllowedIPs {

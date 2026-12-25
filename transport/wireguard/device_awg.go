@@ -5,6 +5,7 @@ package wireguard
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"math"
 	"strings"
 
@@ -147,7 +148,31 @@ func awgIpcLines(o option.AmneziaWGOptions) (string, error) {
 	if o.DisableCookies {
 		writeStr("disable_cookies", "1")
 	}
-	return b.String(), nil
+	lines := b.String()
+	if err := checkAWGLines(o, lines); err != nil {
+		return "", err
+	}
+	return lines, nil
+}
+
+// checkAWGLines puts the lines through the device's own parser, so a value the
+// start would refuse fails at endpoint build / `sing-box check` (SPEC 207). A
+// line break in a template would make device keys of what follows it.
+func checkAWGLines(o option.AmneziaWGOptions, lines string) error {
+	for i, template := range []string{o.I1, o.I2, o.I3, o.I4, o.I5} {
+		if strings.Contains(template, "\n") {
+			return E.New("amneziawg: i", i+1, " must not contain a line break")
+		}
+	}
+	err := device.CheckObfuscation(strings.TrimPrefix(lines, "\n"))
+	if err == nil {
+		return nil
+	}
+	var ipcError *device.IPCError
+	if errors.As(err, &ipcError) {
+		err = ipcError.Unwrap() // without "IPC error -22"
+	}
+	return E.Cause(err, "amneziawg")
 }
 
 // awgHeaderProtectionKeyHex validates the AWG 3.x header_protection_key and

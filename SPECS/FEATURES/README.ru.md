@@ -85,6 +85,7 @@ AmneziaWG 2.0 и 3.x: WireGuard-endpoint, чьи пакеты не похожи 
 - [101 шум в логе при повторе без GSO](../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.ru.md) — пути хендшейка больше не пишут пугающий ERROR, когда bind уже переотправил пакет без GSO.
 - [112 запас в буфере для прямого пути Tailscale](../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) — графт AWG убрал 8 байт запаса, которые нужны Tailscale на прямом UDP-пути: пиры были видны, но недостижимы; запас возвращён.
 - [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) — AWG-endpoint с `ip=quic` через `detour` на VLESS у Xray не поднимался: QUIC-сниффер Xray уводил всю ассоциацию на SNI приманки.
+- [207 ошибки в параметрах AWG находит `check`](../TASKS/207-AWG_CHECK_AT_BUILD/SPEC.ru.md) — один сервер с незнакомым тегом в `i1`–`i5` проходил `sing-box check`, а потом останавливал всё ядро на старте; теперь проверка называет узел и поле.
 
 ### [006 OBSERVABILITY](006-OBSERVABILITY/FEATURE.ru.md)
 

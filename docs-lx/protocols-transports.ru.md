@@ -742,7 +742,8 @@ mtu ≤ 1500 − 28 (UDP/IP) − 32 (WireGuard) − S4 junk-байт
 |--------|--------|
 | любое AWG-поле, собрано без `with_awg` | `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg` |
 | `jmin` больше `jmax` | `amneziawg: jmin (70) must be <= jmax (40)` |
-| диапазонные `h1`–`h4`, которые пересекаются | `headers must not overlap` |
+| диапазонные `h1`–`h4`, которые пересекаются | `amneziawg: failed to merge with device: headers must not overlap: h1 and h4` |
+| незнакомый тег в `i1`–`i5` | `amneziawg: failed to parse I2: unknown tag <q>` |
 | `i1` вместе с `id`/`ip`/`ib` | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
 | `id`/`ib` заданы, `ip` нет | `amneziawg: ip (masquerade protocol) is required when id/ib is set; one of quic\|dns\|stun\|sip` |
 | `ip` не из набора | `amneziawg: unknown masquerade protocol "ftp"; one of quic\|dns\|stun\|sip` |

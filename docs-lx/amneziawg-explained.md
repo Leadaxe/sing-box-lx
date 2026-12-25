@@ -165,9 +165,8 @@ the first word after the padding with its own `h1`–`h4` and learns the
 type that way. In AWG 2.0 each value can be a range `"min-max"`: a
 random number from it is chosen for each message, and the receiver checks
 that the value falls in the interval. The four intervals must not overlap,
-otherwise the type cannot be recovered. With an overlap the device does not
-start: the error `headers must not overlap` comes at core startup, and
-`sing-box check` does not show it.
+otherwise the type cannot be recovered. A config with an overlap does not load:
+`sing-box check` shows the error `headers must not overlap: h1 and h4`.
 
 ## 2.4 AWG parameters depend on each other
 
@@ -208,8 +207,8 @@ described by a mini-language string:
 | `<rc N>` / `<rd N>` | N random Latin letters / digits |
 
 The string `<b 0x000100002112a442><r 12>` gives a STUN Binding Request
-header: eight constant bytes and 12 random ones. An unknown tag stops the
-startup with the error `unknown tag <…>`. This also rejects `<c>` (a
+header: eight constant bytes and 12 random ones. A config with an
+unknown tag does not load: `unknown tag <…>`, `sing-box check` shows it too. This also rejects `<c>` (a
 counter), which early amneziawg-go versions understood.
 
 This is how a snapshot of a real protocol goes into `i1`: a STUN Binding
@@ -487,9 +486,7 @@ path
 
 An AWG parameter can pass parsing and break the tunnel at a boundary: zero,
 maximum, an inverted range, padding shorter than the nonce. The fork catches
-such combinations in two steps.
-
-At config load, so `sing-box check` shows the error too:
+such combinations at config load, so `sing-box check` shows the error too:
 
 - `jmin > jmax`. The reference implementation checks these fields only
   separately, and an inverted pair breaks the junk generator on the first
@@ -500,10 +497,9 @@ At config load, so `sing-box check` shows the error too:
   other than `quic`;
 - `id` with characters outside `a-z A-Z 0-9 - _`: the domain goes into SIP
   text and into the DNS QNAME, and a foreign character would insert extra
-  headers there.
-
-At device start, when the parameters are accepted over UAPI:
-
+  headers there;
+- an unknown tag in `i1`–`i5`, a missing bracket, a bad argument of a tag
+  ([the check when the node is built](../SPECS/TASKS/207-AWG_CHECK_AT_BUILD/SPEC.md));
 - a length in a CPS tag below zero or above the maximum message size
   ([padding overrun in the AWG transport](../SPECS/TASKS/025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md));
 - overlapping `h1`–`h4` ranges: `headers must not overlap`. An unset header
@@ -729,7 +725,7 @@ reason the fork does not accept the server-side `AdvancedSecurity`.
 | `Received handshake response`, then `message too long` | `mtu` above the budget, and `udp_fragment: false` has set DF | [§5](#5-s4-eats-into-the-mtu-on-every-data-packet): `mtu ≤ 1440 − s4`, better 1280 |
 | Handshake completes, websites open only now and then | `mtu` above the budget, the path loses IP fragments | [§5](#5-s4-eats-into-the-mtu-on-every-data-packet): lower `mtu` |
 | Handshake completes, data does not flow, no errors | `s4` or `h4` does not match the server; or the upper tunnel's `allowed_ips` does not cover the addresses | [§2.4](#24-awg-parameters-depend-on-each-other); `allowed_ips: ["0.0.0.0/0", "::/0"]` |
-| `headers must not overlap` at startup | `h1`–`h4` ranges overlap, or not all four are set | [§2.3](#23-magic-headers-h1h4) |
+| `headers must not overlap` at load | `h1`–`h4` ranges overlap, or not all four are set | [§2.3](#23-magic-headers-h1h4) |
 | `… is too short for header_protection_key` | One of `s1`–`s4` is below 12 | [§4.1](#41-header-protection) |
 | `AmneziaWG (awg) support is not included in this build` | Build without `with_awg` | [§6.1](#61-obfuscation-lives-in-the-submodule-sing-box-passes-parameters-through) |
 | Works directly, fails via `detour` | Oversized outer datagram; check whether `udp_fragment: false` is set | [§5](#5-s4-eats-into-the-mtu-on-every-data-packet) |

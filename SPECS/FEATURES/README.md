@@ -86,6 +86,7 @@ client parity with amneziawg-go v3.1 (16 of 16 AWG2 parameters and 9 AWG3 keys) 
 - [101 GSO retry log noise](../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.md) — the handshake paths no longer log a frightening ERROR when the bind has already resent the packet without GSO.
 - [112 Tailscale direct-path send headroom](../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) — the AWG graft removed the 8-byte headroom that Tailscale needs on the direct UDP path, so peers were visible but unreachable; the headroom is back.
 - [153 AWG masquerade over detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) — an AWG endpoint with `ip=quic` through a `detour` to VLESS on Xray did not come up, because Xray's QUIC sniffer sent the whole association to the decoy's SNI.
+- [207 bad AWG parameters are found by `check`](../TASKS/207-AWG_CHECK_AT_BUILD/SPEC.md) — one server with an unknown tag in `i1`–`i5` passed `sing-box check` and then stopped the whole core at the start; the check now names the node and the field.
 
 ### [006 OBSERVABILITY](006-OBSERVABILITY/FEATURE.md)
 

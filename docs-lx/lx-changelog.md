@@ -19,6 +19,13 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
 [`releases/`](releases/) двуязычные.
 
+#### v1.14.11-lx.62
+
+- 🐛 **Один сервер AmneziaWG с ошибкой больше не проходит проверку, чтобы потом не дать включить VPN** ([проверка параметров при создании узла](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/207-AWG_CHECK_AT_BUILD/SPEC.ru.md)). Встречается в подписках: незнакомый тег в `i1`–`i5`, например `<c>`, пересечение `h1`–`h4`, ключ неверной длины.
+  - Было: `sing-box check` говорил, что всё в порядке, а ядро не запускалось целиком: `failed to parse I3: unknown tag <c>`. Какой это узел, видно не было.
+  - Стало: ошибку показывает уже `sing-box check`, с тегом узла и именем поля. Узел с `lazy_build` проверяется так же, раньше он падал на первом соединении.
+  - Конфиг с таким узлом по-прежнему не загружается: узел нужно исправить или убрать.
+
 #### v1.14.11-lx.61
 
 - 🐛 **OpenVPN и OpenConnect больше не отказывают запросам, пока туннель поднимается** ([ожидание готовности туннеля](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md#15-ожидание-готовности-туннеля), с линии 1.15, решение владельца 2026-12-24). Задевало узлы `openvpn-client` и `openconnect`.

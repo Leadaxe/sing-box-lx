@@ -208,6 +208,8 @@ Amnezia `amnezia-awg2` с `protocol_version` 3.x экспортирует ров
   отвергается при проверке — до старта туннеля.
 - **`ip` обязателен**, если задан `id` или `ib`.
 - **`jmin > jmax` отвергается при загрузке** как ошибка конфига ([SPEC 008](../../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md)).
+- **`i1`–`i5`, `h1`–`h4` и ключи читаются при создании узла**, у ленивого тоже, разбором самого
+  устройства ([SPEC 207](../../TASKS/207-AWG_CHECK_AT_BUILD/SPEC.ru.md)): `sing-box check` называет узел и поле.
 - **Размеры, которые роняют процесс, съедают память или не помещаются в датаграмму, отвергаются при
   загрузке с именем поля:** `jc`, `jmax`, `s1`–`s4`, `persistent_keepalive_interval`. Размер, при котором не
   поднимется только этот узел, даёт предупреждение в журнале, остальные узлы работают. Числа — в той же
@@ -267,6 +269,7 @@ Amnezia `amnezia-awg2` с `protocol_version` 3.x экспортирует ров
 | [007 — AWG_OVER_WIREGUARD_DETOUR_GUARD](../../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) | Guard против AWG поверх WG; снят, причина устранена | C |
 | [101 — WG_HANDSHAKE_GSO_RETRY_LOG_NOISE](../../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.ru.md) | UDP GSO на хендшейк-путях форка wireguard-go. Часть 1: успешная переотправка без GSO — Verbose, не ERROR (LxBox #95). Часть 2: пачка перед инициацией уходит по одной датаграмме на вызов bind — junk в 1–3 байта не попадает в GSO и не вешает карты с аппаратной сегментацией (issue #82) | D (часть 2 — I) |
 | [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) | Маскировочная пачка через `detour`: хук форка `SetHandshakeBurstFunc` и фильтр пачки, шов для байта `lx.sniff_guard.quic` (issue #64). Ключи задачи `lx.awg_masquerade` и `lx.quic_sniff_decoy` удалены | C |
+| [207 — AWG_CHECK_AT_BUILD](../../TASKS/207-AWG_CHECK_AT_BUILD/SPEC.ru.md) | От чего отказывается старт устройства, отвергается при создании узла, поэтому это находит `sing-box check` | I |
 | [112 — TAILSCALE_DIRECT_PATH_SEND_HEADROOM](../../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) | Запас 8 байт перед датаграммой в `Bind.Send()` сохраняется на всех путях отправки: без него узел Tailscale (тот же форк) не шлёт трафик по прямому UDP-пути (issue #33) | D |
 
 ## Документация

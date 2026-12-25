@@ -755,7 +755,8 @@ masked anyway. The config is verified end-to-end against that server.
 |--------|-------|
 | any AWG field, built without `with_awg` | `AmneziaWG (awg) support is not included in this build, rebuild with -tags with_awg` |
 | `jmin` above `jmax` | `amneziawg: jmin (70) must be <= jmax (40)` |
-| ranged `h1`–`h4` that overlap | `headers must not overlap` |
+| ranged `h1`–`h4` that overlap | `amneziawg: failed to merge with device: headers must not overlap: h1 and h4` |
+| an unknown tag in `i1`–`i5` | `amneziawg: failed to parse I2: unknown tag <q>` |
 | `i1` together with `id`/`ip`/`ib` | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
 | `id`/`ib` set, `ip` missing | `amneziawg: ip (masquerade protocol) is required when id/ib is set; one of quic\|dns\|stun\|sip` |
 | `ip` not in the set | `amneziawg: unknown masquerade protocol "ftp"; one of quic\|dns\|stun\|sip` |
