@@ -188,10 +188,12 @@ func eachSocket(t *testing.T, run func(t *testing.T, s *returnStand)) {
 func settle() { time.Sleep(100 * time.Millisecond) }
 
 // The time a dial may take where the old session would be silent for 15
-// seconds, and a lost answer to a handshake for 5.
+// seconds, and a lost answer to a handshake for 5; a lost SYN is
+// repeated after 1.
 const (
 	beforeSilenceEnds = 8 * time.Second
 	beforeRetry       = 3500 * time.Millisecond
+	beforeSYNRepeats  = 900 * time.Millisecond
 )
 
 // A session ends with the network it was made in: the next connection starts a
@@ -247,15 +249,14 @@ func TestNetworkReturn(t *testing.T) {
 }
 
 // Another socket on the same network has the port of the last one: the session
-// goes on where the server knows it, without a handshake.
+// goes on where the server knows it. The keys are not dropped, and the handshake
+// that goes along is not waited for.
 func TestReboundSocketKeepsSession(t *testing.T) {
 	eachSocket(t, func(t *testing.T, s *returnStand) {
-		before := s.balancer.count()
 		s.client.InterfaceUpdated(t.Context())
 		s.client.InterfaceUpdated(t.Context())
 		settle()
-		require.NoError(t, s.dial(t.Context(), beforeRetry))
-		require.Equal(t, before, s.balancer.count())
+		require.NoError(t, s.dial(t.Context(), beforeSYNRepeats))
 	})
 }
 
@@ -298,7 +299,7 @@ func TestDialAheadOfLink(t *testing.T) {
 		s.client.stateAccess.Lock() // the goroutine of the pause is late
 		s.pause.NetworkWake()
 		dialed := make(chan error, 1)
-		go func() { dialed <- s.dial(t.Context(), 900*time.Millisecond) }() // a lost SYN is repeated after 1 second
+		go func() { dialed <- s.dial(t.Context(), beforeSYNRepeats) }()
 		settle()
 		s.client.stateAccess.Unlock()
 		require.NoError(t, <-dialed)
@@ -331,16 +332,34 @@ func TestReturnOpensSocketOnce(t *testing.T) {
 }
 
 // The interface changes without a pause, and the server says nothing to the old
-// session, no refusal either: WARP does so behind AmneziaWG. The keys stay, and
-// a handshake follows the first data after a second, not after 15.
+// session, no refusal either: WARP did so behind AmneziaWG. The keys stay, and a
+// handshake goes along with the first data. The second update of the same
+// change comes 1.5 seconds later, as on Android: the box closes the connections,
+// the client dials anew at once, and that packet is not lost with the socket.
 func TestInterfaceChangeSilentServer(t *testing.T) {
 	check := func(t *testing.T, s *returnStand) {
-		before := s.balancer.networkChanged()
-		s.client.InterfaceUpdated(t.Context())
-		settle()
-		require.True(t, s.client.wgDevice.Lookup(netip.MustParseAddr("10.0.0.1")).Active(), "the session was dropped")
-		require.NoError(t, s.dial(t.Context(), beforeRetry))
-		require.Equal(t, before+1, s.balancer.count())
+		s.balancer.access.Lock()
+		s.balancer.delay = 20 * time.Millisecond // an answer comes later than the socket is replaced
+		s.balancer.access.Unlock()
+		for range 2 {
+			before := s.balancer.networkChanged()
+			s.client.InterfaceUpdated(t.Context())
+			settle()
+			require.True(t, s.client.wgDevice.Lookup(netip.MustParseAddr("10.0.0.1")).Active(), "the session was dropped")
+			started := time.Now()
+			require.NoError(t, s.dial(t.Context(), beforeRetry))
+			require.Less(t, time.Since(started), 2*time.Second, "the handshake is there before the SYN is repeated")
+			require.Greater(t, s.balancer.count(), before)
+			time.Sleep(1500 * time.Millisecond)
+			for range 5 {
+				dialed := make(chan error, 1)
+				go func() { dialed <- s.dial(t.Context(), beforeSYNRepeats) }()
+				time.Sleep(200 * time.Microsecond)
+				s.client.InterfaceUpdated(t.Context())
+				require.NoError(t, <-dialed)
+			}
+			time.Sleep(1500 * time.Millisecond)
+		}
 	}
 	eachSocket(t, check)
 	t.Run("amneziawg", func(t *testing.T) {
