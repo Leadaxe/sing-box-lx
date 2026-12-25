@@ -124,7 +124,7 @@ For authors of config generators and of code that calls the core's API. The 1.15
 | `"tailscale"` in `sniffer` of a `sniff` action | `unknown sniffer: tailscale` | `tailscale-disco`: [sniffers](lx-sniff.md#the-core-recognises-vpn-tunnels-and-calls) |
 | `fragment: true` and `record_fragment: true` in one `tls` block | `` `fragment` and `record_fragment` are mutually exclusive `` | keep one method, see the next table |
 
-**Options deprecated in 1.14 stop the `sing-box` binary.** Upstream removes them in 1.16. On 1.14 they give a warning; on 1.15 `sing-box run`, `check` and `lxd` log an error and exit unless the environment has `ENABLE_DEPRECATED_<NAME>=true`. `check` finds only a part of them: the rest is read at start. In the AAR they stay warnings in `GetDeprecatedNotes`, with `Impending` set. Replacements are in the [upstream migration guide](https://sing-box.sagernet.org/en/docs/migration/).
+**Options deprecated in 1.14 stop the `sing-box` binary.** Upstream removes them in 1.16. On 1.14 they give a warning; on 1.15 `sing-box run` and `check` log an error and exit unless the environment has `ENABLE_DEPRECATED_<NAME>=true`. `lxd` did the same up to rc.12; since rc.13 it only warns. `check` finds only a part of them: the rest is read at start. In the AAR they stay warnings in `GetDeprecatedNotes`, with `Impending` set. Replacements are in the [upstream migration guide](https://sing-box.sagernet.org/en/docs/migration/).
 
 | Option | `<NAME>` |
 |---|---|

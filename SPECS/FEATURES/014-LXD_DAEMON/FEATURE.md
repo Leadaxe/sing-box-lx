@@ -257,6 +257,9 @@ The control listener comes up before the core.
   ([183](../../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md)): one `WARN`, an entry in
   `/admin/info.path_problems`, and `503` from the routes concerned. An untrusted `core.dir` leaves
   the daemon up without the core. An untrusted state directory is the only refusal to start.
+- **An option that upstream is about to remove does not end the daemon**
+  ([206](../../TASKS/206-LXD_DEPRECATED_NO_EXIT/SPEC.md)): it only warns, as libbox does, while
+  `sing-box run` exits.
 - The general rules — whom the daemon defends against, what root may run, write and delete — are in
   [SECURITY](../022-SECURITY/FEATURE.md).
 

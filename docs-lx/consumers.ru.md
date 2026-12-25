@@ -124,7 +124,7 @@
 | `"tailscale"` в `sniffer` действия `sniff` | `unknown sniffer: tailscale` | `tailscale-disco`: [снифферы](lx-sniff.ru.md#ядро-узнаёт-vpn-туннели-и-звонки) |
 | `fragment: true` и `record_fragment: true` в одном блоке `tls` | `` `fragment` and `record_fragment` are mutually exclusive `` | оставить один метод, см. следующую таблицу |
 
-**Опции, устаревшие в 1.14, останавливают бинарь `sing-box`.** Апстрим удаляет их в 1.16. На 1.14 они дают предупреждение, а на 1.15 `sing-box run`, `check` и `lxd` пишут в журнал ошибку и завершаются, если в окружении нет `ENABLE_DEPRECATED_<ИМЯ>=true`. `check` находит только часть: остальные читаются при старте. В AAR они остаются предупреждениями в `GetDeprecatedNotes`, с пометкой `Impending`. Замены — в [руководстве апстрима по переходу](https://sing-box.sagernet.org/en/docs/migration/).
+**Опции, устаревшие в 1.14, останавливают бинарь `sing-box`.** Апстрим удаляет их в 1.16. На 1.14 они дают предупреждение, а на 1.15 `sing-box run` и `check` пишут в журнал ошибку и завершаются, если в окружении нет `ENABLE_DEPRECATED_<ИМЯ>=true`. `lxd` делал так же до rc.12 включительно, с rc.13 он только предупреждает. `check` находит только часть: остальные читаются при старте. В AAR они остаются предупреждениями в `GetDeprecatedNotes`, с пометкой `Impending`. Замены — в [руководстве апстрима по переходу](https://sing-box.sagernet.org/en/docs/migration/).
 
 | Опция | `<ИМЯ>` |
 |---|---|
