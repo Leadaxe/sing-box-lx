@@ -77,6 +77,7 @@ type detourServer struct {
 	limited     *limitedConn  // under transport, when set
 	measured    *measuredConn // under transport
 	talks       bool          // goes on sending after the large datagram
+	early       bool          // sends the large datagram before the reply, as WARP on IPv6 does
 	certificate stdtls.Certificate
 	accepts     atomic.Int64 // TCP connections
 	// answer, when set, stands for WARP that does not open the tunnel over
@@ -267,6 +268,11 @@ func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Req
 		(*answer)(writer, conn)
 		return
 	}
+	if s.early {
+		opener, _, _ := s.lastConn()
+		s.sendLarge(opener, 1452)
+		time.Sleep(30 * time.Millisecond) // it is ahead of the reply
+	}
 	writer.WriteHeader(http.StatusOK)
 	writer.(http.Flusher).Flush()
 	stream := writer.(http3.HTTPStreamer).HTTPStream()
@@ -359,6 +365,7 @@ type socksHelper struct {
 	silent   atomic.Bool // accepts and says nothing
 	stuck    atomic.Bool // takes nothing more from its clients
 	stopped  chan struct{}
+	refuses  bool                             // every request
 	redirect func(dial int, to string) string // nil: where it is asked to
 	// sniff, when set, makes it read the first TLS record as Xray does and go
 	// where sniff says for the server name it has found, "" to close.
@@ -430,6 +437,11 @@ func (h *socksHelper) serve(conn net.Conn, dial int) {
 		to = h.redirect(dial, to)
 	}
 	reply := []byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}
+	if h.refuses {
+		reply[1] = 1
+		_, _ = conn.Write(reply)
+		return
+	}
 	var first []byte
 	if h.sniff != nil {
 		_, _ = conn.Write(reply)

@@ -49,6 +49,10 @@ const (
 	narrowMemoryLx     = time.Hour                       // O14
 	foreignServerError = "unrecognized peer certificate" // common/tls.VerifyPinnedCertificate
 
+	// needsIPv6Lx goes with an error of the temporary tunnel to a server on IPv6:
+	// the ones of a jump server without it do not name the cause.
+	needsIPv6Lx = "; the server address is IPv6, the jump server has to support IPv6"
+
 	narrowLineLx        = "the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h"
 	narrowLineOverLx    = "the memory of the narrow direct line is over: 1h has passed"
 	narrowLineChangedLx = "the memory of the narrow direct line is over: the network changed"
@@ -226,6 +230,7 @@ type detourOpeningLx struct {
 	conn    *movableConnLx // nil when no new connection was dialed
 	err     error          // F1
 	narrow  bool           // for a narrow line (O13)
+	ipv6    bool           // the temporary tunnel is dialed to a server on IPv6
 	network int
 	begun   time.Time
 }
@@ -318,6 +323,9 @@ func (d *handshakeDetourLx) DialContext(ctx context.Context, network string, des
 		if errors.Is(cause, context.DeadlineExceeded) || cause == nil && limited && !time.Now().Before(deadline) {
 			err = E.New("the temporary tunnel did not open in time")
 		}
+		if opening.ipv6 && !isForeignServer(err) && !errors.Is(err, transportHTTP.ErrRegistrationRefusedLx) {
+			err = E.New(err, needsIPv6Lx)
+		}
 		opening.err = d.carrierError(err)
 		return nil, opening.err
 	}
@@ -349,6 +357,7 @@ func (d *handshakeDetourLx) dialCarried(ctx context.Context, opening *detourOpen
 		}
 		return nil, E.New("the tunnel has no IPv6 address for the server ", server.Addr())
 	}
+	opening.ipv6 = server.Addr().Is6()
 	var tries atomic.Int32
 	for {
 		var conn *movableConnLx
@@ -519,6 +528,7 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 // move is O5–O9 and O16.
 func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, stream io.ReadWriteCloser) (io.ReadWriteCloser, error) {
 	conn := opening.conn
+	conn.noteReply()
 	datagrams, isDatagrams := stream.(transportHTTP.DatagramStream)
 	if !isDatagrams {
 		return nil, E.New("handshake through ", d.helper, ": not an HTTP/3 tunnel")
@@ -605,12 +615,11 @@ func (c *movableConnLx) waitLarge(ctx context.Context, timeout time.Duration) bo
 	defer timer.Stop()
 	select {
 	case <-c.large:
-		return true
 	case <-timer.C:
 	case <-ctx.Done():
 	case <-c.closed:
 	}
-	return false
+	return isClosedLx(c.large)
 }
 
 // ask repeats the question until its answer, for the time of ctx, from one

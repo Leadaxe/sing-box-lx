@@ -84,8 +84,10 @@ socks, http и так далее. Это помощник.
 - **Только HTTP/3.** С ключом endpoint не уходит ни на HTTP/2, ни на HTTP/1.1.
 - **Адрес сервера — IPv4 или IPv6.** Временный туннель и прямая линия того же семейства, поэтому с адресом
   IPv6 его должны пропускать и jump-сервер, и прямая линия, а в `address` нужен адрес IPv6. Домен
-  разрешается в IPv4, а если адреса IPv4 нет — в IPv6. IPv6 проверен только на петлевом стенде, не на
-  живом WARP.
+  разрешается в IPv4, а если адреса IPv4 нет — в IPv6. Из адресов,
+  испытанных на плате, туннель открывают `2606:4700:103::2` и `2606:4700:104::2`, порт 443; `2606:4700:103::3`
+  отвечает сертификатом чужого сервера, `2606:4700:102::2` отвергает регистрацию. TCP по IPv6 с таким сервером
+  идёт малыми сегментами.
 - Цепочка не ставит `detour` на endpoint с ключом и называет его в своём списке изменений как
   пропущенный.
 - Временный туннель — не узел: тега у него нет, его не видно ни в группах, ни в статусе, ни в
@@ -169,6 +171,7 @@ socks, http и так далее. Это помощник.
 | `handshake detour <tag>: the server that answered is not WARP, 6 tries: <error>` | O2 |
 | `handshake detour <tag>: the tunnel has no IPv4 address` | O3 |
 | `handshake detour <tag>: the tunnel has no IPv6 address for the server <address>` | O3, у домена только адреса IPv6 |
+| `handshake detour <tag>: <error>; the server address is IPv6, the jump server has to support IPv6` | временный туннель к серверу на IPv6 не открылся |
 | `handshake detour <tag>: the server has no IPv4 or IPv6 address: <domain>` | C4 |
 | `handshake detour <tag>: resolve the server: <error>` | C4, запрос DNS не удался |
 | `handshake through <tag>: the server did not answer in time` | срок открытия вышел внутри временного туннеля |

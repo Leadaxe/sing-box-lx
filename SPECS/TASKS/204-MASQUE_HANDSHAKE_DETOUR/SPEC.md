@@ -84,8 +84,10 @@ reachable.
 - **HTTP/3 only.** With the key the endpoint does not go to HTTP/2 or HTTP/1.1.
 - **The address of the server is IPv4 or IPv6.** The temporary tunnel and the direct line are of its family, so with
   an IPv6 one both the jump server and the direct line have to pass IPv6, and the endpoint needs an IPv6 address
-  in `address`. A domain is resolved to IPv4, and to IPv6 when there is no IPv4 address. IPv6 has been
-  checked on loopback only, not against a live WARP.
+  in `address`. A domain is resolved to IPv4, and to IPv6 when there is no IPv4 address. Of the
+  addresses tried on the board `2606:4700:103::2` and `2606:4700:104::2` open the tunnel, port 443; `2606:4700:103::3`
+  answers with the certificate of another server, `2606:4700:102::2` refuses the registration. TCP over IPv6 uses small
+  segments with such a server.
 - A chain does not put a `detour` on an endpoint with the key and names it in its list of
   changes as left out.
 - The temporary tunnel is not a node: it has no tag and is seen in no group, status or check.
@@ -171,6 +173,7 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 | `handshake detour <tag>: the server that answered is not WARP, 6 tries: <error>` | O2 |
 | `handshake detour <tag>: the tunnel has no IPv4 address` | O3 |
 | `handshake detour <tag>: the tunnel has no IPv6 address for the server <address>` | O3, the domain has IPv6 addresses only |
+| `handshake detour <tag>: <error>; the server address is IPv6, the jump server has to support IPv6` | the temporary tunnel to a server on IPv6 did not open |
 | `handshake detour <tag>: the server has no IPv4 or IPv6 address: <domain>` | C4 |
 | `handshake detour <tag>: resolve the server: <error>` | C4, the lookup failed |
 | `handshake through <tag>: the server did not answer in time` | the deadline of the opening ended inside the temporary tunnel |

@@ -107,7 +107,9 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   through the carrier, at most 1 s. It came: the connection is **wide**. It did not: **narrow**.
   In an opening for a narrow line there is no wait (O13). Until the direct line is bound QUIC does not get
   the first large datagram and all that come after it: its acknowledgement has to leave from the direct line. The
-  later ones wait too, or QUIC would close their numbers with its own and drop the large one as repeated.
+  later ones wait too, or QUIC would close their numbers with its own and drop the large one as repeated. A large datagram that
+  comes before the 2xx reply, as from a server on IPv6, holds nothing back: the reply would wait behind it. Its
+  acknowledgement leaves through the carrier, there is no wait after the reply, and the connection is **narrow** from the move on.
 - **O6.** Then the stage becomes `moving`: bind the direct line (M3), send from it, give QUIC the
   datagrams held back by O5 in their order, and send the question of section 2 through the tunnel. Held for 0.5 s without a move,
   they are given to QUIC anyway, and the connection is **narrow** from the move on: their acknowledgement has left
@@ -405,6 +407,15 @@ builds, more than 100 openings; the build with the rules as they are now is at t
   tunnel was reported as open. Both were under the limit of O16: the server sent 2.95–3.00 times what had
   reached it, to 10.4 s in one, to 1.6 s in the other, where it then stopped for good, and nothing below 123
   bytes. No proof of O16 in the first second of either.
+
+- **A server on IPv6**, `2606:4700:103::2`, the board, 2026-12-25, a build that held the reply behind the large
+  datagram. The tunnel opened in all series, IPv6 lived in all 100 openings, with small segments. In all of them the large
+  datagram had come before the 2xx reply; over IPv4 it comes 215 ms after it or later. From the start of the process
+  until the tunnel is open 3.93 s against 2.94 s over IPv4, medians without losses. The move failed in 7 openings of 124,
+  over IPv4 in 0 of 20: WARP answered the first question and none of the 11 after it.
+  - The hold took 0.5 s of that second.
+  - Not explained: the failed moves and the other half. A guess: acknowledgements half a second late made WARP
+    take the line for a slow one.
 
 ## 9. Scenarios
 

@@ -3,6 +3,7 @@
 package masque
 
 import (
+	"context"
 	"net/netip"
 	"testing"
 	"time"
@@ -69,6 +70,38 @@ func TestHandshakeDetourServer6NarrowLine(t *testing.T) {
 	require.Equal(t, uint16(narrowMSSLx), stand.dial(t))
 	require.Equal(t, 1, stand.journal.count("INFO "+narrowLineLx))
 	require.Equal(t, 1, stand.journal.count("opening for a narrow line, no wait"))
+}
+
+// O5: the large datagram comes before the reply. It holds nothing back, the move
+// goes at once, and the segments over IPv6 stay small.
+func TestHandshakeDetourServer6LargeFirst(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{ipv6: true, prepare: func(stand *detourStand) {
+		stand.server.early = true
+		stand.direct.onDial = func(conn *movableConnLx) {
+			conn.heldAccess.Lock()
+			defer conn.heldAccess.Unlock()
+			require.Nil(t, conn.held)
+			require.Nil(t, conn.heldTimer, "nothing has waited")
+		}
+	}})
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	require.NoError(t, stand.endpoint.client.WaitSessionLx(ctx, false), "%s", stand.journal.all())
+	require.Equal(t, 1, stand.journal.count("large packet of WARP before the move: true, waited 0 ms"))
+	require.Equal(t, 1, stand.journal.count("was acknowledged before the move"))
+	require.Equal(t, uint16(narrowMSSLx), stand.forward(t, header.TCPFlagSyn, 1220))
+	require.Equal(t, 1, stand.server.connCount())
+	require.Zero(t, stand.journal.count(narrowLineLx))
+	stand.requireEcho(t)
+}
+
+// F1: the error of a jump server without IPv6 names the cause.
+func TestHandshakeDetourServer6HelperRefuses(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{ipv6: true, prepare: func(stand *detourStand) { stand.helper.refuses = true }})
+	require.Equal(t, "handshake detour helper: socks5: request rejected, code=1; the server address is IPv6, the jump server has to support IPv6", stand.requireFailed(t))
+	require.Zero(t, stand.direct.count())
 }
 
 // O3: a domain with IPv6 addresses alone and no IPv6 address in the tunnel.

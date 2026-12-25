@@ -190,6 +190,7 @@ type largeCarrier struct {
 func newLargeCarrier(t *testing.T, narrow bool) largeCarrier {
 	conn := newMovableConnLx(netip.MustParseAddrPort("192.0.2.1:443"), netip.MustParseAddrPort("172.16.0.2:20000"), 1331)
 	conn.narrow = narrow
+	conn.noteReply()
 	return largeCarrier{conn, t}
 }
 
@@ -262,6 +263,23 @@ func TestMovableConnLargeCarried(t *testing.T) {
 		conn.requireRead(1334, 101)
 		line := bind(conn)
 		require.False(t, conn.wide)
+		conn.carried(1335)
+		conn.requireRead()
+		close(line.sizes)
+		conn.Close()
+	})
+	run("before the reply", func(t *testing.T) {
+		conn := newLargeCarrier(t, false)
+		conn.replied = false
+		conn.carried(1333, 100)
+		conn.requireRead(1333, 100) // the reply may be behind it
+		conn.noteReply()
+		require.True(t, conn.waitLarge(t.Context(), 0))
+		conn.wide = true
+		conn.carried(1334, 101)
+		conn.requireRead(1334, 101)
+		line := bind(conn)
+		require.False(t, conn.wide, "its ACK has left through the carrier")
 		conn.carried(1335)
 		conn.requireRead()
 		close(line.sizes)

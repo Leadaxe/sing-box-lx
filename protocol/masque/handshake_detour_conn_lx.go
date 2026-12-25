@@ -71,8 +71,9 @@ type movableConnLx struct {
 	heldAccess sync.Mutex
 	held       [][]byte
 	heldTimer  *time.Timer
-	heldOver   bool // released: by bind, by the timer, or with the conn
-	ackCarried bool // by the timer: QUIC may have sent the ACK into the carrier
+	heldOver   bool // released: by bind, by the timer, or with the conn; or never held
+	ackCarried bool // QUIC may have sent the ACK into the carrier
+	replied    bool // the server has opened the tunnel
 	// narrow is an opening for a line known to be narrow (O13): QUIC sees no
 	// large datagram of the carrier at all.
 	narrow bool
@@ -215,12 +216,19 @@ func (c *movableConnLx) WaitWriteInboundBuffers(packetBuffers []*buf.Buffer) err
 // and in an opening for a narrow line, QUIC gets no large ones (O6, O13): it would
 // acknowledge them from the direct line, and the server would take their size for
 // one that line carries.
+//
+// A large one that comes before the reply to the tunnel request, as from a server
+// on IPv6, is not held: the reply behind it would wait too, and the move with it.
+// Its ACK leaves through the carrier, so the connection keeps the small MSS (W3).
 func (c *movableConnLx) takeCarried(payload []byte) {
 	isLarge := len(payload) >= lxmss.WideDatagram
 	c.heldAccess.Lock()
 	defer c.heldAccess.Unlock()
 	if isLarge && (c.narrow || c.heldOver && !c.ackCarried) {
 		return
+	}
+	if isLarge && !c.replied {
+		c.heldOver, c.ackCarried = true, true
 	}
 	datagram := append([]byte(nil), payload...)
 	if c.heldOver || c.held == nil && !isLarge {
@@ -232,10 +240,16 @@ func (c *movableConnLx) takeCarried(payload []byte) {
 	}
 	c.held = append(c.held, datagram)
 	if c.heldTimer == nil {
-		// A server may have put more than a probe into it, or the reply to the
-		// tunnel request behind it.
+		// A server may have put more than a probe into it.
 		c.heldTimer = time.AfterFunc(largeHoldLx, func() { c.releaseHeld(true) })
 	}
+}
+
+// noteReply tells that the server has opened the tunnel.
+func (c *movableConnLx) noteReply() {
+	c.heldAccess.Lock()
+	defer c.heldAccess.Unlock()
+	c.replied = true
 }
 
 // releaseHeld gives QUIC what hold has kept: late when the move has not come in
