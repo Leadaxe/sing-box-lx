@@ -26,6 +26,19 @@ type TailscaleEndpointStatus struct {
 	// lx: SPEC 115 — the backend's health warnings (no DERP connection, exit
 	// node offline, ...); empty when healthy.
 	Health []string
+	// lx:begin tailscale_awg
+	HasTransport bool
+	Transport    TailscaleTransportStatus
+	// lx:end tailscale_awg
+}
+
+type TailscaleTransportStatus struct {
+	ConfiguredMode     string
+	AppliedMode        string
+	ProfileID          string
+	ProfileFingerprint string
+	Applied            bool
+	LastError          string
 }
 
 type TailscaleUserGroup struct {
@@ -104,6 +117,16 @@ func tailscaleEndpointStatusFromGRPC(status *daemon.TailscaleEndpointStatus) Tai
 		UserGroups:         userGroups,
 		Health:             status.Health, // lx: SPEC 115
 	}
+	// lx:begin tailscale_awg
+	if t := status.Transport; t != nil {
+		result.HasTransport = true
+		result.Transport = TailscaleTransportStatus{
+			ConfiguredMode: t.ConfiguredMode, AppliedMode: t.AppliedMode,
+			ProfileID: t.ProfileID, ProfileFingerprint: t.ProfileFingerprint,
+			Applied: t.Applied, LastError: t.LastError,
+		}
+	}
+	// lx:end tailscale_awg
 	if status.Self != nil {
 		result.HasLocalPeer = true
 		result.LocalPeer = tailscalePeerFromGRPC(status.Self)

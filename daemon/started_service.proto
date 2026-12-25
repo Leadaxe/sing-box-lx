@@ -457,6 +457,7 @@ message TailscaleEndpointStatus {
   // Health warnings from the Tailscale backend (no DERP connection, exit node
   // offline, ...); empty when healthy. lx: SPEC 115.
   repeated string health = 16;
+  TailscaleTransportStatus transport = 17; // lx: local mode, separate from peer reachability
   // lx:end lx_command
 }
 
@@ -1651,3 +1652,14 @@ message NetBirdLoginRequest {
 message NetBirdLogoutRequest {
   string endpointTag = 1;
 }
+
+// lx:begin tailscale_awg
+message TailscaleTransportStatus {
+  string configuredMode = 1;
+  string appliedMode = 2;
+  string profileID = 3;
+  string profileFingerprint = 4;
+  bool applied = 5;
+  string lastError = 6;
+}
+// lx:end tailscale_awg

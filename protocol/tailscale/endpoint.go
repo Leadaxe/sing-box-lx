@@ -67,6 +67,7 @@ type Endpoint struct {
 	network           adapter.NetworkManager
 	platformInterface adapter.PlatformInterface
 	controlDetour     string
+	transportLx       transportConfigLx // lx
 	controlDialer     N.Dialer
 	derpDialer        *option.DialerOptions
 	wireGuardDialer   *option.DialerOptions
@@ -102,6 +103,16 @@ type Endpoint struct {
 }
 
 func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.TailscaleEndpointOptions) (adapter.Endpoint, error) {
+	// lx:begin tailscale_awg
+	mtu := uint32(tailscale.DefaultMTU)
+	if options.SystemInterface && options.SystemInterfaceMTU != 0 {
+		mtu = options.SystemInterfaceMTU
+	}
+	awg, err := prepareTransportLx(&options, int(mtu), logger)
+	if err != nil {
+		return nil, err
+	}
+	// lx:end tailscale_awg
 	stateDirectory := filemanager.BasePath(ctx, os.ExpandEnv(cmp.Or(options.StateDirectory, "tailscale")))
 	stateDirectory, _ = filepath.Abs(stateDirectory)
 	platformInterface := service.FromContext[adapter.PlatformInterface](ctx)
@@ -180,11 +191,11 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 	}
 	taildropDirectory := filemanager.BasePath(ctx, os.ExpandEnv(cmp.Or(options.TaildropDirectory, "Taildrop")))
 	taildropDirectory, _ = filepath.Abs(taildropDirectory)
-	mtu := uint32(tailscale.DefaultMTU)
-	if options.SystemInterface && options.SystemInterfaceMTU != 0 {
-		mtu = options.SystemInterfaceMTU
-	}
 	client := tailscale.NewClient(tailscale.Options{
+		// lx:begin tailscale_awg
+		PeerFraming: awg.framing,
+		RelayOnly:   options.UnderlayMode == "derp",
+		// lx:end tailscale_awg
 		Hostname:                   hostname,
 		AppName:                    "sing-box",
 		Version:                    C.Version,
@@ -217,6 +228,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		network:           networkManager,
 		platformInterface: platformInterface,
 		controlDetour:     options.Detour.Tag,
+		transportLx:       awg, // lx
 		controlDialer:     controlDialer,
 		derpDialer:        options.DERPDialer,
 		wireGuardDialer:   options.WireGuardDialer,
@@ -249,7 +261,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		NamePrefix:          "tailscale",
 		MTU:                 mtu,
 		PacketFrontHeadroom: tailscale.PacketFrontHeadroom,
-		PacketRearHeadroom:  tailscale.PacketRearHeadroom,
+		PacketRearHeadroom:  tailscale.PacketRearHeadroom + awg.rearHeadroom(), // lx: AWG content padding
 		RouteByDestination:  client.OutboundQueue,
 		StackFlow:           tailscaleEndpoint.isStackFlow,
 		InterfaceRoute:      true,

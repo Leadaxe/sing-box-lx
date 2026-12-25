@@ -100,6 +100,7 @@ func (t *Endpoint) failedStatusLx(failure *startFailureLx) *adapter.TailscaleEnd
 		BackendState: backendStateFailedLx,
 		KeyAuth:      t.keyAuth,
 		Health:       []string{failure.err.Error()},
+		Transport:    t.transportStatusLx(backendStateFailedLx, "endpoint_start_failed"),
 	}
 }
 
