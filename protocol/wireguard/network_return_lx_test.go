@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-box/common/dialer"
+	"github.com/sagernet/sing-box/option"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
@@ -26,6 +28,7 @@ type balancedServer struct {
 	access     sync.Mutex
 	client     netip.AddrPort
 	known      bool
+	delay      time.Duration // of the answers
 	handshakes int
 }
 
@@ -39,7 +42,8 @@ func (b *balancedServer) serve() {
 		b.access.Lock()
 		switch {
 		case source == b.server:
-			b.socket.WriteToUDPAddrPort(buffer[:count], b.client)
+			packet, client := append([]byte(nil), buffer[:count]...), b.client
+			time.AfterFunc(b.delay, func() { b.socket.WriteToUDPAddrPort(packet, client) })
 		case buffer[0] == 1:
 			b.client, b.known = source, true
 			b.handshakes++
@@ -59,89 +63,191 @@ func (b *balancedServer) networkChanged() (handshakes int) {
 	return b.handshakes
 }
 
-// A session ends with the network it was made in, for a tunnel that is awake and
-// for one that sleeps: the next connection starts a handshake and does not wait
-// 15 seconds for an answer in the old session.
-func TestNetworkReturn(t *testing.T) {
-	for name, asleep := range map[string]bool{"awake": false, "asleep": true} {
-		for _, paused := range []bool{true, false} {
-			if !asleep && !paused {
-				continue // the module goes on in the old session: SPEC 195 takes the refusal of WARP
-			}
-			if !paused {
-				name += ", without a pause"
-			}
-			t.Run(name, func(t *testing.T) {
-				listen := func() *net.UDPConn {
-					socket, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-					require.NoError(t, err)
-					return socket
-				}
-				placeholder := listen()
-				serverPort := M.AddrPortFromNet(placeholder.LocalAddr()).Port()
-				placeholder.Close()
-				balancer := &balancedServer{socket: listen(), server: netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), serverPort)}
-				defer balancer.socket.Close()
-				go balancer.serve()
-				public := func(private [32]byte) [32]byte {
-					key, err := ecdh.X25519().NewPrivateKey(private[:])
-					require.NoError(t, err)
-					return [32]byte(key.PublicKey().Bytes())
-				}
-				handler := &acceptHandler{accepted: make(chan func(error), 8), conns: make(chan net.Conn, 8)}
-				privates := [2][32]byte{{1, 1}, {2, 2}}
-				newNode := func(index int) *Endpoint {
-					addresses := [2]string{"10.0.0.1/32", "10.0.0.2/32"}
-					w := newTunnelTestEndpoint("wg", addresses[index], addresses[1-index])
-					w.privateKey = privates[index]
-					w.peers[0].options.PublicKey = public(privates[1-index])
-					w.peers[0].address = M.SocksaddrFromNet(balancer.socket.LocalAddr())
-					w.deviceOptions.Handler = w.flows.wrapHandler(handler)
-					w.deviceOptions.UDPTimeout = time.Minute
-					return w
-				}
-				server, client := newNode(0), newNode(1)
-				server.outboundDialer = fixedPortDialer{port: serverPort}
-				server.peers[0].options.PersistentKeepalive = time.Second // opens its socket
-				client.ctx = pause.WithDefaultManager(client.ctx)
-				manager := service.FromContext[pause.Manager](client.ctx)
-				for _, w := range []*Endpoint{server, client} {
-					startLazy(t, w)
-					t.Cleanup(func() { w.Close() })
-				}
-				dial := func(timeout time.Duration) {
-					t.Helper()
-					ctx, cancel := context.WithTimeout(t.Context(), timeout)
-					defer cancel()
-					conn, err := client.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddr("10.0.0.1:80"))
-					require.NoError(t, err)
-					conn.Close()
-					(<-handler.conns).Close()
-					(<-handler.accepted)(nil)
-				}
-				dial(15 * time.Second)
+func (b *balancedServer) count() int {
+	b.access.Lock()
+	defer b.access.Unlock()
+	return b.handshakes
+}
 
-				if asleep {
-					require.NoError(t, client.SetEnabled(false))
-				}
-				if paused {
-					manager.NetworkPause()
-				}
-				before := balancer.networkChanged()
-				if paused {
-					time.Sleep(100 * time.Millisecond) // the pause is handled on a goroutine
-					manager.NetworkWake()
-				}
-				client.InterfaceUpdated(t.Context())
-				time.Sleep(100 * time.Millisecond)
-				if asleep {
-					require.NoError(t, client.SetEnabled(true))
-				}
-				dial(8 * time.Second)
-				balancer.access.Lock()
-				defer balancer.access.Unlock()
-				require.Greater(t, balancer.handshakes, before)
-			})
-		}
+// returnStand is a client with a session on a balanced server.
+type returnStand struct {
+	balancer *balancedServer
+	client   *Endpoint
+	pause    pause.Manager
+	handler  *acceptHandler
+}
+
+func newReturnStand(t *testing.T, connected bool) *returnStand {
+	listen := func() *net.UDPConn {
+		socket, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		require.NoError(t, err)
+		return socket
 	}
+	placeholder := listen()
+	serverPort := M.AddrPortFromNet(placeholder.LocalAddr()).Port()
+	placeholder.Close()
+	s := &returnStand{
+		balancer: &balancedServer{socket: listen(), server: netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), serverPort)},
+		handler:  &acceptHandler{accepted: make(chan func(error), 8), conns: make(chan net.Conn, 8)},
+	}
+	t.Cleanup(func() { s.balancer.socket.Close() })
+	go s.balancer.serve()
+	privates := [2][32]byte{{1, 1}, {2, 2}}
+	newNode := func(index int) *Endpoint {
+		addresses := [2]string{"10.0.0.1/32", "10.0.0.2/32"}
+		w := newTunnelTestEndpoint("wg", addresses[index], addresses[1-index])
+		w.privateKey = privates[index]
+		key, err := ecdh.X25519().NewPrivateKey(privates[1-index][:])
+		require.NoError(t, err)
+		w.peers[0].options.PublicKey = [32]byte(key.PublicKey().Bytes())
+		w.peers[0].address = M.SocksaddrFromNet(s.balancer.socket.LocalAddr())
+		w.deviceOptions.Handler = w.flows.wrapHandler(s.handler)
+		w.deviceOptions.UDPTimeout = time.Minute
+		return w
+	}
+	server := newNode(0)
+	server.outboundDialer = fixedPortDialer{port: serverPort}
+	server.peers[0].options.PersistentKeepalive = time.Second // opens its socket
+	s.client = newNode(1)
+	s.client.ctx = pause.WithDefaultManager(s.client.ctx)
+	s.pause = service.FromContext[pause.Manager](s.client.ctx)
+	s.client.ctx = service.ContextWithPtr(s.client.ctx, &option.LXResolved{WG: option.LXWGResolved{ConnectedSocket: connected}})
+	if !connected {
+		// A second peer: macOS connects the socket of a single one by itself.
+		second := peerConfig{address: M.ParseSocksaddr("127.0.0.1:9")}
+		second.options.PublicKey = [32]byte{9}
+		second.options.AllowedIPs = []netip.Prefix{netip.MustParsePrefix("10.0.0.3/32")}
+		s.client.peers = append(s.client.peers, second)
+	}
+	var err error
+	s.client.udpDialer, err = dialer.NewDefault(s.client.ctx, option.DialerOptions{})
+	require.NoError(t, err)
+	for _, w := range []*Endpoint{server, s.client} {
+		startLazy(t, w)
+		t.Cleanup(func() { w.Close() })
+	}
+	require.NoError(t, s.dial(t.Context(), 15*time.Second))
+	return s
+}
+
+func (s *returnStand) dial(ctx context.Context, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	conn, err := s.client.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddr("10.0.0.1:80"))
+	if err != nil {
+		return err
+	}
+	conn.Close()
+	(<-s.handler.conns).Close()
+	(<-s.handler.accepted)(nil)
+	return nil
+}
+
+func eachSocket(t *testing.T, run func(t *testing.T, s *returnStand)) {
+	for name, connected := range map[string]bool{"listening": false, "connected": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			run(t, newReturnStand(t, connected))
+		})
+	}
+}
+
+// settle lets the goroutines of an event finish.
+func settle() { time.Sleep(100 * time.Millisecond) }
+
+// The time a dial may take where the old session would be silent for 15
+// seconds, and a lost answer to a handshake for 5.
+const (
+	beforeSilenceEnds = 8 * time.Second
+	beforeRetry       = 3500 * time.Millisecond
+)
+
+// A session ends with the network it was made in: the next connection starts a
+// handshake and does not wait for an answer in the old session.
+func TestNetworkReturn(t *testing.T) {
+	events := map[string]func(t *testing.T, s *returnStand){
+		"awake": func(t *testing.T, s *returnStand) {
+			s.pause.NetworkPause()
+			settle()
+			s.pause.NetworkWake()
+			s.client.InterfaceUpdated(t.Context())
+			settle()
+		},
+		"asleep": func(t *testing.T, s *returnStand) {
+			require.NoError(t, s.client.SetEnabled(false))
+			s.pause.NetworkPause()
+			settle()
+			s.pause.NetworkWake()
+			settle()
+			require.NoError(t, s.client.SetEnabled(true))
+		},
+		"asleep, woken right after the interface update": func(t *testing.T, s *returnStand) {
+			require.NoError(t, s.client.SetEnabled(false))
+			s.client.InterfaceUpdated(t.Context())
+			require.NoError(t, s.client.SetEnabled(true))
+		},
+		"asleep since the interface update": func(t *testing.T, s *returnStand) {
+			s.client.bindAccess.Lock() // the update waits
+			s.client.InterfaceUpdated(t.Context())
+			require.NoError(t, s.client.SetEnabled(false))
+			s.client.bindAccess.Unlock()
+			settle()
+			require.NoError(t, s.client.SetEnabled(true))
+		},
+		"a pause shorter than its goroutine": func(t *testing.T, s *returnStand) {
+			s.client.stateAccess.Lock()
+			s.pause.NetworkPause()
+			s.pause.NetworkWake()
+			s.client.stateAccess.Unlock()
+			settle()
+		},
+	}
+	for name, event := range events {
+		t.Run(name, func(t *testing.T) {
+			eachSocket(t, func(t *testing.T, s *returnStand) {
+				before := s.balancer.networkChanged()
+				event(t, s)
+				require.NoError(t, s.dial(t.Context(), beforeSilenceEnds))
+				require.Greater(t, s.balancer.count(), before)
+			})
+		})
+	}
+}
+
+// Another socket on the same network has the port of the last one: the session
+// goes on where the server knows it, without a handshake.
+func TestReboundSocketKeepsSession(t *testing.T) {
+	eachSocket(t, func(t *testing.T, s *returnStand) {
+		before := s.balancer.count()
+		s.client.InterfaceUpdated(t.Context())
+		s.client.InterfaceUpdated(t.Context())
+		settle()
+		require.NoError(t, s.dial(t.Context(), beforeRetry))
+		require.Equal(t, before, s.balancer.count())
+	})
+}
+
+// The interface updates that follow the return of the network close the socket
+// while the answer to the handshake is under way. The handshake is repeated at
+// once, and a series of updates does not make a series of handshakes.
+func TestInterfaceUpdateDuringHandshake(t *testing.T) {
+	eachSocket(t, func(t *testing.T, s *returnStand) {
+		s.pause.NetworkPause()
+		settle()
+		before := s.balancer.networkChanged()
+		s.balancer.access.Lock()
+		s.balancer.delay = 300 * time.Millisecond
+		s.balancer.access.Unlock()
+		s.pause.NetworkWake()
+		settle()
+		dialed := make(chan error, 1)
+		go func() { dialed <- s.dial(t.Context(), beforeRetry) }()
+		require.Eventually(t, func() bool { return s.balancer.count() > before }, 2*time.Second, time.Millisecond)
+		for range 5 {
+			s.client.InterfaceUpdated(t.Context())
+			time.Sleep(5 * time.Millisecond)
+		}
+		require.NoError(t, <-dialed)
+		require.LessOrEqual(t, s.balancer.count()-before, 3, "one handshake, one repetition and one to spare for a slow machine")
+	})
 }

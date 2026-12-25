@@ -399,6 +399,7 @@ func (w *Endpoint) start() error {
 	}
 	w.stateAccess.Lock()
 	defer w.stateAccess.Unlock()
+	w.lossesSeen = w.networkLosses.Load() // lx: a new tunnel has no session to forget
 	w.pause = service.FromContext[pause.Manager](w.ctx)
 	if w.pause != nil {
 		w.pauseCallback = w.pause.RegisterCallback(w.onPauseUpdated)
@@ -436,7 +437,7 @@ func (w *Endpoint) MultiplexEnabled() bool {
 
 func (w *Endpoint) InterfaceUpdated(ctx context.Context) {
 	if !w.started.Load() {
-		go w.forgetSessionsLx() // lx: SPEC 020 — a sleeper wakes up in another network
+		w.sleeperNetworkChangedLx() // lx: SPEC 020
 		return
 	}
 	go w.updateBind(ctx)
@@ -488,6 +489,7 @@ func (w *Endpoint) resumeLocked() {
 }
 
 func (w *Endpoint) startLink() {
+	w.forgetSessionsLx() // lx: SPEC 020
 	err := w.link.Start()
 	if err != nil {
 		w.logger.Error(E.Cause(err, "start WireGuard"))
@@ -497,12 +499,20 @@ func (w *Endpoint) startLink() {
 func (w *Endpoint) updateBind(ctx context.Context) {
 	w.bindAccess.Lock()
 	defer w.bindAccess.Unlock()
-	if ctx.Err() != nil || !w.started.Load() {
+	if ctx.Err() != nil {
+		return
+	}
+	if !w.started.Load() {
+		w.sleeperNetworkChangedLx() // lx: SPEC 020 — fell asleep since the event
 		return
 	}
 	w.stateAccess.Lock()
 	defer w.stateAccess.Unlock()
 	if !w.active {
+		return
+	}
+	if w.idle.Load() { // lx: the same, a moment later
+		w.networkLosses.Add(1)
 		return
 	}
 	err := w.link.Rebind()
@@ -514,6 +524,9 @@ func (w *Endpoint) updateBind(ctx context.Context) {
 func (w *Endpoint) onPauseUpdated(event int) {
 	switch event {
 	case pause.EventNetworkPause, pause.EventNetworkWake:
+		if event == pause.EventNetworkPause {
+			w.networkLosses.Add(1) // lx: before the goroutine, which the wake may overtake (forgetSessionsLx)
+		}
 		go w.updateNetworkPause(event == pause.EventNetworkPause)
 	}
 }
@@ -526,7 +539,6 @@ func (w *Endpoint) updateNetworkPause(paused bool) {
 	}
 	if paused {
 		w.link.Suspend()
-		w.link.DropSessions() // lx: a session does not outlive its network (tunnel_lx.go)
 	} else if !w.idle.Load() {
 		w.startLink()
 	}

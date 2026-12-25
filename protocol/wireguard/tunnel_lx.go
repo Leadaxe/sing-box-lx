@@ -371,6 +371,7 @@ func (t tunnelOpsLx) Resume() error {
 		return w.resumeErrHook()
 	}
 	if w.active && (w.pause == nil || !w.pause.IsNetworkPaused()) {
+		w.forgetSessionsLx()
 		err := w.link.Start()
 		if err != nil {
 			return err
@@ -380,14 +381,31 @@ func (t tunnelOpsLx) Resume() error {
 	return nil
 }
 
-// forgetSessionsLx: the network has changed under a tunnel that sleeps. One that
-// has woken up meanwhile keeps the session it has now.
+// forgetSessionsLx drops the sessions of a network that is gone, before the link
+// is opened in the next one. A pause may have come and gone before its goroutine
+// had the lock, so the link may still run. Under stateAccess.
 func (w *Endpoint) forgetSessionsLx() {
-	w.stateAccess.Lock()
-	defer w.stateAccess.Unlock()
-	if w.active && w.idle.Load() {
-		w.link.DropSessions()
+	losses := w.networkLosses.Load()
+	if losses == w.lossesSeen {
+		return
 	}
+	w.lossesSeen = losses
+	w.link.Suspend()
+	w.link.DropSessions()
+}
+
+// sleeperNetworkChangedLx: the interface has changed under a sleeping endpoint.
+// The wake forgets its sessions. One that was waking up at this very moment may
+// have looked at the counter too early: it is restarted without them.
+func (w *Endpoint) sleeperNetworkChangedLx() {
+	w.networkLosses.Add(1)
+	go func() {
+		w.stateAccess.Lock()
+		defer w.stateAccess.Unlock()
+		if w.active && !w.idle.Load() && !(w.pause != nil && w.pause.IsNetworkPaused()) && w.networkLosses.Load() != w.lossesSeen {
+			w.startLink()
+		}
+	}()
 }
 
 // Suspended reports whether the tunnel is held down.
