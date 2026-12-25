@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/base64"
 	"net/netip"
+	"strings"
 	"testing"
 
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
@@ -16,8 +18,8 @@ import (
 )
 
 // SPEC 207: what the start of the device refuses is refused when the endpoint
-// is built, which is what `sing-box check` does; a lazy endpoint too, although
-// its device is built by the first connection.
+// is built, by `sing-box check` and by a start. A lazy endpoint is refused by a
+// check only: a start builds it, and it stays dead with the reason kept.
 func TestNewEndpointChecksDeviceConfig(t *testing.T) {
 	t.Parallel()
 	key := func(length int) string {
@@ -27,11 +29,16 @@ func TestNewEndpointChecksDeviceConfig(t *testing.T) {
 		}
 		return base64.StdEncoding.EncodeToString(content)
 	}
-	build := func(lazy bool, awg option.AmneziaWGOptions, privateKey, publicKey, preSharedKey string) error {
+	built := false // whether the last call returned an endpoint
+	build := func(mode string, awg option.AmneziaWGOptions, privateKey, publicKey, preSharedKey string) error {
+		ctx := context.Background()
+		if strings.HasPrefix(mode, "check") {
+			ctx = adapter.ContextWithConfigCheck(ctx)
+		}
 		e, err := NewEndpoint(EndpointOptions{
-			Context:    context.Background(),
+			Context:    ctx,
 			Logger:     logger.NOP(),
-			LazyDevice: lazy,
+			LazyDevice: strings.HasSuffix(mode, "lazy"),
 			Address:    []netip.Prefix{netip.MustParsePrefix("10.0.0.2/32")},
 			PrivateKey: privateKey,
 			AmneziaWG:  awg,
@@ -42,14 +49,22 @@ func TestNewEndpointChecksDeviceConfig(t *testing.T) {
 				AllowedIPs:   []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")},
 			}},
 		})
-		if err == nil {
-			_ = e.Close()
+		built = err == nil
+		if err != nil {
+			return err
 		}
-		return err
+		defer e.Close()
+		if mode == "run lazy" && e.ConfigError() != nil {
+			require.Equal(t, e.ConfigError(), e.Rebuild(), "a dial does not build the device")
+			require.True(t, e.TornDown())
+			return e.ConfigError()
+		}
+		require.NoError(t, e.ConfigError())
+		return nil
 	}
 	good := option.AmneziaWGOptions{I1: "<b 0x0844><t><r 4>", I2: "<rc 4><rd 4>", H1: "5-10", H2: "11", H3: "12", H4: "13"}
-	for _, lazy := range []bool{false, true} {
-		require.NoError(t, build(lazy, good, key(32), key(32), key(32)))
+	for _, mode := range []string{"run", "run lazy", "check", "check lazy"} {
+		require.NoError(t, build(mode, good, key(32), key(32), key(32)))
 		for _, c := range []struct {
 			awg     option.AmneziaWGOptions
 			message string
@@ -63,11 +78,15 @@ func TestNewEndpointChecksDeviceConfig(t *testing.T) {
 			{option.AmneziaWGOptions{H1: "10-20", H4: "20-30"}, "headers must not overlap: h1 and h4"},
 			{option.AmneziaWGOptions{H1: "2"}, "headers must not overlap: h1 and h2"}, // h2 stands at 2 when unset
 		} {
-			require.ErrorContains(t, build(lazy, c.awg, key(32), key(32), ""), c.message)
+			require.ErrorContains(t, build(mode, c.awg, key(32), key(32), ""), c.message, mode)
+			require.Equal(t, mode == "run lazy", built, mode)
 		}
+		// What was an error of a lazy endpoint before stays one.
+		require.ErrorContains(t, build(mode, option.AmneziaWGOptions{Jmin: 2, Jmax: 1}, key(32), key(32), ""), "jmin")
+		require.False(t, built, mode)
 		none := option.AmneziaWGOptions{}
-		require.ErrorContains(t, build(lazy, none, key(31), key(32), ""), "parse private key")
-		require.ErrorContains(t, build(lazy, none, key(32), key(31), ""), "parse public key for peer 0")
-		require.ErrorContains(t, build(lazy, none, key(32), key(32), key(33)), "parse pre shared key for peer 0")
+		require.ErrorContains(t, build(mode, none, key(31), key(32), ""), "parse private key")
+		require.ErrorContains(t, build(mode, none, key(32), key(31), ""), "parse public key for peer 0")
+		require.ErrorContains(t, build(mode, none, key(32), key(32), key(33)), "parse pre shared key for peer 0")
 	}
 }

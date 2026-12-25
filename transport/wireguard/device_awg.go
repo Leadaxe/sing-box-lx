@@ -148,15 +148,11 @@ func awgIpcLines(o option.AmneziaWGOptions) (string, error) {
 	if o.DisableCookies {
 		writeStr("disable_cookies", "1")
 	}
-	lines := b.String()
-	if err := checkAWGLines(o, lines); err != nil {
-		return "", err
-	}
-	return lines, nil
+	return b.String(), nil
 }
 
 // checkAWGLines puts the lines through the device's own parser, so a value the
-// start would refuse fails at endpoint build / `sing-box check` (SPEC 207). A
+// start would refuse is found when the endpoint is built (SPEC 207). A
 // line break in a template would make device keys of what follows it.
 func checkAWGLines(o option.AmneziaWGOptions, lines string) error {
 	for i, template := range []string{o.I1, o.I2, o.I3, o.I4, o.I5} {

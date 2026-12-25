@@ -66,6 +66,7 @@ type Endpoint struct {
 	// device, allowedIPs and the cached port addresses; never held across a call
 	// on a device (endpoint_snapshot_lx.go).
 	deviceAccess sync.RWMutex
+	configErr    error // lx: SPEC 207 — a lazy endpoint the device would refuse; endpoint_check_lx.go
 }
 
 func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
@@ -132,8 +133,9 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 		}
 		peers = append(peers, peer)
 	}
-	// lx: SPEC 207 — a key of a wrong length fails here, not at the start.
-	if err = checkKeys(privateKey, peers); err != nil {
+	// lx: SPEC 207 — what the start would refuse is found here.
+	configErr, err := checkDeviceConfig(options, awgLines, privateKey, peers)
+	if err != nil {
 		return nil, err
 	}
 	var allowedPrefixBuilder netipx.IPSetBuilder
@@ -170,7 +172,9 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 	}
 	// lx:begin lazy-build
 	if options.LazyDevice {
-		return newLazyEndpoint(options, peers, ipcConf, allowedAddresses, deviceOptions), nil
+		e := newLazyEndpoint(options, peers, ipcConf, allowedAddresses, deviceOptions)
+		e.configErr = configErr // lx: SPEC 207
+		return e, nil
 	}
 	// lx:end lazy-build
 	tunDevice, err := NewDevice(deviceOptions)

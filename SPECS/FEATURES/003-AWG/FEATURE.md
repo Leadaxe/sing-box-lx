@@ -209,8 +209,9 @@ padding and headers are read from the same buffer. A whole class of edge cases c
   is rejected at validation — before the tunnel starts.
 - **`ip` is required** if `id` or `ib` is set.
 - **`jmin > jmax` is rejected at load** as a config error ([SPEC 008](../../TASKS/008-AWG_JUNK_PARAM_VALIDATION/SPEC.md)).
-- **`i1`–`i5`, `h1`–`h4` and the keys are read when the endpoint is built**, a lazy one too, by the
-  device's own parser ([SPEC 207](../../TASKS/207-AWG_CHECK_AT_BUILD/SPEC.md)): `sing-box check` names the node and the field.
+- **`i1`–`i5`, `h1`–`h4` and the keys are read when the endpoint is built**, by the device's own parser
+  ([SPEC 207](../../TASKS/207-AWG_CHECK_AT_BUILD/SPEC.md)): `sing-box check` names the node and the field. At a
+  start a lazy node with such an error is dead with a `WARN`, and the core runs.
 - **Sizes that crash the process, take its memory or fit no datagram are rejected at load, naming the
   field:** `jc`, `jmax`, `s1`–`s4`, `persistent_keepalive_interval`. A size that only keeps this node from
   coming up gives a warning in the log, the other nodes work. The numbers are in the same spec, §3.1–3.2.

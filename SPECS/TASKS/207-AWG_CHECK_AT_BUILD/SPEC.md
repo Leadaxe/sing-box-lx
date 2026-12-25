@@ -27,7 +27,7 @@ A `private_key`, `public_key` or `pre_shared_key` of a wrong length behaved the 
 
 ## Fix
 
-Everything the start of the device refuses is refused when the endpoint is built. `sing-box check` builds
+Everything the start of the device refuses is found when the endpoint is built. `sing-box check` builds
 endpoints, so it shows the error with the type and tag of the node and the name of the field:
 
 ```
@@ -43,19 +43,39 @@ initialize endpoint[0] wireguard[awg-bad]: amneziawg: failed to parse I3: unknow
 
 - One parser. The check is `IpcSet` of the wireguard-go fork on a bare device (`device.CheckObfuscation`):
   no socket, no tun, no goroutines. The check and the start cannot disagree.
-- A lazy endpoint is checked too: its device is built later, its parameters are read at once.
 - The line break: the parameters go to the device as lines `key=value`, and what followed a break became
   a line of its own.
 
-A config with such a node still does not load, as before; now it is known which node and why, before the
-start. No config that worked stops working.
+Whether the error stops the core depends on who asks and on the node, so that a core that started before
+goes on starting, with one exception below:
+
+| Who builds the config | Ordinary node | Lazy node (`lx.wg.idle.lazy_build`) |
+|-----------------------|---------------|-------------------------------------|
+| `sing-box check`, `CheckConfig` of libbox and of the daemon | refused | refused |
+| a start, a reload by `SIGHUP`, a config applied by `lxd`, the check `lxd update` makes | refused, as before | one `WARN` at the start, the core runs |
+
+```
+WARN endpoint/wireguard[awg-bad]: the node does not work, its config is wrong: amneziawg: failed to parse I3: unknown tag <c>
+```
+
+- Such a lazy node stays dead: every connection to it fails, as before, but the device is no longer built for it.
+- `lxd` validates a config by running `sing-box check` and sets `SING_BOX_LX_CHECK_FOR_START` for it: then the
+  command answers whether the config would start.
+- `lxd update` of an older version does not set it. With such a lazy node in the applied config it refuses to
+  move to this version, names the node, and the old version goes on working.
+
+What stops working: a template of `i1`–`i5` with a line break followed by a valid `key=value`. Such a node
+started before, the tail setting another parameter of the device; now it is refused, and a lazy one is dead.
 
 Code: `checkAWGLines` in `transport/wireguard/device_awg.go`, `transport/wireguard/endpoint_check_lx.go`,
-one `// lx: SPEC 207` insertion in `NewEndpoint`; in the fork `device/check_obfuscation_lx.go`.
+`// lx: SPEC 207` insertions in `NewEndpoint`; the mark of a check in `adapter/config_check_lx.go` and
+`cmd/sing-box/cmd_check_lx.go`; in the fork `device/check_obfuscation_lx.go`.
 
 ## Check
 
-- `TestNewEndpointChecksDeviceConfig`: every row of the table on an ordinary and on a lazy endpoint.
-- `TestCheckObfuscation` in the fork.
-- `sing-box check` of a built core on a config with `<c>` in `i3`, ordinary and lazy: exit code 1 and the
-  text above; without `<c>` — 0.
+- `TestNewEndpointChecksDeviceConfig`: every row of the first table on an ordinary and on a lazy endpoint, in a
+  check and in a start.
+- `TestLazyEndpointWithWrongConfig`: the start goes on with one warning, a dial fails without a device.
+- `TestCheckContext`: which callers ask for a check and which for a start. `TestCheckObfuscation` in the fork.
+- A built core with `<c>` in `i3`. Lazy: `check` ends with code 1; `run` starts, another node carries traffic,
+  a reload by `SIGHUP` passes. Ordinary: both end with code 1.

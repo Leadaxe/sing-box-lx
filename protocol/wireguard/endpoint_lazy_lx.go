@@ -63,6 +63,10 @@ func (w *Endpoint) startLazy(stage adapter.StartStage) error {
 		// Last: the dial fast path reads idleAsleep first, and must see the rest
 		// of the state once it does.
 		w.idleAsleep.Store(true)
+		if err := w.endpoint.ConfigError(); err != nil { // SPEC 207
+			w.logger.Warn("the node does not work, its config is wrong: ", err)
+			return nil
+		}
 		w.logger.Info("lx idle: lazy ", w.Tag(), " (device not built)")
 	}
 	return nil

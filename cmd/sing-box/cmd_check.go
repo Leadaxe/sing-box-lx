@@ -14,6 +14,7 @@ var commandCheck = &cobra.Command{
 	Use:   "check",
 	Short: "Check configuration",
 	Run: func(cmd *cobra.Command, args []string) {
+		checkForStart = false // lx: SPEC 207
 		err := check()
 		if err != nil {
 			log.Fatal(err)
@@ -33,7 +34,7 @@ func check() error {
 	}
 	ctx, cancel := context.WithCancel(service.ExtendContext(globalCtx))
 	instance, err := box.New(box.Options{
-		Context: ctx,
+		Context: checkContext(ctx), // lx: SPEC 207
 		Options: options,
 	})
 	if err == nil {

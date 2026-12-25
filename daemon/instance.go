@@ -54,7 +54,7 @@ func (s *StartedService) CheckConfig(ctx context.Context, configContent string) 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	instance, err := box.New(box.Options{
-		Context: ctx,
+		Context: adapter.ContextWithConfigCheck(ctx), // lx: SPEC 207
 		Options: options,
 	})
 	if err == nil {

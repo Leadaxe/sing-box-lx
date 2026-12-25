@@ -63,7 +63,7 @@ func CheckConfig(configContent string) error {
 	defer cancel()
 	ctx = service.ContextWith[adapter.PlatformInterface](ctx, (*platformInterfaceStub)(nil))
 	instance, err := box.New(box.Options{
-		Context: ctx,
+		Context: adapter.ContextWithConfigCheck(ctx), // lx: SPEC 207
 		Options: options,
 	})
 	if err == nil {

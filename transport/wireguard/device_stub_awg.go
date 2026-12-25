@@ -24,6 +24,11 @@ func awgIpcLines(o option.AmneziaWGOptions) (string, error) {
 	return "", nil
 }
 
+// checkAWGLines (no-AWG build): awgIpcLines already rejected any AWG field.
+func checkAWGLines(o option.AmneziaWGOptions, lines string) error {
+	return nil
+}
+
 // awgKeepaliveSpec is the no-`with_awg` stub for the per-peer
 // persistent_keepalive_interval: the plain number WireGuard has always
 // accepted passes through, the AWG 3.x "min-max" range is rejected like every

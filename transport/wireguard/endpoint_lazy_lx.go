@@ -163,6 +163,9 @@ func (e *Endpoint) Rebuild() error {
 	if e.loadTunDevice() != nil {
 		return nil // never torn down (or already rebuilt)
 	}
+	if e.configErr != nil { // SPEC 207
+		return e.configErr
+	}
 	tunDevice, err := newDeviceFn(e.deviceOptions) // lx: SPEC 097 — counted in tests
 	if err != nil {
 		return E.Cause(err, "rebuild WireGuard device")
