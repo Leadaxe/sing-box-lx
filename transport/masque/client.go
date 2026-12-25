@@ -281,6 +281,7 @@ func (c *Client) Suspend() {
 		return
 	}
 	c.suspended = true
+	c.lxReset.pauses++ // lx: SPEC 204
 	if c.current != nil {
 		c.current.cancel(E.New("suspended"))
 	}
