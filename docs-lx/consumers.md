@@ -34,7 +34,7 @@ Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-11
 
 ## Projects built on sing-box-lx
 
-Independent projects that ship, embed or build on this core. They are not maintained here; the list reflects their public repositories as of 2026-12-20.
+Independent projects that ship, embed or build on this core. They are not maintained here; the list reflects their public repositories as of 2026-12-26.
 
 ### Clients and apps
 
@@ -68,6 +68,24 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [Aurora VPN](https://github.com/JustRin/aurora-vpn) | Windows client with sing-box and Xray engines | recognises the sing-box-lx core by its `-lx` version and enables AmneziaWG servers only on it |
 | [KVT](https://github.com/kostiashkaaa/KVT-client) | Windows client with split routing | bundles a pinned sing-box-lx release as a separate binary for AmneziaWG servers |
 | [meshbox](https://github.com/Petrenko-Daniil/meshbox) | client and server engine of MeshVPN, pre-alpha | embeds pinned sing-box-lx sources with its own patch series on top |
+| [Chameleon](https://github.com/Rabkaps/Chameleon) | client for Android and desktop (Compose Multiplatform) | its Android build takes `libbox` from a pinned sing-box-lx release and checks the SHA-256 |
+| [NekoPro](https://github.com/MoonlitNeko/NekoProForAndroid) | Android client of the NekoBox line, based on OwnBox | builds its core from the sources of a pinned sing-box-lx tag; on the 1.15 line |
+| [ZHub](https://github.com/othoryel/zhub) | Zapret 2, VPN and a Telegram proxy in one app for Windows and Linux | sing-box-lx is its VPN engine; the app downloads it from the releases of this repository |
+| [FoxTunnel](https://github.com/Floorys/FoxTunnel) | Firefox extension with a local helper for Windows | the helper downloads a pinned sing-box-lx release, checks the SHA-256 and runs it |
+| 3vpn ([Android](https://github.com/sobhan-oliaei/3vpn-android-app), [Windows](https://github.com/sobhan-oliaei/3vpn-windows-app)) | subscription clients with a Persian interface | ship their own reduced builds of sing-box-lx |
+| [Arrow VPN](https://github.com/arrow-systems-org/arrow-vpn-windows) | Windows client for its own and third-party subscriptions | sing-box-lx is its engine |
+| RedShift ([Android](https://github.com/mindwork73/Redshift), [Windows](https://github.com/mindwork73/Redshift-Desktop)) | clients of the RedPill Cloud service | run sing-box-lx inside the app process: through JNI on Android, as a Go module from a pinned tag on Windows |
+| [Lampa Desktop](https://github.com/VerentiX/Lampa-Desktop) | Windows client of Lampa VPN | ships its own build of a pinned sing-box-lx tag with a patch on top |
+| [Fetu](https://github.com/0xccbox/fetu) | VPN client for Android, Android TV, Windows, Linux and macOS | pins a sing-box-lx release and checks the SHA-256 |
+| [Native](https://github.com/obuqwe/native-tunnel) | menu bar client for macOS (Swift) | builds its only core from the `lx` branch |
+| [sing-box-win](https://github.com/cyannuk/sing-box-win) | tray client for Windows | embeds the core as a Go module through `replace` on a release tag, together with the sing-box-lx submodule forks |
+| [NurVPN](https://github.com/javoxir5543/NurVPN) | Android client | ships its own rebuild of the sing-box-lx `libbox` |
+| [Amnezia MT](https://github.com/Skeltx/Amnezia-MT) | Android client for AmneziaWG with several tunnels at once | its routing engine is its own `libbox` build from a pinned sing-box-lx tag |
+| [Cyber6](https://github.com/6ixbidev/Cyber6-Android) | Android client for V2Ray, WireGuard and MASQUE | uses `libbox` built from a sing-box-lx tag as one of its cores |
+| [LxPilot](https://github.com/chaospersei/lxpilot) | native macOS client made for sing-box-lx (SwiftUI) | downloads the core from the releases of this repository and checks it against `SHA256SUMS` |
+| [Waarp](https://github.com/INNVoices/waarp) | per-app routing for Windows and Android | its Android `libbox` is its own build of a pinned sing-box-lx version |
+| [OmniVPN](https://github.com/Betalgezia/OmniVPN) | Android client | uses `libbox` from a pinned sing-box-lx release |
+| [Vector](https://github.com/dp0sk/Vector) | native Linux client with interchangeable engines | ships a pinned sing-box-lx release next to sing-box and Xray |
 
 ### Router scripts
 
@@ -79,7 +97,7 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [mawg](https://github.com/MarkinAlexander/mawg) | WireGuard / AmneziaWG manager for Keenetic / Netcraze and OpenWrt | installs sing-box-lx from its panel as the engine for proxy nodes |
 | [cheburnet](https://github.com/ph4n70m1984/cheburnet) | transparent proxy and routing daemon | offers sing-box-lx as a core in its installer and builds packages from a release tag |
 | [singA](https://github.com/infinjest/singA) | transparent proxy gateway for OpenWrt with a web GUI | sing-box-lx is its core; the installer takes the latest release |
-| [Forkop](https://github.com/ushan0v/forkop) | rule-based traffic routing for OpenWrt | its core, [sing-box-forkop](https://github.com/ushan0v/sing-box-forkop), carries the TrustTunnel implementation from this repository — 19 of its 26 TrustTunnel files are byte-identical to the ones here — without naming the source |
+| [Forkop](https://github.com/ushan0v/forkop) | rule-based traffic routing for OpenWrt | its core, [sing-box-forkop](https://github.com/ushan0v/sing-box-forkop), takes [TrustTunnel](https://github.com/ushan0v/sing-box-forkop/commit/9bde9d40d), a part of the AmneziaWG work and a number of fixes from sing-box-lx and names it as the origin in its commit messages |
 | [RouterBox](https://github.com/nekl3103/RouterBox) | OpenWrt client with a LuCI panel | sing-box-lx is its core |
 | [xkeen-ik](https://github.com/icomium/xkeen-ik) | web panel for Keenetic that installs SKeen with sing-box-lx | downloads the sing-box-lx release for the router's architecture and checks its SHA-256 and `with_xhttp` |
 | [Ruter v2](https://github.com/GennadyVyazmin/ruter-v2) | VPN gateway on Debian | downloads a pinned sing-box-lx archive and checks its SHA-256 |
