@@ -3631,6 +3631,14 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
+            },
             "udp_mapping": {
               "type": "string",
               "enum": [
@@ -3869,6 +3877,14 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 4294967295
+            },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
             },
             "udp_mapping": {
               "type": "string",
@@ -4198,6 +4214,14 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
+            },
             "udp_mapping": {
               "type": "string",
               "enum": [
@@ -4413,6 +4437,14 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 4294967295
+            },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
             },
             "udp_mapping": {
               "type": "string",
@@ -4659,6 +4691,14 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
+            },
             "udp_mapping": {
               "type": "string",
               "enum": [
@@ -4868,6 +4908,14 @@
             },
             "name": {
               "type": "string"
+            },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
             },
             "udp_timeout": {
               "$ref": "#/$defs/Duration"
@@ -5160,6 +5208,14 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 4294967295
+            },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
             },
             "udp_mapping": {
               "type": "string",
@@ -5517,6 +5573,14 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
+            },
             "udp_mapping": {
               "type": "string",
               "enum": [
@@ -5823,6 +5887,14 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
+            },
             "udp_mapping": {
               "type": "string",
               "enum": [
@@ -5986,6 +6058,14 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 4294967295
+            },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
             },
             "udp_mapping": {
               "type": "string",
@@ -6386,6 +6466,14 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
+            },
             "udp_timeout": {
               "$ref": "#/$defs/UDPTimeout"
             },
@@ -6472,6 +6560,14 @@
               "items": {
                 "$ref": "#/$defs/WireGuardPeer"
               }
+            },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
             },
             "udp_timeout": {
               "$ref": "#/$defs/Duration"
