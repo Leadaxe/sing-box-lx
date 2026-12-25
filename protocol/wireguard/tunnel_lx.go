@@ -399,9 +399,13 @@ func (w *Endpoint) forgetSessionsLx() {
 // have looked at the counter too early: it is restarted without them.
 func (w *Endpoint) sleeperNetworkChangedLx() {
 	w.networkLosses.Add(1)
+	if w.lossCheckPending.Swap(true) {
+		return // the check that waits for the lock will see this event too
+	}
 	go func() {
 		w.stateAccess.Lock()
 		defer w.stateAccess.Unlock()
+		w.lossCheckPending.Store(false) // before the counter is read
 		if w.active && !w.idle.Load() && !(w.pause != nil && w.pause.IsNetworkPaused()) && w.networkLosses.Load() != w.lossesSeen {
 			w.startLink()
 		}

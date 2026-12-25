@@ -69,6 +69,17 @@ func (b *balancedServer) count() int {
 	return b.handshakes
 }
 
+// openSocketDialer hands out a socket that is open already: a port that is
+// reserved and closed may go to a test that runs in parallel.
+type openSocketDialer struct {
+	N.Dialer
+	socket net.PacketConn
+}
+
+func (d openSocketDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
+	return d.socket, nil
+}
+
 // returnStand is a client with a session on a balanced server.
 type returnStand struct {
 	balancer *balancedServer
@@ -83,11 +94,9 @@ func newReturnStand(t *testing.T, connected bool) *returnStand {
 		require.NoError(t, err)
 		return socket
 	}
-	placeholder := listen()
-	serverPort := M.AddrPortFromNet(placeholder.LocalAddr()).Port()
-	placeholder.Close()
+	serverSocket := listen()
 	s := &returnStand{
-		balancer: &balancedServer{socket: listen(), server: netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), serverPort)},
+		balancer: &balancedServer{socket: listen(), server: M.AddrPortFromNet(serverSocket.LocalAddr())},
 		handler:  &acceptHandler{accepted: make(chan func(error), 8), conns: make(chan net.Conn, 8)},
 	}
 	t.Cleanup(func() { s.balancer.socket.Close() })
@@ -106,7 +115,7 @@ func newReturnStand(t *testing.T, connected bool) *returnStand {
 		return w
 	}
 	server := newNode(0)
-	server.outboundDialer = fixedPortDialer{port: serverPort}
+	server.outboundDialer = openSocketDialer{socket: serverSocket}
 	server.peers[0].options.PersistentKeepalive = time.Second // opens its socket
 	s.client = newNode(1)
 	s.client.ctx = pause.WithDefaultManager(s.client.ctx)
