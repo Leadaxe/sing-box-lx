@@ -36,6 +36,11 @@ func prepareDataDir(out io.Writer, root string) ([]installWarning, error) {
 	// Reading a tree whose DACL shuts administrators out needs backup
 	// semantics; without the privilege the walk still takes ownership first.
 	_ = enablePrivilege("SeBackupPrivilege")
+	// What this process creates from here on, daemon.json included, belongs to
+	// Administrators and not to the account that runs the command (SPEC 208).
+	if err := createAsAdministrators(); err != nil {
+		return nil, E.Cause(err, "make Administrators the owner of new files")
+	}
 
 	_, statErr := os.Lstat(filepath.Join(root, "state", daemonConfigFile))
 	hadSecret := statErr == nil
@@ -58,7 +63,7 @@ func prepareDataDir(out io.Writer, root string) ([]installWarning, error) {
 	for _, sub := range []string{"state", "logs"} {
 		path := filepath.Join(root, sub)
 		if _, err := os.Lstat(path); os.IsNotExist(err) {
-			if err = os.Mkdir(path, 0o700); err != nil {
+			if err = createProtectedDir(path, dataDirSDDL); err != nil {
 				return nil, E.Cause(err, "create ", path)
 			}
 			fmt.Fprintln(out, "lxd: created", path)

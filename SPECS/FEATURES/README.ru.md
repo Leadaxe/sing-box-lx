@@ -217,6 +217,7 @@ Build-tag: `with_lxd`.
 - [181 владелец файлов Taildrop](../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) — файлы, принятые через Taildrop, принадлежат `tailscale.taildrop_owner` (по умолчанию `nobody`), а не root.
 - [182 срок на закрытие ядра](../TASKS/182-LXD_CORE_CLOSE_DEADLINE/SPEC.ru.md) — закрытие ядра, которое не возвращается, завершает демон после отчёта сторожа, не позже 31 с; система служб поднимает его с последним рабочим конфигом.
 - [183 чужие папки](../TASKS/183-LXD_FOREIGN_DIRS/SPEC.ru.md) — функция, в чью папку может писать другой пользователь, пропускается с `WARN` и записью в `/admin/info.path_problems`.
+- [208 владелец данных на Windows](../TASKS/208-LXD_WINDOWS_DATA_OWNER/SPEC.ru.md) — первая команда службы из Git Bash оставляла `logs\` самой учётной записи, и лаунчер не запускал ядро; теперь папки с первого запуска принадлежат Administrators.
 
 ### [015 CHAIN](015-CHAIN/FEATURE.ru.md)
 

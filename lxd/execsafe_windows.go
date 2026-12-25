@@ -339,6 +339,28 @@ func setOwnerAdministrators(path string) error {
 	return windows.SetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, administrators, nil, nil, nil)
 }
 
+// createAsAdministrators makes Administrators the owner of the objects this
+// process creates without naming an owner. Windows takes that owner from the
+// token: started from PowerShell or cmd as administrator it is the group
+// already, started from Git Bash it is the account itself.
+func createAsAdministrators() error {
+	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return err
+	}
+	return setTokenOwner(administrators)
+}
+
+func setTokenOwner(sid *windows.SID) error {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_DEFAULT|windows.TOKEN_QUERY, &token); err != nil {
+		return E.Cause(err, "open the process token")
+	}
+	defer token.Close()
+	owner := struct{ Owner *windows.SID }{sid} // TOKEN_OWNER
+	return windows.SetTokenInformation(token, windows.TokenOwner, (*byte)(unsafe.Pointer(&owner)), uint32(unsafe.Sizeof(owner)))
+}
+
 // protectCopyNode gives the copy dir or a file of the set the owner and DACL
 // of SPEC 103 §2.1; changed=false when it already had them.
 func protectCopyNode(out io.Writer, path string, directory bool) (bool, error) {
