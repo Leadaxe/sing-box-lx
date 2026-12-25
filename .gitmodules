@@ -28,5 +28,5 @@
 	branch = lx-1.15
 [submodule "submodules/sing-tailscale"]
 	path = submodules/sing-tailscale
-	url = https://github.com/Alex01d/sing-box-lx.git
+	url = https://github.com/Alex01d/sing-tailscale-lx.git
 	branch = codex/sing-tailscale-awg-1.15
