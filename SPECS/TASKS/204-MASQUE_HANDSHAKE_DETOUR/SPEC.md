@@ -88,7 +88,7 @@ reachable.
   addresses tried on the board `2606:4700:103::2` and `2606:4700:104::2` open the tunnel, port 443; `2606:4700:103::3`
   answers with the certificate of another server, `2606:4700:102::2` refuses the registration. TCP over IPv6 uses small
   segments with such a server, and UDP over IPv6 with packets of 1300 bytes did not pass on the board, 1252 did.
-- **Over IPv6 the first move fails in 5 to 20 openings of 100**, on the board; the cause is not known. WARP answers once and goes
+- **Over IPv6 the first move fails in 5 to 25 openings of 100**, on the board; the cause is not known. WARP answers once and goes
   silent. The endpoint opens the tunnel again by itself, which costs about 2.4 s. An opening without that takes 3.1 s from the
   start of the process, over IPv4 2.8 s.
 - A chain does not put a `detour` on an endpoint with the key and names it in its list of
