@@ -31,10 +31,8 @@ const (
 	directLargeLx = 5
 	// quicMinimumPacketLx is what QUIC takes for a smaller initial_packet_size.
 	quicMinimumPacketLx = 1200
-	// largeHoldLx is how long a large datagram waits for the move, and
-	// largeHeldLx how many of them.
+	// largeHoldLx is how long a large datagram waits for the move.
 	largeHoldLx = 500 * time.Millisecond
-	largeHeldLx = 8
 )
 
 // movableConnLx is the UDP socket under the main connection (lx: SPEC 204
@@ -64,9 +62,10 @@ type movableConnLx struct {
 	// before the move and chose large packets. bind takes it back when the ACK
 	// for that size may have left through the carrier.
 	wide bool
-	// held are the large datagrams of the carrier until the direct line is bound
-	// (O6): WARP uses their size after the move only when their ACK comes from
-	// the direct line, and QUIC sends it within 25 ms, bound or not.
+	// held are the first large datagram of the carrier and those after it, until
+	// the direct line is bound (O5, O6). Its ACK then comes from the direct line.
+	// QUIC sends it within 25 ms, bound or not, and on the board TCP over IPv6 was
+	// dead only in tunnels where it had left through the carrier.
 	heldAccess sync.Mutex
 	held       [][]byte
 	heldTimer  *time.Timer
@@ -192,11 +191,9 @@ func (c *movableConnLx) FrontHeadroom() int { return 0 }
 func (c *movableConnLx) WriteInboundBuffers(packetBuffers []*buf.Buffer) error {
 	for _, packetBuffer := range packetBuffers {
 		if payload, matched := decodeUDP4Lx(packetBuffer.Bytes(), c.server, c.local); matched {
+			c.takeCarried(payload)
 			if len(payload) >= lxmss.WideDatagram {
-				c.hold(payload)
 				c.largeOnce.Do(func() { close(c.large) })
-			} else {
-				c.push(movableDatagramLx{payload: append([]byte(nil), payload...)})
 			}
 		}
 		packetBuffer.Release()
@@ -208,28 +205,32 @@ func (c *movableConnLx) WaitWriteInboundBuffers(packetBuffers []*buf.Buffer) err
 	return c.WriteInboundBuffers(packetBuffers)
 }
 
-// hold keeps a large datagram of the carrier for bind. After the move, and in an
-// opening for a narrow line, QUIC gets none of them (O6, O13): it would
+// takeCarried gives QUIC a datagram of the carrier or keeps it for bind: the
+// first large one and all that come after it. The later ones may not go ahead:
+// once the server has acknowledged an ACK for them, QUIC takes the packets before
+// them for repeated ones and drops the large one without an ACK. After the move,
+// and in an opening for a narrow line, QUIC gets no large ones (O6, O13): it would
 // acknowledge them from the direct line, and the server would take their size for
 // one that line carries.
-func (c *movableConnLx) hold(payload []byte) {
+func (c *movableConnLx) takeCarried(payload []byte) {
+	isLarge := len(payload) >= lxmss.WideDatagram
 	c.heldAccess.Lock()
 	defer c.heldAccess.Unlock()
-	if c.narrow || len(c.held) == largeHeldLx {
+	if isLarge && (c.narrow || c.heldOver && !c.ackCarried) {
 		return
 	}
 	datagram := append([]byte(nil), payload...)
-	if c.ackCarried {
-		// The move is late: they go as they come until it.
+	if c.heldOver || c.held == nil && !isLarge {
 		c.push(movableDatagramLx{payload: datagram})
 		return
 	}
-	if c.heldOver {
-		return
+	if len(c.held) == movableQueueLx {
+		return // lost, as push loses it
 	}
 	c.held = append(c.held, datagram)
 	if c.heldTimer == nil {
-		// A server may have put more than a probe into it.
+		// A server may have put more than a probe into it, or the reply to the
+		// tunnel request behind it.
 		c.heldTimer = time.AfterFunc(largeHoldLx, func() { c.releaseHeld(true) })
 	}
 }

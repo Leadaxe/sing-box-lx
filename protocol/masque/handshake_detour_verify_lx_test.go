@@ -16,6 +16,7 @@ import (
 	"github.com/sagernet/quic-go/quicvarint"
 	"github.com/sagernet/sing-box/log"
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
+	"github.com/sagernet/sing-box/transport/masque"
 	M "github.com/sagernet/sing/common/metadata"
 
 	"github.com/miekg/dns"
@@ -235,7 +236,8 @@ func TestPathWatch(t *testing.T) {
 	require.Equal(t, []int{102, 1331}, line.sizes)
 	begun := time.Now().Add(-time.Second)
 	require.True(t, watch.silentSince(begun))
-	for _, size := range []int{306, 141, 123, 1452, 1452, 1452, 1200, 41, 0, -1} {
+	require.Equal(t, ", no datagram came", watch.seen())
+	for _, size := range []int{306, 141, 88, 1452, 1452, 1452, 1200, 61, 123, 0, -1} {
 		watch.noteReceived(size)
 	}
 	require.False(t, watch.silentSince(begun))
@@ -243,8 +245,9 @@ func TestPathWatch(t *testing.T) {
 	require.False(t, isClosedLx(watch.verified))
 	write(1332)
 	require.Len(t, line.sizes, 2)
-	watch.noteReceived(23)
-	watch.noteReceived(40) // the proof comes once
+	require.Equal(t, ", smallest datagram 61 bytes", watch.seen())
+	watch.noteReceived(44) // an ACK with gaps
+	watch.noteReceived(23) // the proof comes once
 	require.True(t, isClosedLx(watch.verified))
 	write(1332)
 	require.Equal(t, []int{102, 1331, 1332}, line.sizes)
@@ -424,6 +427,62 @@ func TestVerifyAddress(t *testing.T) {
 	}
 }
 
+// What follows from a check in which nothing comes: a wide connection without a
+// large datagram has O9's answer, and the series does not count it; any other is
+// not verified.
+func TestProveAddressSilence(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		wide, large, answers bool
+		narrow               bool
+	}{
+		"wide":                     {wide: true, narrow: true},
+		"wide, large one has come": {wide: true, large: true},
+		"narrow":                   {},
+		"wide, answers come":       {wide: true, answers: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				journal := &detourJournal{ContextLogger: log.NewNOPFactory().Logger()}
+				detour := &handshakeDetourLx{logger: journal, now: time.Now}
+				question, err := newPathQuestionLx(netip.MustParseAddr("172.16.0.2"))
+				require.NoError(t, err)
+				watch := newPathWatchLx()
+				conn := &movableConnLx{closed: make(chan struct{}), directProven: make(chan struct{}), wide: test.wide}
+				conn.watch.Store(watch)
+				if test.large {
+					close(conn.directProven)
+				}
+				line := &scriptedLine{watch: watch, question: question, roundTrip: 60 * time.Millisecond, lift: -1, begun: time.Now(), answers: make(chan []byte, 100)}
+				if !test.answers {
+					line.lost = func(int) (bool, bool, bool) { return true, true, true }
+				}
+				opening := &detourOpeningLx{conn: conn, begun: time.Now()}
+				conn.boundAt = time.Now()
+				time.Sleep(60 * time.Millisecond)
+				checked, err := detour.proveAddress(t.Context(), opening, line, question)
+				require.False(t, checked)
+				require.ErrorIs(t, err, masque.ErrReopenLx)
+				narrow, _ := detour.remembered()
+				require.Equal(t, test.narrow, narrow)
+				if test.narrow {
+					require.Zero(t, detour.unverified)
+					require.Equal(t, "INFO "+narrowLineLx, journal.all())
+				} else {
+					require.Equal(t, 1, detour.unverified)
+					seen := ", no datagram came"
+					if test.answers {
+						seen = ", smallest datagram 306 bytes"
+					}
+					require.Equal(t, "INFO "+unverifiedReopenLx+seen, journal.all())
+				}
+				time.Sleep(10 * time.Second) // the timers of the script
+			})
+		})
+	}
+}
+
 // The series: at most two openings more, all of it inside 15 s, the last one with
 // what is left of them. A network change and an end of another kind begin it anew.
 func TestReopenUnverified(t *testing.T) {
@@ -457,6 +516,11 @@ func TestReopenUnverified(t *testing.T) {
 	detour.endSeries()
 	require.False(t, end(8*time.Second))
 	require.True(t, end(time.Second))
+	detour.endSeries()
+	require.True(t, end(7*time.Second))
+	require.False(t, end(4*time.Second)) // 4 s are left, too few for the last one
+	detour.endSeries()
+	require.True(t, end(time.Second))
 	now = now.Add(verifySeriesLx)
 	require.Zero(t, detour.seriesRest())
 	require.Zero(t, detour.unverified)
@@ -480,9 +544,11 @@ func TestReopenDeadline(t *testing.T) {
 		return rest
 	}
 	require.Zero(t, left())
-	detour.unverified, detour.unverifiedSince = 1, now.Add(-10*time.Second)
-	require.InDelta(t, 5, left().Seconds(), 0.5)
-	require.Zero(t, left())
+	for passed, want := range map[time.Duration]float64{8 * time.Second: 7, 12 * time.Second: 5} {
+		detour.unverified, detour.unverifiedSince = 1, now.Add(-passed)
+		require.InDelta(t, want, left().Seconds(), 0.5)
+		require.Zero(t, left())
+	}
 }
 
 func TestPathQuestionRenew(t *testing.T) {

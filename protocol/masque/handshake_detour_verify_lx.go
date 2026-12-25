@@ -9,6 +9,7 @@ import (
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
 	"github.com/sagernet/sing-box/transport/masque"
 	E "github.com/sagernet/sing/common/exceptions"
+	F "github.com/sagernet/sing/common/format"
 )
 
 // lx: SPEC 204 ALGORITHM O16 — whether the server has verified the address the
@@ -26,13 +27,15 @@ const (
 	verifyIntervalLx = 200 * time.Millisecond // between two questions without an answer
 	verifyPaceLx     = 50 * time.Millisecond  // after an answer
 	// verifyReopenLx is how many openings in a row may end without the proof, and
-	// verifySeriesLx how long they may take together.
+	// verifySeriesLx how long they may take together with the next one, which has
+	// verifyLastLx or more: with losses 190 of 191 took 4.2 s at most.
 	verifyReopenLx = 2
 	verifySeriesLx = 15 * time.Second
-	// smallDatagramLx is above a bare ACK of the server, 23 to 34 bytes, and far
-	// below what it sends under the limit: it pads every datagram to all it may
-	// send, three times our smallest one, 123 bytes, or more.
-	smallDatagramLx = 40
+	verifyLastLx   = 5 * time.Second
+	// smallDatagramLx is above a bare ACK of the server, which has 23 bytes and
+	// with the gaps of a lossy line up to 44, and below all it has sent under the
+	// limit, 88 bytes and more: it pads every datagram to all it may send.
+	smallDatagramLx = 60
 
 	unverifiedReopenLx = "the server has not verified the address of the direct line, reopening"
 	unverifiedAcceptLx = "the server has not verified the address of the direct line, the tunnel is opened as it is"
@@ -45,6 +48,7 @@ const (
 type pathWatchLx struct {
 	access   sync.Mutex
 	last     time.Time     // when the last datagram came
+	smallest int           // of the datagrams that came, 0 without any
 	verified chan struct{} // closed with the proof
 }
 
@@ -59,6 +63,9 @@ func (w *pathWatchLx) noteReceived(size int) {
 	w.access.Lock()
 	defer w.access.Unlock()
 	w.last = time.Now()
+	if w.smallest == 0 || size < w.smallest {
+		w.smallest = size
+	}
 	if size <= smallDatagramLx && !isClosedLx(w.verified) {
 		close(w.verified)
 	}
@@ -75,6 +82,16 @@ func (w *pathWatchLx) silentSince(from time.Time) bool {
 	w.access.Lock()
 	defer w.access.Unlock()
 	return !w.last.After(from)
+}
+
+// seen is for the log.
+func (w *pathWatchLx) seen() string {
+	w.access.Lock()
+	defer w.access.Unlock()
+	if w.smallest == 0 {
+		return ", no datagram came"
+	}
+	return F.ToString(", smallest datagram ", w.smallest, " bytes")
 }
 
 type pathVerdictLx int
@@ -185,10 +202,10 @@ func (d *handshakeDetourLx) proveAddress(ctx context.Context, opening *detourOpe
 		d.remember(opening.network) // what O9 would find
 		return false, masque.ErrReopenLx
 	case verdict != pathExpiredLx && d.reopenUnverified(opening):
-		d.logger.Info(unverifiedReopenLx)
+		d.logger.Info(unverifiedReopenLx, conn.watch.Load().seen())
 		return false, masque.ErrReopenLx
 	default:
-		d.logger.Warn(unverifiedAcceptLx)
+		d.logger.Warn(unverifiedAcceptLx, conn.watch.Load().seen())
 		return false, nil
 	}
 }
@@ -206,7 +223,8 @@ func (d *handshakeDetourLx) reopenUnverified(opening *detourOpeningLx) bool {
 		d.unverifiedSince = opening.begun
 	}
 	// The next one takes about as long as this one has.
-	if d.unverified == verifyReopenLx || now.Sub(d.unverifiedSince)+now.Sub(opening.begun) > verifySeriesLx {
+	next := max(now.Sub(opening.begun), verifyLastLx)
+	if d.unverified == verifyReopenLx || now.Sub(d.unverifiedSince)+next > verifySeriesLx {
 		return false
 	}
 	d.unverified++
@@ -214,7 +232,7 @@ func (d *handshakeDetourLx) reopenUnverified(opening *detourOpeningLx) bool {
 }
 
 // seriesRest is the time an opening has when it goes on a series: what is left
-// of verifySeriesLx. Zero for any other opening.
+// of verifySeriesLx, verifyLastLx at least. Zero for any other opening.
 func (d *handshakeDetourLx) seriesRest() time.Duration {
 	d.access.Lock()
 	defer d.access.Unlock()
@@ -226,7 +244,7 @@ func (d *handshakeDetourLx) seriesRest() time.Duration {
 		d.unverified = 0
 		return 0
 	}
-	return rest
+	return max(rest, verifyLastLx)
 }
 
 // endSeries is for an opening that ended in another way than reopenUnverified.

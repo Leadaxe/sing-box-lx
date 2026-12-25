@@ -72,6 +72,7 @@ type detourServer struct {
 	transport   *quic.Transport
 	limited     *limitedConn  // under transport, when set
 	measured    *measuredConn // under transport
+	talks       bool          // goes on sending after the large datagram
 	certificate stdtls.Certificate
 	accepts     atomic.Int64 // TCP connections
 	// answer, when set, stands for WARP that does not open the tunnel over

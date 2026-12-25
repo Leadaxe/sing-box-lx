@@ -111,7 +111,11 @@ socks, http и так далее. Это помощник.
   переезда, и большая датаграмма на прямую линию после него. В узком режиме и когда пакет WARP не
   пришёл за 1 с, сегменты остаются малыми до конца соединения, а UDP по IPv6 с большими датаграммами не
   проходит.
-- **Узкий режим длится час.** На обычной линии его включает потеря большой датаграммы. Цена — ещё одно открытие и час без больших пакетов.
+- **Узкий режим длится час.** На обычной линии его включает потеря большой датаграммы, а также секунда без единого
+  ответа сразу после переезда, например при провале Wi-Fi. Цена — ещё одно открытие и час без больших пакетов.
+- **На линии с потерями открытие дольше.** При потерях 20% заново делается каждое третье: WARP не подтвердил новый
+  адрес. На плате туннель был открыт через 3,6 с от запуска процесса, в одном открытии из десяти — через 6,8 с и
+  позже; без проверки — 3,2 и 4,6 с, но 2 туннеля из 60 молчали 9 с и дольше.
 - В узком режиме переезд не подтвердился с первого раза в 3 открытиях из 210; туннель поднимался с третьего
   открытия, через 9,6–10,8 с от начала.
 - Конфиг, который ядро печатает по `GetEffectiveConfig`, с этим ключом обратно не загружается:
@@ -144,8 +148,8 @@ socks, http и так далее. Это помощник.
 | `the large packet of WARP was acknowledged before the move, TCP over IPv6 keeps small segments` | DEBUG |
 | `path carries full-size packets, new TCP connections over IPv6 use them`, как в [197](../197-MASQUE_PATH_PROBE/SPEC.ru.md) | DEBUG |
 | `the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h` | INFO |
-| `the server has not verified the address of the direct line, reopening` | INFO |
-| `the server has not verified the address of the direct line, the tunnel is opened as it is`, после ещё двух открытий | WARN |
+| `the server has not verified the address of the direct line, reopening, smallest datagram N bytes` или `, no datagram came` | INFO |
+| `the server has not verified the address of the direct line, the tunnel is opened as it is`, с тем же концом, после ещё двух открытий или когда следующему осталось бы меньше 5 с | WARN |
 | `the memory of the narrow direct line is over: 1h has passed`, при следующем открытии | DEBUG |
 | `the memory of the narrow direct line is over: the network changed` | DEBUG |
 | `handshake detour <tag>: <cause>` — помощник или временный туннель | ERROR, как любое неудачное открытие |

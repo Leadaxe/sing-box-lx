@@ -111,8 +111,12 @@ no `profile: cloudflare`.
   before the move and a large datagram on the direct line after it. In the narrow mode, and when
   the packet of WARP did not come in 1 s, the segments stay small until the end of the connection,
   and UDP over IPv6 with large datagrams does not pass.
-- **The narrow mode lasts an hour.** On an ordinary line the loss of the large datagram turns it on. The price is one more opening and an hour without large
+- **The narrow mode lasts an hour.** On an ordinary line the loss of the large datagram turns it on, and so does
+  a second without any reply right after the move, as when Wi-Fi drops out. The price is one more opening and an hour without large
   packets.
+- **On a line with losses an opening takes longer.** With 20% of losses every third one is made again: WARP has not
+  verified the new address. On the board the tunnel was open 3.6 s after the start of the process, in one
+  opening of ten after 6.8 s and more; 3.2 and 4.6 s without the check, which left 2 tunnels of 60 silent for 9 s and more.
 - In the narrow mode the move was not confirmed at the first try in 3 openings of 210; the tunnel came up
   at the third opening, 9.6–10.8 s after the start.
 - The config the core prints with `GetEffectiveConfig` does not load back with the key: the
@@ -146,8 +150,8 @@ is `up`. A failed opening is in `lastError` with the texts below.
 | `the large packet of WARP was acknowledged before the move, TCP over IPv6 keeps small segments` | DEBUG |
 | `path carries full-size packets, new TCP connections over IPv6 use them`, as in [197](../197-MASQUE_PATH_PROBE/SPEC.md) | DEBUG |
 | `the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h` | INFO |
-| `the server has not verified the address of the direct line, reopening` | INFO |
-| `the server has not verified the address of the direct line, the tunnel is opened as it is`, after two openings more | WARN |
+| `the server has not verified the address of the direct line, reopening, smallest datagram N bytes`, or `, no datagram came` | INFO |
+| `the server has not verified the address of the direct line, the tunnel is opened as it is`, with the same end, after two openings more or when less than 5 s are left for the next one | WARN |
 | `the memory of the narrow direct line is over: 1h has passed`, at the next opening | DEBUG |
 | `the memory of the narrow direct line is over: the network changed` | DEBUG |
 | `handshake detour <tag>: <cause>` — the helper or the temporary tunnel | ERROR, as any failed opening |

@@ -1165,6 +1165,7 @@ node:
 |---|---|---|
 | ordinary | about 1 s (with a jump server in the USA 2–3 s) | 0.3 s |
 | does not pass large packets: another VPN under the tunnel, PPPoE, some mobile networks | about 3 s, about 10 s at worst; after every network change and at most once an hour | 0.3 s |
+| loses packets, 20% on the stand | about 2 s, in one opening of ten 5 s and more; 8 s at worst | — |
 
 **A line that does not pass large packets.** If the packet of step 4 did not come, the node opens the
 tunnel once more, at once and in a narrow mode: without large packets and without the waits. It remembers

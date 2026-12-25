@@ -46,6 +46,11 @@ func (c *measuredConn) probe(stream *http3.Stream, to string) {
 	c.to, c.number, c.by, c.last = to, -1, "", make(map[int]string)
 	c.access.Unlock()
 	_ = stream.SendDatagram([]byte{0x3f, 0}) // a context nobody knows
+	// Enough for the client to ask for an ACK of its ACKs, which come alone.
+	for i := 0; c.server.talks && i < 80; i++ {
+		time.Sleep(2 * time.Millisecond)
+		_ = stream.SendDatagram([]byte{0x3f, 0})
+	}
 }
 
 func (c *measuredConn) WriteTo(p []byte, address net.Addr) (int, error) {
@@ -121,7 +126,7 @@ func (c *measuredConn) acked() string {
 	return c.by
 }
 
-// M7: the server uses the size only when the ACK comes from the direct line. The
+// O5: where the ACK of the large datagram comes from. The
 // socket of the line is late by more than the 25 ms QUIC keeps an ACK for; when it
 // is later than the datagram may wait, the segments over IPv6 stay small.
 func TestHandshakeDetourLargeAcknowledged(t *testing.T) {
@@ -129,16 +134,19 @@ func TestHandshakeDetourLargeAcknowledged(t *testing.T) {
 	for name, test := range map[string]struct {
 		late   time.Duration
 		direct bool
+		talks  bool // the server goes on sending after the large one
 	}{
-		"at once":               {0, true},
-		"after the ACK is due":  {60 * time.Millisecond, true},
-		"a quarter of a second": {250 * time.Millisecond, true},
-		"too late":              {largeHoldLx + 200*time.Millisecond, false},
+		"at once":               {0, true, false},
+		"after the ACK is due":  {60 * time.Millisecond, true, false},
+		"a quarter of a second": {250 * time.Millisecond, true, false},
+		"packets behind it":     {250 * time.Millisecond, true, true},
+		"too late":              {largeHoldLx + 200*time.Millisecond, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			stand := newDetourStand(t, detourOptions{probe: true, prepare: func(stand *detourStand) {
 				stand.direct.onDial = func(*movableConnLx) { time.Sleep(test.late) }
+				stand.server.talks = test.talks
 			}})
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
@@ -225,13 +233,13 @@ func TestMovableConnLargeCarried(t *testing.T) {
 	run("held until the move", func(t *testing.T) {
 		conn := newLargeCarrier(t, false)
 		conn.wide = true
-		conn.carried(1332, 1333, 100, 1452)
+		conn.carried(1332, 100, 1333, 101, 1452, 102)
 		require.True(t, isClosedLx(conn.large))
-		conn.requireRead(1332, 100) // the small ones do not wait
+		conn.requireRead(1332, 100) // what comes after the large one waits too
 		time.Sleep(largeHoldLx - time.Millisecond)
 		conn.requireRead()
 		line := bind(conn)
-		conn.requireRead(1333, 1452)
+		conn.requireRead(1333, 101, 1452, 102)
 		conn.carried(1332, 1333, 1452, 100)
 		conn.requireRead(1332, 100)
 		time.Sleep(time.Second)
@@ -247,11 +255,11 @@ func TestMovableConnLargeCarried(t *testing.T) {
 	run("the move is late", func(t *testing.T) {
 		conn := newLargeCarrier(t, false)
 		conn.wide = true
-		conn.carried(1333)
+		conn.carried(1333, 100)
 		time.Sleep(largeHoldLx + time.Millisecond)
-		conn.requireRead(1333)
-		conn.carried(1334) // as they come now
-		conn.requireRead(1334)
+		conn.requireRead(1333, 100)
+		conn.carried(1334, 101) // as they come now
+		conn.requireRead(1334, 101)
 		line := bind(conn)
 		require.False(t, conn.wide)
 		conn.carried(1335)
@@ -280,10 +288,10 @@ func TestMovableConnLargeCarried(t *testing.T) {
 	})
 	run("more than may wait", func(t *testing.T) {
 		conn := newLargeCarrier(t, false)
-		for range largeHeldLx + 5 {
+		for range movableQueueLx + 5 {
 			conn.carried(1400)
 		}
-		require.Len(t, conn.held, largeHeldLx)
+		require.Len(t, conn.held, movableQueueLx)
 		conn.Close()
 	})
 	run("closed while it waits", func(t *testing.T) {
