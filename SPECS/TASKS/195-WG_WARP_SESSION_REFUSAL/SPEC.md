@@ -145,6 +145,13 @@ seconds after a return to Wi-Fi (an estimate: 57–188 ms for the refusal plus
 network. Ordinary WireGuard and AmneziaWG servers do not send such datagrams and
 see no change.
 
+**A server that says nothing (the 1.15 line).** A refusal does not always come. On the emulator on 2026-12-25 a WARP
+node over AmneziaWG got nothing for 14 seconds after Wi-Fi appeared: a 16-byte datagram from the address of the peer
+would have been logged in any case. So when a change of the interface has reopened the socket, data has been sent and
+no answer has come for a second, a handshake starts at once and not after 15 seconds. One for each reopening, for any
+server; the keys stay. Data that expects no answer (the last ACK, an RST) causes it too: the price is one spare
+handshake. Tests: `TestInterfaceChangeSilentServer`; `TestSilenceAfterNewSocket` in the fork.
+
 There is no option.
 
 ## Not covered
@@ -162,9 +169,8 @@ There is no option.
 
 Not checked:
 
-- WARP through AmneziaWG. Nothing was captured with it. On the 1.15 line the rule
+- Why WARP does not refuse a session behind AmneziaWG, and whether it is always so. On the 1.15 line the rule
   reads the datagram as it arrives, before AmneziaWG looks at it.
-- The 1.15 line on `sing-wireguard` against a live WARP.
 - A phone on a real mobile network. Everything was taken on the emulator and on
   a Mac.
 - A change of the external address, not only of the port.

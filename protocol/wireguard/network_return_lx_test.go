@@ -15,6 +15,7 @@ import (
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	lxwireguard "github.com/sagernet/sing-box/transport/wireguard"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
@@ -45,6 +46,7 @@ func (b *balancedServer) serve() {
 		}
 		b.access.Lock()
 		switch {
+		case source == b.server && !b.known: // to an address the client has left
 		case source == b.server:
 			packet, client := append([]byte(nil), buffer[:count]...), b.client
 			time.AfterFunc(b.delay, func() { b.socket.WriteToUDPAddrPort(packet, client) })
@@ -106,7 +108,7 @@ func (l *openCounter) Debug(args ...any) {
 	}
 }
 
-func newReturnStand(t *testing.T, connected bool) *returnStand {
+func newReturnStand(t *testing.T, connected bool, amneziaWG *lxwireguard.AmneziaWG) *returnStand {
 	listen := func() *net.UDPConn {
 		socket, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 		require.NoError(t, err)
@@ -137,6 +139,7 @@ func newReturnStand(t *testing.T, connected bool) *returnStand {
 	server.outboundDialer = openSocketDialer{socket: serverSocket}
 	server.peers[0].options.PersistentKeepalive = time.Second // opens its socket
 	s.client = newNode(1)
+	s.client.amneziaWG = amneziaWG
 	s.client.logger = &openCounter{ContextLogger: s.client.logger, opened: &s.opened}
 	s.client.ctx = pause.WithDefaultManager(s.client.ctx)
 	s.pause = service.FromContext[pause.Manager](s.client.ctx)
@@ -176,7 +179,7 @@ func eachSocket(t *testing.T, run func(t *testing.T, s *returnStand)) {
 	for name, connected := range map[string]bool{"listening": false, "connected": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			run(t, newReturnStand(t, connected))
+			run(t, newReturnStand(t, connected, nil))
 		})
 	}
 }
@@ -324,5 +327,28 @@ func TestReturnOpensSocketOnce(t *testing.T) {
 			settle()
 			require.EqualValues(t, 2, s.opened.Load()-before)
 		}
+	})
+}
+
+// The interface changes without a pause, and the server says nothing to the old
+// session, no refusal either: WARP does so behind AmneziaWG. The keys stay, and
+// a handshake follows the first data after a second, not after 15.
+func TestInterfaceChangeSilentServer(t *testing.T) {
+	check := func(t *testing.T, s *returnStand) {
+		before := s.balancer.networkChanged()
+		s.client.InterfaceUpdated(t.Context())
+		settle()
+		require.True(t, s.client.wgDevice.Lookup(netip.MustParseAddr("10.0.0.1")).Active(), "the session was dropped")
+		require.NoError(t, s.dial(t.Context(), beforeRetry))
+		require.Equal(t, before+1, s.balancer.count())
+	}
+	eachSocket(t, check)
+	t.Run("amneziawg", func(t *testing.T) {
+		t.Parallel()
+		layer, err := lxwireguard.NewAmneziaWG(option.AmneziaWGOptions{I1: "<b 0xc0000000010811>"}, log.NewNOPFactory().Logger())
+		if err != nil {
+			t.Skip(err) // built without with_awg
+		}
+		check(t, newReturnStand(t, false, layer))
 	})
 }
