@@ -867,16 +867,9 @@ func (env updateEnv) checkNewBinary(path, stateDir string) error {
 	lastGood := filepath.Join(stateDir, "last_good.json")
 	if stateDir == "" {
 		env.say("no state dir given, skipping check")
-		return nil
-	}
-	if _, err := os.Stat(lastGood); err != nil {
+	} else if _, err := os.Stat(lastGood); err != nil {
 		env.say("no applied config, skipping check")
-		return nil
-	}
-	// SPEC 207: the question is whether the config still starts.
-	_ = os.Setenv(C.LXCheckForStartEnv, "1")
-	defer os.Unsetenv(C.LXCheckForStartEnv)
-	if output, err := env.run(path, "check", "--disable-color", "-c", lastGood); err != nil {
+	} else if output, err := env.run(path, "check", "--disable-color", "-c", lastGood); err != nil {
 		return E.Cause(err, "the new binary rejects the config: ", strings.TrimSpace(output))
 	}
 	return nil

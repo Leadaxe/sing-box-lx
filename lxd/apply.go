@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/daemon"
 	"github.com/sagernet/sing-box/log"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -53,9 +52,7 @@ func execSelfCheck(ctx context.Context, configPath string) error {
 	checkCtx, cancel := context.WithTimeout(ctx, validateTimeout)
 	defer cancel()
 	markInheritableCloseOnExec()
-	command := exec.CommandContext(checkCtx, executable, "check", "--disable-color", "-c", configPath)
-	command.Env = append(os.Environ(), C.LXCheckForStartEnv+"=1") // SPEC 207
-	output, err := command.CombinedOutput()
+	output, err := exec.CommandContext(checkCtx, executable, "check", "--disable-color", "-c", configPath).CombinedOutput()
 	if err != nil {
 		// The parent request being canceled aborts the check mid-flight; that
 		// says nothing about the config. Our own deadline firing does: a check

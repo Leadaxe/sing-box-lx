@@ -21,15 +21,23 @@ import (
 type configWarnLogger struct {
 	log.ContextLogger
 	warnings []string
+	errors   []string
 }
 
 func (l *configWarnLogger) Warn(args ...any) { l.warnings = append(l.warnings, F.ToString(args...)) }
 
+func (l *configWarnLogger) Error(args ...any) { l.errors = append(l.errors, F.ToString(args...)) }
+
 // SPEC 207: a lazy endpoint with parameters the device refuses does not stop
-// the start: one warning names the field, and a dial fails without a build.
+// the start: one warning names the field. A dial fails without a build: the
+// only slot of the budget stays with the live node, and nothing is logged.
 func TestLazyEndpointWithWrongConfig(t *testing.T) {
 	counter := countDeviceBuilds(t)
-	w := newLazyTestEndpoint(t, "awg-bad", nil)
+	budget := NewBuildBudget(context.Background(), option.LXWGResolved{BuildMax: 1})
+	live := newLazyTestEndpoint(t, "live", budget)
+	startLazy(t, live)
+	require.True(t, live.resumeOnDial(context.Background()))
+	w := newLazyTestEndpoint(t, "awg-bad", budget)
 	transport, err := wireguard.NewEndpoint(wireguard.EndpointOptions{
 		Context:    context.Background(),
 		Logger:     logger.NOP(),
@@ -51,6 +59,8 @@ func TestLazyEndpointWithWrongConfig(t *testing.T) {
 	require.Len(t, recorder.warnings, 1)
 	require.Contains(t, recorder.warnings[0], "failed to parse I3: unknown tag <c>")
 	require.False(t, w.resumeOnDial(context.Background()))
-	require.Zero(t, counter.builds.Load())
+	require.EqualValues(t, 1, counter.builds.Load(), "only the live node")
+	require.False(t, live.torndown.Load(), "the live node keeps its slot")
+	require.Empty(t, recorder.errors)
 	require.Equal(t, adapter.EndpointStateNeverBuilt, w.IdleState().State)
 }

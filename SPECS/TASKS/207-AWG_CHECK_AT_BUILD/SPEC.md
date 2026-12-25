@@ -52,17 +52,16 @@ goes on starting, with one exception below:
 | Who builds the config | Ordinary node | Lazy node (`lx.wg.idle.lazy_build`) |
 |-----------------------|---------------|-------------------------------------|
 | `sing-box check`, `CheckConfig` of libbox and of the daemon | refused | refused |
-| a start, a reload by `SIGHUP`, a config applied by `lxd`, the check `lxd update` makes | refused, as before | one `WARN` at the start, the core runs |
+| a start, a reload by `SIGHUP` | refused, as before | one `WARN` at the start, the core runs |
 
 ```
 WARN endpoint/wireguard[awg-bad]: the node does not work, its config is wrong: amneziawg: failed to parse I3: unknown tag <c>
 ```
 
-- Such a lazy node stays dead: every connection to it fails, as before, but the device is no longer built for it.
-- `lxd` validates a config by running `sing-box check` and sets `SING_BOX_LX_CHECK_FOR_START` for it: then the
-  command answers whether the config would start.
-- `lxd update` of an older version does not set it. With such a lazy node in the applied config it refuses to
-  move to this version, names the node, and the old version goes on working.
+- Such a lazy node stays dead: every connection to it fails, as before, but no device is built for it. So it
+  takes no slot of `lx.wg.idle.build_max`, puts no live node to sleep and logs nothing more.
+- Lazy nodes exist only in a build with `with_lx_idle_suspend`, that is in the mobile AAR. In the desktop and
+  router builds the key is ignored, every node is an ordinary one, and such a config did not start before either.
 
 What stops working: a template of `i1`–`i5` with a line break followed by a valid `key=value`. Such a node
 started before, the tail setting another parameter of the device; now it is refused, and a lazy one is dead.
@@ -75,7 +74,8 @@ Code: `checkAWGLines` in `transport/wireguard/device_awg.go`, `transport/wiregua
 
 - `TestNewEndpointChecksDeviceConfig`: every row of the first table on an ordinary and on a lazy endpoint, in a
   check and in a start.
-- `TestLazyEndpointWithWrongConfig`: the start goes on with one warning, a dial fails without a device.
+- `TestLazyEndpointWithWrongConfig`: the start goes on with one warning; a dial fails without a device, a slot
+  of the budget or a line in the log.
 - `TestCheckContext`: which callers ask for a check and which for a start. `TestCheckObfuscation` in the fork.
 - A built core with `<c>` in `i3`. Lazy: `check` ends with code 1; `run` starts, another node carries traffic,
   a reload by `SIGHUP` passes. Ordinary: both end with code 1.
