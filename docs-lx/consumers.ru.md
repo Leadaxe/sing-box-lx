@@ -325,7 +325,7 @@ WireGuard, AmneziaWG и Tailscale работают на новых апстри�
 | нет `profile: cloudflare` | `handshake_detour requires profile: cloudflare` |
 | на том же узле `detour` | `handshake_detour conflicts with detour: the traffic of the node goes directly` |
 | `version` — 1 или 2 | `handshake_detour requires HTTP/3: remove version …` |
-| `server` — адрес IPv6 | `handshake_detour requires an IPv4 server: …` |
+| `server` — адрес IPv6, а в `address` его нет | `handshake_detour with an IPv6 server requires an IPv6 address in address: …` |
 | тег никого не называет | `handshake_detour: unknown outbound/endpoint tag: …` |
 | тег — сам узел, или путь того узла идёт через него | `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp` |
 

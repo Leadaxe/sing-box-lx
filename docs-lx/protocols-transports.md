@@ -1033,7 +1033,7 @@ The config is rejected at load time if:
   - without the profile → `handshake_detour requires profile: cloudflare`;
   - together with `detour` → `handshake_detour conflicts with detour: the traffic of the node goes directly`;
   - with `version: 1` or `2` → `handshake_detour requires HTTP/3: remove version …`;
-  - with an IPv6 address in `server` → `handshake_detour requires an IPv4 server: …`;
+  - with an IPv6 address in `server` and none in `address` → `handshake_detour with an IPv6 server requires an IPv6 address in address: …`;
   - the tag names nothing → `handshake_detour: unknown outbound/endpoint tag: …`;
   - the tag is the node itself, or the path of the jump server goes through it →
     `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp`.
@@ -1207,7 +1207,7 @@ What the key asks for and what it costs:
 - `profile: cloudflare`. The same keys written in full, without the profile, do not count.
 - No `detour` on the node, no `version: 1` or `2`: the node works over HTTP/3 alone and does not fall
   back to HTTP/2.
-- `server` is an IPv4 address or a domain; a domain is resolved to IPv4.
+- `server` is an IPv4 or IPv6 address or a domain; a domain is resolved to IPv4, and to IPv6 when it has no IPv4 address. With IPv6 both the jump server and the direct line have to pass it, and `address` has to hold an IPv6 address.
 - The server has to answer over HTTP/2 too: `162.159.198.2` does, `162.159.198.1` does not.
 - The jump server must not go through this node: not by `detour`, not in a chain, not as a member of a group.
 - A [`chain`](lx-chain.md) leaves such a node out: the node gets no `detour`, and `GetOutboundConfig`

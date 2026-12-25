@@ -331,19 +331,22 @@ func (d *handshakeDetourLx) DialContext(ctx context.Context, network string, des
 
 // dialCarried is O1–O3.
 func (d *handshakeDetourLx) dialCarried(ctx context.Context, opening *detourOpeningLx, destination M.Socksaddr) (*movableConnLx, error) {
+	server, err := d.resolve(ctx, destination)
+	if err != nil {
+		return nil, err
+	}
 	var local netip.Addr
 	for _, prefix := range d.options.Address {
-		if prefix.Addr().Is4() {
+		if prefix.Addr().Is4() == server.Addr().Is4() {
 			local = prefix.Addr()
 			break
 		}
 	}
 	if !local.IsValid() {
-		return nil, E.New("the tunnel has no IPv4 address")
-	}
-	server, err := d.resolve(ctx, destination)
-	if err != nil {
-		return nil, err
+		if server.Addr().Is4() {
+			return nil, E.New("the tunnel has no IPv4 address")
+		}
+		return nil, E.New("the tunnel has no IPv6 address for the server ", server.Addr())
 	}
 	var tries atomic.Int32
 	for {
@@ -389,31 +392,38 @@ func (d *handshakeDetourLx) guardCarrier(tries *atomic.Int32, isCut func() bool)
 	}
 }
 
-// resolve is C4: the endpoint looks the name up itself, to IPv4 alone; the
-// helper and the direct line get the same address.
+// resolve is C4: the endpoint looks the name up itself, to IPv6 only without an
+// IPv4 address; the helper and the direct line get the same address.
 func (d *handshakeDetourLx) resolve(ctx context.Context, destination M.Socksaddr) (netip.AddrPort, error) {
 	destination = destination.Unwrap()
-	if destination.IsIPv4() {
-		return destination.AddrPort(), nil
-	}
 	if !destination.IsDomain() {
-		return netip.AddrPort{}, E.New("not an IPv4 server: ", destination)
+		return destination.AddrPort(), nil
 	}
 	queryOptions, err := dialer.NewDNSQueryOptions(d.ctx, d.options.DomainResolver, true)
 	if err != nil {
 		return netip.AddrPort{}, err
 	}
-	queryOptions.Strategy = C.DomainStrategyIPv4Only
-	addresses, err := service.FromContext[adapter.DNSRouter](d.ctx).Lookup(log.ContextWithOverrideLevel(ctx, log.LevelDebug), destination.Fqdn, queryOptions)
-	if err != nil {
-		return netip.AddrPort{}, E.Cause(err, "resolve the server")
+	lookup := func(strategy C.DomainStrategy) (netip.AddrPort, error) {
+		queryOptions.Strategy = strategy
+		addresses, lookupErr := service.FromContext[adapter.DNSRouter](d.ctx).Lookup(log.ContextWithOverrideLevel(ctx, log.LevelDebug), destination.Fqdn, queryOptions)
+		if lookupErr != nil {
+			return netip.AddrPort{}, E.Cause(lookupErr, "resolve the server")
+		}
+		for _, address := range addresses {
+			if address = address.Unmap(); address.Is4() == (strategy == C.DomainStrategyIPv4Only) {
+				return netip.AddrPortFrom(address, destination.Port), nil
+			}
+		}
+		return netip.AddrPort{}, E.New("the server has no address: ", destination.Fqdn)
 	}
-	for _, address := range addresses {
-		if address = address.Unmap(); address.Is4() {
-			return netip.AddrPortFrom(address, destination.Port), nil
+	server, err := lookup(C.DomainStrategyIPv4Only)
+	if err != nil && ctx.Err() == nil {
+		// The router has no error of its own for a name without IPv4 addresses.
+		if server6, err6 := lookup(C.DomainStrategyIPv6Only); err6 == nil {
+			return server6, nil
 		}
 	}
-	return netip.AddrPort{}, E.New("the server has no IPv4 address: ", destination.Fqdn)
+	return server, err
 }
 
 // openCarrier opens the temporary tunnel (M4) with a client of its own, which

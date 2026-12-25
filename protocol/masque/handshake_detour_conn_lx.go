@@ -41,7 +41,9 @@ const (
 // alone (`direct`). QUIC above does not see the change.
 type movableConnLx struct {
 	server netip.AddrPort
-	local  netip.AddrPort // inside the temporary tunnel
+	local  netip.AddrPort // inside the temporary tunnel, of the family of server
+	// leastAnswer is pathAnswerSizeLx for that family.
+	leastAnswer int
 
 	// largestCarried is the size QUIC starts with. Above it are only its probes
 	// of the packet size: the carrier is a stream and would pass any, and the
@@ -117,6 +119,7 @@ func newMovableConnLx(server netip.AddrPort, local netip.AddrPort, initialPacket
 	return &movableConnLx{
 		server:         server,
 		local:          local,
+		leastAnswer:    pathAnswerSizeLx(local.Addr()),
 		largestCarried: max(initialPacketSize, quicMinimumPacketLx),
 		upward:         make(chan *buf.Buffer, movableQueueLx),
 		released:       make(chan struct{}),
@@ -190,7 +193,7 @@ func (c *movableConnLx) FrontHeadroom() int { return 0 }
 
 func (c *movableConnLx) WriteInboundBuffers(packetBuffers []*buf.Buffer) error {
 	for _, packetBuffer := range packetBuffers {
-		if payload, matched := decodeUDP4Lx(packetBuffer.Bytes(), c.server, c.local); matched {
+		if payload, matched := decodeUDPLx(packetBuffer.Bytes(), c.server, c.local); matched {
 			c.takeCarried(payload)
 			if len(payload) >= lxmss.WideDatagram {
 				c.largeOnce.Do(func() { close(c.large) })
@@ -375,7 +378,7 @@ func (c *movableConnLx) deliver(p []byte, datagram movableDatagramLx) int {
 	if datagram.direct {
 		c.watch.Load().noteReceived(len(datagram.payload))
 	}
-	if len(datagram.payload) >= pathAnswerSizeLx {
+	if len(datagram.payload) >= c.leastAnswer {
 		c.lastDirect.Store(datagram.direct)
 	}
 	return copy(p, datagram.payload)
@@ -390,11 +393,12 @@ func (c *movableConnLx) Write(p []byte) (int, error) {
 		if len(p) > c.largestCarried {
 			return len(p), nil // lost, as on a path that does not carry it
 		}
-		packet := buf.NewSize(masque.PacketHeadroom + udp4HeaderSizeLx + len(p))
+		headerSize := udpHeaderSizeLx(c.local.Addr())
+		packet := buf.NewSize(masque.PacketHeadroom + headerSize + len(p))
 		packet.Resize(masque.PacketHeadroom, 0)
-		content := packet.Extend(udp4HeaderSizeLx + len(p))
-		copy(content[udp4HeaderSizeLx:], p)
-		encodeUDP4Lx(content, c.local, c.server)
+		content := packet.Extend(headerSize + len(p))
+		copy(content[headerSize:], p)
+		encodeUDPLx(content, c.local, c.server)
 		select {
 		case c.upward <- packet:
 		default:

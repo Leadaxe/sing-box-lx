@@ -1020,7 +1020,7 @@ ClientHello на h2 защищают узловой `tls.fragment` и секци
   - без профиля → `handshake_detour requires profile: cloudflare`;
   - вместе с `detour` → `handshake_detour conflicts with detour: the traffic of the node goes directly`;
   - с `version: 1` или `2` → `handshake_detour requires HTTP/3: remove version …`;
-  - с адресом IPv6 в `server` → `handshake_detour requires an IPv4 server: …`;
+  - с адресом IPv6 в `server` и без него в `address` → `handshake_detour with an IPv6 server requires an IPv6 address in address: …`;
   - тег никого не называет → `handshake_detour: unknown outbound/endpoint tag: …`;
   - тег самого узла или jump-сервер, чей путь идёт через этот узел →
     `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp`.
@@ -1195,7 +1195,7 @@ reopening for a narrow line; remembered for 1h`.
 - `profile: cloudflare`. Те же ключи, записанные полностью, без профиля, не подходят.
 - На узле нет `detour`, `version: 1` и `version: 2`: узел работает только по HTTP/3 и на HTTP/2 не
   переходит.
-- `server` — адрес IPv4 или домен; домен разрешается в IPv4.
+- `server` — адрес IPv4 или IPv6 либо домен; домен разрешается в IPv4, а если адреса IPv4 нет — в IPv6. С IPv6 его должны пропускать и jump-сервер, и прямая линия, а в `address` нужен адрес IPv6.
 - Сервер должен отвечать и по HTTP/2: `162.159.198.2` отвечает, `162.159.198.1` — нет.
 - Jump-сервер не должен идти через этот же узел: ни по `detour`, ни в цепочке, ни как член группы.
 - [`chain`](lx-chain.ru.md) такой узел обходит: `detour` он не получает, причину называет

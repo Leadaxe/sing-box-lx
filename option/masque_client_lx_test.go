@@ -301,7 +301,7 @@ func TestMASQUEClientProfileRejects(t *testing.T) {
 		{"handshake_detour with detour", keys.node(`, "handshake_detour": "de", "detour": "nl"`), "handshake_detour conflicts with detour"},
 		{"handshake_detour with version 1", keys.node(`, "handshake_detour": "de", "version": 1`), "handshake_detour requires HTTP/3: remove version 1"},
 		{"handshake_detour with version 2", keys.node(`, "handshake_detour": "de", "version": 2`), "handshake_detour requires HTTP/3: remove version 2"},
-		{"handshake_detour with an IPv6 server", keys.node(`, "handshake_detour": "de", "server": "2606:4700:103::2"`), "handshake_detour requires an IPv4 server: 2606:4700:103::2"},
+		{"handshake_detour with an IPv6 server and no IPv6 address", keys.node(`, "handshake_detour": "de", "server": "2606:4700:103::2", "address": "172.16.0.2/32"`), "handshake_detour with an IPv6 server requires an IPv6 address in address: 2606:4700:103::2"},
 		{"private_key without profile", `{"server": "a.example", "private_key": "` + keys.privateKey + `"}`, "require profile"},
 		{"public_key without profile", `{"server": "a.example", "public_key": "` + keys.publicKey + `"}`, "require profile"},
 		{"client_certificate", keys.node(`, "tls": {"client_certificate": ["x"]}`), "private_key conflicts"},
@@ -490,4 +490,13 @@ func TestMASQUEClientNoDuplicateKeys(t *testing.T) {
 		PrivateKey string `json:"private_key,omitempty"`
 	}
 	require.Contains(t, duplicateJSONKeys(base, reflect.TypeFor[versionOptions]()), "private_key")
+}
+
+// lx: SPEC 204 C2 — an IPv6 server needs an IPv6 address of the tunnel.
+func TestHandshakeDetourServer6(t *testing.T) {
+	t.Parallel()
+	keys := newWARPKeys(t)
+	expanded, _, err := decodeMASQUEClient(t, keys.node(`, "handshake_detour": "de", "server": "2606:4700:103::2"`)).ExpandLXProfile()
+	require.NoError(t, err)
+	require.Equal(t, "2606:4700:103::2", expanded.Server)
 }

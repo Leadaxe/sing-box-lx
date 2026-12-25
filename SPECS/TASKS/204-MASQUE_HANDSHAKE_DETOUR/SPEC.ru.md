@@ -82,7 +82,10 @@ socks, http и так далее. Это помощник.
   узел через этот сервер. Все попытки открытия, кроме одной, разрезают ClientHello, а когда разрезанный прошёл,
   следующие открытия начинают с него (ALGORITHM, O15).
 - **Только HTTP/3.** С ключом endpoint не уходит ни на HTTP/2, ни на HTTP/1.1.
-- **Только IPv4** для адреса сервера; домен разрешается в IPv4.
+- **Адрес сервера — IPv4 или IPv6.** Временный туннель и прямая линия того же семейства, поэтому с адресом
+  IPv6 его должны пропускать и jump-сервер, и прямая линия, а в `address` нужен адрес IPv6. Домен
+  разрешается в IPv4, а если адреса IPv4 нет — в IPv6. IPv6 проверен только на петлевом стенде, не на
+  живом WARP.
 - Цепочка не ставит `detour` на endpoint с ключом и называет его в своём списке изменений как
   пропущенный.
 - Временный туннель — не узел: тега у него нет, его не видно ни в группах, ни в статусе, ни в
@@ -93,7 +96,7 @@ socks, http и так далее. Это помощник.
 - Без ключа ничего не меняется.
 
 Ошибки загрузки: тег никого не называет; помощник — сам endpoint или идёт через него; `detour` на
-том же endpoint'е; `version` 1 или 2; `server` — литерал IPv6; у endpoint'а нет
+том же endpoint'е; `version` 1 или 2; `server` — литерал IPv6, а в `address` нет адреса IPv6; у endpoint'а нет
 `profile: cloudflare`.
 
 ## Пределы
@@ -165,7 +168,7 @@ socks, http и так далее. Это помощник.
 | `handshake detour <tag>: the temporary tunnel broke: <error>` | он оборвался до переезда |
 | `handshake detour <tag>: the server that answered is not WARP, 6 tries: <error>` | O2 |
 | `handshake detour <tag>: the tunnel has no IPv4 address` | O3 |
-| `handshake detour <tag>: the server has no IPv4 address: <domain>` | C4 |
+| `handshake detour <tag>: the tunnel has no IPv6 address for the server <address>` | O3, у домена только адреса IPv6 |
 | `handshake detour <tag>: resolve the server: <error>` | C4 |
 | `handshake through <tag>: the server did not answer in time` | срок открытия вышел внутри временного туннеля |
 

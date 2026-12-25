@@ -82,7 +82,10 @@ reachable.
   any node through that server. All the tries of an opening but one cut the ClientHello, and once a cut one
   has passed, the next openings begin with it (ALGORITHM, O15).
 - **HTTP/3 only.** With the key the endpoint does not go to HTTP/2 or HTTP/1.1.
-- **IPv4 only** for the address of the server; a domain is resolved to IPv4.
+- **The address of the server is IPv4 or IPv6.** The temporary tunnel and the direct line are of its family, so with
+  an IPv6 one both the jump server and the direct line have to pass IPv6, and the endpoint needs an IPv6 address
+  in `address`. A domain is resolved to IPv4, and to IPv6 when there is no IPv4 address. IPv6 has been
+  checked on loopback only, not against a live WARP.
 - A chain does not put a `detour` on an endpoint with the key and names it in its list of
   changes as left out.
 - The temporary tunnel is not a node: it has no tag and is seen in no group, status or check.
@@ -92,7 +95,7 @@ reachable.
 - Without the key nothing changes.
 
 Load errors: the tag names nothing; the helper is the endpoint itself or goes through it;
-`detour` on the same endpoint; `version` 1 or 2; `server` is an IPv6 literal; the endpoint has
+`detour` on the same endpoint; `version` 1 or 2; `server` is an IPv6 literal without an IPv6 address in `address`; the endpoint has
 no `profile: cloudflare`.
 
 ## Limits
@@ -167,7 +170,7 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 | `handshake detour <tag>: the temporary tunnel broke: <error>` | it ended before the move |
 | `handshake detour <tag>: the server that answered is not WARP, 6 tries: <error>` | O2 |
 | `handshake detour <tag>: the tunnel has no IPv4 address` | O3 |
-| `handshake detour <tag>: the server has no IPv4 address: <domain>` | C4 |
+| `handshake detour <tag>: the tunnel has no IPv6 address for the server <address>` | O3, the domain has IPv6 addresses only |
 | `handshake detour <tag>: resolve the server: <error>` | C4 |
 | `handshake through <tag>: the server did not answer in time` | the deadline of the opening ended inside the temporary tunnel |
 

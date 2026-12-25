@@ -35,6 +35,9 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 - 🐛 **WARP с `handshake_detour` не теряет IPv6 после подключения** ([открытие туннеля WARP через другой узел](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)). Так было с rc.10.
   - Было: после части подключений сайты по IPv6 не грузились, пока туннель не откроется заново, а по IPv4 всё работало. На стенде в один и тот же час у rc.12 так вышло в 4 подключениях из 50.
   - Стало: ни разу в 240 подключениях.
+- ✨ **`handshake_detour` с сервером WARP по IPv6** ([открытие туннеля WARP через другой узел](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)). Для сетей, где адреса WARP по IPv4 заблокированы.
+  - Было: конфиг с адресом IPv6 в `server` рядом с `handshake_detour` не загружался.
+  - Стало: загружается. IPv6 должны пропускать и промежуточный узел, и своя сеть, а в `address` нужен адрес IPv6. Домен по-прежнему берётся по IPv4, а если такого адреса у него нет — по IPv6.
 
 - 🐛 **Демон `lxd` не завершается из-за устаревшей опции в конфиге** ([устаревшие опции в демоне](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/206-LXD_DEPRECATED_NO_EXIT/SPEC.ru.md)). Для роутеров и серверов, которыми управляют удалённо.
   - Было: конфиг с опцией, которую апстрим уберёт в 1.16, например DNS-правило с `ip_cidr`, на 1.15 завершал весь демон, и до устройства было уже не достучаться.

@@ -20,8 +20,9 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
   handshake happens on it. The TLS handshake of the carrier (M4) is another matter: O15.
 - **M4.** The **carrier** is a temporary second tunnel to the same server with the same
   credentials, over HTTP/2. Its TCP connection is dialed through the helper. It carries only the
-  UDP datagrams of the main connection, as IPv4 packets from the tunnel's own IPv4 address to
-  the IPv4 address and port of the server.
+  UDP datagrams of the main connection, as IP packets from the tunnel's own address to the address and
+  port of the server. The **family** of an opening is that of the server's address: IPv4 or IPv6. It is one
+  for the TCP connection of the carrier, the packets inside it, the question of the move and the direct line.
 - **M5.** A main connection goes through three stages: `carried` (every datagram goes through
   the carrier) → `moving` (sent from the direct line, read from both) → `direct` (the carrier is
   closed; an ordinary connection of the endpoint).
@@ -46,7 +47,7 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
 | A large datagram held back from QUIC until the move (O6) | at most 0.5 s | QUIC sends its ACK within 25 ms, bound or not; on the board the move takes milliseconds |
 | Wait for the first large datagram before the move (O5) | up to 1 s | stand: it comes after 0.24–0.36 s, 0.7–0.8 s with a helper in the USA |
 | A large datagram, everywhere in this task | a UDP datagram from 1333 bytes, as in [197](../197-MASQUE_PATH_PROBE/ALGORITHM.md) | 197 |
-| The question that proves the move | a DNS query for `cloudflare.com`, type A, to `1.1.1.1` through the tunnel, at once and every 450 ms | stand; as in Aether |
+| The question that proves the move | a DNS query for `cloudflare.com`, type A, to `1.1.1.1`, or `2606:4700:4700::1111` when the family is IPv6, through the tunnel, at once and every 450 ms | stand; as in Aether |
 | Questions of one move (O7, O8); those of O16 and O9 are apart | at most 12 | the time of the move at one per 450 ms |
 | Source port of the question | one of 20000–31999, random for each opening | the ports of the applications' connections begin at 32768 |
 | Time of the move | 5 s | proposed: fits the deadline of the opening |
@@ -69,11 +70,11 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
      by `detour`, by a chain, or as any member of a group;
   4. `detour` is set on the same endpoint;
   5. `version` is 1 or 2;
-  6. `server` is an IPv6 literal.
+  6. `server` is an IPv6 literal and `address` has no IPv6 address.
 - **C3.** With the key the endpoint behaves as with `disable_version_fallback: true`: it never
   goes to HTTP/2 or HTTP/1.1. A failure of HTTP/3 is a failure of the opening.
-- **C4.** A `server` given as a domain is resolved by the endpoint itself, to IPv4 addresses
-  only. No IPv4 address: the opening fails. The carrier is dialed through the helper to that IP
+- **C4.** A `server` given as a domain is resolved by the endpoint itself, to an IPv4 address; to an
+  IPv6 one only when the lookup of IPv4 gave none. Neither: the opening fails. The carrier is dialed through the helper to that IP
   address, not to the name, and the main connection uses the same address. In the TLS and in the
   request the carrier names the server as the main connection does: by the domain, unless
   `tls.server_name` or a `Host` header says otherwise.
@@ -95,7 +96,7 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **O2.** The TLS of the carrier is answered by a server that is not WARP (its key is not the
   one of the config): open the carrier again, at most 6 TLS handshakes in one opening, the repeats of
   O15 among them, then F1. All of it is inside the deadline of the opening.
-- **O3.** The tunnel of the carrier has no IPv4 address → F1.
+- **O3.** The tunnel has no address of the family of the server → F1, before the carrier is dialed.
 - **O4.** Start the main connection with every datagram going through the carrier (M4), with
   the same first packet size as without the key, and send the tunnel request on it. Packets
   larger than the first one do not go into the carrier: the search of quic-go for the packet
@@ -114,7 +115,7 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   carrier are not given to QUIC, whatever the connection is: QUIC would acknowledge them from the
   direct line, and the server would take their size for one that line carries (section 8).
 - **O7.** The move is confirmed when the answer to the question has come and the last datagram
-  read before it that could hold an answer (from 61 bytes) came through the direct line. When it
+  read before it that could hold an answer (from 61 bytes, from 81 over IPv6) came through the direct line. When it
   came through the carrier, the next question decides. The content of a datagram is encrypted, so
   the answer itself is not tied to the socket it came through. Then: stage `direct`, close the
   carrier. Then O16. A narrow connection is reported as open after it, a wide one after O9.
