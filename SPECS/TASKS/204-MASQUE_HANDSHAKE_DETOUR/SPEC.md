@@ -143,6 +143,7 @@ is `up`. A failed opening is in `lastError` with the texts below.
 | `handshake through <tag> done, moving to the direct line` | DEBUG |
 | `moved to the direct line, <local> -> <server>` | INFO |
 | `large datagram on the direct line: <N> bytes, <N> ms after the move began`, the first five of a connection | DEBUG |
+| `the large packet of WARP was acknowledged before the move, TCP over IPv6 keeps small segments` | DEBUG |
 | `path carries full-size packets, new TCP connections over IPv6 use them`, as in [197](../197-MASQUE_PATH_PROBE/SPEC.md) | DEBUG |
 | `the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h` | INFO |
 | `the server has not verified the address of the direct line, reopening` | INFO |

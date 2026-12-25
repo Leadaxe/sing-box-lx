@@ -111,6 +111,19 @@ go1.27.5
 HTTP/2-соединений. Тег есть в `LX_TAGS`, в `BASE_TAGS` lx-ci и в тегах AAR;
 на Go до 1.27 он ничего не меняет.
 
+### 2.5. Компилятор Kotlin: `kotlin.version`
+
+С 1.15 в AAR лежат классы, собранные `kotlinc`, а его `sing-ffi` берёт из окружения.
+В образе раннера GitHub компилятор свой и меняется без предупреждения; другой
+компилятор даёт другой `classes.jar`, а F-Droid сверяет APK с нашим байт в байт.
+Поэтому версия запинена так же: `kotlin.version` в корне репозитория, одна строка,
+`2.5.0` (тег `JetBrains/kotlin` без `v`).
+
+`make -f Makefile.lx lx-kotlinc` скачивает этот компилятор из релиза JetBrains в
+`build/kotlin/kotlinc` и сверяет с `LX_KOTLIN_SHA256`. Джобы AAR в `lx-release.yml` и
+`lx-build.yml` запускают эту цель, ставят компилятор первым в `PATH` и `KOTLIN_HOME` и
+падают, если `kotlinc -version` другой. Бамп меняет `kotlin.version` и сумму одним коммитом.
+
 ## 3. Как проверить
 
 1. `cat go.version` → значение из §2.4.

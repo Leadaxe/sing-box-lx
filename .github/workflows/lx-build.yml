@@ -67,6 +67,18 @@ jobs:
           ndk-version: r28c
       - name: Setup OpenJDK 17
         run: sudo apt-get update && sudo apt-get install -y openjdk-17-jdk-headless
+      # The runner image brings a Kotlin of its own and changes it without notice;
+      # sing-ffi looks at KOTLIN_HOME and PATH.
+      - name: Kotlin compiler pin (kotlin.version)
+        run: |
+          make -f Makefile.lx lx-kotlinc
+          echo "KOTLIN_HOME=$PWD/build/kotlin/kotlinc" >> "$GITHUB_ENV"
+          echo "$PWD/build/kotlin/kotlinc/bin" >> "$GITHUB_PATH"
+      - name: Verify the Kotlin compiler
+        run: |
+          got="$(kotlinc -version 2>&1)"
+          echo "$got"
+          case "$got" in *"kotlinc-jvm $(cat kotlin.version) "*) ;; *) exit 1 ;; esac
       # 1.15: libbox is built by upstream's sing-ffi (experimental/libbox/ffi.json);
       # Makefile.lx applies the lx tags to a copy of that file.
       - name: Build (Makefile.lx lx-libbox)

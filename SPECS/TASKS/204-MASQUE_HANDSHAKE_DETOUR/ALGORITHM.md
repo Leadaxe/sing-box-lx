@@ -32,7 +32,8 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
   fact about Cloudflare, measured in section 8, not a guarantee of the protocol.
 - **M7.** WARP measures the path to the client with large datagrams (1350 bytes and more) in the
   first second of a connection. A connection moved before the first of them stays on small
-  packets until its end.
+  packets until its end, and so does one that has acknowledged it before the move: after the move WARP uses
+  only a size whose acknowledgement came from the direct line (section 8).
 
 ## 2. Values
 
@@ -42,6 +43,7 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
 | Tries of the carrier inside one opening when a server that is not WARP answers (O2) | 6 | stand: 4 of 10 from Frankfurt, a repeat passes; through a Swedish jump server about half of the handshakes land on another server; a try takes about 0.3 s |
 | The same when the connection ends or breaks (O15) | 3 | as before |
 | First QUIC packet of the main connection | as without the key: `mtu` + 51 | stand: 1331 and 1351 pass the carrier; with 1252 a packet of the full `mtu` did not pass in 10 s |
+| A large datagram held back from QUIC until the move (O6) | at most 0.5 s | QUIC sends its ACK within 25 ms; on the board the move takes milliseconds, on a busy processor more |
 | Wait for the first large datagram before the move (O5) | up to 1 s | stand: it comes after 0.24–0.36 s, 0.7–0.8 s with a helper in the USA |
 | A large datagram, everywhere in this task | a UDP datagram from 1333 bytes, as in [197](../197-MASQUE_PATH_PROBE/ALGORITHM.md) | 197 |
 | The question that proves the move | a DNS query for `cloudflare.com`, type A, to `1.1.1.1` through the tunnel, at once and every 450 ms | stand; as in Aether |
@@ -101,10 +103,14 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   or no 2xx reply before the deadline → F2.
 - **O5.** After the 2xx reply wait until the first large datagram of the main connection comes
   through the carrier, at most 1 s. It came: the connection is **wide**. It did not: **narrow**.
-  In an opening for a narrow line there is no wait (O13).
-- **O6.** Then the stage becomes `moving`: bind the direct line (M3), send from it, and send the
-  question of section 2 through the tunnel. Reading continues from both the carrier and the
-  direct line. From here on the large datagrams of the main connection that come through the
+  In an opening for a narrow line there is no wait (O13). Until the direct line is bound QUIC does not get
+  the large datagrams, the others go on as they come: it would acknowledge them within 25 ms, through the carrier
+  if the move is later than that.
+- **O6.** Then the stage becomes `moving`: bind the direct line (M3), send from it, give QUIC the large
+  datagrams held back by O5, and send the question of section 2 through the tunnel. Held for 0.5 s without a move,
+  they are given to QUIC anyway, and the connection is **narrow** from the move on: their acknowledgement has left
+  through the carrier. Reading continues from both the carrier and the
+  direct line. From here on the large datagrams of the main connection that newly come through the
   carrier are not given to QUIC, whatever the connection is: QUIC would acknowledge them from the
   direct line, and the server would take their size for one that line carries (section 8).
 - **O7.** The move is confirmed when the answer to the question has come and the last datagram
@@ -369,15 +375,16 @@ builds, more than 100 openings; the build with the rules as they are now is at t
     first answers, the server padding everything to 1452 bytes: the rule for silence. In 6 the limit was real:
     in all 6 a probe of the packet size had left with the first question, in none of the other 32.
   - The build before the last two rules opened 6 of these 15 more often than it had to, 13.4 s at worst.
-- **IPv6 that gives nothing.** On the board in 19 openings of 80 without losses TCP over IPv6 opened and no data came
-  until the end, IPv4 worked. In the series of that run, 269 openings, IPv6 was dead in all 62 where the ACK of the large datagram
-  of O5 had left before the move, and in none of the 207 where it left from the direct line, 25 ms after the
-  bind at most: M7 holds only for a size acknowledged from the direct line. No rule answers this yet.
 - **Tunnels where TCP waits.** Without losses, a jump server on the board's own line: WARP acknowledged every
   datagram in 55–80 ms and answered DNS in 60–80 ms, but a SYN over IPv4 and IPv6 after 0.6–41 s, a time of its own
   for each tunnel. First requests above 2.5 s: 9 openings of 56 and 6 of 56 in two builds. Through Milan
   2 openings of 230 had it above 0.3 s, at most 1.2 s. The cause is on the side of WARP and not known; no
   rule answers this yet.
+- **IPv6 that gives nothing**, the board, 2026-12-25, builds before the hold of O5. TCP over IPv6 opened, no data
+  came until the end of the tunnel, IPv4 worked: 19 openings of 80 without losses. In the 269 openings of that
+  run, with losses and without, IPv6 was dead in all 62 where the acknowledgement of the large datagram had left
+  before the move, and in none of the 207 where it left from the direct line. The build with the hold was checked
+  on loopback, not on the board yet.
 
 ## 9. Scenarios
 
@@ -404,3 +411,4 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 18 | The move in the narrow mode is not confirmed | F3 after 5 s, then F5; the tunnel is up in about 10 s (3 openings of 210) |
 | 19 | The server stops answering after a confirmed move | an ordinary break (F6): the core notices after about 30 s and opens the tunnel again |
 | 20 | The server has not verified the address of the direct line: its question or our answer to it was lost | the tunnel is opened again at once, at most twice (O16), about a second each |
+| 21 | The move is late, the processor is busy | the large datagram waits for it (O5, O6); later than 0.5 s TCP over IPv6 uses small segments |

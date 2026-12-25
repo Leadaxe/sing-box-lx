@@ -95,15 +95,22 @@ LX_GOFUMPT_VERSION            ?= v0.12.0
 # untouched. Removed: with_clash_api (LxBox manages the core over the libbox
 # CommandClient, the Clash server is dead weight there) and with_usbip (a
 # server-side feature). Added: the lx features the app uses.
-LX_FFI_TAGS_REMOVE ?= with_clash_api with_usbip
+LX_FFI_TAGS_REMOVE ?= with_clash_api with_usbip with_netbird
 LX_FFI_TAGS_ADD    ?= with_xhttp with_awg with_lx_command with_lx_chain with_lx_idle_suspend with_trusttunnel with_lx_impair
 LX_FFI_CONFIG      ?= build/ffi-lx/ffi.json
 LX_FFI_OUT         ?= build/ffi
 LX_FFI_PLATFORM    ?= android
+# The Kotlin compiler sing-ffi takes from PATH. The version lives in kotlin.version, as
+# Go's in go.version: another compiler gives another classes.jar, and F-Droid compares
+# the APK byte for byte with the AAR built in our CI. Bump the file and the sum together.
+LX_KOTLIN_VERSION  ?= $(shell cat kotlin.version)
+LX_KOTLIN_SHA256   ?= eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27
+LX_KOTLIN_DIR      ?= build/kotlin
+
 # The Android NDK our CI installs (r28c); sing-ffi matches it by exact revision.
 LX_FFI_NDK_VERSION ?= 28.2.13676358
 
-.PHONY: lx-build lx-version lx-print-tags lx-check lx-proto-install lx-proto lx-docs-check lx-ffi-config lx-libbox
+.PHONY: lx-build lx-version lx-print-tags lx-check lx-proto-install lx-proto lx-docs-check lx-ffi-config lx-kotlinc lx-libbox
 lx-ffi-config: ## Write the lx copy of experimental/libbox/ffi.json (needs jq).
 	@mkdir -p "$(dir $(LX_FFI_CONFIG))"
 	jq --arg pkg "$(abspath experimental/libbox)" \
@@ -112,6 +119,14 @@ lx-ffi-config: ## Write the lx copy of experimental/libbox/ffi.json (needs jq).
 		--arg ndk "$(LX_FFI_NDK_VERSION)" \
 		'.package = $$pkg | .build.tags = ((.build.tags - $$remove) + $$add) | .platforms |= map(if .type == "android" then .ndk_version = $$ndk else . end)' \
 		experimental/libbox/ffi.json > "$(LX_FFI_CONFIG)"
+
+lx-kotlinc: ## Put the Kotlin compiler of kotlin.version into LX_KOTLIN_DIR/kotlinc.
+	mkdir -p "$(LX_KOTLIN_DIR)"
+	curl -fsSL --retry 3 -o "$(LX_KOTLIN_DIR)/kotlinc.zip" \
+		"https://github.com/JetBrains/kotlin/releases/download/v$(LX_KOTLIN_VERSION)/kotlin-compiler-$(LX_KOTLIN_VERSION).zip"
+	echo "$(LX_KOTLIN_SHA256)  $(LX_KOTLIN_DIR)/kotlinc.zip" | shasum -a 256 -c -
+	unzip -qo "$(LX_KOTLIN_DIR)/kotlinc.zip" -d "$(LX_KOTLIN_DIR)"
+	rm "$(LX_KOTLIN_DIR)/kotlinc.zip"
 
 lx-libbox: lx-ffi-config ## Build libbox with sing-ffi and the lx tags (LX_FFI_PLATFORM=android|android-main|android-legacy|apple).
 	go tool sing-ffi build "$(LX_FFI_CONFIG)" --platform "$(LX_FFI_PLATFORM)" \
