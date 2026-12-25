@@ -115,6 +115,19 @@ On Go 1.27 the 1.14 code needs the `http2legacy` build tag (upstream
 `LX_TAGS`, in the lx-ci `BASE_TAGS` and in the AAR tags; on Go before 1.27
 it changes nothing.
 
+### 2.5. The Kotlin compiler: `kotlin.version`
+
+Since 1.15 the AAR carries classes compiled by `kotlinc`, which `sing-ffi` takes from
+the environment. The GitHub runner image has a compiler of its own and changes it
+without notice; another compiler gives another `classes.jar`, and F-Droid compares the
+APK with ours byte for byte. So the version is pinned the same way: `kotlin.version` at
+the repository root, one line, `2.5.0` (the `JetBrains/kotlin` tag without the `v`).
+
+`make -f Makefile.lx lx-kotlinc` downloads that compiler from the JetBrains release into
+`build/kotlin/kotlinc` and checks it against `LX_KOTLIN_SHA256`. The AAR jobs of
+`lx-release.yml` and `lx-build.yml` run it, put it first in `PATH` and `KOTLIN_HOME`, and
+fail if `kotlinc -version` differs. A bump changes `kotlin.version` and the sum in one commit.
+
 ## 3. How to verify
 
 1. `cat go.version` → the value from §2.4.
