@@ -342,7 +342,7 @@ sing-box lxd --state-dir ./lxd-state -c config.json
 - **Соединения.** Таблица соединений обновляется потоком. Для каждого видны путь через группы и цепочки (`detourList`) и сработавшее правило (`GetRules`). Соединения и DNS-запросы, которые отвергло правило, приходят в том же потоке, если клиент их запросил. Соединение можно закрыть.
 - **DNS.** Каждый запрос с ответами и цепочкой CNAME (`SubscribeDNSQueries`).
 - **Группы и узлы.** `GetGroups`, слоты балансировщика с `live` / `dead` / `quarantined` и переведёнными сайтами (`GetPool`), цепочки (`GetChainStatus`), DNS-группы, состояние endpoint'ов WireGuard / AmneziaWG и Tailscale по тегу.
-- **Пробы по запросу.** `URLTestOutbound` измеряет задержку одного узла и не меняет записи групп. `GetURLViaOutbound` показывает внешний адрес узла.
+- **Пробы по запросу.** `URLTestOutbound` измеряет задержку одного узла и не меняет записи групп. `GetURLViaOutbound` показывает внешний адрес узла. `MatchRoute` говорит, какое правило маршрутизации и какой набор сработают для сайта, не подключаясь к нему.
 - **Ядро целиком.** Конфиг в исходном и собранном виде (`GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`), лог ядра, память, горутины, трафик.
 
 ```text
@@ -351,7 +351,7 @@ SubscribeDNSQueries{includeAnswers: true} → DNS-запросы с цепочк
 GetPool{tag}                             → слоты балансировщика и их состояние
 ```
 
-Те же вызовы доступны из терминала. Форк добавляет к апстримной команде `sing-box api` подкоманды `group pool`, `connection-test`, `connection refused`, `peers`, `tailscale peers`, `dns clear-cache` и `impair` ([справочник команд](docs-lx/lx-cli.ru.md)).
+Те же вызовы, кроме `MatchRoute`, доступны из терминала. Форк добавляет к апстримной команде `sing-box api` подкоманды `group pool`, `connection-test`, `connection refused`, `peers`, `tailscale peers`, `dns clear-cache` и `impair` ([справочник команд](docs-lx/lx-cli.ru.md)).
 
 Ограничения: без тега `with_lx_command` вызовы форка отвечают `Unimplemented`.
 

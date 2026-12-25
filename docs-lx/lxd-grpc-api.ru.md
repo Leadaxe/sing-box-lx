@@ -104,13 +104,13 @@ REST-ручки для профилирования самого процесс�
 
 ## RPC форка есть только в сборке с `with_lx_command`
 
-Семнадцать RPC наблюдаемости живут внутри блока `lx:begin lx_command` … `lx:end lx_command`
+Восемнадцать RPC наблюдаемости живут внутри блока `lx:begin lx_command` … `lx:end lx_command`
 и существуют только в сборке с `with_lx_command`:
 
 `URLTestOutbound`, `GetRules`, `GetGroups`, `GetGroup`, `GetOutbounds`, `SubscribeDNSQueries`,
 `GetPool`, `GetDNSGroups`, `GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`,
 `GetURLViaOutbound`, `GetChainStatus`, `GetWireGuardStatus`, `GetTailscaleStatus`,
-`GetMasqueStatus`, `StartConnectionTest`.
+`GetMasqueStatus`, `StartConnectionTest`, `MatchRoute`.
 
 В том же блоке лежат управляющие RPC, которые этот документ не описывает:
 
@@ -379,6 +379,7 @@ outbound `block` или дозвон которого не удался, — о�
 | `URLTestOutbound → delay` | **lx**: проба одного узла; результат не попадает в запись задержки в ядре |
 | `GetURLViaOutbound → body` | **lx**: проба с возвратом тела ответа, заголовков и редиректов — какой exit-IP даёт этот узел |
 | `StartConnectionTest(ConnectionTestRequest) → stream ConnectionTestProgress` | **lx**: проходит путь соединения по стадиям — DNS, правило, группа, узел, туннель, HTTP — через роутер или через один узел и называет стадию, на которой он оборвался |
+| `MatchRoute(MatchRouteRequest) → MatchRouteResponse` | **lx**: какое правило маршрутизации сработает для описанного соединения, по какому набору и в какой узел оно уйдёт; соединения нет |
 | `GetChainStatus(tag) → ChainState` | **lx**: состояние одного outbound'а `chain` — по позициям разрешённый узел, `transparent`, `disabled`, ошибки; счётчики дозвонов и ошибок |
 | `SubscribeLog → stream Log` | лог ядра, не демона; лог демона отдаёт admin REST ([lxd-daemon.ru.md](lxd-daemon.ru.md)); **lx**: каждая строка приходит отдельными значениями, см. `Log.Message` ниже |
 
@@ -645,6 +646,72 @@ warp-статус даёт этот узел:
 которой оборвался путь (`0` — путь пройден), `findings` — выводы, остальное — HTTP-ответ,
 как в `GetURLViaOutbound`.
 
+**`MatchRoute`** (**lx**) — какое правило маршрутизации запущенное ядро применит к
+соединению, которое вы описали. Само соединение не открывается
+([MatchRoute: какое правило сработает](../SPECS/TASKS/139-CONNECTION_TEST/SPEC.ru.md#37-matchroute-какое-правило-сработает)).
+
+| Поле запроса | Тип | Смысл |
+|---|---|---|
+| `target` | string | единственное обязательное: домен, адрес, `host:port` или URL; национальные буквы переводятся |
+| `network`, `port` | string, uint32 | `tcp` (по умолчанию) / `udp`; `0` — порт из `target`, иначе 443 |
+| `appDNS` | bool | сначала спросить DNS, как приложение, и подобрать правило для полученного адреса |
+| `domain` | string | имя соединения, когда `target` — адрес |
+| `protocol`, `client` | string | то, что нашёл бы сниффер: `quic`, `chromium`; сниффер тогда не работает |
+| `source` | `ConnectionTestSource` | как в `StartConnectionTest` |
+| `sourcePort`, `sourceHostname`, `user` | uint32, string, string | порт источника, имя устройства, системный пользователь программы |
+
+> [!IMPORTANT]
+> Для программ за TUN ставьте `appDNS = true`: они подключаются к адресу, и к ним применяются правила
+> и наборы по адресам. Без него ответ верен для соединения, которое приходит с доменом: через
+> прокси-inbound или с fakeip.
+
+Откуда каждое условие правила берёт значение:
+
+| Условие правила | Откуда берётся |
+|---|---|
+| `domain`, `domain_suffix`, `domain_keyword`, `domain_regex` | `target`; `domain`, если цель — адрес |
+| `ip_cidr`, `ip_is_private`, `ip_version` | адрес из `target` либо найденный через `appDNS` или правилом `resolve` |
+| `port`, `port_range` | `port`, иначе порт из `target`, иначе 443 |
+| `network` | `network` |
+| `protocol`, `client` | `protocol`, `client`; без них — сниффер, если сработало правило `sniff` |
+| `inbound`, `auth_user` | `source.inbound`, `source.authUser` |
+| `source_ip_cidr`, `source_ip_is_private` | `source.sourceIP`, иначе 127.0.0.1 |
+| `source_port`, `source_port_range` | `sourcePort`, иначе случайный |
+| `source_mac_address`, `source_hostname` | `source.sourceMAC`, `sourceHostname`, иначе таблица соседей по адресу источника |
+| `process_name`, `process_path`, `process_path_regex` | `source.processPath` |
+| `package_name`, `package_name_regex` | `source.packageName` |
+| `user_id`, `user` | `source.uid` (на Android — и по пакету), `user`; `user` = `root` — это и `user_id` 0 |
+| `rule_set` | те же значения, по условиям внутри набора |
+| `clash_mode`, `network_type`, `network_is_expensive`, `network_is_constrained`, `wifi_ssid`, `wifi_bssid`, `gateway_mac_address`, `interface_address`, `network_interface_address`, `default_interface_address`, `dns_server_address`, `dns_search_domain`, `preferred_by` | состояние ядра и устройства в эту минуту; задать нельзя |
+
+| Поле ответа | Тип | Смысл |
+|---|---|---|
+| `error` | string | неверный запрос (`ruleIndex` равен -1, `rule` пуст) либо причина, по которой ядро отказало бы соединению на правиле `rule`. `reject` — не ошибка |
+| `ruleIndex`, `rule` | int32, string | место в `route.rules` с нуля, как `Rule.index`, и текст правила; -1 и `final`, если ни одно не сработало |
+| `action` | string | `route`, `bypass`, `reject`, `hijack-dns` |
+| `outbound`, `chain` | string, repeated string | что назвало правило и путь от него через группы до текущего узла |
+| `ruleSet` | string | набор, по которому сработало правило; пусто, если оно сработало по собственному условию |
+| `ruleSets` | repeated string | все наборы конфига, где лежит цель. Набор, который не использует ни одно правило, ядро выгружает, в списке его не бывает |
+| `addresses` | repeated string | что вернул DNS, для `appDNS` или правила `resolve` |
+| `dnsServer`, `dnsRule`, `dnsError` | string | запрос `appDNS`: кто ответил, по какому правилу DNS, почему нет адреса |
+| `notEvaluated` | repeated `{ruleIndex, rule, reason}` | правила до сработавшего включительно, исход которых зависит от неизвестного, например от адреса домена |
+
+Ответ на `video.test` (`ruleIndex`, равный 0, не печатается):
+
+```json
+{
+  "rule": "rule_set=[ads video]",
+  "action": "route",
+  "outbound": "proxy",
+  "chain": ["proxy", "inner", "node"],
+  "ruleSet": "video",
+  "ruleSets": ["video", "wide", "dns-only"]
+}
+```
+
+Проверка не попадает в счётчики правил и ничего не меняет в группах. `appDNS` и правило
+`resolve` спрашивают DNS на самом деле.
+
 **`RunningConfig`** (`GetRunningConfig`, **lx**): единственное поле `content`
 (string) — каноническая сериализация опций, из которых ядро собралось
 (post-override). Она не совпадает байт-в-байт с текстом профиля, который прислал
@@ -666,7 +733,7 @@ warp-статус даёт этот узел:
 
 ### Добавлено
 
-Семнадцать RPC наблюдаемости за `with_lx_command`, в апстриме их нет:
+Восемнадцать RPC наблюдаемости за `with_lx_command`, в апстриме их нет:
 
 | RPC | Зачем |
 |---|---|
@@ -682,6 +749,7 @@ warp-статус даёт этот узел:
 | `URLTestOutbound` | проба одного узла с возвратом задержки |
 | `GetURLViaOutbound` | проба одного узла с возвратом тела ответа |
 | `StartConnectionTest` | путь соединения по стадиям и стадия, на которой он оборвался |
+| `MatchRoute` | правило и набор для сайта, ответ запущенного ядра |
 | `GetChainStatus` | состояние одного outbound'а `chain` по тегу |
 
 ### Расширено

@@ -342,7 +342,7 @@ An app gets the state of the core directly, without parsing logs and without a C
 - **Connections.** The connection table is updated as a stream. Each connection shows its path through groups and chains (`detourList`) and the rule that matched (`GetRules`). Connections and DNS queries refused by a rule come in the same stream if the client asks for them. A connection can be closed.
 - **DNS.** Every query with its answers and CNAME chain (`SubscribeDNSQueries`).
 - **Groups and nodes.** `GetGroups`, the balancer slots with `live` / `dead` / `quarantined` and the moved sites (`GetPool`), chains (`GetChainStatus`), DNS groups, the state of WireGuard / AmneziaWG and Tailscale endpoints by tag.
-- **Probes on demand.** `URLTestOutbound` measures the delay of one node and does not change the groups' records. `GetURLViaOutbound` shows a node's external address.
+- **Probes on demand.** `URLTestOutbound` measures the delay of one node and does not change the groups' records. `GetURLViaOutbound` shows a node's external address. `MatchRoute` says which routing rule and rule set apply to a site, without connecting to it.
 - **The core as a whole.** The config as written and as built (`GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`), the core's log, memory, goroutines, traffic.
 
 ```text
@@ -351,7 +351,7 @@ SubscribeDNSQueries{includeAnswers: true} → DNS queries with CNAME chains
 GetPool{tag}                             → balancer slots and their state
 ```
 
-The same calls work from a terminal. The fork adds the subcommands `group pool`, `connection-test`, `connection refused`, `peers`, `tailscale peers`, `dns clear-cache` and `impair` to the upstream `sing-box api` command ([command reference](docs-lx/lx-cli.md), [RU](docs-lx/lx-cli.ru.md)).
+The same calls, except `MatchRoute`, work from a terminal. The fork adds the subcommands `group pool`, `connection-test`, `connection refused`, `peers`, `tailscale peers`, `dns clear-cache` and `impair` to the upstream `sing-box api` command ([command reference](docs-lx/lx-cli.md), [RU](docs-lx/lx-cli.ru.md)).
 
 Limits: without the `with_lx_command` tag the fork's calls answer `Unimplemented`.
 

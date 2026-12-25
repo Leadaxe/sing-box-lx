@@ -182,8 +182,8 @@ For those already built with one 1.15 pre-release and moving to the next.
 
 ### `v1.15.0-lx.1-rc.13` after rc.12
 
-Fixes to rc.12 on the same upstream. The public API of libbox and `apiVersion` (`7`) do not change, no key is
-removed. The steps of rc.12 below still have to be made by a client that comes from rc.11.
+Fixes to rc.12 on the same upstream. libbox gets one call, `CommandClient.MatchRoute`; the rest of its public API
+and `apiVersion` (`7`) do not change, no key is removed. The steps of rc.12 below still have to be made by a client that comes from rc.11.
 
 | rc.12 | rc.13 | What the client does |
 |---|---|---|
@@ -191,6 +191,7 @@ removed. The steps of rc.12 below still have to be made by a client that comes f
 | after silence over `handshake_detour` the status stays `up` | the tunnel may be opened up to three times in a row, all this time the state is `connecting` | do not take a `connecting` of 10–15 s for a failure on a bad network |
 | new failures of `handshake_detour` | `move to the direct line: the server went silent after the first answer`; `the server has no IPv4 or IPv6 address: …`; `…; the server address is IPv6, the jump server has to support IPv6` | show the text; if you match on text, add them |
 | WireGuard and AmneziaWG were silent for 15–20 s after the network returned | they shake hands again at once | remove a workaround, if you restarted the core after a change of the network |
+| — | `MatchRoute`: which route rule and rule set apply to a site, answered by the running core without connecting ([fields](lxd-grpc-api.md#message-field-reference)) | nothing, or add a check "which rule applies". For apps behind TUN set `appDNS`; show `notEvaluated`: those rules could not be decided. An older core answers `Unimplemented` |
 | NetBird was in the AAR only | the `netbird` endpoint and DNS server are in every build (`with_netbird`) | nothing. A `setup_key` that is not a UUID stops the core at the start: `invalid setup key` |
 | `lxd` exited on an option deprecated in 1.14 | it warns; `sing-box run` still exits ([the table above](#the-config-does-not-load)) | nothing for `lxd` |
 | the Kotlin compiler of the AAR was the one of the CI image | it is pinned in `kotlin.version` | build from source with that version to get the same classes |
