@@ -7,8 +7,10 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing/common/control"
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
@@ -23,6 +25,10 @@ type lifecycleLx struct {
 	// on it. lossesSeen is written under stateAccess.
 	networkLosses atomic.Uint64
 	lossesSeen    atomic.Uint64
+	// openedAt and openedOn are the moment and the default interface of the last
+	// opening after a loss. Guarded by stateAccess.
+	openedAt time.Time
+	openedOn *control.Interface
 	// lossCheckPending keeps a series of events at one goroutine.
 	lossCheckPending atomic.Bool
 	// SPEC 020 idle-suspend state. lastActivity is the unix-nano timestamp of the
