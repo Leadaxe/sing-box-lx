@@ -264,6 +264,7 @@ Amnezia `amnezia-awg2` с `protocol_version` 3.x экспортирует ров
 | [007 — AWG_OVER_WIREGUARD_DETOUR_GUARD](../../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.ru.md) | Guard против AWG поверх WG; снят, причина устранена | C |
 | [101 — WG_HANDSHAKE_GSO_RETRY_LOG_NOISE](../../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.ru.md) | UDP GSO на путях рукопожатия. Каждая датаграмма пачки уходит отдельной отправкой: junk в 1–3 байта не попадает в GSO и не вешает карты с аппаратной сегментацией (issue #82). Часть про лог относится к линии 1.14 (LxBox #95) | D (часть 2 — I) |
 | [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) | Маскировочная пачка через `detour`: фильтр пачки, шов для байта `lx.sniff_guard.quic` (issue #64). Ключи задачи `lx.awg_masquerade` и `lx.quic_sniff_decoy` удалены | C |
+| [209 — AWG_COUNTER_TAG](../../TASKS/209-AWG_COUNTER_TAG/SPEC.ru.md) | Счётчик пакетов `<c>` в `i1`–`i5`, как в модуле ядра Linux | I |
 | [112 — TAILSCALE_DIRECT_PATH_SEND_HEADROOM](../../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) | Только линия 1.14: там AmneziaWG и Tailscale стоят на одном форке, и обфускация обязана оставить Tailscale его запас перед датаграммой (issue #33). На 1.15 общего у них нет | D |
 
 ## Документация

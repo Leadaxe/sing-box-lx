@@ -387,8 +387,13 @@ func (l *awgLayer) burst() [][]byte {
 			add(packet)
 		}
 	}
+	// SPEC 209: a random value at every handshake, plus one with every packet.
+	counter := mrand.Uint32()
 	for _, template := range l.templates {
-		add(template.build())
+		if packet := template.build(counter); len(packet) > 0 {
+			add(packet)
+			counter++
+		}
 	}
 	for range l.junkCount {
 		junk := make([]byte, l.junkMin+mrand.IntN(l.junkMax-l.junkMin+1))

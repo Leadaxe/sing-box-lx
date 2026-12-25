@@ -206,13 +206,15 @@ described by a mini-language string:
 |---|---|
 | `<b 0xHEX>` | static bytes |
 | `<t>` | timestamp: 4 bytes, Unix seconds |
+| `<c>` | packet counter: 4 bytes; random at every handshake, plus one with every packet of `i1`–`i5` |
 | `<r N>` | N random bytes |
 | `<rc N>` / `<rd N>` | N random Latin letters / digits |
 
 The string `<b 0x000100002112a442><r 12>` gives a STUN Binding Request
 header: eight constant bytes and 12 random ones. A config with an unknown tag
-does not load: `amneziawg: parse i1: tag <q>: unknown tag`. This also rejects `<c>` (a
-counter), which early amneziawg-go versions understood.
+does not load: `amneziawg: parse i1: tag <q>: unknown tag`. The counter `<c>` of AmneziaWG 1.5 is
+understood, although amneziawg-go dropped it: old configs and subscriptions have it
+([the counter `<c>`](../SPECS/TASKS/209-AWG_COUNTER_TAG/SPEC.md)).
 
 This is how a snapshot of a real protocol goes into `i1`: a STUN Binding
 Request, a QUIC Initial, a DNS query. The first meaningful packet of the

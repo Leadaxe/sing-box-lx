@@ -509,6 +509,7 @@ AWG-поля — обычный WireGuard endpoint, байт-в-байт как 
 |-----|--------|
 | `<b 0xHEX>` | статические байты (литеральный hex) |
 | `<t>` | текущее время, Unix-секунды, 4 байта |
+| `<c>` | счётчик пакетов, 4 байта, старший первым: на каждом рукопожатии случайное значение, с каждым отправленным пакетом `i1`–`i5` на единицу больше; аргумента нет |
 | `<r N>` | N случайных байт |
 | `<rc N>` | N случайных латинских букв |
 | `<rd N>` | N случайных цифр |
@@ -760,6 +761,7 @@ mtu ≤ 1500 − 28 (UDP/IP) − 32 (WireGuard) − S4 junk-байт
 | `jmin` больше `jmax` | `amneziawg: jmin (70) must be <= jmax (40)` |
 | `h1`–`h4` пересекаются, незаданный считается за `1`–`4` | `amneziawg: h1 and h2 must not overlap` |
 | незнакомый тег в `i1`–`i5` | `amneziawg: parse i2: tag <q>: unknown tag` |
+| `<c>` с аргументом, `<c 8>` | `amneziawg: parse i2: tag <c>: unexpected argument` |
 | битый hex, длина больше 65535, незакрытый тег | `amneziawg: parse i1: tag <b>: encoding/hex: invalid byte: …` / `… tag <r>: length 70000 out of range [0, 65535]` / `amneziawg: parse i1: missing enclosing >` |
 | размер, который не влезает в датаграмму | `amneziawg: s4 (70000) must be <= 63487`; пределы `s1`, `s2`, `s3`, `jc` и `jmax` — около 65535 |
 | `i1` вместе с `id`/`ip`/`ib` | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
