@@ -20,9 +20,16 @@ import (
 // the refusal of a reject rule (SPEC 189 R1). A connection test is neither
 // counted nor recorded (R6).
 func (r *Router) ruleMatchedLx(ctx context.Context, metadata *adapter.InboundContext, index int) {
-	r.countRuleHit(ctx, index)
+	if trace := lxtrace.From(ctx); trace != nil {
+		trace.RuleMatched(index, r.rules[index])
+		recordMatchLx(ctx, metadata, index) // SPEC 139 §3.7
+		return
+	}
+	if uint(index) < uint(len(r.ruleHits)) {
+		r.ruleHits[index].Add(1)
+	}
 	action, isReject := r.rules[index].Action().(*R.RuleActionReject)
-	if !isReject || lxtrace.From(ctx) != nil {
+	if !isReject {
 		return
 	}
 	method := refusal.MethodReject
