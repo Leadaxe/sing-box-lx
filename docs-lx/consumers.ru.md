@@ -77,7 +77,7 @@
 | [mawg](https://github.com/MarkinAlexander/mawg) | менеджер WireGuard / AmneziaWG для Keenetic / Netcraze и OpenWrt | ставит sing-box-lx из своей панели как движок для прокси-узлов |
 | [cheburnet](https://github.com/ph4n70m1984/cheburnet) | прозрачный прокси и демон маршрутизации | предлагает sing-box-lx как ядро в установщике и собирает пакеты из релизного тега |
 | [singA](https://github.com/infinjest/singA) | прозрачный шлюз для OpenWrt с веб-интерфейсом | sing-box-lx — его ядро; установщик берёт последний релиз |
-| [Forkop](https://github.com/ushan0v/forkop) | маршрутизация трафика по правилам для OpenWrt | его ядро [sing-box-forkop](https://github.com/ushan0v/sing-box-forkop) содержит реализацию TrustTunnel из этого репозитория — 19 из 26 файлов TrustTunnel совпадают со здешними байт в байт — без указания источника |
+| [Forkop](https://github.com/ushan0v/forkop) | маршрутизация трафика по правилам для OpenWrt | его ядро [sing-box-forkop](https://github.com/ushan0v/sing-box-forkop) берёт из sing-box-lx [TrustTunnel](https://github.com/ushan0v/sing-box-forkop/commit/9bde9d40d), часть доработок AmneziaWG и ряд исправлений и называет источник в описаниях коммитов |
 | [RouterBox](https://github.com/nekl3103/RouterBox) | клиент для OpenWrt с панелью LuCI | sing-box-lx — его ядро |
 | [xkeen-ik](https://github.com/icomium/xkeen-ik) | веб-панель для Keenetic, которая ставит SKeen с sing-box-lx | скачивает релиз sing-box-lx под архитектуру роутера и проверяет SHA-256 и `with_xhttp` |
 | [Ruter v2](https://github.com/GennadyVyazmin/ruter-v2) | VPN-шлюз на Debian | скачивает запиненный архив sing-box-lx и проверяет SHA-256 |
