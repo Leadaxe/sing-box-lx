@@ -302,7 +302,9 @@ func testHold_H7_newHeldSilentEscalates(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertSelected(t, g, N.NetworkTCP, a)
-	c.setErr(context.DeadlineExceeded) // c's history is old: it died since
+	// c's history is old: it died since. It fails after a while, not at once: the
+	// probe of H7 runs beside the test, which looks at the choice of c first.
+	c.silent.Store(int64(50 * time.Millisecond))
 	for i := 0; i < penaltyBad; i++ {
 		g.penaltyAddAt("a", time.Now())
 	}
