@@ -68,7 +68,7 @@ make -f Makefile.lx lx-check        # сборка и проверка прим�
 ```
 
 - **`--recurse-submodules` обязателен.** Четыре зависимости заменены форк-сабмодулями через `replace` в `go.mod`: `sing-wireguard`, `sing-tailscale`, `sing-tun` и `utls`. Пятый сабмодуль, `wireguard-go`, нужен только тестам. Клон без них не компилируется.
-- **Теги.** `make -f Makefile.lx lx-print-tags` печатает набор: теги апстрима, среди них `with_tailscale` и VPN-клиенты `with_openvpn`, `with_openconnect`, `with_ikev2` (`with_sstp` есть только в AAR; `with_gvisor` больше нет — все туннели работают на собственном TCP/IP-стеке sing-tun), и теги форка `with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_trusttunnel`, `with_lx_impair`. Апстримный `Makefile` не тронут.
+- **Теги.** `make -f Makefile.lx lx-print-tags` печатает набор: теги апстрима, среди них `with_tailscale`, `with_netbird` и VPN-клиенты `with_openvpn`, `with_openconnect`, `with_ikev2` (`with_sstp` есть только в AAR; `with_gvisor` больше нет — все туннели работают на собственном TCP/IP-стеке sing-tun), и теги форка `with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_trusttunnel`, `with_lx_impair`. Апстримный `Makefile` не тронут.
 - **Тулчейн.** Версия Go запинена в [`go.version`](go.version), её читают CI и релиз; патченый Go апстрима берут только сборки для Windows 7 и macOS 10.13–12. Версия апстрима, на которой стоит форк, — в [`upstream.version`](upstream.version).
 - **Android.** `make -f Makefile.lx lx-libbox` собирает оба AAR апстримным `sing-ffi` (нужны `jq`, JDK и Android NDK). В AAR нет `clash_api`, `usbip` и `lxd`: Android-приложение управляет ядром через нативный `CommandClient`.
 

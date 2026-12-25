@@ -235,7 +235,7 @@ config, so check the node when it is imported.
 | `SubscribeTaildropInbox` of a node with `disable_taildrop` gives an empty list | `FailedPrecondition`, `Taildrop is disabled on this node` | do not subscribe while the key is set |
 | `lastHandshakeUnix` of a WireGuard peer is `0` after a wake | the time of the last handshake while its session is valid, up to 180 s | nothing |
 | — | `localURL`, `supportsDeviceCode`, `deviceCode` in the VPN login form, `RequestVPNDeviceCode` in libbox | optional |
-| — | the RPCs of NetBird, `SubscribeNetBirdStatus` and others | nothing: the builds of the fork have no NetBird |
+| — | the RPCs of NetBird, `SubscribeNetBirdStatus` and others | nothing, or show the node: since rc.13 every build of the fork has NetBird (`with_netbird`), a user can add the `netbird` endpoint in the config by hand |
 
 The numbers of the existing fields of the proto have not changed.
 

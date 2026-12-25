@@ -21,7 +21,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 #### v1.15.0-lx.1-rc.13
 
-Пререлиз линии 1.15 (2026-12-25): исправления к rc.12, апстрим тот же. Новых ключей нет, конфиг менять не нужно.
+Пререлиз линии 1.15 (2026-12-25): исправления к rc.12, апстрим тот же. Прежний конфиг менять не нужно.
 
 **Что заметите:**
 
@@ -36,7 +36,17 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
   - Было: после части подключений сайты по IPv6 не грузились, пока туннель не откроется заново, а по IPv4 всё работало. На стенде в один и тот же час у rc.12 так вышло в 4 подключениях из 50.
   - Стало: ни разу в 240 подключениях.
 
-**Сборка:** `libbox.aar` снова без NetBird — в rc.12 он попал в файл для Android по ошибке. Компилятор Kotlin запинен в `kotlin.version`, как Go в `go.version`: сборка из исходников даёт те же классы.
+- ✨ **NetBird во всех сборках** (апстрим, тег `with_netbird`). Сеть между своими устройствами, как Tailscale. Узел вписывается в конфиг руками: endpoint `netbird` с `setup_key`, свой сервер — в `management_url`. Имена сети отдаёт DNS-сервер `netbird`. `setup_key` не того вида (не UUID) не даёт ядру запуститься: `invalid setup key`. В rc.12 он был только в файле для Android.
+
+```json
+"endpoints": [
+  { "type": "netbird", "tag": "nb", "setup_key": "…", "domain_resolver": "local" }
+],
+"dns": { "servers": [ { "type": "local", "tag": "local" }, { "type": "netbird", "tag": "nb-dns", "endpoint": "nb" } ] },
+"route": { "rules": [ { "ip_cidr": ["100.64.0.0/10"], "outbound": "nb" } ] }
+```
+
+**Сборка:** компилятор Kotlin запинен в `kotlin.version`, как Go в `go.version`: сборка из исходников даёт те же классы.
 
 #### v1.15.0-lx.1-rc.12
 
@@ -67,7 +77,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
   - Стало: через 9–16 минут без ответа соединение закрывается. Клиент, который на связи, но не читает, соединение не теряет.
   - Оборванная отдача, как и раньше, закрывается примерно через 2 часа 15 минут.
 
-**Из апстрима ещё:** большие UDP-пакеты по IPv6 через TUN на macOS, зависшие соединения IPv6 и перехват DNS по IPv6 на Android в auto-redirect, обрезанные ответы после закрытия одной стороны, проверка сертификатов IKEv2, причины обрыва SSTP, вход F5 через SAML, проверка источника WebSocket в API. Имена и пути процессов на Windows и macOS сравниваются без учёта регистра. `certificate` вместе с `certificate_path` в `tls` входящего — теперь ошибка загрузки. NetBird в сборки форка не входит.
+**Из апстрима ещё:** большие UDP-пакеты по IPv6 через TUN на macOS, зависшие соединения IPv6 и перехват DNS по IPv6 на Android в auto-redirect, обрезанные ответы после закрытия одной стороны, проверка сертификатов IKEv2, причины обрыва SSTP, вход F5 через SAML, проверка источника WebSocket в API. Имена и пути процессов на Windows и macOS сравниваются без учёта регистра. `certificate` вместе с `certificate_path` в `tls` входящего — теперь ошибка загрузки. NetBird в rc.12 есть только в файле для Android, во всех сборках — с rc.13.
 
 **Что пропало:** `lx.wg.buffers`; переменные окружения `TS_*`, в том числе `TS_FORCE_NOISE_443` и `TS_DEBUG_ALWAYS_USE_DERP`. Причина отвергнутого ключа Tailscale в статусе узла теперь в поле `health`: `auth key rejected: …`. Строки WireGuard в логе другие; вместо `trigger=giveup, no traffic` о конце попыток говорит `handshake timed out after … attempts`. Сам узел с недоступным сервером без трафика замолкает, как и в rc.9.
 

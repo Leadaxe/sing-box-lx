@@ -94,8 +94,8 @@ code = Unimplemented desc = …`: отдельного кода у неё нет
   `CancelVPNAuthChallenge`;
 - USB/IP: `ProvideUSBDevices`, `SubscribeUSBIPServerStatus`;
 - NetBird: `SubscribeNetBirdStatus`, `StartNetBirdPing`, `SetNetBirdExitNode`,
-  `SetNetBirdNetworks`, `NetBirdLogin`, `NetBirdLogout`. В сборках форка endpoint'а
-  NetBird нет, и ответ на них — `NotFound`.
+  `SetNetBirdNetworks`, `NetBirdLogin`, `NetBirdLogout`. Им нужен endpoint
+  `netbird` в конфиге, без него ответ — `NotFound`.
 
 REST-ручки для профилирования самого процесса демона (память, pprof, его
 собственный лог) — отдельная плоскость на admin-порту: `/admin/memory`,

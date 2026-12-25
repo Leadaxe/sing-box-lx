@@ -93,8 +93,8 @@ the proto:
   `CancelVPNAuthChallenge`;
 - USB/IP: `ProvideUSBDevices`, `SubscribeUSBIPServerStatus`;
 - NetBird: `SubscribeNetBirdStatus`, `StartNetBirdPing`, `SetNetBirdExitNode`,
-  `SetNetBirdNetworks`, `NetBirdLogin`, `NetBirdLogout`. The builds of the fork have no
-  NetBird endpoint, so these find nothing: `NotFound`.
+  `SetNetBirdNetworks`, `NetBirdLogin`, `NetBirdLogout`. They need a
+  `netbird` endpoint in the config; without one the answer is `NotFound`.
 
 REST endpoints for profiling the daemon process itself (memory, pprof, its own
 log) are a separate plane on the admin port: `/admin/memory`, `/admin/stats`,

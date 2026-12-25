@@ -235,7 +235,7 @@ WireGuard, AmneziaWG и Tailscale работают на новых апстри�
 | `SubscribeTaildropInbox` узла с `disable_taildrop` отдаёт пустой список | `FailedPrecondition`, `Taildrop is disabled on this node` | не подписываться, пока ключ стоит |
 | `lastHandshakeUnix` у пира WireGuard после пробуждения — `0` | время последнего рукопожатия, пока его сессия годна, до 180 с | ничего |
 | — | `localURL`, `supportsDeviceCode`, `deviceCode` в форме входа VPN, `RequestVPNDeviceCode` в libbox | по желанию |
-| — | RPC NetBird, `SubscribeNetBirdStatus` и другие | ничего: в сборках форка NetBird нет |
+| — | RPC NetBird, `SubscribeNetBirdStatus` и другие | ничего или показать узел: с rc.13 NetBird есть во всех сборках форка (`with_netbird`), человек может вписать endpoint `netbird` в конфиг сам |
 
 Номера прежних полей в прото не менялись.
 
