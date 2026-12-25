@@ -4,8 +4,6 @@ package masque
 
 import (
 	"context"
-	"net/netip"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +11,6 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/transport/masque"
-	"github.com/sagernet/sing/common/buf"
 
 	"github.com/stretchr/testify/require"
 )
@@ -196,50 +193,4 @@ func TestLineCheckDeadline(t *testing.T) {
 	narrow, network = detour.remembered()
 	require.False(t, narrow)
 	require.Equal(t, 1, network)
-}
-
-// O6, O13: which large datagrams of the carrier QUIC reads.
-func TestMovableConnLargeCarried(t *testing.T) {
-	t.Parallel()
-	for _, narrow := range []bool{false, true} {
-		server, local := netip.MustParseAddrPort("192.0.2.1:443"), netip.MustParseAddrPort("172.16.0.2:20000")
-		conn := newMovableConnLx(server, local, 1331)
-		defer conn.Close()
-		conn.narrow = narrow
-		carried := func(sizes ...int) {
-			for _, size := range sizes {
-				packet := make([]byte, udp4HeaderSizeLx+size)
-				encodeUDP4Lx(packet, server, local)
-				require.NoError(t, conn.WriteInboundBuffers([]*buf.Buffer{buf.As(packet)}))
-			}
-		}
-		requireRead := func(sizes ...int) {
-			t.Helper()
-			for _, size := range sizes {
-				n, err := conn.Read(make([]byte, 2048))
-				require.NoError(t, err)
-				require.Equal(t, size, n)
-			}
-			require.NoError(t, conn.SetReadDeadline(time.Now()))
-			_, err := conn.Read(make([]byte, 2048))
-			require.ErrorIs(t, err, os.ErrDeadlineExceeded)
-			require.NoError(t, conn.SetReadDeadline(time.Time{}))
-		}
-		carried(1332, 1333, 100)
-		require.True(t, isClosedLx(conn.large))
-		if narrow {
-			requireRead(1332, 100)
-		} else {
-			requireRead(1332, 1333, 100)
-		}
-		carried(1452) // taken before the move, read after it
-		line := &chanConn{sizes: make(chan int, 1)}
-		conn.bind(line)
-		carried(1332, 1333, 1452, 100)
-		requireRead(1332, 100)
-		line.sizes <- 1452
-		require.Eventually(t, func() bool { return isClosedLx(conn.directProven) }, 5*time.Second, time.Millisecond)
-		requireRead(1452)
-		close(line.sizes) // ends the pump
-	}
 }

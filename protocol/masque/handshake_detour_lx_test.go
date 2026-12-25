@@ -70,6 +70,7 @@ type detourServer struct {
 	probe       bool        // sends a large datagram after the reply and one after the move, as WARP does
 	holdDirect  atomic.Bool // does not send the second one
 	transport   *quic.Transport
+	measured    *measuredConn // under transport
 	certificate stdtls.Certificate
 	accepts     atomic.Int64 // TCP connections
 	// answer, when set, stands for WARP that does not open the tunnel over
@@ -137,11 +138,13 @@ func startDetourServer(t *testing.T, probe bool) *detourServer {
 			return ctx
 		},
 	}
+	server.measured = &measuredConn{PacketConn: packetConn, server: server}
+	packetConn = server.measured
 	transport := &quic.Transport{Conn: packetConn, ConnectionIDLength: 20}
 	server.transport = transport
 	// The server does not measure the path itself: the large datagrams are the
 	// test's.
-	quicConfig := &quic.Config{EnableDatagrams: true, InitialPacketSize: 1200, DisablePathMTUDiscovery: true}
+	quicConfig := &quic.Config{EnableDatagrams: true, InitialPacketSize: 1200, DisablePathMTUDiscovery: true, Tracer: server.measured.trace}
 	quicListener, err := transport.ListenEarly(http3.ConfigureTLSConfig(&stdtls.Config{Certificates: tlsConfig.Certificates}), quicConfig)
 	require.NoError(t, err)
 	go http3Server.ServeListener(quicListener)
@@ -234,7 +237,7 @@ func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Req
 	s.access.Unlock()
 	if s.probe {
 		opener, conn, _ := s.lastConn()
-		time.AfterFunc(50*time.Millisecond, func() { s.sendLarge(opener, 1350) })
+		time.AfterFunc(50*time.Millisecond, func() { s.measured.probe(stream, opener) })
 		go func() {
 			for conn.Context().Err() == nil {
 				if moved := conn.RemoteAddr().String(); moved != opener {

@@ -505,7 +505,11 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 	defer cancel()
 	line, err := d.direct.DialContext(moveCtx, N.NetworkUDP, M.SocksaddrFromNetIP(conn.server))
 	if err == nil {
+		wide := conn.wide
 		conn.bind(line)
+		if wide && !conn.wide {
+			d.logger.Debug("the large packet of WARP was acknowledged before the move, TCP over IPv6 keeps small segments")
+		}
 		var answered bool
 		answered, err = question.ask(moveCtx, conn, datagrams)
 		if answered {
