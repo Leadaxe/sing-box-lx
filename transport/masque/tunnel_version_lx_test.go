@@ -77,6 +77,19 @@ func startVersionServer(t *testing.T, http2 bool) M.Socksaddr {
 		_, _ = conn.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: " + request.Header.Get("Upgrade") + "\r\n\r\n"))
 		_, _ = conn.Read(make([]byte, 1))
 	}))
+	// The port is free for TCP and may be taken for UDP.
+	var packetConn net.PacketConn
+	for range 20 {
+		var err error
+		packetConn, err = net.ListenPacket("udp", server.Listener.Addr().String())
+		if err == nil {
+			break
+		}
+		server.Listener.Close()
+		server.Listener, err = net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+	}
+	require.NotNil(t, packetConn)
 	server.EnableHTTP2 = http2
 	server.StartTLS()
 	t.Cleanup(func() {
@@ -84,8 +97,6 @@ func startVersionServer(t *testing.T, http2 bool) M.Socksaddr {
 		server.Close()
 	})
 	address := M.ParseSocksaddr(server.Listener.Addr().String())
-	packetConn, err := net.ListenPacket("udp", address.String())
-	require.NoError(t, err)
 	http3Server := &http3.Server{
 		TLSConfig:       http3.ConfigureTLSConfig(&stdtls.Config{Certificates: server.TLS.Certificates}),
 		Handler:         server.Config.Handler,
