@@ -37,6 +37,7 @@ type limitedConn struct {
 	deaf   int
 	lift   time.Duration // the limit ends this long after the first datagram instead
 	loss   int           // percent of the datagrams of the direct lines, each way
+	swells func() bool   // when set and true, a verified line gets everything of 1452 bytes
 
 	access sync.Mutex
 	peers  map[string]*limitedPeer
@@ -117,8 +118,11 @@ func (c *limitedConn) limit(p []byte, address string) (packet []byte, passes boo
 		peer.credit = max(peer.credit-1452, 0)
 		return nil, false
 	}
-	if peer.verified {
+	if peer.verified && (c.swells == nil || !c.swells()) {
 		return packet, true
+	}
+	if peer.verified {
+		peer.credit = 1452
 	}
 	if len(p) > peer.credit {
 		return nil, false
@@ -211,41 +215,72 @@ func TestHandshakeDetourVerifySlow(t *testing.T) {
 	}
 }
 
-// The proof by the sizes the server sent on the stand (SPEC 204, section 8). A
-// negative size is one of ours.
+// The proof is a small datagram, whatever else has come; until it the probes of
+// the packet size do not leave.
 func TestPathWatch(t *testing.T) {
 	t.Parallel()
-	for name, test := range map[string]struct {
-		sizes    []int
-		verified bool
-	}{
-		"nothing came":                       {[]int{-102}, false},
-		"under the limit":                    {[]int{-102, 306, -47, 141, -41, -41, 123, 123, -187, 561}, false},
-		"a probe of ours and its credit":     {[]int{-102, 306, -1376, 1452, 1452, 1224}, false},
-		"the limit to the byte":              {[]int{-484, 1452}, false},
-		"ours is lost, the limit is not off": {[]int{-102, -102, 306}, false},
-		"more than the limit":                {[]int{-102, 306, -47, 141, -53, -45, 1452}, true},
-		"an ACK alone":                       {[]int{-102, 306, -1376, -1421, 23}, true},
-		"an ACK of many ranges":              {[]int{-102, -1376, 34}, true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			watch := newPathWatchLx()
-			for _, size := range test.sizes {
-				if size < 0 {
-					watch.noteSent(-size)
-				} else {
-					watch.noteReceived(size)
-				}
-			}
-			require.Equal(t, test.verified, isClosedLx(watch.verified))
-			watch.noteReceived(1) // the proof comes once
-			watch.noteReceived(1)
-		})
+	line := &countedLine{}
+	conn := newMovableConnLx(netip.MustParseAddrPort("192.0.2.1:443"), netip.MustParseAddrPort("172.16.0.2:20000"), 1331)
+	watch := newPathWatchLx()
+	conn.watch.Store(watch)
+	conn.line.Store(&directLineLx{Conn: line})
+	write := func(sizes ...int) {
+		for _, size := range sizes {
+			n, err := conn.Write(make([]byte, size))
+			require.NoError(t, err)
+			require.Equal(t, size, n)
+		}
 	}
-	var none *pathWatchLx // after the opening
-	none.noteSent(1)
-	none.noteReceived(1)
+	write(102, 1331, 1332, 1401)
+	require.Equal(t, []int{102, 1331}, line.sizes)
+	begun := time.Now().Add(-time.Second)
+	require.True(t, watch.silentSince(begun))
+	for _, size := range []int{306, 141, 123, 1452, 1452, 1452, 1200, 41, 0, -1} {
+		watch.noteReceived(size)
+	}
+	require.False(t, watch.silentSince(begun))
+	require.True(t, watch.silentSince(time.Now()))
+	require.False(t, isClosedLx(watch.verified))
+	write(1332)
+	require.Len(t, line.sizes, 2)
+	watch.noteReceived(23)
+	watch.noteReceived(40) // the proof comes once
+	require.True(t, isClosedLx(watch.verified))
+	write(1332)
+	require.Equal(t, []int{102, 1331, 1332}, line.sizes)
+	conn.watch.Store(nil) // after the opening
+	conn.watch.Load().noteReceived(1)
+	write(1401)
+	require.Len(t, line.sizes, 4)
+}
+
+type countedLine struct {
+	net.Conn
+	sizes []int
+}
+
+func (l *countedLine) Write(p []byte) (int, error) {
+	l.sizes = append(l.sizes, len(p))
+	return len(p), nil
+}
+
+// The server pads all it sends to a size the line loses, as WARP does on a narrow
+// line: the silence is O9's answer, one opening more and the narrow memory.
+func TestHandshakeDetourVerifySilentLine(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{probe: true, limited: &limitedConn{delay: 60 * time.Millisecond}, prepare: func(stand *detourStand) {
+		narrowLine(stand)
+		stand.server.limited.swells = func() bool {
+			return stand.server.connCount() == 1 && stand.journal.count("moved to the direct line") == 1
+		}
+	}})
+	stand.waitConns(t, 2)
+	stand.requireUp(t)
+	require.Equal(t, 2, stand.server.connCount())
+	require.Equal(t, 1, stand.journal.count(narrowLineLx))
+	require.Zero(t, stand.journal.count("the server has not verified"))
+	require.Equal(t, 1, stand.journal.count("opening for a narrow line, no wait"))
+	require.NotContains(t, stand.journal.all(), "ERROR")
 }
 
 // The limit of a line that works ends by the clock of the server: not one opening
@@ -287,7 +322,6 @@ func (l *scriptedLine) SendDatagram(datagram []byte) error {
 	const questionSize, answerSize, ackSize = 102, 121, 23
 	now := time.Since(l.begun)
 	l.asked = append(l.asked, now)
-	l.watch.noteSent(questionSize)
 	var noQuestion, noACK, noAnswer bool
 	if l.lost != nil {
 		noQuestion, noACK, noAnswer = l.lost(len(l.asked))
@@ -335,28 +369,28 @@ func TestVerifyAddress(t *testing.T) {
 	type script struct {
 		roundTrip, deadline, lift time.Duration
 		lost                      func(int) (bool, bool, bool)
-		verified, expired         bool
+		want                      pathVerdictLx
 		from, to                  time.Duration // when it ends, from its start
 	}
 	all := func(int) (bool, bool, bool) { return true, true, true }
 	scripts := map[string]script{
-		"never, 60 ms":                 {roundTrip: 60 * ms, lift: -1, from: 1000 * ms, to: 1000 * ms},
-		"never, 300 ms":                {roundTrip: 300 * ms, lift: -1, from: 1500 * ms, to: 1500 * ms},
-		"never, 900 ms":                {roundTrip: 900 * ms, lift: -1, from: 4500 * ms, to: 4500 * ms},
-		"never, 1500 ms":               {roundTrip: 1500 * ms, lift: -1, from: 5000 * ms, to: 5000 * ms},
-		"silence":                      {roundTrip: 60 * ms, lost: all, from: 1000 * ms, to: 1000 * ms},
-		"silence of a slow line":       {roundTrip: 1000 * ms, lost: all, from: 3000 * ms, to: 3000 * ms},
-		"slow, not limited":            {roundTrip: 1500 * ms, verified: true, from: 1500 * ms, to: 1500 * ms},
-		"slow, the limit goes":         {roundTrip: 1500 * ms, lift: 750 * ms, verified: true, from: 1500 * ms, to: 1500 * ms},
-		"only ACKs come":               {roundTrip: 60 * ms, lost: func(int) (bool, bool, bool) { return false, false, true }, verified: true, from: 60 * ms, to: 60 * ms},
-		"three lost":                   {roundTrip: 60 * ms, lost: func(n int) (bool, bool, bool) { return n <= 3, false, false }, verified: true, from: 500 * ms, to: 999 * ms},
-		"the opening is out of time":   {roundTrip: 600 * ms, deadline: 700 * ms, lift: -1, expired: true, from: 700 * ms, to: 700 * ms},
-		"out of time without a answer": {roundTrip: 600 * ms, deadline: 300 * ms, lift: -1, expired: true, from: 300 * ms, to: 300 * ms},
+		"never, 60 ms":                 {roundTrip: 60 * ms, lift: -1, want: pathUnverifiedLx, from: 1000 * ms, to: 1000 * ms},
+		"never, 300 ms":                {roundTrip: 300 * ms, lift: -1, want: pathUnverifiedLx, from: 1500 * ms, to: 1500 * ms},
+		"never, 900 ms":                {roundTrip: 900 * ms, lift: -1, want: pathUnverifiedLx, from: 4500 * ms, to: 4500 * ms},
+		"never, 1500 ms":               {roundTrip: 1500 * ms, lift: -1, want: pathUnverifiedLx, from: 5000 * ms, to: 5000 * ms},
+		"silence":                      {roundTrip: 60 * ms, lost: all, want: pathSilentLx, from: 1000 * ms, to: 1000 * ms},
+		"silence of a slow line":       {roundTrip: 1000 * ms, lost: all, want: pathSilentLx, from: 3000 * ms, to: 3000 * ms},
+		"slow, not limited":            {roundTrip: 1500 * ms, from: 1500 * ms, to: 1500 * ms},
+		"slow, the limit goes":         {roundTrip: 1500 * ms, lift: 750 * ms, from: 1500 * ms, to: 1500 * ms},
+		"only ACKs come":               {roundTrip: 60 * ms, lost: func(int) (bool, bool, bool) { return false, false, true }, from: 60 * ms, to: 60 * ms},
+		"three lost":                   {roundTrip: 60 * ms, lost: func(n int) (bool, bool, bool) { return n <= 3, false, false }, from: 500 * ms, to: 999 * ms},
+		"the opening is out of time":   {roundTrip: 600 * ms, deadline: 700 * ms, lift: -1, want: pathExpiredLx, from: 700 * ms, to: 700 * ms},
+		"out of time without a answer": {roundTrip: 600 * ms, deadline: 300 * ms, lift: -1, want: pathExpiredLx, from: 300 * ms, to: 300 * ms},
 	}
 	for _, roundTrip := range []time.Duration{ms, 10 * ms, 60 * ms, 200 * ms, 600 * ms} {
 		for _, lift := range []time.Duration{0, 150 * ms, 200 * ms} {
 			lift = max(lift-roundTrip, roundTrip/4) // by the clock of the check; not before a round trip and a half
-			scripts["lifted "+lift.String()+", "+roundTrip.String()] = script{roundTrip: roundTrip, lift: lift, verified: true, from: roundTrip, to: lift + verifyPaceLx + 2*roundTrip}
+			scripts["lifted "+lift.String()+", "+roundTrip.String()] = script{roundTrip: roundTrip, lift: lift, from: roundTrip, to: lift + verifyPaceLx + 2*roundTrip}
 		}
 	}
 	for name, test := range scripts {
@@ -373,14 +407,12 @@ func TestVerifyAddress(t *testing.T) {
 				require.NoError(t, err)
 				conn := &movableConnLx{closed: make(chan struct{})}
 				watch := newPathWatchLx()
-				watch.noteSent(1376) // a probe of the client, so that the small one alone proves
 				conn.watch.Store(watch)
 				line := &scriptedLine{watch: watch, question: question, roundTrip: test.roundTrip, lost: test.lost, lift: test.lift, begun: time.Now(), answers: make(chan []byte, 100)}
-				verified, expired, err := new(handshakeDetourLx).verifyAddress(ctx, conn, line, question, test.roundTrip)
+				verdict, err := new(handshakeDetourLx).verifyAddress(ctx, conn, line, question, test.roundTrip)
 				took := time.Since(line.begun)
 				require.NoError(t, err)
-				require.Equal(t, test.verified, verified)
-				require.Equal(t, test.expired, expired)
+				require.Equal(t, test.want, verdict)
 				require.GreaterOrEqual(t, took, test.from)
 				require.LessOrEqual(t, took, test.to)
 				for i := 1; i < len(line.asked); i++ {

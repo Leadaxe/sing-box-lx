@@ -40,26 +40,16 @@ const (
 
 // pathWatchLx looks at the datagrams of the direct line from its bind to the end
 // of the check for the proof that the server has verified the address: a small
-// one, or more bytes than the limit allows. What we sent counts whether it has
-// arrived or not, so losses do not forge the second.
+// one. More bytes than the limit allows are no proof of a tunnel of use: WARP may
+// go on with large datagrams alone, which pad its next check, and then stop.
 type pathWatchLx struct {
 	access   sync.Mutex
-	sent     int
-	received int
+	last     time.Time     // when the last datagram came
 	verified chan struct{} // closed with the proof
 }
 
 func newPathWatchLx() *pathWatchLx {
 	return &pathWatchLx{verified: make(chan struct{})}
-}
-
-func (w *pathWatchLx) noteSent(size int) {
-	if w == nil {
-		return
-	}
-	w.access.Lock()
-	defer w.access.Unlock()
-	w.sent += size
 }
 
 func (w *pathWatchLx) noteReceived(size int) {
@@ -68,17 +58,39 @@ func (w *pathWatchLx) noteReceived(size int) {
 	}
 	w.access.Lock()
 	defer w.access.Unlock()
-	w.received += size
-	if (size <= smallDatagramLx || w.received > 3*w.sent) && !isClosedLx(w.verified) {
+	w.last = time.Now()
+	if size <= smallDatagramLx && !isClosedLx(w.verified) {
 		close(w.verified)
 	}
 }
 
+// holdsProbe tells to lose a datagram larger than the first one of QUIC: a probe
+// of the packet size. Before the proof it only gives the server the credit to pad
+// its PATH_CHALLENGE to a size a narrow line does not carry.
+func (w *pathWatchLx) holdsProbe(size int, largest int) bool {
+	return w != nil && size > largest && !isClosedLx(w.verified)
+}
+
+func (w *pathWatchLx) silentSince(from time.Time) bool {
+	w.access.Lock()
+	defer w.access.Unlock()
+	return !w.last.After(from)
+}
+
+type pathVerdictLx int
+
+const (
+	pathVerifiedLx   pathVerdictLx = iota
+	pathUnverifiedLx               // datagrams come, not one of them small
+	pathSilentLx                   // nothing comes: a server that pads all it sends to a size the line loses
+	pathExpiredLx
+)
+
 // verifyAddress is O16: questions through the tunnel, which the server has to
 // acknowledge, until the proof. moved is how long the move has taken: the answer
 // to its question is the only measure of the line before the first one here. At
-// the deadline of the opening nothing is known: expired.
-func (d *handshakeDetourLx) verifyAddress(ctx context.Context, conn *movableConnLx, stream transportHTTP.DatagramStream, question *pathQuestionLx, moved time.Duration) (verified bool, expired bool, err error) {
+// the deadline of the opening nothing is known: pathExpiredLx.
+func (d *handshakeDetourLx) verifyAddress(ctx context.Context, conn *movableConnLx, stream transportHTTP.DatagramStream, question *pathQuestionLx, moved time.Duration) (pathVerdictLx, error) {
 	watch := conn.watch.Load()
 	waitCtx, proven := context.WithCancel(ctx)
 	defer proven()
@@ -95,17 +107,23 @@ func (d *handshakeDetourLx) verifyAddress(ctx context.Context, conn *movableConn
 	var lastAsked, nextAsk time.Time
 	for !isClosedLx(watch.verified) {
 		now := time.Now()
-		left := min(limit, moveTimeLx) - now.Sub(begun)
+		whole := min(limit, moveTimeLx)
+		left := whole - now.Sub(begun)
 		if left <= 0 {
-			return false, false, nil
+			// A reply to the first question comes later than the move has taken
+			// only when the move was quicker than one round trip.
+			if watch.silentSince(begun.Add(min(moved, whole/2))) {
+				return pathSilentLx, nil
+			}
+			return pathUnverifiedLx, nil
 		}
 		if !now.Before(nextAsk) {
 			question.renew()
 			asked[question.id] = now
 			lastAsked, nextAsk = now, now.Add(verifyIntervalLx)
-			err = stream.SendDatagram(question.datagram)
+			err := stream.SendDatagram(question.datagram)
 			if errors.Is(err, transportHTTP.ErrDatagramUnsupported) || err != nil && isClosedLx(conn.closed) {
-				return false, false, E.Cause(err, "move to the direct line")
+				return pathUnverifiedLx, E.Cause(err, "move to the direct line")
 			}
 		}
 		askedAt, isAnswered, err := question.await(waitCtx, stream, asked, min(nextAsk.Sub(now), left))
@@ -114,19 +132,19 @@ func (d *handshakeDetourLx) verifyAddress(ctx context.Context, conn *movableConn
 		}
 		if ctx.Err() != nil {
 			if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
-				return false, true, nil
+				return pathExpiredLx, nil
 			}
-			return false, false, context.Cause(ctx)
+			return pathUnverifiedLx, context.Cause(ctx)
 		}
 		if err != nil {
-			return false, false, E.Cause(err, "move to the direct line")
+			return pathUnverifiedLx, E.Cause(err, "move to the direct line")
 		}
 		if isAnswered {
 			limit = max(verifyTimeLx, verifyRoundsLx*time.Since(askedAt))
 			nextAsk = lastAsked.Add(verifyPaceLx)
 		}
 	}
-	return true, false, nil
+	return pathVerifiedLx, nil
 }
 
 // await reads the tunnel until an answer to one of the questions asked and
@@ -156,14 +174,17 @@ func (q *pathQuestionLx) await(ctx context.Context, stream transportHTTP.Datagra
 // judge the line: under the limit its large datagram may be held back.
 func (d *handshakeDetourLx) proveAddress(ctx context.Context, opening *detourOpeningLx, stream transportHTTP.DatagramStream, question *pathQuestionLx) (checked bool, err error) {
 	conn := opening.conn
-	verified, expired, err := d.verifyAddress(ctx, conn, stream, question, time.Since(conn.boundAt))
+	verdict, err := d.verifyAddress(ctx, conn, stream, question, time.Since(conn.boundAt))
 	switch {
 	case err != nil:
 		return false, err
-	case verified:
+	case verdict == pathVerifiedLx:
 		d.endSeries()
 		return true, nil
-	case !expired && d.reopenUnverified(opening):
+	case verdict == pathSilentLx && conn.wide && !isClosedLx(conn.directProven):
+		d.remember(opening.network) // what O9 would find
+		return false, masque.ErrReopenLx
+	case verdict != pathExpiredLx && d.reopenUnverified(opening):
 		d.logger.Info(unverifiedReopenLx)
 		return false, masque.ErrReopenLx
 	default:

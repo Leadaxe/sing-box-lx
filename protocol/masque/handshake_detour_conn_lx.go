@@ -348,7 +348,9 @@ func (c *movableConnLx) Write(p []byte) (int, error) {
 		}
 		return len(p), nil
 	}
-	c.watch.Load().noteSent(len(p))
+	if c.watch.Load().holdsProbe(len(p), c.largestCarried) {
+		return len(p), nil
+	}
 	n, err := line.Write(p)
 	if err != nil && !isClosedLx(c.settled) {
 		// The direct line is not proven yet: a refusal ends the move by its

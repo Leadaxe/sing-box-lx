@@ -170,10 +170,16 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   seconds and more, and the tunnel that has passed O7 carries next to nothing until then. The endpoint
   watches the sizes of the datagrams of the direct socket since it was bound and repeats the question of O7,
   with a new ID each time, for the server to have something to acknowledge.
-  - The proof that the limit is off is one of two: a small datagram, for under the limit the server pads every
-    one to all it may send; or more bytes than three times those sent, the lost ones among them. An ordinary
-    opening has the proof at the first answer or before it.
-  - No proof in the time of the check, whatever the reason: close the main connection and start the next opening
+  - The proof that the limit is off is a small datagram: under the limit the server pads every one to all it may
+    send. More bytes than the limit allows are no proof: WARP may send large datagrams alone and then stop for
+    good. An ordinary opening has the proof at the first answer or before it.
+  - Until the proof the datagrams of QUIC larger than its first packet, the probes of the packet size, do not leave
+    for the direct line either (as in O4): the credit for one lets the server pad its PATH_CHALLENGE to 1452
+    bytes, and a narrow line loses it.
+  - Nothing at all has come since the time of an answer to the first question, the connection is wide, and no large
+    datagram has come to the direct line: the server pads what it sends to a size the line loses. It is the answer
+    "narrow" of O9: remember it (O14) and start the opening for a narrow line. The 2 openings below do not count it.
+  - No proof in the time of the check for any other reason: close the main connection and start the next opening
     at once, from O1. Nothing is remembered about the line. At most 2 openings in a row end this way, and only
     while one more of the same length fits into 15 s from the start of the first: an estimate. The next opening
     gets what is left of the 15 s for its deadline.
@@ -354,14 +360,19 @@ builds, more than 100 openings; the build with the rules as they are now is at t
   to it was lost. Without losses the limit is off 0.1–0.2 s after the move. All 16
   openings of the 90 that took the line for a narrow one were under the limit too: their first connection had
   no proof of O16 and not one large datagram was sent to it.
-- **The rule of O16 against the journals**, without its questions, so the proof comes later than it would. 1.1 s
-  after the bind, the 89 openings with losses: no proof in 5 of 5 that stayed silent for 9 s and more, in 8 of 12
-  where the limit went later than that, in 0 of 72 others; without losses in 1 of 287, where the move
-  itself was confirmed after 1.42 s and the proof came 0.06 s later. On the board, 2026-12-25, 120
-  openings with 20% of losses: the 6 that were silent for 9 s and more were all under the limit, and what the relay
-  has kept of them shows no small datagram before its end. The build of that day looked for two answers of exactly
-  three times the question and caught none of its 4. The rule as it is now was run on loopback alone: 0 openings
-  too many of 320, half of them with 20% of losses, and 160 of 160 connections under the limit found.
+- **The rule of O16 against the journals** of all series, 2026-12-25; the builds that made them asked fewer
+  questions or none, so the proof came later than it would.
+  - Silent for 9 s and more with losses, the full journal kept: no proof in 9 openings of 9. In the 6 of the board's
+    first run, whose journal has only the lost datagrams, no small one before the end of the silence.
+  - Without losses: the proof 0.16–0.17 s after the bind, at most 0.19 s, in 120 connections of 120.
+  - A line that loses all above 1272 bytes, 15 openings, 38 connections: the proof in 28. In 4 nothing came after the
+    first answers, the server padding everything to 1452 bytes: the rule for silence. In 6 the limit was real:
+    in all 6 a probe of the packet size had left with the first question, in none of the other 32.
+  - The build before the last two rules opened 6 of these 15 more often than it had to, 13.4 s at worst.
+- **IPv6 that gives nothing.** On the board in 19 openings of 80 without losses TCP over IPv6 opened and no data came
+  until the end, IPv4 worked. In the series of that run, 269 openings, IPv6 was dead in all 62 where the ACK of the large datagram
+  of O5 had left before the move, and in none of the 207 where it left from the direct line, 25 ms after the
+  bind at most: M7 holds only for a size acknowledged from the direct line. No rule answers this yet.
 - **Tunnels where TCP waits.** Without losses, a jump server on the board's own line: WARP acknowledged every
   datagram in 55–80 ms and answered DNS in 60–80 ms, but a SYN over IPv4 and IPv6 after 0.6–41 s, a time of its own
   for each tunnel. First requests above 2.5 s: 9 openings of 56 and 6 of 56 in two builds. Through Milan
