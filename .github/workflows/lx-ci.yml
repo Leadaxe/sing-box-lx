@@ -412,6 +412,45 @@ jobs:
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" \
             ./lxd/ ./cmd/sing-box/
+      # SPEC 208: the real commands on a clean machine, each started from Git
+      # Bash: there Windows gives new files to the account, while from
+      # PowerShell and cmd they go to Administrators.
+      - name: Build the core for the service check
+        run: |
+          go build -ldflags "-checklinkname=0" -o "$RUNNER_TEMP/core/sing-box.exe" \
+            -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" \
+            ./cmd/sing-box/
+      - name: lxd --service on the runner (owners, start, second install)
+        shell: pwsh
+        run: |
+          $core = "$env:RUNNER_TEMP\core\sing-box.exe"
+          $root = "$env:ProgramData\sing-box-lxd"
+          function Lxd {
+            $text = & "$env:ProgramFiles\Git\bin\bash.exe" -c '"$0" "$@"' $core lxd @args 2>&1 | Out-String
+            Write-Host "== lxd $args (exit $LASTEXITCODE)`n$text"
+            if ($LASTEXITCODE -ne 0) { throw "lxd $args failed" }
+            $text
+          }
+          function Check-Owners($when) {
+            $bad = @(Get-Item $root) + @(Get-ChildItem $root -Recurse -Force) | ForEach-Object {
+              $owner = (Get-Acl -LiteralPath $_.FullName).GetOwner([Security.Principal.SecurityIdentifier]).Value
+              Write-Host "$when $owner $($_.FullName)"
+              if ($owner -notin 'S-1-5-32-544', 'S-1-5-18') { $_.FullName }
+            }
+            if ($bad) { throw "${when}: not owned by Administrators or SYSTEM: $bad" }
+          }
+          Lxd '--service=copy' | Out-Null
+          if (-not (Test-Path "$root\logs")) { throw 'no logs folder' }
+          Check-Owners 'after copy:'
+          Lxd '--service=uninstall' '--purge' | Out-Null
+          # install returns 0 only when the service runs.
+          Lxd '--service=install' | Out-Null
+          Check-Owners 'after install:'
+          $again = Lxd '--service=install'
+          if ($again -match 'took ownership|rotate the admin secret') { throw 'the second install found foreign owners' }
+          if ((Get-Service sing-box-lxd).Status -ne 'Running') { throw 'the service does not run' }
+          if (-not (Test-Path "$root\logs\lxd.log")) { throw 'the service wrote no log' }
+          Lxd '--service=uninstall' '--purge' | Out-Null
       # SPEC 069: which errors of a listen mean "no IPv6 on the adapter".
       - name: go test (sing-wireguard fork, address families)
         working-directory: submodules/sing-wireguard

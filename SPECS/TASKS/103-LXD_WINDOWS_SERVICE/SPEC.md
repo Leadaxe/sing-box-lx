@@ -87,8 +87,8 @@ The roots are taken through `windows.KnownFolderPath` (`FOLDERID_ProgramFiles`,
 | library | `…\sing-box-lxd\libcronet.dll` — only if it lies next to the source | as for the exe |
 | sidecar | `…\sing-box-lxd\sing-box-lxd.install.json` | as for the exe |
 | data directory | `<ProgramData>\sing-box-lxd\` | Administrators; `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)` (inheritable) |
-| state | `<ProgramData>\sing-box-lxd\state\` = `DefaultServiceStateDir(false)`: `daemon.json`, tls, clients, `resources`, `tailscale` | inherits |
-| logs | `<ProgramData>\sing-box-lxd\logs\`: the daemon's `lxd.log` (+ `lxd.log.1`); the launcher writes `classic.log` there too | inherits |
+| state | `<ProgramData>\sing-box-lxd\state\` = `DefaultServiceStateDir(false)`: `daemon.json`, tls, clients, `resources`, `tailscale` | as the data directory |
+| logs | `<ProgramData>\sing-box-lxd\logs\`: the daemon's `lxd.log` (+ `lxd.log.1`); the launcher writes `classic.log` there too | as the data directory |
 
 Read and execute of the set for Authenticated Users (`FRFX`, no write bits) is needed by the
 launcher without privileges: it computes the sha of the set and reads the sidecar (SPEC 141 §6). This does

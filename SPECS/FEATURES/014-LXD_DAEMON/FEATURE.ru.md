@@ -173,7 +173,9 @@ Android-линии (CommandClient): вызов, добавленный для т
   рядом с источником, и sidecar-файл с хешем каждого файла. Владелец и DACL проверяются у каждого
   каталога от корня тома; reparse points отклоняются, том — несъёмный NTFS.
 - **Данные** `<ProgramData>\sing-box-lxd` (`state\`, `logs\`) переходят во владение Administrators с
-  защищённым DACL до того, как записан секрет.
+  защищённым DACL до того, как записан секрет; всё, что команда там создаёт, принадлежит
+  Administrators с первого запуска, из какой бы оболочки её ни запустили
+  ([208](../../TASKS/208-LXD_WINDOWS_DATA_OWNER/SPEC.ru.md)).
 - **`install`** останавливает службу до замены бинаря и поднимает её на прежнем бинаре, если шаг не
   удался.
 - **`status`** прав не требует; коды те же, что на macOS, и 1 при ошибке.
@@ -327,6 +329,7 @@ reverse proxy для Clash API, автоматическая установка 
 | [181 — LXD_TAILDROP_FILE_OWNER](../../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) | Принятые файлы Taildrop не принадлежат root; числится и в [SECURITY](../022-SECURITY/FEATURE.ru.md) | I |
 | [182 — LXD_CORE_CLOSE_DEADLINE](../../TASKS/182-LXD_CORE_CLOSE_DEADLINE/SPEC.ru.md) | Закрытие ядра, которое не возвращается, завершает демон | I |
 | [183 — LXD_FOREIGN_DIRS](../../TASKS/183-LXD_FOREIGN_DIRS/SPEC.ru.md) | Функция, в папку которой может писать другой пользователь, выключается; числится и в [SECURITY](../022-SECURITY/FEATURE.ru.md) | I |
+| [208 — LXD_WINDOWS_DATA_OWNER](../../TASKS/208-LXD_WINDOWS_DATA_OWNER/SPEC.ru.md) | Папки данных на Windows с первой команды принадлежат Administrators | I |
 
 ## Документация
 
