@@ -335,10 +335,7 @@ func (d *handshakeDetourLx) DialContext(ctx context.Context, network string, des
 	}
 	d.logger.Debug("handshake detour ", d.helper, ": carrier open")
 	opening.conn = conn
-	// A server on IPv6 whose large datagram is acknowledged from the carrier sends
-	// packets of 1500 bytes to the direct line from the first moment, and many
-	// lines carry less over IPv6: the move fails there (section 8).
-	conn.narrow = opening.narrow || opening.ipv6
+	conn.narrow = opening.narrow
 	conn.directLarge = func(size int) { d.directLarge(conn, size) }
 	conn.onClose = func() { d.ended(conn) }
 	d.begin(conn)
@@ -544,9 +541,7 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 	if err != nil {
 		return nil, err
 	}
-	if opening.ipv6 {
-		d.logger.Debug("handshake through ", d.helper, ": the server is on IPv6, no wait for the large packet of WARP")
-	} else if conn.narrow {
+	if conn.narrow {
 		d.logger.Debug("handshake through ", d.helper, ": opening for a narrow line, no wait for the large packet of WARP")
 	} else {
 		replied := time.Now()
@@ -570,8 +565,7 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 				d.logger.Info(silentMoveLx)
 				return nil, masque.ErrReopenLx
 			}
-			cancel() // F3
-			err = nil
+			return nil, E.New("move to the direct line: the server went silent after the first answer")
 		}
 		if answered {
 			conn.settle()

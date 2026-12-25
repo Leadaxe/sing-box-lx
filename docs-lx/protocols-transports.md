@@ -1195,6 +1195,7 @@ in your own country without a word. The connection fails, the node tries again a
 | `handshake detour <tag>: …; the server address is IPv6, the jump server has to support IPv6` | the temporary tunnel to a server on IPv6 did not open: most likely the jump server has no IPv6 |
 | `handshake through <tag>: <cause>` | the temporary tunnel is open, the connection inside it is not |
 | `move to the direct line: no answer; UDP to the server may be blocked` | the direct line does not pass UDP to the server |
+| `move to the direct line: the server went silent after the first answer` | WARP on IPv6 has stopped three times in a row during the move; the node tries again after a pause |
 | `move to the direct line: <cause>` | the direct socket did not open or the connection broke during the move |
 
 **A jump server that goes by the name.** Some proxy servers read the name of the site in the first packet of
@@ -1208,7 +1209,7 @@ What the key asks for and what it costs:
 - `profile: cloudflare`. The same keys written in full, without the profile, do not count.
 - No `detour` on the node, no `version: 1` or `2`: the node works over HTTP/3 alone and does not fall
   back to HTTP/2.
-- `server` is an IPv4 or IPv6 address or a domain; a domain is resolved to IPv4, and to IPv6 when it has no IPv4 address. For IPv6 take `2606:4700:103::2`, port 443, or `2606:4700:104::2` as a spare; `2606:4700:103::3` and `2606:4700:102::2` do not fit. Both the jump server and your own line have to pass IPv6, and `address` has to hold an IPv6 address. An opening over IPv6 takes a little longer: 3.1 s from the start of the core on the stand against 2.8 s over IPv4. When WARP goes silent during the move to the direct line, the node opens the tunnel again after 2 s, with the INFO line `the server has gone silent on the direct line, reopening`. TCP over IPv6 inside the tunnel then uses smaller segments, and large UDP packets over IPv6 may not pass.
+- `server` is an IPv4 or IPv6 address or a domain; a domain is resolved to IPv4, and to IPv6 when it has no IPv4 address. For IPv6 take `2606:4700:103::2`, port 443, or `2606:4700:104::2` as a spare; `2606:4700:103::3` and `2606:4700:102::2` do not fit. Both the jump server and your own line have to pass IPv6, and `address` has to hold an IPv6 address. An opening over IPv6 takes 3.1 s from the start of the core on the stand against 2.8 s over IPv4. In 5–20% of the openings WARP goes silent during the move to the direct line; the node then opens the tunnel again by itself, about 2.4 s later, with the INFO line `the server has gone silent on the direct line, reopening`. TCP over IPv6 inside the tunnel uses smaller segments, and UDP packets over IPv6 of 1300 bytes do not pass (1252 do).
 - The server has to answer over HTTP/2 too: `162.159.198.2` does, `162.159.198.1` does not.
 - The jump server must not go through this node: not by `detour`, not in a chain, not as a member of a group.
 - A [`chain`](lx-chain.md) leaves such a node out: the node gets no `detour`, and `GetOutboundConfig`

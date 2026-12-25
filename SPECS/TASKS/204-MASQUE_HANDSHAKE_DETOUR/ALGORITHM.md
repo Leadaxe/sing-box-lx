@@ -150,9 +150,7 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **O13.** An **opening for a narrow line** is the one that begins while O14 holds. It differs in
   three things: the large datagrams of the main connection that come through the carrier are not
   given to QUIC from the stage `carried` on; there is no wait of O5, the connection is narrow; O9
-  does not run. The rest, F4 included, is the same. Every opening to a server on IPv6 is one too, whatever O14
-  holds: a server that has got the acknowledgement of a large datagram sends 1500-byte packets to the direct line
-  from the first moment, and many lines carry less over IPv6 (section 8).
+  does not run. The rest, F4 included, is the same.
 - **O14.** The endpoint remembers "the direct line is narrow" for 1 hour or until the network
   changes, whichever comes first. Then the next opening tries a wide connection again. Sleep does not
   end the memory. It is set by O9 alone: a connection that is narrow by O5 is not remembered. The
@@ -213,7 +211,8 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **F2.** Main connection through the carrier. The opening fails with
   `handshake through <tag>: <cause>`.
 - **F3.** Move. The main connection is closed, the opening fails with
-  `move to the direct line: no answer; UDP to the server may be blocked`, or with
+  `move to the direct line: no answer; UDP to the server may be blocked`, with
+  `move to the direct line: the server went silent after the first answer` (the silence of O8), or with
   `move to the direct line: <cause>` when the socket could not be bound or the connection broke,
   during O9 too.
 - **F4.** In every failure the carrier and the main connection are closed, and **the endpoint
@@ -422,18 +421,18 @@ builds, more than 100 openings; the build with the rules as they are now is at t
   - Not explained: the failed moves and the other half. A guess: acknowledgements half a second late made WARP
     take the line for a slow one.
 
-- **The failed moves over IPv6**, the board, 2026-12-25, a build without the hold before the reply. 20 openings of 100 by
-  the first move; in turns with the build before it 4 of 40 against 2 of 40; over IPv4 beside them 0 of 20. A failure cost
-  about 6 s.
+- **The failed moves over IPv6**, the board, 2026-12-25. By the first move 20 openings of 100 failed, in other series
+  5 to 17%; over IPv4 beside them 0 of 40. The cause is not known.
   - All the moves begin alike: the first question, 366 bytes of the server, our answer to its check. Then nothing for
     0.35 s. In 165 of 180 moves that went well two datagrams of 1200 bytes came one round trip after our second pair of probes. In
     the failed ones nothing came any more, whatever we asked.
-  - No datagram above 1394 bytes came to the direct line over IPv6 in 275 connections. Over IPv4 every opening began with
-    datagrams of 1452. The line of the board carries 1412 over IPv6, and a datagram of 1452 is a packet of 1500 there.
-  - So the first datagrams after the check were lost for their size. Seen is their absence, not the datagrams themselves: the
-    journal is taken on the board. Whether the opening without large datagrams (O13) ends the failures is for
-    the board to show.
-  - In the 240 moves that went well the second datagram came after 0.51 s at most, with 20% of losses 0.96 s.
+  - Checked and not confirmed: the size of the packets. The line of the board carries 1412 bytes over IPv6, nothing above
+    1406 came, and over IPv4 every opening began with 1452. A build that never let WARP have the acknowledgement of its large datagram
+    failed as often: 14 of 100 against 7 of 40 without that rule.
+  - In the 240 moves that went well the second datagram came after 0.51 s at most, with 20% of losses 0.96 s. The
+    1.5 s of O8 come from this. With them a failure costs 2.4 s, not 6.6; the opening takes 3.09 s at the median, 5.3 at the
+    90th percentile and 8.5 at worst; over IPv4 2.84, 2.96 and 3.09 s.
+- **UDP over IPv6 inside the tunnel**, server on IPv6, `mtu` 1300: packets of 1252 bytes pass, of 1300 do not. Over IPv4 1400 pass.
 
 ## 9. Scenarios
 

@@ -17,9 +17,8 @@ import (
 // lx: SPEC 204 — a server on IPv6: the temporary tunnel, the packets in it, the
 // question and the direct line are of its family.
 
-// The opening and the move. QUIC does not see the large datagram, so the server
-// gets no ACK for its size and does not use it on the direct line; the segments
-// over IPv6 stay small.
+// The opening and the move, with the large datagram: its ACK leaves from the
+// direct line, and the connection has the full MSS.
 func TestHandshakeDetourServer6(t *testing.T) {
 	t.Parallel()
 	for name, domain := range map[string]string{"address": "", "domain": "example.com"} {
@@ -33,10 +32,10 @@ func TestHandshakeDetourServer6(t *testing.T) {
 			}})
 			stand.requireUp(t)
 			port, wide := stand.direct.last()
-			require.False(t, wide)
+			require.True(t, wide)
 			require.True(t, netip.MustParseAddrPort(port).Addr().Is6())
-			require.Empty(t, stand.server.measured.acked())
-			require.Equal(t, 1, stand.journal.count("the server is on IPv6, no wait for the large packet of WARP"))
+			require.Eventually(t, func() bool { return stand.server.measured.acked() != "" }, 5*time.Second, time.Millisecond)
+			require.Equal(t, port, stand.server.measured.acked())
 			require.Equal(t, 1, stand.server.connCount())
 			require.Equal(t, 1, stand.journal.count("INFO moved to the direct line, "+port+" -> "+stand.server.address.String()))
 			require.NotContains(t, stand.journal.all(), "ERROR")
@@ -61,18 +60,21 @@ func TestHandshakeDetourServer6Unverified(t *testing.T) {
 	}
 }
 
-// A narrow line costs nothing more on IPv6: the opening is one for it already.
+// O9 and O13 on IPv6.
 func TestHandshakeDetourServer6NarrowLine(t *testing.T) {
 	t.Parallel()
 	stand := newDetourStand(t, detourOptions{probe: true, ipv6: true, prepare: narrowLine})
+	stand.waitConns(t, 2)
 	stand.requireUp(t)
+	_, wide := stand.direct.last()
+	require.False(t, wide)
 	require.Equal(t, uint16(narrowMSSLx), stand.dial(t))
-	require.Equal(t, 1, stand.server.connCount())
-	require.Zero(t, stand.journal.count(narrowLineLx))
+	require.Equal(t, 1, stand.journal.count("INFO "+narrowLineLx))
+	require.Equal(t, 1, stand.journal.count("opening for a narrow line, no wait"))
 }
 
-// O8: the server answers once and goes silent, as WARP does when its packets do
-// not fit the line. The next opening begins at once; the third silence is
+// O8: the server answers once and goes silent, as WARP does in some moves
+// over IPv6. The next opening begins at once; the third silence is
 // F3. Over IPv4 the move always runs to its end.
 func TestHandshakeDetourServer6SilentMove(t *testing.T) {
 	t.Parallel()
@@ -80,21 +82,22 @@ func TestHandshakeDetourServer6SilentMove(t *testing.T) {
 		mutes  int
 		ipv6   bool
 		conns  int
-		failed bool
+		failed string
 	}{
-		"once":  {1, true, 2, false},
-		"twice": {2, true, 3, false},
-		"more":  {9, true, 3, true},
-		"IPv4":  {9, false, 1, true},
+		"once":  {1, true, 2, ""},
+		"twice": {2, true, 3, ""},
+		"more":  {9, true, 3, "move to the direct line: the server went silent after the first answer"},
+		"IPv4":  {9, false, 1, detourMoveError},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			stand := newDetourStand(t, detourOptions{ipv6: test.ipv6, prepare: func(stand *detourStand) { stand.direct.mutes = test.mutes }})
-			if test.failed {
-				require.Equal(t, detourMoveError, stand.requireFailed(t))
+			stand := newDetourStand(t, detourOptions{probe: true, ipv6: test.ipv6, prepare: func(stand *detourStand) { stand.direct.mutes = test.mutes }})
+			if test.failed != "" {
+				require.Equal(t, test.failed, stand.requireFailed(t))
 			} else {
 				stand.requireUp(t)
-				require.Less(t, stand.endpoint.MASQUEStatus().ConnectedSince.Sub(stand.begun), time.Duration(test.mutes)*3*time.Second)
+				// Without the rule a failure takes 5 s of the move and 1 s of the pause.
+				require.Less(t, stand.endpoint.MASQUEStatus().ConnectedSince.Sub(stand.begun), time.Duration(test.mutes)*5*time.Second)
 				require.NotContains(t, stand.journal.all(), "ERROR")
 			}
 			require.Equal(t, test.conns, stand.server.connCount())
@@ -126,11 +129,11 @@ func TestPathWatchWentSilent(t *testing.T) {
 	})
 }
 
-// O5: the large datagram comes before the reply, of a server on IPv4. It holds
-// nothing back, the move goes at once, and the segments over IPv6 stay small.
-func TestHandshakeDetourLargeFirst(t *testing.T) {
+// O5: the large datagram comes before the reply. It holds nothing back, the move
+// goes at once, and the segments over IPv6 stay small.
+func TestHandshakeDetourServer6LargeFirst(t *testing.T) {
 	t.Parallel()
-	stand := newDetourStand(t, detourOptions{prepare: func(stand *detourStand) {
+	stand := newDetourStand(t, detourOptions{ipv6: true, prepare: func(stand *detourStand) {
 		stand.server.early = true
 		stand.direct.onDial = func(conn *movableConnLx) {
 			conn.heldAccess.Lock()

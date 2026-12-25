@@ -86,10 +86,11 @@ reachable.
   an IPv6 one both the jump server and the direct line have to pass IPv6, and the endpoint needs an IPv6 address
   in `address`. A domain is resolved to IPv4, and to IPv6 when there is no IPv4 address. Of the
   addresses tried on the board `2606:4700:103::2` and `2606:4700:104::2` open the tunnel, port 443; `2606:4700:103::3`
-  answers with the certificate of another server, `2606:4700:102::2` refuses the registration. Such an opening
-  is always for a narrow line: TCP over IPv6 uses small segments, and UDP over IPv6 with large datagrams may not pass. On a line
-  that carries less than 1500 bytes over IPv6 the first move failed in 5 to 20 openings of 100 in the builds
-  before that rule. When the server goes silent in the move, the next opening begins after about 1.8 s.
+  answers with the certificate of another server, `2606:4700:102::2` refuses the registration. TCP over IPv6 uses small
+  segments with such a server, and UDP over IPv6 with packets of 1300 bytes did not pass on the board, 1252 did.
+- **Over IPv6 the first move fails in 5 to 20 openings of 100**, on the board; the cause is not known. WARP answers once and goes
+  silent. The endpoint opens the tunnel again by itself, which costs about 2.4 s. An opening without that takes 3.1 s from the
+  start of the process, over IPv4 2.8 s.
 - A chain does not put a `detour` on an endpoint with the key and names it in its list of
   changes as left out.
 - The temporary tunnel is not a node: it has no tag and is seen in no group, status or check.
@@ -165,6 +166,7 @@ is `up`. A failed opening is in `lastError` with the texts below.
 | `handshake detour <tag>: <cause>` — the helper or the temporary tunnel | ERROR, as any failed opening |
 | `handshake through <tag>: <cause>` | ERROR |
 | `move to the direct line: no answer; UDP to the server may be blocked` | ERROR |
+| `move to the direct line: the server went silent after the first answer` — IPv6 only, the third time in a row | ERROR |
 | `move to the direct line: <cause>` — the socket could not be bound or the connection broke | ERROR |
 
 The causes the core words itself; any other is the error of the helper, of TLS or of QUIC as it is:
