@@ -34,7 +34,7 @@
 
 ## Проекты на базе sing-box-lx
 
-Независимые проекты, которые поставляют это ядро, встраивают его или строятся на нём. Здесь они не сопровождаются; список составлен по их публичным репозиториям на 2026-12-20.
+Независимые проекты, которые поставляют это ядро, встраивают его или строятся на нём. Здесь они не сопровождаются; список составлен по их публичным репозиториям на 2026-12-26.
 
 ### Клиенты и приложения
 
@@ -68,6 +68,24 @@
 | [Aurora VPN](https://github.com/JustRin/aurora-vpn) | клиент для Windows с движками sing-box и Xray | узнаёт ядро sing-box-lx по `-lx` в версии и включает серверы AmneziaWG только на нём |
 | [KVT](https://github.com/kostiashkaaa/KVT-client) | клиент для Windows с раздельной маршрутизацией | поставляет запиненный релиз sing-box-lx отдельным бинарём для серверов AmneziaWG |
 | [meshbox](https://github.com/Petrenko-Daniil/meshbox) | движок MeshVPN для клиента и сервера, pre-alpha | встраивает запиненные исходники sing-box-lx со своей серией патчей поверх |
+| [Chameleon](https://github.com/Rabkaps/Chameleon) | клиент для Android и десктопа (Compose Multiplatform) | сборка для Android берёт `libbox` из запиненного релиза sing-box-lx и проверяет SHA-256 |
+| [NekoPro](https://github.com/MoonlitNeko/NekoProForAndroid) | Android-клиент линии NekoBox на базе OwnBox | собирает ядро из исходников запиненного тега sing-box-lx; стоит на линии 1.15 |
+| [ZHub](https://github.com/othoryel/zhub) | Zapret 2, VPN и прокси для Telegram в одном приложении для Windows и Linux | sing-box-lx — его VPN-движок; приложение скачивает его из релизов этого репозитория |
+| [FoxTunnel](https://github.com/Floorys/FoxTunnel) | расширение Firefox с локальным помощником для Windows | помощник скачивает запиненный релиз sing-box-lx, проверяет SHA-256 и запускает его |
+| 3vpn ([Android](https://github.com/sobhan-oliaei/3vpn-android-app), [Windows](https://github.com/sobhan-oliaei/3vpn-windows-app)) | клиенты для подписок с интерфейсом на персидском | поставляют собственные облегчённые сборки sing-box-lx |
+| [Arrow VPN](https://github.com/arrow-systems-org/arrow-vpn-windows) | клиент для Windows для своих и сторонних подписок | sing-box-lx — его движок |
+| RedShift ([Android](https://github.com/mindwork73/Redshift), [Windows](https://github.com/mindwork73/Redshift-Desktop)) | клиенты сервиса RedPill Cloud | запускают sing-box-lx внутри процесса приложения: на Android через JNI, на Windows как Go-модуль из запиненного тега |
+| [Lampa Desktop](https://github.com/VerentiX/Lampa-Desktop) | клиент Lampa VPN для Windows | поставляет собственную сборку запиненного тега sing-box-lx со своим патчем |
+| [Fetu](https://github.com/0xccbox/fetu) | VPN-клиент для Android, Android TV, Windows, Linux и macOS | пинит релиз sing-box-lx и проверяет SHA-256 |
+| [Native](https://github.com/obuqwe/native-tunnel) | клиент для macOS в строке меню (Swift) | собирает своё единственное ядро из ветки `lx` |
+| [sing-box-win](https://github.com/cyannuk/sing-box-win) | клиент для Windows в трее | встраивает ядро как Go-модуль через `replace` на релизный тег, вместе с форками сабмодулей sing-box-lx |
+| [NurVPN](https://github.com/javoxir5543/NurVPN) | Android-клиент | поставляет `libbox` из sing-box-lx в собственной пересборке |
+| [Amnezia MT](https://github.com/Skeltx/Amnezia-MT) | Android-клиент AmneziaWG с несколькими туннелями одновременно | его движок маршрутизации — собственная сборка `libbox` из запиненного тега sing-box-lx |
+| [Cyber6](https://github.com/6ixbidev/Cyber6-Android) | Android-клиент для V2Ray, WireGuard и MASQUE | использует `libbox`, собранный из тега sing-box-lx, как одно из ядер |
+| [LxPilot](https://github.com/chaospersei/lxpilot) | нативный клиент macOS для sing-box-lx (SwiftUI) | скачивает ядро из релизов этого репозитория и сверяет с `SHA256SUMS` |
+| [Waarp](https://github.com/INNVoices/waarp) | маршрутизация по приложениям для Windows и Android | его Android-`libbox` — собственная сборка запиненной версии sing-box-lx |
+| [OmniVPN](https://github.com/Betalgezia/OmniVPN) | Android-клиент | использует `libbox` из запиненного релиза sing-box-lx |
+| [Vector](https://github.com/dp0sk/Vector) | нативный клиент для Linux со сменными движками | поставляет запиненный релиз sing-box-lx рядом с sing-box и Xray |
 
 ### Скрипты для роутеров
 
