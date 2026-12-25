@@ -462,6 +462,10 @@ a real connection.
   sniffer gets nothing and returns at once, without waiting for its timeout.
   A given `protocol` switches the sniffer off; for `tls`, `http` and `quic`
   the domain of `target` then counts as sniffed at the `sniff` rule.
+- **Given values are known from the first rule.** A real connection learns
+  its protocol, client and, behind TUN, its name only at a `sniff` rule. With
+  `protocol`, `client` or `domain` given, a rule on them that stands before
+  `sniff` matches here and does not match for a real connection.
 
 **Response.**
 
