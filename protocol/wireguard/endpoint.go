@@ -399,7 +399,7 @@ func (w *Endpoint) start() error {
 	}
 	w.stateAccess.Lock()
 	defer w.stateAccess.Unlock()
-	w.lossesSeen = w.networkLosses.Load() // lx: a new tunnel has no session to forget
+	w.lossesSeen.Store(w.networkLosses.Load()) // lx: a new tunnel has no session to forget
 	w.pause = service.FromContext[pause.Manager](w.ctx)
 	if w.pause != nil {
 		w.pauseCallback = w.pause.RegisterCallback(w.onPauseUpdated)
@@ -489,8 +489,7 @@ func (w *Endpoint) resumeLocked() {
 }
 
 func (w *Endpoint) startLink() {
-	w.forgetSessionsLx() // lx: SPEC 020
-	err := w.link.Start()
+	err := w.openLinkLx() // lx: SPEC 020 — upstream: w.link.Start()
 	if err != nil {
 		w.logger.Error(E.Cause(err, "start WireGuard"))
 	}
@@ -525,7 +524,7 @@ func (w *Endpoint) onPauseUpdated(event int) {
 	switch event {
 	case pause.EventNetworkPause, pause.EventNetworkWake:
 		if event == pause.EventNetworkPause {
-			w.networkLosses.Add(1) // lx: before the goroutine, which the wake may overtake (forgetSessionsLx)
+			w.networkLosses.Add(1) // lx: before the goroutine, which the wake may overtake (openLinkLx)
 		}
 		go w.updateNetworkPause(event == pause.EventNetworkPause)
 	}

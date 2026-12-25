@@ -165,6 +165,7 @@ func (w *Endpoint) resumeOnDial(ctx context.Context) bool {
 	}
 	if !w.idleAsleep.Load() {
 		// Fast path: either fully awake, or down for a non-idle reason we must not wake.
+		w.awaitLinkLx()
 		return w.started.Load()
 	}
 	w.resumeMu.Lock()

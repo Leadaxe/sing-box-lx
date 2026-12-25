@@ -118,7 +118,11 @@ What the core does then:
   false, or the old session is still good on the server, nothing is lost;
 - does not start it more often than the handshake limits already allow: not
   while a handshake is already in flight, and not sooner than 5 seconds after the
-  previous initiation — a refusal that comes earlier arms the handshake for that moment;
+  previous initiation — a refusal that comes earlier arms the handshake for that moment. The
+  exception (the 1.15 line) is the first refusal after a change of the interface has reopened the
+  socket: the last handshake was made from another address, and a new one leaves at once (not
+  closer than 100 ms to the previous initiation). One for each reopening; test
+  `TestRequestHandshakeAfterNewSocket` in the fork;
 - does not send it from the receive routine: `RequestHandshake` only arms the
   timer of the peer, and the initiation leaves from the timer's goroutine.
 

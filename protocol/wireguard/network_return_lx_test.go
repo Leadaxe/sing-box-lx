@@ -82,10 +82,11 @@ func (d openSocketDialer) ListenPacket(context.Context, M.Socksaddr) (net.Packet
 
 // returnStand is a client with a session on a balanced server.
 type returnStand struct {
-	balancer *balancedServer
-	client   *Endpoint
-	pause    pause.Manager
-	handler  *acceptHandler
+	balancer  *balancedServer
+	client    *Endpoint
+	pause     pause.Manager
+	handler   *acceptHandler
+	connected bool
 }
 
 func newReturnStand(t *testing.T, connected bool) *returnStand {
@@ -96,8 +97,9 @@ func newReturnStand(t *testing.T, connected bool) *returnStand {
 	}
 	serverSocket := listen()
 	s := &returnStand{
-		balancer: &balancedServer{socket: listen(), server: M.AddrPortFromNet(serverSocket.LocalAddr())},
-		handler:  &acceptHandler{accepted: make(chan func(error), 8), conns: make(chan net.Conn, 8)},
+		connected: connected,
+		balancer:  &balancedServer{socket: listen(), server: M.AddrPortFromNet(serverSocket.LocalAddr())},
+		handler:   &acceptHandler{accepted: make(chan func(error), 8), conns: make(chan net.Conn, 8)},
 	}
 	t.Cleanup(func() { s.balancer.socket.Close() })
 	go s.balancer.serve()
@@ -257,6 +259,27 @@ func TestInterfaceUpdateDuringHandshake(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 		require.NoError(t, <-dialed)
-		require.LessOrEqual(t, s.balancer.count()-before, 3, "one handshake, one repetition and one to spare for a slow machine")
+		if repeated := s.balancer.count() - before - 1; !s.connected {
+			require.Zero(t, repeated, "the answer finds the new socket on the port of the last one")
+		} else {
+			require.LessOrEqual(t, repeated, 2, "one repetition and one to spare for a slow machine")
+		}
+	})
+}
+
+// A packet sent when the network is back and the socket is not yet open is not
+// lost: the dial opens the socket itself.
+func TestDialAheadOfLink(t *testing.T) {
+	eachSocket(t, func(t *testing.T, s *returnStand) {
+		s.pause.NetworkPause()
+		settle()
+		s.balancer.networkChanged()
+		s.client.stateAccess.Lock() // the goroutine of the pause is late
+		s.pause.NetworkWake()
+		dialed := make(chan error, 1)
+		go func() { dialed <- s.dial(t.Context(), 900*time.Millisecond) }() // a lost SYN is repeated after 1 second
+		settle()
+		s.client.stateAccess.Unlock()
+		require.NoError(t, <-dialed)
 	})
 }

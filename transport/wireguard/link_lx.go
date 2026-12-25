@@ -211,7 +211,7 @@ func (l *Link) Rebind() error {
 		l.detour.reset()
 	}
 	for _, p := range l.peers {
-		p.cycle.answered() // the initiations repeated on the new socket do not prove a dead path (SPEC 041)
+		p.cycle.answered() // those sent into the network before do not prove a dead path in this one (SPEC 041)
 	}
 	return l.Link.Rebind()
 }

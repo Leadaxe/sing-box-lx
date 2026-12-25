@@ -371,8 +371,7 @@ func (t tunnelOpsLx) Resume() error {
 		return w.resumeErrHook()
 	}
 	if w.active && (w.pause == nil || !w.pause.IsNetworkPaused()) {
-		w.forgetSessionsLx()
-		err := w.link.Start()
+		err := w.openLinkLx()
 		if err != nil {
 			return err
 		}
@@ -381,17 +380,38 @@ func (t tunnelOpsLx) Resume() error {
 	return nil
 }
 
-// forgetSessionsLx drops the sessions of a network that is gone, before the link
-// is opened in the next one. A pause may have come and gone before its goroutine
-// had the lock, so the link may still run. Under stateAccess.
-func (w *Endpoint) forgetSessionsLx() {
+// openLinkLx opens the link. The sessions of a network that is gone are dropped
+// first. A pause may have come and gone before its goroutine had the lock, so
+// the link may still run. Under stateAccess.
+func (w *Endpoint) openLinkLx() error {
 	losses := w.networkLosses.Load()
-	if losses == w.lossesSeen {
+	if losses != w.lossesSeen.Load() {
+		w.link.Suspend()
+		w.link.DropSessions()
+	}
+	err := w.link.Start()
+	w.lossesSeen.Store(losses) // last: awaitLinkLx reads it with no lock
+	return err
+}
+
+// awaitLinkLx: the network is back, and the link is about to be opened by the
+// goroutine of the pause. A packet sent before that would be dropped, and a DNS
+// query is one packet: it would wait for its timeout, 10 seconds.
+func (w *Endpoint) awaitLinkLx() {
+	if w.networkLosses.Load() == w.lossesSeen.Load() {
 		return
 	}
-	w.lossesSeen = losses
-	w.link.Suspend()
-	w.link.DropSessions()
+	w.stateAccess.Lock()
+	defer w.stateAccess.Unlock()
+	if w.linkOverdueLx() {
+		w.startLink()
+	}
+}
+
+// linkOverdueLx: an awake endpoint has not acted on a loss of the network yet,
+// and there is a network. Under stateAccess.
+func (w *Endpoint) linkOverdueLx() bool {
+	return w.active && !w.idle.Load() && !(w.pause != nil && w.pause.IsNetworkPaused()) && w.networkLosses.Load() != w.lossesSeen.Load()
 }
 
 // sleeperNetworkChangedLx: the interface has changed under a sleeping endpoint.
@@ -406,7 +426,7 @@ func (w *Endpoint) sleeperNetworkChangedLx() {
 		w.stateAccess.Lock()
 		defer w.stateAccess.Unlock()
 		w.lossCheckPending.Store(false) // before the counter is read
-		if w.active && !w.idle.Load() && !(w.pause != nil && w.pause.IsNetworkPaused()) && w.networkLosses.Load() != w.lossesSeen {
+		if w.linkOverdueLx() {
 			w.startLink()
 		}
 	}()
