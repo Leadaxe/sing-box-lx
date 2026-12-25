@@ -213,6 +213,19 @@ func (l *Link) Rebind() error {
 	return l.Link.Rebind()
 }
 
+// RebindFresh is Rebind on another port, unless the config pins it (SPEC 041).
+func (l *Link) RebindFresh() error {
+	if l.detour != nil {
+		l.detour.reset()
+	}
+	return l.Link.RebindFresh()
+}
+
+// DropSessions makes the next packet of every peer start a handshake.
+func (l *Link) DropSessions() {
+	l.device.DropSessions()
+}
+
 func (l *Link) Suspend() {
 	l.suspended.Store(true)
 	l.Link.Suspend()

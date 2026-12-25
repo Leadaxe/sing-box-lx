@@ -436,6 +436,7 @@ func (w *Endpoint) MultiplexEnabled() bool {
 
 func (w *Endpoint) InterfaceUpdated(ctx context.Context) {
 	if !w.started.Load() {
+		go w.forgetSessionsLx() // lx: SPEC 020 — a sleeper wakes up in another network
 		return
 	}
 	go w.updateBind(ctx)
@@ -525,6 +526,7 @@ func (w *Endpoint) updateNetworkPause(paused bool) {
 	}
 	if paused {
 		w.link.Suspend()
+		w.link.DropSessions() // lx: a session does not outlive its network (tunnel_lx.go)
 	} else if !w.idle.Load() {
 		w.startLink()
 	}

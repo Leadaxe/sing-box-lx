@@ -340,6 +340,10 @@ Upstream's pause handler closes the socket when the network is gone and opens it
 
 So the endpoint holds the flag `idle` (set by `Suspend()`, cleared by `Resume()`), and the handler opens the socket only without it. Whoever put it to sleep wakes it: idle-suspend through `resumeOnDial`.
 
+**A session does not outlive its network.** The module keeps the keys through a suspend and goes on in the old session afterwards. A server that takes a session only where its handshake came from (one address with many machines behind it, as WARP) may say nothing to that, and the module starts a handshake only 15 seconds after the first unanswered packet. So a pause of the network drops the keys, of an awake and of a sleeping endpoint alike, and a change of the interface drops them for a sleeping one (`DropSessions`); the first packet starts a handshake, as on the 1.14 line. A sleep without a network change keeps the keys. Test: `TestNetworkReturn`.
+
+**A reopened socket keeps its port.** After a return of the network the socket is opened twice in a row: by the end of the pause and by the interface update. On two different ports the answer to a handshake sent in between is lost, and the retry waits for 5 seconds. Only the self-heal of [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) takes a new port (`RebindFresh`). Behind `detour` every socket is a new one. Test: `TestPortIsKept` in the fork.
+
 ## Invariant: a stopped endpoint is not brought up
 
 A stopped endpoint has `started=false` without `idleAsleep`. idle-suspend leaves it alone without a separate flag:

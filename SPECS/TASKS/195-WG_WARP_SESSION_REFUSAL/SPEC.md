@@ -34,8 +34,8 @@ the WARP node hangs for 15–20 seconds and then comes back by itself.
 | 5 | 15 seconds after the first unanswered packet the library's own timer (keepalive timeout 10 s + rekey timeout 5 s) starts a new handshake. It takes 60–200 ms, and the traffic is back |
 
 Leaving Wi-Fi does not show the pause: the network disappears for a moment, the
-core dropped the keys and started a new session at once. (Measured on the 1.14 line. On 1.15 a
-pause of the network keeps the keys, so there the refusal may come after this move too.)
+core dropped the keys and started a new session at once. (Measured on the 1.14 line. On 1.15
+a pause of the network drops the keys too, see [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md).)
 
 Measured on the emulator, through the application, against a live WARP: a pause
 of 15–20 seconds in 5 returns to Wi-Fi of 7 on lx.54 and in 7 of 7 on lx.57; in

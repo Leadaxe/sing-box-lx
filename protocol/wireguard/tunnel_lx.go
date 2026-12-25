@@ -308,6 +308,17 @@ func (l tunnelLinkLx) Suspend() {
 	}
 }
 
+// DropSessions forgets the keys of a suspended link. The module keeps them, and
+// after a return of the network it sends data in the old session from another
+// address. A server that takes a session only where its handshake came from
+// (one address with many machines behind it, as WARP) stays silent, and the
+// module waits 15 seconds before it starts a handshake.
+func (l tunnelLinkLx) DropSessions() {
+	if state := l.holder.load(); state != nil {
+		state.link.DropSessions()
+	}
+}
+
 func (l tunnelLinkLx) Rebind() error {
 	if state := l.holder.load(); state != nil {
 		return state.link.Rebind()
@@ -367,6 +378,16 @@ func (t tunnelOpsLx) Resume() error {
 	}
 	w.idle.Store(false)
 	return nil
+}
+
+// forgetSessionsLx: the network has changed under a tunnel that sleeps. One that
+// has woken up meanwhile keeps the session it has now.
+func (w *Endpoint) forgetSessionsLx() {
+	w.stateAccess.Lock()
+	defer w.stateAccess.Unlock()
+	if w.active && w.idle.Load() {
+		w.link.DropSessions()
+	}
 }
 
 // Suspended reports whether the tunnel is held down.
