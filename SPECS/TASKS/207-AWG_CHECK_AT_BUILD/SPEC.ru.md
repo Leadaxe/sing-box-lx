@@ -14,12 +14,12 @@
 ## Проблема
 
 Шаблоны `i1`–`i5` и пересечение `h1`–`h4` читало только устройство, на старте. Подписка с одним плохим
-сервером, например со счётчиком `<c>` старых версий AmneziaWG в `i3`:
+сервером, например с паузой `<wt 10>` старых версий AmneziaWG в `i3`:
 
 | Шаг | Было |
 |-----|------|
 | `sing-box check` | проходит |
-| старт ядра | падает целиком: `failed to parse I3: unknown tag <c>`, VPN нет вовсе |
+| старт ядра | падает целиком: `failed to parse I3: unknown tag <wt>`, VPN нет вовсе |
 | то же с `lx.wg.idle.lazy_build` | ядро стартует, узел падает на первом соединении |
 
 Приложение, которое проверяет узлы перед тем, как положить их в конфиг, плохой найти не могло.
@@ -31,7 +31,7 @@
 поэтому показывает ошибку с типом и тегом узла и именем поля:
 
 ```
-initialize endpoint[0] wireguard[awg-bad]: amneziawg: failed to parse I3: unknown tag <c>
+initialize endpoint[0] wireguard[awg-bad]: amneziawg: failed to parse I3: unknown tag <wt>
 ```
 
 | Что | Ошибка |
@@ -55,7 +55,7 @@ initialize endpoint[0] wireguard[awg-bad]: amneziawg: failed to parse I3: unknow
 | старт, перезагрузка по `SIGHUP` | отказ, как раньше | один `WARN` на старте, ядро работает |
 
 ```
-WARN endpoint/wireguard[awg-bad]: the node does not work, its config is wrong: amneziawg: failed to parse I3: unknown tag <c>
+WARN endpoint/wireguard[awg-bad]: the node does not work, its config is wrong: amneziawg: failed to parse I3: unknown tag <wt>
 ```
 
 - Такой ленивый узел мёртв: каждое соединение через него падает, как и раньше, но устройство для него не
@@ -78,5 +78,5 @@ WARN endpoint/wireguard[awg-bad]: the node does not work, its config is wrong: a
 - `TestLazyEndpointWithWrongConfig`: старт проходит с одним предупреждением; соединение падает без постройки
   устройства, без места в бюджете и без строки в логе.
 - `TestCheckContext`: кто просит проверку, а кто старт. `TestCheckObfuscation` в форке.
-- Собранное ядро с `<c>` в `i3`. Ленивый узел: `check` завершается с кодом 1; `run` стартует, другой узел несёт
+- Собранное ядро с незнакомым тегом в `i3`. Ленивый узел: `check` завершается с кодом 1; `run` стартует, другой узел несёт
   трафик, перезагрузка по `SIGHUP` проходит. Обычный: обе команды завершаются с кодом 1.

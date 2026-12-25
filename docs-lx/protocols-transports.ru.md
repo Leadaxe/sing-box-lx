@@ -510,6 +510,7 @@ AWG-поля — обычный WireGuard endpoint, байт-в-байт как 
 |-----|--------|
 | `<b 0xHEX>` | статические байты (литеральный hex) |
 | `<t>` | текущее время, Unix-секунды, 4 байта |
+| `<c>` | счётчик пакетов, 4 байта, старший первым: на каждом рукопожатии случайное значение, с каждым отправленным пакетом `i1`–`i5` на единицу больше; аргумента нет |
 | `<r N>` | N случайных байт |
 | `<rc N>` | N случайных латинских букв |
 | `<rd N>` | N случайных цифр |
@@ -744,6 +745,7 @@ mtu ≤ 1500 − 28 (UDP/IP) − 32 (WireGuard) − S4 junk-байт
 | `jmin` больше `jmax` | `amneziawg: jmin (70) must be <= jmax (40)` |
 | диапазонные `h1`–`h4`, которые пересекаются | `amneziawg: failed to merge with device: headers must not overlap: h1 and h4` |
 | незнакомый тег в `i1`–`i5` | `amneziawg: failed to parse I2: unknown tag <q>` |
+| `<c>` с аргументом, `<c 8>` | `amneziawg: failed to parse I2: failed to build <c>: unexpected argument` |
 | `i1` вместе с `id`/`ip`/`ib` | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
 | `id`/`ib` заданы, `ip` нет | `amneziawg: ip (masquerade protocol) is required when id/ib is set; one of quic\|dns\|stun\|sip` |
 | `ip` не из набора | `amneziawg: unknown masquerade protocol "ftp"; one of quic\|dns\|stun\|sip` |

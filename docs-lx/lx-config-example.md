@@ -138,7 +138,7 @@ semantics, errors and limits of each field.
 
       // ── CPS decoy packets i1..i5 (case-sensitive; sent in order pre-handshake) ──
       // tags: <b 0xHEX> bytes, <t> timestamp, <r N> random bytes,
-      //       <rc N> random chars, <rd N> random digits.
+      //       <rc N> random chars, <rd N> random digits, <c> packet counter.
       // i1 and the id/ip/ib keys below are mutually exclusive.
       "i1": "<b 0x000100002112a442><r 12>",     // default: "". CPS packet 1
       "i2": "<b 0x010100002112a442><r 12>",     // default: "". CPS packet 2

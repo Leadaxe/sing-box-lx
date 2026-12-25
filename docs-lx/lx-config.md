@@ -162,7 +162,7 @@ with `protocol_version` 3.x. It needs the `with_awg` build tag.
 | `s1`, `s2` | `0` | junk before the INIT and RESPONSE handshake messages |
 | `s3`, `s4` | `0` | AWG 2.0: junk before the cookie reply and before every data packet; with `s4` the default `mtu` is 1280, not 1408 |
 | `h1`–`h4` | `1`–`4`, as in WireGuard | magic headers of the four message types: a number or a non-overlapping `"min-max"` range |
-| `i1`–`i5` | `""` | decoys before the handshake in tag format: `<b 0x…>`, `<r N>`, `<t>`, `<rc N>`, `<rd N>` |
+| `i1`–`i5` | `""` | decoys before the handshake in tag format: `<b 0x…>`, `<r N>`, `<t>`, `<c>`, `<rc N>`, `<rd N>` |
 | `id`, `ip`, `ib` | `""` | sugar instead of a hand-written `i1`: a `quic`, `dns`, `stun` or `sip` decoy with domain `id` and browser `ib` |
 | `header_protection_key` | — | AWG 3.x: the header encryption key, set by the server; with it `s1`–`s4` are at least 12 |
 | `content_padding_addition` | — | AWG 3.x: extra padding inside data packets, a number or `"min-max"` |

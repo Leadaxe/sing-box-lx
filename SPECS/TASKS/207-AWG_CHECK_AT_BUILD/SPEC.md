@@ -14,12 +14,12 @@
 ## Problem
 
 The templates `i1`–`i5` and the overlap of `h1`–`h4` were read only by the device, at the start. So a
-subscription with one bad server, for example with the counter `<c>` of old AmneziaWG versions in `i3`:
+subscription with one bad server, for example with the pause `<wt 10>` of old AmneziaWG versions in `i3`:
 
 | Step | Before |
 |------|--------|
 | `sing-box check` | passes |
-| start of the core | fails as a whole: `failed to parse I3: unknown tag <c>`, no VPN at all |
+| start of the core | fails as a whole: `failed to parse I3: unknown tag <wt>`, no VPN at all |
 | the same with `lx.wg.idle.lazy_build` | the core starts, the node fails at the first connection |
 
 An app that checks nodes before it puts them into the config could not find the bad one.
@@ -31,7 +31,7 @@ Everything the start of the device refuses is found when the endpoint is built. 
 endpoints, so it shows the error with the type and tag of the node and the name of the field:
 
 ```
-initialize endpoint[0] wireguard[awg-bad]: amneziawg: failed to parse I3: unknown tag <c>
+initialize endpoint[0] wireguard[awg-bad]: amneziawg: failed to parse I3: unknown tag <wt>
 ```
 
 | What | Error |
@@ -55,7 +55,7 @@ goes on starting, with one exception below:
 | a start, a reload by `SIGHUP` | refused, as before | one `WARN` at the start, the core runs |
 
 ```
-WARN endpoint/wireguard[awg-bad]: the node does not work, its config is wrong: amneziawg: failed to parse I3: unknown tag <c>
+WARN endpoint/wireguard[awg-bad]: the node does not work, its config is wrong: amneziawg: failed to parse I3: unknown tag <wt>
 ```
 
 - Such a lazy node stays dead: every connection to it fails, as before, but no device is built for it. So it
@@ -77,5 +77,5 @@ Code: `checkAWGLines` in `transport/wireguard/device_awg.go`, `transport/wiregua
 - `TestLazyEndpointWithWrongConfig`: the start goes on with one warning; a dial fails without a device, a slot
   of the budget or a line in the log.
 - `TestCheckContext`: which callers ask for a check and which for a start. `TestCheckObfuscation` in the fork.
-- A built core with `<c>` in `i3`. Lazy: `check` ends with code 1; `run` starts, another node carries traffic,
+- A built core with an unknown tag in `i3`. Lazy: `check` ends with code 1; `run` starts, another node carries traffic,
   a reload by `SIGHUP` passes. Ordinary: both end with code 1.

@@ -62,7 +62,7 @@ func TestNewEndpointChecksDeviceConfig(t *testing.T) {
 		require.NoError(t, e.ConfigError())
 		return nil
 	}
-	good := option.AmneziaWGOptions{I1: "<b 0x0844><t><r 4>", I2: "<rc 4><rd 4>", H1: "5-10", H2: "11", H3: "12", H4: "13"}
+	good := option.AmneziaWGOptions{I1: "<b 0x0844><t><r 4>", I2: "<c><rc 4><rd 4><c>", H1: "5-10", H2: "11", H3: "12", H4: "13"}
 	for _, mode := range []string{"run", "run lazy", "check", "check lazy"} {
 		require.NoError(t, build(mode, good, key(32), key(32), key(32)))
 		for _, c := range []struct {
@@ -71,7 +71,8 @@ func TestNewEndpointChecksDeviceConfig(t *testing.T) {
 		}{
 			{option.AmneziaWGOptions{I1: "<b 0x0>"}, "I1: failed to build <b>"},
 			{option.AmneziaWGOptions{I2: "<r 5"}, "I2: missing enclosing >"},
-			{option.AmneziaWGOptions{I3: "<c>"}, "amneziawg: failed to parse I3: unknown tag <c>"},
+			{option.AmneziaWGOptions{I3: "<wt 10>"}, "amneziawg: failed to parse I3: unknown tag <wt>"},
+			{option.AmneziaWGOptions{I4: "<c 8>"}, "I4: failed to build <c>: unexpected argument"},
 			{option.AmneziaWGOptions{I4: "<r -1>"}, "I4: failed to build <r>"},
 			{option.AmneziaWGOptions{I5: "<>"}, "I5: empty tag"},
 			{option.AmneziaWGOptions{I5: "<t>\npublic_key=00"}, "i5 must not contain a line break"},

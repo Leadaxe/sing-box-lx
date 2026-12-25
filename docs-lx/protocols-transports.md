@@ -518,6 +518,7 @@ Tag format: lowercase names, case and order matter, an unknown tag is an error.
 |-----|-------|
 | `<b 0xHEX>` | static bytes (the literal hex) |
 | `<t>` | the current time, Unix seconds, 4 bytes |
+| `<c>` | the packet counter, 4 bytes, big-endian: a random value at every handshake, plus one with every packet sent from `i1`–`i5`; takes no argument |
 | `<r N>` | N random bytes |
 | `<rc N>` | N random Latin letters |
 | `<rd N>` | N random digits |
@@ -757,6 +758,7 @@ masked anyway. The config is verified end-to-end against that server.
 | `jmin` above `jmax` | `amneziawg: jmin (70) must be <= jmax (40)` |
 | ranged `h1`–`h4` that overlap | `amneziawg: failed to merge with device: headers must not overlap: h1 and h4` |
 | an unknown tag in `i1`–`i5` | `amneziawg: failed to parse I2: unknown tag <q>` |
+| `<c>` with an argument, `<c 8>` | `amneziawg: failed to parse I2: failed to build <c>: unexpected argument` |
 | `i1` together with `id`/`ip`/`ib` | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
 | `id`/`ib` set, `ip` missing | `amneziawg: ip (masquerade protocol) is required when id/ib is set; one of quic\|dns\|stun\|sip` |
 | `ip` not in the set | `amneziawg: unknown masquerade protocol "ftp"; one of quic\|dns\|stun\|sip` |

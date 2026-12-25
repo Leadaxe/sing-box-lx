@@ -43,7 +43,7 @@ func TestLazyEndpointWithWrongConfig(t *testing.T) {
 		Logger:     logger.NOP(),
 		Address:    []netip.Prefix{netip.MustParsePrefix("10.0.0.2/32")},
 		PrivateKey: "iOx8sYFBnQjKMkTfTBaLZ5+DEHU4S3vzcSLp+HDaOWc=",
-		AmneziaWG:  option.AmneziaWGOptions{I3: "<c>"},
+		AmneziaWG:  option.AmneziaWGOptions{I3: "<wt 10>"},
 		Peers: []wireguard.PeerOptions{{
 			Endpoint:   M.ParseSocksaddr("192.0.2.1:51820"),
 			PublicKey:  "eBpqZlJmSVBGNW9BOEZ4S3lRZTNQd0RhbWFnZTBTNTA=",
@@ -57,7 +57,7 @@ func TestLazyEndpointWithWrongConfig(t *testing.T) {
 	w.logger = recorder
 	startLazy(t, w)
 	require.Len(t, recorder.warnings, 1)
-	require.Contains(t, recorder.warnings[0], "failed to parse I3: unknown tag <c>")
+	require.Contains(t, recorder.warnings[0], "failed to parse I3: unknown tag <wt>")
 	require.False(t, w.resumeOnDial(context.Background()))
 	require.EqualValues(t, 1, counter.builds.Load(), "only the live node")
 	require.False(t, live.torndown.Load(), "the live node keeps its slot")
