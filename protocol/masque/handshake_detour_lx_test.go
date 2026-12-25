@@ -804,7 +804,8 @@ func (s *detourStand) requireFailed(t *testing.T) string {
 	status := s.endpoint.MASQUEStatus()
 	require.Empty(t, status.HandshakeDetour)
 	require.Empty(t, status.Transport)
-	require.Contains(t, s.journal.all(), "ERROR connection closed: "+status.LastError)
+	// The line follows the status, not under one lock.
+	require.Eventually(t, func() bool { return s.journal.count("ERROR connection closed: "+status.LastError) > 0 }, 5*time.Second, time.Millisecond, "%s", s.journal.all())
 	return status.LastError
 }
 
