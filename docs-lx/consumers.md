@@ -19,6 +19,7 @@ Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-11
   - [The API and the AAR](#the-api-and-the-aar)
   - [Building the core](#building-the-core)
 - [What changed between the 1.15 pre-releases](#what-changed-between-the-115-pre-releases)
+  - [`v1.15.0-lx.1-rc.13` after rc.12](#v1150-lx1-rc13-after-rc12)
   - [`v1.15.0-lx.1-rc.12` after rc.11](#v1150-lx1-rc12-after-rc11)
   - [`v1.15.0-lx.1-rc.11` after rc.10](#v1150-lx1-rc11-after-rc10)
   - [`v1.15.0-lx.1-rc.10` after rc.9](#v1150-lx1-rc10-after-rc9)
@@ -178,6 +179,21 @@ For authors of config generators and of code that calls the core's API. The 1.15
 ## What changed between the 1.15 pre-releases
 
 For those already built with one 1.15 pre-release and moving to the next.
+
+### `v1.15.0-lx.1-rc.13` after rc.12
+
+Fixes to rc.12 on the same upstream. The public API of libbox and `apiVersion` (`7`) do not change, no key is
+removed. The steps of rc.12 below still have to be made by a client that comes from rc.11.
+
+| rc.12 | rc.13 | What the client does |
+|---|---|---|
+| an IPv6 address in `server` of a `masque-client` with `handshake_detour`: a load error | works; an IPv6 address in `address` is required, without it `handshake_detour with an IPv6 server requires an IPv6 address in address: …` | allow it in the form. Suggest `2606:4700:103::2` with port 443, then `2606:4700:104::2`; `2606:4700:103::3` and `2606:4700:102::2` do not fit. Tell the user that IPv6 is needed on their network and on the jump server, and that the first try can fail: the node repeats by itself |
+| after silence over `handshake_detour` the status stays `up` | the tunnel may be opened up to three times in a row, all this time the state is `connecting` | do not take a `connecting` of 10–15 s for a failure on a bad network |
+| new failures of `handshake_detour` | `move to the direct line: the server went silent after the first answer`; `the server has no IPv4 or IPv6 address: …`; `…; the server address is IPv6, the jump server has to support IPv6` | show the text; if you match on text, add them |
+| WireGuard and AmneziaWG were silent for 15–20 s after the network returned | they shake hands again at once | remove a workaround, if you restarted the core after a change of the network |
+| NetBird was in the AAR only | the `netbird` endpoint and DNS server are in every build (`with_netbird`) | nothing. A `setup_key` that is not a UUID stops the core at the start: `invalid setup key` |
+| `lxd` exited on an option deprecated in 1.14 | it warns; `sing-box run` still exits ([the table above](#the-config-does-not-load)) | nothing for `lxd` |
+| the Kotlin compiler of the AAR was the one of the CI image | it is pinned in `kotlin.version` | build from source with that version to get the same classes |
 
 ### `v1.15.0-lx.1-rc.12` after rc.11
 
