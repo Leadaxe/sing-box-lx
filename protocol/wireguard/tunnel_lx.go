@@ -22,6 +22,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
@@ -31,10 +32,15 @@ import (
 	"github.com/sagernet/sing-wireguard"
 	"github.com/sagernet/sing-wireguard/udp"
 	"github.com/sagernet/sing/common/buf"
+	"github.com/sagernet/sing/common/control"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
+
+// sameReturn is the longest time between the two announcements of one return of
+// the network; the next update of Android comes 1.5 seconds later.
+const sameReturn = 300 * time.Millisecond
 
 var errTornDownLx = E.New("WireGuard endpoint is torn down")
 
@@ -388,10 +394,32 @@ func (w *Endpoint) openLinkLx() error {
 	if losses != w.lossesSeen.Load() {
 		w.link.Suspend()
 		w.link.DropSessions()
+		w.openedAt, w.openedOn = time.Now(), w.defaultInterfaceLx() // the interface first: the socket is bound to this one or a later one
 	}
 	err := w.link.Start()
 	w.lossesSeen.Store(losses) // last: awaitLinkLx reads it with no lock
 	return err
+}
+
+// updateFollowsOpenLx: this interface update is the one that ended the pause.
+// The network manager announces a return twice, by the end of the pause and by
+// the update, and the link was opened on the same interface a moment ago. To
+// open it again would only cut the handshake that has just left. A detour is
+// opened anew: what carries it resets its own connections on the update. Under
+// stateAccess.
+func (w *Endpoint) updateFollowsOpenLx() bool {
+	return w.udpDialer != nil && time.Since(w.openedAt) < sameReturn && w.defaultInterfaceLx() == w.openedOn
+}
+
+func (w *Endpoint) defaultInterfaceLx() *control.Interface {
+	if w.network == nil {
+		return nil
+	}
+	monitor := w.network.InterfaceMonitor()
+	if monitor == nil {
+		return nil
+	}
+	return monitor.DefaultInterface()
 }
 
 // awaitLinkLx: the network is back, and the link is about to be opened by the

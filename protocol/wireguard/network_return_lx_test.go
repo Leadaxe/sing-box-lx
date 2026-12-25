@@ -3,13 +3,17 @@ package wireguard
 import (
 	"context"
 	"crypto/ecdh"
+	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sagernet/sing-box/common/dialer"
+	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -82,11 +86,24 @@ func (d openSocketDialer) ListenPacket(context.Context, M.Socksaddr) (net.Packet
 
 // returnStand is a client with a session on a balanced server.
 type returnStand struct {
+	opened    atomic.Int32 // sockets
 	balancer  *balancedServer
 	client    *Endpoint
 	pause     pause.Manager
 	handler   *acceptHandler
 	connected bool
+}
+
+// openCounter counts the sockets of a link by its log.
+type openCounter struct {
+	log.ContextLogger
+	opened *atomic.Int32
+}
+
+func (l *openCounter) Debug(args ...any) {
+	if line := fmt.Sprint(args...); strings.HasPrefix(line, "listening on UDP port") || line == "using connected UDP transport" {
+		l.opened.Add(1)
+	}
 }
 
 func newReturnStand(t *testing.T, connected bool) *returnStand {
@@ -120,6 +137,7 @@ func newReturnStand(t *testing.T, connected bool) *returnStand {
 	server.outboundDialer = openSocketDialer{socket: serverSocket}
 	server.peers[0].options.PersistentKeepalive = time.Second // opens its socket
 	s.client = newNode(1)
+	s.client.logger = &openCounter{ContextLogger: s.client.logger, opened: &s.opened}
 	s.client.ctx = pause.WithDefaultManager(s.client.ctx)
 	s.pause = service.FromContext[pause.Manager](s.client.ctx)
 	s.client.ctx = service.ContextWithPtr(s.client.ctx, &option.LXResolved{WG: option.LXWGResolved{ConnectedSocket: connected}})
@@ -247,10 +265,10 @@ func TestInterfaceUpdateDuringHandshake(t *testing.T) {
 		settle()
 		before := s.balancer.networkChanged()
 		s.balancer.access.Lock()
-		s.balancer.delay = 300 * time.Millisecond
+		s.balancer.delay = 150 * time.Millisecond
 		s.balancer.access.Unlock()
 		s.pause.NetworkWake()
-		settle()
+		time.Sleep(sameReturn + 100*time.Millisecond) // these updates are not of the return itself
 		dialed := make(chan error, 1)
 		go func() { dialed <- s.dial(t.Context(), beforeRetry) }()
 		require.Eventually(t, func() bool { return s.balancer.count() > before }, 2*time.Second, time.Millisecond)
@@ -281,5 +299,30 @@ func TestDialAheadOfLink(t *testing.T) {
 		settle()
 		s.client.stateAccess.Unlock()
 		require.NoError(t, <-dialed)
+	})
+}
+
+// The end of the pause and the interface update of one return come a millisecond
+// apart, and a handshake leaves in between. The socket is opened once for both;
+// a later update opens it anew.
+func TestReturnOpensSocketOnce(t *testing.T) {
+	eachSocket(t, func(t *testing.T, s *returnStand) {
+		for range 5 {
+			s.pause.NetworkPause()
+			settle()
+			s.balancer.networkChanged()
+			before := s.opened.Load()
+			s.pause.NetworkWake()
+			dialed := make(chan error, 1)
+			go func() { dialed <- s.dial(t.Context(), beforeRetry) }()
+			time.Sleep(time.Millisecond)
+			s.client.InterfaceUpdated(t.Context())
+			require.NoError(t, <-dialed)
+			require.EqualValues(t, 1, s.opened.Load()-before)
+			time.Sleep(sameReturn)
+			s.client.InterfaceUpdated(t.Context())
+			settle()
+			require.EqualValues(t, 2, s.opened.Load()-before)
+		}
 	})
 }
