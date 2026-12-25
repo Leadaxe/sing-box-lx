@@ -518,6 +518,7 @@ Tag format: lowercase names, case and order matter, an unknown tag is an error.
 |-----|-------|
 | `<b 0xHEX>` | static bytes (the literal hex) |
 | `<t>` | the current time, Unix seconds, 4 bytes |
+| `<c>` | the packet counter, 4 bytes, big-endian: a random value at every handshake, plus one with every packet sent from `i1`–`i5`; takes no argument |
 | `<r N>` | N random bytes |
 | `<rc N>` | N random Latin letters |
 | `<rd N>` | N random digits |
@@ -774,6 +775,7 @@ masked anyway. The config is verified end-to-end against that server.
 | `jmin` above `jmax` | `amneziawg: jmin (70) must be <= jmax (40)` |
 | `h1`–`h4` that overlap, an unset one counts as `1`–`4` | `amneziawg: h1 and h2 must not overlap` |
 | an unknown tag in `i1`–`i5` | `amneziawg: parse i2: tag <q>: unknown tag` |
+| `<c>` with an argument, `<c 8>` | `amneziawg: parse i2: tag <c>: unexpected argument` |
 | broken hex, a length above 65535, an unclosed tag | `amneziawg: parse i1: tag <b>: encoding/hex: invalid byte: …` / `… tag <r>: length 70000 out of range [0, 65535]` / `amneziawg: parse i1: missing enclosing >` |
 | a size that fits no datagram | `amneziawg: s4 (70000) must be <= 63487`; the limits of `s1`, `s2`, `s3`, `jc` and `jmax` are near 65535 |
 | `i1` together with `id`/`ip`/`ib` | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
