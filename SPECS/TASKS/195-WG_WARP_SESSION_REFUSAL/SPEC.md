@@ -118,11 +118,8 @@ What the core does then:
   false, or the old session is still good on the server, nothing is lost;
 - does not start it more often than the handshake limits already allow: not
   while a handshake is already in flight, and not sooner than 5 seconds after the
-  previous initiation — a refusal that comes earlier arms the handshake for that moment. The
-  exception (the 1.15 line) is the first refusal after a change of the interface has reopened the
-  socket: the last handshake was made from another address, and a new one leaves at once (not
-  closer than 100 ms to the previous initiation). One for each reopening; test
-  `TestRequestHandshakeAfterNewSocket` in the fork;
+  previous initiation — a refusal that comes earlier arms the handshake for that moment. After a
+  change of the interface the 1.15 line does not wait for a refusal at all, see below;
 - does not send it from the receive routine: `RequestHandshake` only arms the
   timer of the peer, and the initiation leaves from the timer's goroutine.
 
@@ -147,10 +144,11 @@ see no change.
 
 **A server that says nothing (the 1.15 line).** A refusal does not always come. On the emulator on 2026-12-25 a WARP
 node over AmneziaWG got nothing for 14 seconds after Wi-Fi appeared: a 16-byte datagram from the address of the peer
-would have been logged in any case. So when a change of the interface has reopened the socket, data has been sent and
-no answer has come for a second, a handshake starts at once and not after 15 seconds. One for each reopening, for any
-server; the keys stay. Data that expects no answer (the last ACK, an RST) causes it too: the price is one spare
-handshake. Tests: `TestInterfaceChangeSilentServer`; `TestSilenceAfterNewSocket` in the fork.
+would have been logged in any case. So when a change of the interface has reopened the socket,
+the first data on the new one takes a handshake along, without waiting for a refusal or for the 15 seconds. One for each
+reopening, for any server, at least a second after the last; the keys stay, and the data goes on in the old session until
+the new one is there. The price is a handshake that a server which roams did not need. Tests:
+`TestInterfaceChangeSilentServer`; `TestDataOnNewSocket` in the fork.
 
 There is no option.
 
