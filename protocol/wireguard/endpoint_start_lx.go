@@ -17,6 +17,14 @@ type lifecycleLx struct {
 	flows  flowsLx
 	// resumeErrHook stands in for a socket that cannot be reopened. Tests only.
 	resumeErrHook func() error
+	// networkLosses counts the events after which the sessions made before are of
+	// no use: a pause of the network, and a change of the interface under a
+	// sleeping endpoint. It is counted in the callback itself; forgetSessionsLx
+	// acts on it before the link opens. lossesSeen is guarded by stateAccess.
+	networkLosses atomic.Uint64
+	lossesSeen    uint64
+	// lossCheckPending keeps a series of events at one goroutine.
+	lossCheckPending atomic.Bool
 	// SPEC 020 idle-suspend state. lastActivity is the unix-nano timestamp of the
 	// last dial through this endpoint, stamped at PostStart and on every dial entry.
 	// idleAsleep is true while the endpoint is Down due to idle-suspend (distinct
