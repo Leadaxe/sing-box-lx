@@ -171,7 +171,8 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 | `handshake detour <tag>: the server that answered is not WARP, 6 tries: <error>` | O2 |
 | `handshake detour <tag>: the tunnel has no IPv4 address` | O3 |
 | `handshake detour <tag>: the tunnel has no IPv6 address for the server <address>` | O3, the domain has IPv6 addresses only |
-| `handshake detour <tag>: resolve the server: <error>` | C4 |
+| `handshake detour <tag>: the server has no IPv4 or IPv6 address: <domain>` | C4 |
+| `handshake detour <tag>: resolve the server: <error>` | C4, the lookup failed |
 | `handshake through <tag>: the server did not answer in time` | the deadline of the opening ended inside the temporary tunnel |
 
 ## Acceptance

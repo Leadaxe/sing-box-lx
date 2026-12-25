@@ -169,7 +169,8 @@ socks, http и так далее. Это помощник.
 | `handshake detour <tag>: the server that answered is not WARP, 6 tries: <error>` | O2 |
 | `handshake detour <tag>: the tunnel has no IPv4 address` | O3 |
 | `handshake detour <tag>: the tunnel has no IPv6 address for the server <address>` | O3, у домена только адреса IPv6 |
-| `handshake detour <tag>: resolve the server: <error>` | C4 |
+| `handshake detour <tag>: the server has no IPv4 or IPv6 address: <domain>` | C4 |
+| `handshake detour <tag>: resolve the server: <error>` | C4, запрос DNS не удался |
 | `handshake through <tag>: the server did not answer in time` | срок открытия вышел внутри временного туннеля |
 
 ## Приёмка

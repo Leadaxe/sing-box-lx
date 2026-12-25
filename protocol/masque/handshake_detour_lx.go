@@ -26,6 +26,7 @@ import (
 	"github.com/sagernet/sing-box/common/lxdatagram"
 	"github.com/sagernet/sing-box/common/lxsniffguard"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
@@ -392,8 +393,8 @@ func (d *handshakeDetourLx) guardCarrier(tries *atomic.Int32, isCut func() bool)
 	}
 }
 
-// resolve is C4: the endpoint looks the name up itself, to IPv6 only without an
-// IPv4 address; the helper and the direct line get the same address.
+// resolve is C4: the endpoint looks the name up itself, to IPv6 only when
+// DNS has answered that there is no IPv4 address; the helper and the direct line get the same address.
 func (d *handshakeDetourLx) resolve(ctx context.Context, destination M.Socksaddr) (netip.AddrPort, error) {
 	destination = destination.Unwrap()
 	if !destination.IsDomain() {
@@ -414,16 +415,21 @@ func (d *handshakeDetourLx) resolve(ctx context.Context, destination M.Socksaddr
 				return netip.AddrPortFrom(address, destination.Port), nil
 			}
 		}
-		return netip.AddrPort{}, E.New("the server has no address: ", destination.Fqdn)
+		return netip.AddrPort{}, dns.ErrEmptyResultLx
 	}
 	server, err := lookup(C.DomainStrategyIPv4Only)
-	if err != nil && ctx.Err() == nil {
-		// The router has no error of its own for a name without IPv4 addresses.
-		if server6, err6 := lookup(C.DomainStrategyIPv6Only); err6 == nil {
-			return server6, nil
-		}
+	if isNoAddress(err) {
+		server, err = lookup(C.DomainStrategyIPv6Only)
+	}
+	if isNoAddress(err) {
+		return netip.AddrPort{}, E.New("the server has no IPv4 or IPv6 address: ", destination.Fqdn)
 	}
 	return server, err
+}
+
+// isNoAddress tells an answer of DNS without addresses from a lookup that failed.
+func isNoAddress(err error) bool {
+	return errors.Is(err, dns.ErrEmptyResultLx) || errors.Is(err, dns.RcodeNameError)
 }
 
 // openCarrier opens the temporary tunnel (M4) with a client of its own, which

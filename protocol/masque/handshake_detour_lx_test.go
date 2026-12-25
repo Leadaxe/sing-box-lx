@@ -34,12 +34,14 @@ import (
 	"github.com/sagernet/sing-box/common/lxsniffguard"
 	tf "github.com/sagernet/sing-box/common/tlsfragment"
 	C "github.com/sagernet/sing-box/constant"
+	sbDNS "github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
 	"github.com/sagernet/sing-tun/gtcpip/checksum"
 	"github.com/sagernet/sing-tun/gtcpip/header"
 	"github.com/sagernet/sing/common/buf"
+	E "github.com/sagernet/sing/common/exceptions"
 	F "github.com/sagernet/sing/common/format"
 	"github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/common/json/badoption"
@@ -1046,7 +1048,7 @@ func TestHandshakeDetourDomainServer(t *testing.T) {
 	require.Equal(t, []string{name, name}, stand.server.names)
 }
 
-// C4: a domain is looked up to IPv4, and to IPv6 when there is none.
+// C4: a domain is looked up to IPv4, and to IPv6 when DNS says there is none.
 func TestHandshakeDetourResolve(t *testing.T) {
 	t.Parallel()
 	resolver := &detourDNS{addresses: []netip.Addr{netip.MustParseAddr("2001:db8::1"), netip.MustParseAddr("192.0.2.7")}}
@@ -1058,13 +1060,27 @@ func TestHandshakeDetourResolve(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "192.0.2.7:443", server.String())
 	require.Equal(t, []C.DomainStrategy{C.DomainStrategyIPv4Only}, resolver.asked)
-	resolver.addresses, resolver.err = resolver.addresses[:1], io.EOF
-	server, err = detour.resolve(t.Context(), M.ParseSocksaddrHostPort("engage.example", 443))
-	require.NoError(t, err)
-	require.Equal(t, "[2001:db8::1]:443", server.String())
-	resolver.addresses = nil
-	_, err = detour.resolve(t.Context(), M.ParseSocksaddrHostPort("engage.example", 443))
-	require.EqualError(t, err, "resolve the server: EOF")
+	only6 := resolver.addresses[:1]
+	for _, empty := range []error{nil, sbDNS.ErrEmptyResultLx, sbDNS.RcodeNameError} {
+		if empty != nil {
+			empty = E.Cause(empty, "lookup engage.example") // as the router gives it
+		}
+		resolver.addresses, resolver.err, resolver.asked = only6, empty, nil
+		server, err = detour.resolve(t.Context(), M.ParseSocksaddrHostPort("engage.example", 443))
+		require.NoError(t, err)
+		require.Equal(t, "[2001:db8::1]:443", server.String())
+		require.Equal(t, []C.DomainStrategy{C.DomainStrategyIPv4Only, C.DomainStrategyIPv6Only}, resolver.asked)
+		resolver.addresses = nil
+		_, err = detour.resolve(t.Context(), M.ParseSocksaddrHostPort("engage.example", 443))
+		require.EqualError(t, err, "the server has no IPv4 or IPv6 address: engage.example")
+	}
+	// A lookup that failed says nothing about the addresses.
+	for _, failed := range []error{context.DeadlineExceeded, sbDNS.RcodeError(dns.RcodeServerFailure), io.EOF} {
+		resolver.addresses, resolver.err, resolver.asked = only6, failed, nil
+		_, err = detour.resolve(t.Context(), M.ParseSocksaddrHostPort("engage.example", 443))
+		require.EqualError(t, err, "resolve the server: "+failed.Error())
+		require.Equal(t, []C.DomainStrategy{C.DomainStrategyIPv4Only}, resolver.asked)
+	}
 	server, err = detour.resolve(t.Context(), M.ParseSocksaddr("[2001:db8::2]:443"))
 	require.NoError(t, err)
 	require.Equal(t, "[2001:db8::2]:443", server.String())

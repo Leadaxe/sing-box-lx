@@ -74,7 +74,8 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
 - **C3.** With the key the endpoint behaves as with `disable_version_fallback: true`: it never
   goes to HTTP/2 or HTTP/1.1. A failure of HTTP/3 is a failure of the opening.
 - **C4.** A `server` given as a domain is resolved by the endpoint itself, to an IPv4 address; to an
-  IPv6 one only when the lookup of IPv4 gave none. Neither: the opening fails. The carrier is dialed through the helper to that IP
+  IPv6 one only when DNS has answered that the name has no IPv4 address. A lookup that failed (no answer,
+  SERVFAIL) is the failure of the opening, IPv6 is not asked. No address of either family: the opening fails. The carrier is dialed through the helper to that IP
   address, not to the name, and the main connection uses the same address. In the TLS and in the
   request the carrier names the server as the main connection does: by the domain, unless
   `tls.server_name` or a `Host` header says otherwise.
