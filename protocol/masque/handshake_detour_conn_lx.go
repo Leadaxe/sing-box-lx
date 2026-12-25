@@ -41,7 +41,9 @@ const (
 // alone (`direct`). QUIC above does not see the change.
 type movableConnLx struct {
 	server netip.AddrPort
-	local  netip.AddrPort // inside the temporary tunnel
+	local  netip.AddrPort // inside the temporary tunnel, of the family of server
+	// leastAnswer is pathAnswerSizeLx for that family.
+	leastAnswer int
 
 	// largestCarried is the size QUIC starts with. Above it are only its probes
 	// of the packet size: the carrier is a stream and would pass any, and the
@@ -69,8 +71,9 @@ type movableConnLx struct {
 	heldAccess sync.Mutex
 	held       [][]byte
 	heldTimer  *time.Timer
-	heldOver   bool // released: by bind, by the timer, or with the conn
-	ackCarried bool // by the timer: QUIC may have sent the ACK into the carrier
+	heldOver   bool // released: by bind, by the timer, or with the conn; or never held
+	ackCarried bool // QUIC may have sent the ACK into the carrier
+	replied    bool // the server has opened the tunnel
 	// narrow is an opening for a line known to be narrow (O13): QUIC sees no
 	// large datagram of the carrier at all.
 	narrow bool
@@ -117,6 +120,7 @@ func newMovableConnLx(server netip.AddrPort, local netip.AddrPort, initialPacket
 	return &movableConnLx{
 		server:         server,
 		local:          local,
+		leastAnswer:    pathAnswerSizeLx(local.Addr()),
 		largestCarried: max(initialPacketSize, quicMinimumPacketLx),
 		upward:         make(chan *buf.Buffer, movableQueueLx),
 		released:       make(chan struct{}),
@@ -190,7 +194,7 @@ func (c *movableConnLx) FrontHeadroom() int { return 0 }
 
 func (c *movableConnLx) WriteInboundBuffers(packetBuffers []*buf.Buffer) error {
 	for _, packetBuffer := range packetBuffers {
-		if payload, matched := decodeUDP4Lx(packetBuffer.Bytes(), c.server, c.local); matched {
+		if payload, matched := decodeUDPLx(packetBuffer.Bytes(), c.server, c.local); matched {
 			c.takeCarried(payload)
 			if len(payload) >= lxmss.WideDatagram {
 				c.largeOnce.Do(func() { close(c.large) })
@@ -212,12 +216,19 @@ func (c *movableConnLx) WaitWriteInboundBuffers(packetBuffers []*buf.Buffer) err
 // and in an opening for a narrow line, QUIC gets no large ones (O6, O13): it would
 // acknowledge them from the direct line, and the server would take their size for
 // one that line carries.
+//
+// A large one that comes before the reply to the tunnel request, as from a server
+// on IPv6, is not held: the reply behind it would wait too, and the move with it.
+// Its ACK leaves through the carrier, so the connection keeps the small MSS (W3).
 func (c *movableConnLx) takeCarried(payload []byte) {
 	isLarge := len(payload) >= lxmss.WideDatagram
 	c.heldAccess.Lock()
 	defer c.heldAccess.Unlock()
 	if isLarge && (c.narrow || c.heldOver && !c.ackCarried) {
 		return
+	}
+	if isLarge && !c.replied {
+		c.heldOver, c.ackCarried = true, true
 	}
 	datagram := append([]byte(nil), payload...)
 	if c.heldOver || c.held == nil && !isLarge {
@@ -229,10 +240,16 @@ func (c *movableConnLx) takeCarried(payload []byte) {
 	}
 	c.held = append(c.held, datagram)
 	if c.heldTimer == nil {
-		// A server may have put more than a probe into it, or the reply to the
-		// tunnel request behind it.
+		// A server may have put more than a probe into it.
 		c.heldTimer = time.AfterFunc(largeHoldLx, func() { c.releaseHeld(true) })
 	}
+}
+
+// noteReply tells that the server has opened the tunnel.
+func (c *movableConnLx) noteReply() {
+	c.heldAccess.Lock()
+	defer c.heldAccess.Unlock()
+	c.replied = true
 }
 
 // releaseHeld gives QUIC what hold has kept: late when the move has not come in
@@ -375,7 +392,7 @@ func (c *movableConnLx) deliver(p []byte, datagram movableDatagramLx) int {
 	if datagram.direct {
 		c.watch.Load().noteReceived(len(datagram.payload))
 	}
-	if len(datagram.payload) >= pathAnswerSizeLx {
+	if len(datagram.payload) >= c.leastAnswer {
 		c.lastDirect.Store(datagram.direct)
 	}
 	return copy(p, datagram.payload)
@@ -390,11 +407,12 @@ func (c *movableConnLx) Write(p []byte) (int, error) {
 		if len(p) > c.largestCarried {
 			return len(p), nil // lost, as on a path that does not carry it
 		}
-		packet := buf.NewSize(masque.PacketHeadroom + udp4HeaderSizeLx + len(p))
+		headerSize := udpHeaderSizeLx(c.local.Addr())
+		packet := buf.NewSize(masque.PacketHeadroom + headerSize + len(p))
 		packet.Resize(masque.PacketHeadroom, 0)
-		content := packet.Extend(udp4HeaderSizeLx + len(p))
-		copy(content[udp4HeaderSizeLx:], p)
-		encodeUDP4Lx(content, c.local, c.server)
+		content := packet.Extend(headerSize + len(p))
+		copy(content[headerSize:], p)
+		encodeUDPLx(content, c.local, c.server)
 		select {
 		case c.upward <- packet:
 		default:

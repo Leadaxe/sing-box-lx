@@ -1309,7 +1309,7 @@ func (r *Router) Lookup(ctx context.Context, domain string, options adapter.DNSQ
 	)
 	printResult := func() {
 		if err == nil && len(responseAddrs) == 0 {
-			err = E.New("empty result")
+			err = ErrEmptyResultLx // lx: SPEC 204, a name for upstream's "empty result"
 		}
 		if err != nil {
 			if errors.Is(err, ErrResponseRejectedCached) {

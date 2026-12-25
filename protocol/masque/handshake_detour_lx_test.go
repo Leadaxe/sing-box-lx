@@ -12,6 +12,7 @@ import (
 	stdtls "crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/binary"
 	"io"
 	"math/big"
 	"net"
@@ -33,11 +34,14 @@ import (
 	"github.com/sagernet/sing-box/common/lxsniffguard"
 	tf "github.com/sagernet/sing-box/common/tlsfragment"
 	C "github.com/sagernet/sing-box/constant"
+	sbDNS "github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
+	"github.com/sagernet/sing-tun/gtcpip/checksum"
 	"github.com/sagernet/sing-tun/gtcpip/header"
 	"github.com/sagernet/sing/common/buf"
+	E "github.com/sagernet/sing/common/exceptions"
 	F "github.com/sagernet/sing/common/format"
 	"github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/common/json/badoption"
@@ -73,6 +77,7 @@ type detourServer struct {
 	limited     *limitedConn  // under transport, when set
 	measured    *measuredConn // under transport
 	talks       bool          // goes on sending after the large datagram
+	early       bool          // sends the large datagram before the reply, as WARP on IPv6 does
 	certificate stdtls.Certificate
 	accepts     atomic.Int64 // TCP connections
 	// answer, when set, stands for WARP that does not open the tunnel over
@@ -103,6 +108,11 @@ func detourCertificate(t *testing.T) (stdtls.Certificate, string) {
 
 func startDetourServer(t *testing.T, probe bool, limits ...*limitedConn) *detourServer {
 	t.Helper()
+	return startDetourServerOn(t, "127.0.0.1", probe, limits...)
+}
+
+func startDetourServerOn(t *testing.T, host string, probe bool, limits ...*limitedConn) *detourServer {
+	t.Helper()
 	server := &detourServer{probe: probe, exits: make(map[string]bool), packets: make(chan []byte, 4096)}
 	var (
 		listener   net.Listener
@@ -110,7 +120,7 @@ func startDetourServer(t *testing.T, probe bool, limits ...*limitedConn) *detour
 		err        error
 	)
 	for range 20 { // a port free for TCP may be taken for UDP
-		listener, err = net.Listen("tcp", "127.0.0.1:0")
+		listener, err = net.Listen("tcp", net.JoinHostPort(host, "0"))
 		require.NoError(t, err)
 		packetConn, err = net.ListenPacket("udp", listener.Addr().String())
 		if err == nil {
@@ -174,7 +184,7 @@ func (s *detourServer) serveCarrier(writer http.ResponseWriter, request *http.Re
 	s.noteName(request)
 	writer.WriteHeader(http.StatusOK)
 	_ = http.NewResponseController(writer).Flush()
-	exit, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	exit, err := net.ListenUDP("udp", &net.UDPAddr{IP: s.address.Addr.AsSlice()})
 	if err != nil {
 		return
 	}
@@ -193,9 +203,10 @@ func (s *detourServer) serveCarrier(writer http.ResponseWriter, request *http.Re
 			if err != nil {
 				return
 			}
-			packet := make([]byte, udp4HeaderSizeLx+n)
-			copy(packet[udp4HeaderSizeLx:], buffer[:n])
-			encodeUDP4Lx(packet, netip.AddrPortFrom(source.Addr().Unmap(), source.Port()), *client.Load())
+			headerSize := udpHeaderSizeLx(s.address.Addr)
+			packet := make([]byte, headerSize+n)
+			copy(packet[headerSize:], buffer[:n])
+			encodeUDPLx(packet, netip.AddrPortFrom(source.Addr().Unmap(), source.Port()), *client.Load())
 			capsule := quicvarint.Append(nil, uint64(transportHTTP.CapsuleTypeDatagram))
 			capsule = quicvarint.Append(capsule, uint64(len(packet)))
 			_, _ = writer.Write(append(capsule, packet...))
@@ -215,15 +226,39 @@ func (s *detourServer) serveCarrier(writer http.ResponseWriter, request *http.Re
 		if _, err = io.ReadFull(reader, packet); err != nil {
 			return
 		}
-		ipHdr := header.IPv4(packet)
-		udpHdr := header.UDP(ipHdr.Payload())
-		if !ipHdr.IsChecksumValid() || s.dropCarried.Load() {
+		source, destination, payload, isValid := readUDP(packet)
+		if !isValid || destination.Addr().Is4() != s.address.IsIPv4() || s.dropCarried.Load() {
 			continue
 		}
-		source := netip.AddrPortFrom(ipHdr.SourceAddr(), udpHdr.SourcePort())
 		client.Store(&source)
-		_, _ = exit.WriteToUDPAddrPort(udpHdr.Payload(), netip.AddrPortFrom(ipHdr.DestinationAddr(), udpHdr.DestinationPort()))
+		_, _ = exit.WriteToUDPAddrPort(payload, destination)
 	}
+}
+
+// readUDP reads a UDP packet of either family. Its checksums have to be right.
+func readUDP(packet []byte) (source netip.AddrPort, destination netip.AddrPort, payload []byte, isValid bool) {
+	var (
+		udpHdr   header.UDP
+		from, to netip.Addr
+	)
+	if header.IPVersion(packet) == header.IPv4Version {
+		ipHdr := header.IPv4(packet)
+		if !ipHdr.IsChecksumValid() || ipHdr.Protocol() != uint8(header.UDPProtocolNumber) {
+			return
+		}
+		udpHdr, from, to = ipHdr.Payload(), ipHdr.SourceAddr(), ipHdr.DestinationAddr()
+	} else {
+		ipHdr := header.IPv6(packet)
+		if !ipHdr.IsValid(len(packet)) || ipHdr.TransportProtocol() != header.UDPProtocolNumber {
+			return
+		}
+		udpHdr, from, to = ipHdr.Payload(), ipHdr.SourceAddr(), ipHdr.DestinationAddr()
+	}
+	sum := header.PseudoHeaderChecksum(header.UDPProtocolNumber, from.AsSlice(), to.AsSlice(), udpHdr.Length())
+	if udpHdr.Checksum() == 0 || checksum.Checksum(udpHdr, sum) != 0xffff {
+		return
+	}
+	return netip.AddrPortFrom(from, udpHdr.SourcePort()), netip.AddrPortFrom(to, udpHdr.DestinationPort()), udpHdr.Payload(), true
 }
 
 func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Request) {
@@ -232,6 +267,11 @@ func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Req
 		_, conn, _ := s.lastConn()
 		(*answer)(writer, conn)
 		return
+	}
+	if s.early {
+		opener, _, _ := s.lastConn()
+		s.sendLarge(opener, 1452)
+		time.Sleep(30 * time.Millisecond) // it is ahead of the reply
 	}
 	writer.WriteHeader(http.StatusOK)
 	writer.(http.Flusher).Flush()
@@ -262,11 +302,9 @@ func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Req
 			return
 		}
 		packet := append([]byte(nil), datagram[1:]...)
-		if header.IPVersion(packet) == header.IPv4Version && header.IPv4(packet).Protocol() == uint8(header.UDPProtocolNumber) {
-			ipHdr := header.IPv4(packet)
-			udpHdr := header.UDP(ipHdr.Payload())
-			payload := append([]byte(nil), udpHdr.Payload()...)
-			switch udpHdr.DestinationPort() {
+		if source, destination, content, isUDP := readUDP(packet); isUDP {
+			payload := append([]byte(nil), content...)
+			switch destination.Port() {
 			case 53:
 				question := new(dns.Msg)
 				if question.Unpack(payload) != nil {
@@ -279,9 +317,10 @@ func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Req
 			default:
 				continue
 			}
-			reply := make([]byte, 1+udp4HeaderSizeLx+len(payload))
-			copy(reply[1+udp4HeaderSizeLx:], payload)
-			encodeUDP4Lx(reply[1:], netip.AddrPortFrom(ipHdr.DestinationAddr(), udpHdr.DestinationPort()), netip.AddrPortFrom(ipHdr.SourceAddr(), udpHdr.SourcePort()))
+			headerSize := udpHeaderSizeLx(source.Addr())
+			reply := make([]byte, 1+headerSize+len(payload))
+			copy(reply[1+headerSize:], payload)
+			encodeUDPLx(reply[1:], destination, source)
 			_ = stream.SendDatagram(reply)
 			continue
 		}
@@ -326,6 +365,7 @@ type socksHelper struct {
 	silent   atomic.Bool // accepts and says nothing
 	stuck    atomic.Bool // takes nothing more from its clients
 	stopped  chan struct{}
+	refuses  bool                             // every request
 	redirect func(dial int, to string) string // nil: where it is asked to
 	// sniff, when set, makes it read the first TLS record as Xray does and go
 	// where sniff says for the server name it has found, "" to close.
@@ -381,14 +421,27 @@ func (h *socksHelper) serve(conn net.Conn, dial int) {
 		return
 	}
 	_, _ = conn.Write([]byte{5, 0})
-	if _, err := io.ReadFull(conn, request[:10]); err != nil || request[3] != 1 {
-		return // C4: an IPv4 address is what the helper is given
+	if _, err := io.ReadFull(conn, request[:4]); err != nil {
+		return
 	}
-	to := netip.AddrPortFrom(netip.AddrFrom4([4]byte(request[4:8])), uint16(request[8])<<8|uint16(request[9])).String()
+	addressSize := map[byte]int{1: 4, 4: 16}[request[3]]
+	if addressSize == 0 {
+		return // C4: an address is what the helper is given
+	}
+	if _, err := io.ReadFull(conn, request[4:4+addressSize+2]); err != nil {
+		return
+	}
+	address, _ := netip.AddrFromSlice(request[4 : 4+addressSize])
+	to := netip.AddrPortFrom(address, binary.BigEndian.Uint16(request[4+addressSize:])).String()
 	if h.redirect != nil {
 		to = h.redirect(dial, to)
 	}
 	reply := []byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}
+	if h.refuses {
+		reply[1] = 1
+		_, _ = conn.Write(reply)
+		return
+	}
 	var first []byte
 	if h.sniff != nil {
 		_, _ = conn.Write(reply)
@@ -632,6 +685,7 @@ type detourOptions struct {
 	warp    bool // as `profile: cloudflare` marks it
 	guard   *lxsniffguard.Guard
 	limited *limitedConn
+	ipv6    bool // the server is on IPv6
 	prepare func(stand *detourStand)
 }
 
@@ -641,8 +695,12 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	if options.limited != nil {
 		limits = append(limits, options.limited)
 	}
+	host := "127.0.0.1"
+	if options.ipv6 {
+		host = "::1"
+	}
 	stand := &detourStand{
-		server:  startDetourServer(t, options.probe, limits...),
+		server:  startDetourServerOn(t, host, options.probe, limits...),
 		helper:  startSocksHelper(t),
 		journal: &detourJournal{ContextLogger: log.NewNOPFactory().Logger()},
 	}
@@ -656,10 +714,10 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	if options.guard != nil {
 		ctx = lxsniffguard.ContextWith(ctx, options.guard)
 	}
-	server, serverName := "127.0.0.1", `"server_name": "example.com", `
+	server, serverName := host, `"server_name": "example.com", `
 	if options.domain != "" {
 		server, serverName = options.domain, ""
-		ctx = service.ContextWith[adapter.DNSRouter](ctx, &detourDNS{addresses: []netip.Addr{netip.MustParseAddr("127.0.0.1")}})
+		ctx = service.ContextWith[adapter.DNSRouter](ctx, &detourDNS{addresses: []netip.Addr{netip.MustParseAddr(host)}})
 		ctx = service.ContextWith[adapter.DNSTransportManager](ctx, detourDNSTransports{})
 	}
 	resolved, err := option.ResolveLX(&option.Options{LX: &option.LXOptions{MASQUE: &option.LXMASQUEOptions{IdleTimeout: badoption.Duration(options.idle)}}})
@@ -953,8 +1011,9 @@ func TestHandshakeDetourReopens(t *testing.T) {
 // detourDNS answers the lookup of the server.
 type detourDNS struct {
 	adapter.DNSRouter
-	strategy  C.DomainStrategy
+	asked     []C.DomainStrategy
 	addresses []netip.Addr
+	err       error // when there is none of the family
 }
 
 type detourDNSTransports struct{ adapter.DNSTransportManager }
@@ -963,8 +1022,14 @@ func (detourDNSTransports) Transports() []adapter.DNSTransport { return nil }
 func (detourDNSTransports) Default() adapter.DNSTransport      { return nil }
 
 func (d *detourDNS) Lookup(ctx context.Context, domain string, options adapter.DNSQueryOptions) ([]netip.Addr, error) {
-	d.strategy = options.Strategy
-	return d.addresses, nil
+	d.asked = append(d.asked, options.Strategy)
+	addresses := slices.DeleteFunc(slices.Clone(d.addresses), func(address netip.Addr) bool {
+		return address.Is4() != (options.Strategy == C.DomainStrategyIPv4Only)
+	})
+	if len(addresses) == 0 {
+		return nil, d.err
+	}
+	return addresses, nil
 }
 
 // pastDeadline is a context in the moment between its deadline and its end.
@@ -995,7 +1060,7 @@ func TestHandshakeDetourDomainServer(t *testing.T) {
 	require.Equal(t, []string{name, name}, stand.server.names)
 }
 
-// C4: a domain is looked up to IPv4 alone.
+// C4: a domain is looked up to IPv4, and to IPv6 when DNS says there is none.
 func TestHandshakeDetourResolve(t *testing.T) {
 	t.Parallel()
 	resolver := &detourDNS{addresses: []netip.Addr{netip.MustParseAddr("2001:db8::1"), netip.MustParseAddr("192.0.2.7")}}
@@ -1006,10 +1071,31 @@ func TestHandshakeDetourResolve(t *testing.T) {
 	server, err := detour.resolve(t.Context(), M.ParseSocksaddrHostPort("engage.example", 443))
 	require.NoError(t, err)
 	require.Equal(t, "192.0.2.7:443", server.String())
-	require.Equal(t, C.DomainStrategyIPv4Only, resolver.strategy)
-	resolver.addresses = resolver.addresses[:1]
-	_, err = detour.resolve(t.Context(), M.ParseSocksaddrHostPort("engage.example", 443))
-	require.EqualError(t, err, "the server has no IPv4 address: engage.example")
+	require.Equal(t, []C.DomainStrategy{C.DomainStrategyIPv4Only}, resolver.asked)
+	only6 := resolver.addresses[:1]
+	for _, empty := range []error{nil, sbDNS.ErrEmptyResultLx, sbDNS.RcodeNameError} {
+		if empty != nil {
+			empty = E.Cause(empty, "lookup engage.example") // as the router gives it
+		}
+		resolver.addresses, resolver.err, resolver.asked = only6, empty, nil
+		server, err = detour.resolve(t.Context(), M.ParseSocksaddrHostPort("engage.example", 443))
+		require.NoError(t, err)
+		require.Equal(t, "[2001:db8::1]:443", server.String())
+		require.Equal(t, []C.DomainStrategy{C.DomainStrategyIPv4Only, C.DomainStrategyIPv6Only}, resolver.asked)
+		resolver.addresses = nil
+		_, err = detour.resolve(t.Context(), M.ParseSocksaddrHostPort("engage.example", 443))
+		require.EqualError(t, err, "the server has no IPv4 or IPv6 address: engage.example")
+	}
+	// A lookup that failed says nothing about the addresses.
+	for _, failed := range []error{context.DeadlineExceeded, sbDNS.RcodeError(dns.RcodeServerFailure), io.EOF} {
+		resolver.addresses, resolver.err, resolver.asked = only6, failed, nil
+		_, err = detour.resolve(t.Context(), M.ParseSocksaddrHostPort("engage.example", 443))
+		require.EqualError(t, err, "resolve the server: "+failed.Error())
+		require.Equal(t, []C.DomainStrategy{C.DomainStrategyIPv4Only}, resolver.asked)
+	}
+	server, err = detour.resolve(t.Context(), M.ParseSocksaddr("[2001:db8::2]:443"))
+	require.NoError(t, err)
+	require.Equal(t, "[2001:db8::2]:443", server.String())
 	server, err = detour.resolve(t.Context(), M.ParseSocksaddr("192.0.2.8:443"))
 	require.NoError(t, err)
 	require.Equal(t, "192.0.2.8:443", server.String())
@@ -1031,10 +1117,10 @@ func TestPathQuestion(t *testing.T) {
 	local := netip.MustParseAddr("172.16.0.2")
 	question, err := newPathQuestionLx(local)
 	require.NoError(t, err)
-	require.Len(t, question.datagram, pathAnswerSizeLx)
+	require.Len(t, question.datagram, pathAnswerSizeLx(local))
 	require.Less(t, question.local.Port(), uint16(32768))
 	require.False(t, question.isAnswer(question.datagram), "the question itself")
-	payload, matched := decodeUDP4Lx(question.datagram[1:], question.local, pathQuestionServerLx)
+	payload, matched := decodeUDPLx(question.datagram[1:], question.local, pathQuestionServerLx)
 	require.True(t, matched)
 	message := new(dns.Msg)
 	require.NoError(t, message.Unpack(payload))

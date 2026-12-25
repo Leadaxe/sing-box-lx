@@ -1020,7 +1020,7 @@ ClientHello на h2 защищают узловой `tls.fragment` и секци
   - без профиля → `handshake_detour requires profile: cloudflare`;
   - вместе с `detour` → `handshake_detour conflicts with detour: the traffic of the node goes directly`;
   - с `version: 1` или `2` → `handshake_detour requires HTTP/3: remove version …`;
-  - с адресом IPv6 в `server` → `handshake_detour requires an IPv4 server: …`;
+  - с адресом IPv6 в `server` и без него в `address` → `handshake_detour with an IPv6 server requires an IPv6 address in address: …`;
   - тег никого не называет → `handshake_detour: unknown outbound/endpoint tag: …`;
   - тег самого узла или jump-сервер, чей путь идёт через этот узел →
     `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp`.
@@ -1145,7 +1145,7 @@ Jump-сервер — любой исходящий, группа или endpoin
 1. открывает через jump-сервер временный туннель к тому же серверу по HTTP/2;
 2. внутри него открывает своё соединение по HTTP/3;
 3. ждёт до 1 с первый крупный пакет WARP, переводит соединение на прямую линию и ждёт там ответ на
-   DNS-запрос `cloudflare.com` к `1.1.1.1`, отправленный через туннель;
+   DNS-запрос `cloudflare.com` к `1.1.1.1` (с сервером на IPv6 — к `2606:4700:4700::1111`), отправленный через туннель;
 4. закрывает временный туннель, ждёт до 1 с крупный пакет WARP на прямой линии и начинает нести трафик.
 
 **Чего стоит ключ при открытии туннеля:**
@@ -1180,6 +1180,7 @@ reopening for a narrow line; remembered for 1h`.
 |---|---|
 | `handshake detour <тег>: <причина>` | jump-сервер не отвечает или временный туннель не открылся |
 | `handshake detour <тег>: the server that answered is not WARP, 6 tries: …` | по TCP на этом адресе стоит другой сервер Cloudflare: возьмите другой jump-сервер или другой `server`; либо jump-сервер идёт не по адресу, а по имени сайта: включите `lx.sniff_guard` (ниже) |
+| `handshake detour <тег>: …; the server address is IPv6, the jump server has to support IPv6` | временный туннель к серверу на IPv6 не открылся: скорее всего, у jump-сервера нет IPv6 |
 | `handshake through <тег>: <причина>` | временный туннель открыт, а соединение внутри него — нет |
 | `move to the direct line: no answer; UDP to the server may be blocked` | прямая линия не пропускает UDP до сервера |
 | `move to the direct line: <причина>` | прямой сокет не открылся или соединение оборвалось во время переезда |
@@ -1195,7 +1196,7 @@ reopening for a narrow line; remembered for 1h`.
 - `profile: cloudflare`. Те же ключи, записанные полностью, без профиля, не подходят.
 - На узле нет `detour`, `version: 1` и `version: 2`: узел работает только по HTTP/3 и на HTTP/2 не
   переходит.
-- `server` — адрес IPv4 или домен; домен разрешается в IPv4.
+- `server` — адрес IPv4 или IPv6 либо домен; домен разрешается в IPv4, а если адреса IPv4 нет — в IPv6. По IPv6 берите `2606:4700:103::2`, порт 443, запасной — `2606:4700:104::2`; `2606:4700:103::3` и `2606:4700:102::2` не подходят. IPv6 должны пропускать и jump-сервер, и своя линия, а в `address` нужен адрес IPv6. Открытие по IPv6 дольше: на стенде 3,9 с от запуска ядра против 2,9 с по IPv4. TCP по IPv6 внутри туннеля тогда идёт меньшими сегментами.
 - Сервер должен отвечать и по HTTP/2: `162.159.198.2` отвечает, `162.159.198.1` — нет.
 - Jump-сервер не должен идти через этот же узел: ни по `detour`, ни в цепочке, ни как член группы.
 - [`chain`](lx-chain.ru.md) такой узел обходит: `detour` он не получает, причину называет

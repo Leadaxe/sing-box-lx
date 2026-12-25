@@ -325,7 +325,7 @@ together with `profile: cloudflare`. The config does not load when:
 | no `profile: cloudflare` | `handshake_detour requires profile: cloudflare` |
 | `detour` on the same node | `handshake_detour conflicts with detour: the traffic of the node goes directly` |
 | `version` is 1 or 2 | `handshake_detour requires HTTP/3: remove version …` |
-| `server` is an IPv6 address | `handshake_detour requires an IPv4 server: …` |
+| `server` is an IPv6 address and `address` has none | `handshake_detour with an IPv6 server requires an IPv6 address in address: …` |
 | the tag names nothing | `handshake_detour: unknown outbound/endpoint tag: …` |
 | the tag is the node itself, or the path of that node goes through it | `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp` |
 

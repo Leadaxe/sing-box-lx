@@ -48,6 +48,24 @@ func TestAroundOpenQuickSleepAndWake(t *testing.T) {
 	}
 }
 
+// lx: SPEC 204, O10 — a pause that is over before the watch of the opening looks
+// ends the opening all the same.
+func TestAroundOpenPauseUnseen(t *testing.T) {
+	t.Parallel()
+	httpClient, err := transportHTTP.NewClient(transportHTTP.ClientOptions{Server: M.ParseSocksaddr("127.0.0.1:1"), Version: 1})
+	require.NoError(t, err)
+	client, err := NewClient(ClientOptions{Context: t.Context(), Logger: logger.NOP(), HTTPClient: httpClient})
+	require.NoError(t, err)
+	before := client.lxReset.pauses
+	client.Suspend()
+	client.Resume()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client.cancelInterruptedLx(ctx, cancel, before)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	require.True(t, client.restarting, "not a failed attempt")
+}
+
 // lx: SPEC 204, O9 — an opening that asks for one more is not a failure: the next
 // begins at once, with a deadline of its own.
 func TestAroundOpenReopen(t *testing.T) {

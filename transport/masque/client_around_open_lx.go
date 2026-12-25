@@ -20,7 +20,10 @@ var ErrReopenLx = E.New("reopen the tunnel")
 func (c *Client) openAroundLx(ctx context.Context) (io.ReadWriteCloser, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go c.cancelInterruptedLx(ctx, cancel)
+	c.access.Lock()
+	pauses := c.lxReset.pauses
+	c.access.Unlock()
+	go c.cancelInterruptedLx(ctx, cancel, pauses)
 	stream, err := c.lx.AroundOpen(ctx, c.openUnderGuardLx)
 	if err != nil {
 		// No connection of a failed opening is left for the next one.
@@ -38,11 +41,12 @@ func (c *Client) openAroundLx(ctx context.Context) (io.ReadWriteCloser, error) {
 }
 
 // cancelInterruptedLx cancels an opening once the loop is going to drop its
-// result: the tunnel is suspended or restarting.
-func (c *Client) cancelInterruptedLx(ctx context.Context, cancel context.CancelFunc) {
+// result: the tunnel is suspended or restarting. pauses is the count of Suspend
+// before the opening: a Resume may come before this sees the pause itself.
+func (c *Client) cancelInterruptedLx(ctx context.Context, cancel context.CancelFunc, pauses int) {
 	for {
 		c.access.Lock()
-		interrupted := (c.suspended || c.restarting) && ctx.Err() == nil
+		interrupted := (c.suspended || c.restarting || c.lxReset.pauses != pauses) && ctx.Err() == nil
 		if interrupted {
 			// The loop judges the end of the opening by these marks, and a
 			// quick Resume takes the first one off before that.
