@@ -1,38 +1,38 @@
 **English** · [Русский](README.ru.md)
 
-# sing-box-lx — a sing-box fork for current Xray, AmneziaWG and Cloudflare WARP servers
+# sing-box-lx — sing-box with additional protocols and features
 
 [![Latest release](https://img.shields.io/github/v/release/Leadaxe/sing-box-lx?label=release)](https://github.com/Leadaxe/sing-box-lx/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Leadaxe/sing-box-lx/total)](https://github.com/Leadaxe/sing-box-lx/releases)
 [![Go toolchain](https://img.shields.io/badge/Go-1.27.5-00ADD8?logo=go&logoColor=white)](go.version)
 [![License: GPL-3.0](https://img.shields.io/github/license/Leadaxe/sing-box-lx)](LICENSE)
 
-**sing-box-lx is an extended client proxy and VPN core based on [sing-box](https://github.com/SagerNet/sing-box) for desktop, Android and routers, compatible with current Xray and AmneziaWG servers.** The fork adds what those servers ask of a client: REALITY with the client version that current Xray checks, the XHTTP transport and VLESS `encryption` from Xray, AmneziaWG 2.0 / 3.x on the WireGuard endpoint, Cloudflare WARP over MASQUE, and TrustTunnel. Around the protocols it adds what apps and OpenWrt routers need to run a core: the `lxd` daemon, a gRPC state API, sleep for idle tunnels.
+A core for VPN clients and routers. It connects to Xray, AmneziaWG, Cloudflare WARP and AdGuard TrustTunnel servers. It is fully compatible with regular sing-box: the same config format, the same program name. [Dozens of clients, panels and router scripts](docs-lx/consumers.md) use it.
 
-It is a drop-in: the binary is still `sing-box`, the config is still sing-box JSON, and `-lx` appears only in the version string. Every `upstream/stable` release is merged; in a build without the fork's tags and with a config without its fields the fork's features are off; its fixes for upstream bugs always apply.
+Every `upstream/stable` release is merged into the fork. The additional features are turned on by build tags and config fields and stay off without them. Fixes for sing-box bugs always apply.
 
-**[Interactive architecture map →](https://leadaxe.github.io/sing-box-lx/)** How traffic passes through the core, layer by layer: inbounds, the TUN stack, routing, DNS, the internal NAT, outbounds, the boundary with an Android app. Seven step-by-step scenarios, every step linked to the code. The map describes the 1.15 line.
+The **[interactive architecture map →](https://leadaxe.github.io/sing-box-lx/)** shows how traffic passes through the core: inbounds, the TUN stack, routing, DNS, the internal NAT, outbounds and the link to an Android app. It has seven step-by-step scenarios, and every step links to the code. The map describes the 1.15 line.
 
-The project is free and developed in spare time — **[support it](docs-lx/donate.md)** if it is useful to you.
+The project is free and developed in spare time. If it is useful to you, **[support it](docs-lx/donate.md)**.
 
-## What you get
+## What the fork adds
 
-- **Nodes that died after the server updated Xray connect again.** Xray ≥ v26.7.11 by default rejects a REALITY client that declares a version below `26.3.27`, and Xray ≥ v26.9.8 one without the hybrid key share `X25519MLKEM768`. The core declares `26.3.27` and sends the hybrid on the `chrome`, `firefox` and `safari` fingerprints. → [REALITY](#reality-works-with-current-xray-servers-including-post-quantum-x25519mlkem768)
-- **WireGuard gets through a network that drops it by signature.** AmneziaWG changes the shape of the packets, and the masquerade keys put a browser's QUIC Initial ahead of the handshake. → [AmneziaWG](#amneziawg-20-and-3x-run-on-the-standard-wireguard-endpoint)
-- **Cloudflare WARP connects where UDP 443 is filtered.** The `masque` outbound carries the tunnel over HTTP/3 or over HTTP/2 on TCP 443. → [MASQUE](#cloudflare-warp-connects-over-masque-on-http3-or-http2)
-- **A phone with ten WireGuard nodes spends memory and battery only on the one in use.** Idle endpoints go to sleep: on a device, eight sleeping endpoints freed 134 MB. → [Idle-suspend](#idle-wireguard-tunnels-sleep-on-android)
-- **A router serves VPN on a separate SSID and rolls back if a config breaks it.** The `lxd` daemon checks a config before the swap and returns to the last one that worked if the core does not start; the control channel stays up throughout. → [`lxd`](#the-lxd-daemon-keeps-its-control-channel-through-every-config-change)
-- **An app shows what the core is doing without parsing logs.** Groups, pools, chains, rules, DNS queries and per-connection paths come over gRPC. → [Observability](#observability-over-grpc-the-app-sees-what-the-core-is-doing)
-- **A pool server that goes down drops no requests.** The `balancer` mode of `urltest` retries the connection through a neighbouring node and replaces the dead node with a live one from the reserve without waiting for a check. → [`urltest`](#urltest-balances-across-a-pool-or-holds-one-node-until-it-fails)
-- **Balancing, failover and transports are tested on a bad network without root.** The `impair` outbound degrades the link inside the core under control: rate, loss, scheduled outages, the same run again by `seed`. → [Network impairment](#network-impairment-without-root-a-controlled-bad-link-inside-the-core)
+- [REALITY](#reality-works-with-current-xray-servers-including-post-quantum-x25519mlkem768) works with current Xray servers. Since v26.7.11 they reject by default a client that declares a version below `26.3.27`, and since v26.9.8 also a client without the post-quantum key `X25519MLKEM768`.
+- [AmneziaWG](#amneziawg-20-and-3x-run-on-the-standard-wireguard-endpoint) works on networks that recognise and drop plain WireGuard. It changes how the packets look and can send a browser-like QUIC packet before the handshake.
+- [MASQUE](#cloudflare-warp-connects-over-masque-on-http3-or-http2) connects Cloudflare WARP over HTTP/3, or over HTTP/2 on networks that filter UDP 443.
+- [Tunnel sleep](#idle-wireguard-tunnels-sleep-on-android): on Android, WireGuard nodes that are not in use go to sleep and stop using memory and battery. Eight sleeping nodes freed 134 MB on a phone.
+- [The `lxd` daemon](#the-lxd-daemon-manages-the-core-remotely) manages the core on a router or a server. If the core does not start with a new config, the daemon brings back the last one that worked and stays reachable.
+- [The gRPC API](#the-state-of-the-core-is-available-over-grpc) gives an app the state of the core: groups, chains, rules, DNS queries and the path of every connection. There is no need to parse logs.
+- [`urltest`](#urltest-balances-across-a-pool-or-holds-one-node-until-it-fails) spreads connections over several servers. If one server fails, the connection opens through another.
+- [Bad network simulation](#bad-network-simulation-without-root): the core itself creates loss, delay and outages, so you can see how an app behaves on a poor link. Root is not needed.
 
 ## Contents
 
 - [Download and install](#download-and-install)
 - [Features](#features)
 - [Who uses it](#who-uses-it)
-- [For developers: build a client, launcher or router firmware on this core](#for-developers-build-a-client-launcher-or-router-firmware-on-this-core)
-- [How the fork stays close to upstream](#how-the-fork-stays-close-to-upstream)
+- [For apps and firmware](#for-apps-and-firmware)
+- [How the fork follows upstream](#how-the-fork-follows-upstream)
 - [Known issues and common questions](#known-issues-and-common-questions)
 - [Documentation](#documentation)
 - [Repository map](#repository-map)
@@ -54,7 +54,9 @@ Binaries are on **[GitHub Releases](https://github.com/Leadaxe/sing-box-lx/relea
 | Routers with a small flash overlay | `linux-arm64.upx`, `linux-mipsle-softfloat.upx` | 17 MB on flash instead of 75–90 MB; the binary unpacks into RAM at every start |
 | Android apps | `libbox-<version>.aar` (SDK 24), `libbox-legacy-<version>.aar` (SDK 21) | gomobile library, not an app; the legacy one is without `naive` |
 
-Looking for an app, not a core: [singbox-launcher](https://github.com/Leadaxe/singbox-launcher) for desktop and [LxBox](https://github.com/Leadaxe/LxBox) for Android ship this core. On OpenWrt one [installer script](scripts-lx/openwrt/README.md) downloads the binary with a checksum check and sets up the daemon.
+If you need a ready-made app rather than a core, take [singbox-launcher](https://github.com/Leadaxe/singbox-launcher) for desktop or [LxBox](https://github.com/Leadaxe/LxBox) for Android: both ship with this core. On OpenWrt an [installer script](scripts-lx/openwrt/README.md) downloads the binary, verifies its checksum and sets up the daemon.
+
+Three sing-box features are not in the release builds: ACME certificates, Cloudflare Tunnel and USB/IP.
 
 SFA (sing-box for Android) with this core is built by a community member in [megapro17/sing-box-lx-clients](https://github.com/megapro17/sing-box-lx-clients/releases); those builds are not made or tested here.
 
@@ -74,13 +76,13 @@ make -f Makefile.lx lx-check        # build, then check the sample configs in lx
 
 ## Features
 
-One module per feature: what it gives, how, an example, the limits. Every field and default — [docs-lx/lx-config.md](docs-lx/lx-config.md) ([RU](docs-lx/lx-config.ru.md)); wire-level detail — [docs-lx/protocols-transports.md](docs-lx/protocols-transports.md) ([RU](docs-lx/protocols-transports.ru.md)); the index of features with their specs — [SPECS/FEATURES](SPECS/FEATURES/README.md).
+Every field and default is in [docs-lx/lx-config.md](docs-lx/lx-config.md) ([RU](docs-lx/lx-config.ru.md)), the protocols are described in [docs-lx/protocols-transports.md](docs-lx/protocols-transports.md) ([RU](docs-lx/protocols-transports.ru.md)), and the feature specs are in [SPECS/FEATURES](SPECS/FEATURES/README.md).
 
 ### REALITY works with current Xray servers, including post-quantum X25519MLKEM768
 
-A node on a server updated to Xray ≥ v26.9.8 connects instead of failing with `reality verification failed`. Such a server accepts only a ClientHello that carries the hybrid key share `X25519MLKEM768` ahead of `X25519`. The core sends it on `chrome`, on `firefox` and `safari` (Firefox 148 and Safari 26.3 presets) and on `chrome_155` from the [utls-lx](https://github.com/Leadaxe/utls-lx) fork, which has to be named explicitly.
+Servers on Xray v26.9.8 and later accept only a ClientHello that carries the hybrid key share `X25519MLKEM768` ahead of `X25519`. Without it the connection fails with `reality verification failed`. The core sends the hybrid key on the `chrome`, `firefox` and `safari` fingerprints (Firefox 148 and Safari 26.3 presets). `chrome_155` from the [utls-lx](https://github.com/Leadaxe/utls-lx) fork sends it too, but has to be named explicitly.
 
-Vanilla sing-box has sent the hybrid too since v1.14.5. The fork adds the client version (`26.3.27` against `1.8.2`; Xray ≥ v26.7.11 rejects the older one unless its operator set `minClientVer`), the per-node `key_share` and `client_version`, and ClientHello splitting under REALITY ([what differs](docs-lx/xray-protocols-explained.md#29-the-fork-differs-from-vanilla-reality-in-the-client-version-and-two-settings)).
+Regular sing-box has sent the hybrid key since v1.14.5, but it declares client version `1.8.2`. Xray v26.7.11 and later rejects that version unless `minClientVer` is set on the server. The fork declares `26.3.27`, lets you set `key_share` and `client_version` per node, and can split the ClientHello under REALITY ([more on the differences](docs-lx/xray-protocols-explained.md#29-the-fork-differs-from-vanilla-reality-in-the-client-version-and-two-settings)).
 
 ```jsonc
 "tls": {
@@ -91,37 +93,42 @@ Vanilla sing-box has sent the hybrid too since v1.14.5. The fork adds the client
 }
 ```
 
-Limits: the hybrid ClientHello is 1.7 KB and leaves as two TCP segments; on a network that loses the second one, use `record_fragment` (it applies to REALITY here) or a `detour`, and `key_share: classical` for a server older than v26.9.8. The `edge`, `ios`, `android`, `360`, `qq` fingerprints have no preset with the hybrid share and are rejected by a current Xray — pick one of the three above. Xray's post-quantum REALITY signatures (`pqv` / ML-DSA-65) and `spiderX` are not supported.
+Limits:
 
-No build tag (inside `with_utls`) · verified on a stand against Xray v26.9.9 and older; `firefox` / `safari` confirmed in the field · [feature](SPECS/FEATURES/017-REALITY/FEATURE.md) · [config](docs-lx/lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello) ([RU](docs-lx/lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello))
+- The hybrid ClientHello is 1.7 KB and leaves as two TCP segments. If the network loses the second one, turn on `record_fragment` (in the fork it applies to REALITY too) or use a `detour`.
+- For a server older than v26.9.8 on such a network, `key_share: classical` also works.
+- The `edge`, `ios`, `android`, `360` and `qq` fingerprints do not carry the hybrid key, and a current Xray rejects them. Use `chrome`, `firefox` or `safari`.
+- Xray's post-quantum REALITY signatures (`pqv` / ML-DSA-65) and `spiderX` are not supported.
+
+No build tag (inside `with_utls`) · verified on a test stand against Xray v26.9.9 and older, `firefox` and `safari` in real use · [feature](SPECS/FEATURES/017-REALITY/FEATURE.md) · [config](docs-lx/lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello) ([RU](docs-lx/lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello))
 
 ### XHTTP connects to Xray servers over TLS, REALITY or without TLS
 
-A VLESS node with Xray's XHTTP ("splithttp") transport works from the same config as any other sing-box node. The transport sends uplink and downlink as ordinary HTTP requests in the modes `auto`, `packet-up`, `stream-up` and `stream-one`, and reuses connections through `xmux`. REALITY always runs on HTTP/2 and a node without TLS on HTTP/1.1; under TLS the default is HTTP/2, and `tls.alpn` set to `["h3"]` or `["http/1.1"]` changes it.
+XHTTP ("splithttp") is an Xray transport that carries VLESS traffic in ordinary HTTP requests. The modes `auto`, `packet-up`, `stream-up` and `stream-one` are supported, and `xmux` reuses connections. The HTTP version depends on the node: always HTTP/2 with REALITY, HTTP/1.1 without TLS, HTTP/2 by default with TLS. With TLS, `tls.alpn` set to `["h3"]` or `["http/1.1"]` changes it.
 
 ```jsonc
 "transport": { "type": "xhttp", "host": "example.com", "path": "/xhttp", "mode": "auto" }
 ```
 
-Limits: client side only; Xray's `downloadSettings` is not supported. A mismatch with the server shows up as silence, not as an error — the checklist is in [protocols-transports.md §1.11](docs-lx/protocols-transports.md#111-troubleshooting) ([RU](docs-lx/protocols-transports.ru.md#111-диагностика)).
+Limits: only the client is implemented, and Xray's `downloadSettings` is not supported. If the settings do not match the server, the node does not answer and reports no error. What to check in that case is described in [protocols-transports.md §1.11](docs-lx/protocols-transports.md#111-troubleshooting) ([RU](docs-lx/protocols-transports.ru.md#111-диагностика)).
 
 `with_xhttp` · verified against live Xray servers; `stream-one` under REALITY on a device · [feature](SPECS/FEATURES/002-XHTTP/FEATURE.md)
 
 ### VLESS `encryption` adds a post-quantum layer inside VLESS
 
-Nodes whose server sets Xray's `decryption` connect; without the field they do not answer. The `mlkem768x25519plus` layer sits between VLESS and the transport and does not depend on TLS or REALITY.
+If `decryption` is set on an Xray server, the node answers only a client with the `encryption` field. The field turns on the `mlkem768x25519plus` encryption layer between VLESS and the transport. It does not depend on TLS or REALITY.
 
 ```jsonc
 { "type": "vless", "uuid": "…", "encryption": "mlkem768x25519plus.native.0rtt.<ML-KEM-768 key>" }   // absent or "none" = off
 ```
 
-Limits: the client half only; the server-side `decryption` is not implemented — run Xray on the server.
+Limits: only the client is implemented, the server has to run Xray.
 
 No build tag · verified on a device: subscription nodes that did not answer connected · [feature](SPECS/FEATURES/012-VLESS_ENCRYPTION/FEATURE.md) · [config](docs-lx/lx-config.md#6-vless-encryption--post-quantum-layer) ([RU](docs-lx/lx-config.ru.md#6-vless-encryption--постквантовый-слой))
 
 ### AmneziaWG 2.0 and 3.x run on the standard WireGuard endpoint
 
-A tunnel works on a network that recognises WireGuard by packet sizes and headers. The `wireguard` endpoint takes the full parameter set of amneziawg-go v3.1 — junk packets, padded and re-typed headers, decoy packets `i1`–`i5`, AWG 3.x header protection — so an `awg.conf` maps to it field by field. The masquerade keys `id` / `ip` / `ib` build the decoy for you: `ip: quic` sends a QUIC Initial with a whole browser ClientHello before every handshake.
+AmneziaWG changes the packet sizes and headers by which a network recognises WireGuard. The `wireguard` endpoint takes every parameter of amneziawg-go v3.1: junk packets, padding, changed header types, decoy packets `i1`–`i5` and AWG 3.x header protection. The fields of `awg.conf` map to it one to one. You do not have to write a decoy by hand: the `id`, `ip` and `ib` keys build it. With `ip: quic` the core sends a QUIC Initial with a whole browser ClientHello before every handshake.
 
 ```jsonc
 {
@@ -133,13 +140,13 @@ A tunnel works on a network that recognises WireGuard by packet sizes and header
 }
 ```
 
-Limits: `s1`–`s4`, `h1`–`h4` and, on AWG 3.x, `header_protection_key` must match the server exactly, or the handshake stays silent; junk and decoys are set on the sending side only. A config without AWG fields is a plain WireGuard endpoint.
+Limits: `s1`–`s4`, `h1`–`h4` and, on AWG 3.x, `header_protection_key` must match the server exactly, or it does not answer the handshake. Junk packets and decoys are set on the sending side only. Without AWG fields this is a plain WireGuard endpoint.
 
-`with_awg` · verified against live AWG 2.0 and 3.1 servers; the `ip: quic` decoy brought up Cloudflare WARP on an LTE network where plain WireGuard did not connect · [feature](SPECS/FEATURES/003-AWG/FEATURE.md) · [reference](docs-lx/protocols-transports.md#2-amneziawg-203x-awg2-awg3) ([RU](docs-lx/protocols-transports.ru.md#2-amneziawg-203x-awg2-awg3)) · [masquerade examples](SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) · [how AmneziaWG works](docs-lx/amneziawg-explained.md) ([RU](docs-lx/amneziawg-explained.ru.md))
+`with_awg` · verified against live AWG 2.0 and 3.1 servers; with `ip: quic` Cloudflare WARP connected on an LTE network where plain WireGuard did not · [feature](SPECS/FEATURES/003-AWG/FEATURE.md) · [reference](docs-lx/protocols-transports.md#2-amneziawg-203x-awg2-awg3) ([RU](docs-lx/protocols-transports.ru.md#2-amneziawg-203x-awg2-awg3)) · [masquerade examples](SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/EXAMPLES.md) · [how AmneziaWG works](docs-lx/amneziawg-explained.md) ([RU](docs-lx/amneziawg-explained.ru.md))
 
 ### Cloudflare WARP connects over MASQUE on HTTP/3 or HTTP/2
 
-WARP works where its WireGuard endpoint does not answer, and with `vhttp: h2` also where UDP 443 is filtered. The `masque` outbound carries whole IP packets with CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) through a userspace network stack and reconnects by itself; with `idle_timeout` set, it closes the tunnel while idle and brings it up again on the next connection.
+MASQUE connects WARP where its WireGuard endpoint does not answer. If the network filters UDP 443, set `vhttp: h2` and the tunnel runs over TCP. The `masque` outbound carries IP packets with CONNECT-IP ([RFC 9484](https://www.rfc-editor.org/rfc/rfc9484)) through a userspace network stack and reconnects by itself after a break. With `idle_timeout` set, it closes the tunnel while idle and brings it up again on the next connection.
 
 ```jsonc
 {
@@ -153,42 +160,42 @@ WARP works where its WireGuard endpoint does not answer, and with `vhttp: h2` al
 }
 ```
 
-Limits: the core does not register a WARP device — the keys come from the client app or a converter. An HTTP proxy cannot be the `detour` for `h3`, which is UDP; use `h2` there. MASQUE is not the AmneziaWG *masquerade* above: same word, different feature.
+Limits: the core does not register a WARP device, so the keys have to come from a client app or a converter. An HTTP proxy cannot be the `detour` for `h3`, because it does not carry UDP; use `h2` there. MASQUE is unrelated to the AmneziaWG *masquerade* keys (`id`, `ip`, `ib`).
 
 No build tag (needs `with_quic`, `with_gvisor`) · verified on a device on Wi-Fi and LTE, `h3` and `h2` · [feature](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md) · [config](docs-lx/lx-config.md#4-masque-outbound--cloudflare-warp) ([RU](docs-lx/lx-config.ru.md#4-masque-outbound--cloudflare-warp)) · [reference](docs-lx/protocols-transports.md#3-masque-outbound-connect-ip--warp) ([RU](docs-lx/protocols-transports.ru.md#3-masque-outbound-connect-ip--warp)) · [how MASQUE works](docs-lx/masque-explained.md) ([RU](docs-lx/masque-explained.ru.md))
 
 ### TrustTunnel works as a client and as a server
 
-One core connects to an AdGuard TrustTunnel endpoint and can be one. `type: trusttunnel` is a proxy `CONNECT` with Basic auth over HTTP/2 (TLS, uTLS) or HTTP/3 (QUIC): TCP per stream, UDP in `_udp2` frames, one session per node that is silent while idle. The inbound keeps the limits of the official endpoint and answers probes with 404.
+The core connects to an AdGuard TrustTunnel server and can be such a server itself; both use `type: trusttunnel` in the config. The protocol carries connections in `CONNECT` with Basic auth over HTTP/2 (TLS, uTLS) or HTTP/3 (QUIC). Each TCP connection takes its own stream, and UDP goes in `_udp2` frames. A node opens one session, which sends nothing while idle. The inbound keeps the limits of the official server and answers probes with 404.
 
-Limits: it is the only inbound the fork adds — for the server side of the other protocols run Xray or AmneziaWG. With `quic: true` uTLS is not available.
+Limits: with `quic: true` uTLS is not available. The fork has no server side for the other protocols; run Xray or AmneziaWG on the server.
 
-`with_trusttunnel` · verified on a stand in both directions with the official endpoint 1.1.0 and client 1.1.11, and on a live setup · [feature](SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.md) · [reference](docs-lx/protocols-transports.md#6-trusttunnel-outbound-and-inbound) ([RU](docs-lx/protocols-transports.ru.md#6-trusttunnel-outbound-и-inbound)) · [how TrustTunnel works](docs-lx/trusttunnel-protocols-explained.md) ([RU](docs-lx/trusttunnel-protocols-explained.ru.md))
+`with_trusttunnel` · verified on a test stand with the official server 1.1.0 and client 1.1.11, and on a live connection · [feature](SPECS/FEATURES/018-TRUSTTUNNEL/FEATURE.md) · [reference](docs-lx/protocols-transports.md#6-trusttunnel-outbound-and-inbound) ([RU](docs-lx/protocols-transports.ru.md#6-trusttunnel-outbound-и-inbound)) · [how TrustTunnel works](docs-lx/trusttunnel-protocols-explained.md) ([RU](docs-lx/trusttunnel-protocols-explained.ru.md))
 
-### `sniff_guard` keeps nodes with a disguise SNI working behind relays that reroute by SNI
+### `sniff_guard` protects nodes with a disguise SNI from rerouting
 
-A REALITY or WARP node behind a `detour` relay stops looking dead. A relay or a home router with an Xray inbound and `sniffing.destOverride` reads the name from the first handshake packet and sends the connection there; with a disguise SNI that is someone else's host. `lx.sniff_guard` makes the first packet of a TLS or QUIC handshake unreadable to the sniffer: it splits the ClientHello, pauses, or sends a decoy byte ahead of the QUIC Initial. The server receives the same handshake. The core learns from connection outcomes which paths need the guard.
+Some routers and relays read the site name from the first packet and send the connection to that site instead of your server. Xray with `sniffing.destOverride` works this way. REALITY and WARP nodes with a disguise SNI do not connect behind such a router or relay. `lx.sniff_guard` keeps the name from being read: it splits the ClientHello, pauses, or sends a decoy byte ahead of the QUIC Initial. The server receives the same handshake. From the outcome of connections the core remembers which paths need the guard.
 
-Limits: off until the config sets a `method` in the block.
+Limits: the guard is off until the block sets a `method`.
 
 No build tag · verified on loopback stands against the Xray sniffer · [feature](SPECS/FEATURES/019-SNIFF_GUARD/FEATURE.md) · [config](docs-lx/lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni) ([RU](docs-lx/lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni))
 
 ### `fast_fail` moves an app from IPv6 to IPv4 when the tunnel has no IPv6
 
-A site opens at once through a tunnel without an IPv6 address, instead of breaking on its IPv6 one. `lx.fast_fail` checks the tunnel's addresses and `allowed_ips` on the first packet and answers with a refusal, so the app moves on to the site's next address by itself. Without the key, a TCP connection behind a `sniff` rule is accepted and then broken, and the app stays on the address that does not work.
+If a tunnel has no IPv6, `lx.fast_fail` refuses a connection to an IPv6 address at once, and the app moves on to the site's next address. Without the key, a TCP connection behind a `sniff` rule is accepted and then broken, and the app stays on the address that does not work. The core decides on the first packet: it checks the destination against the tunnel's addresses and its `allowed_ips`.
 
 ```jsonc
 "lx": { "fast_fail": true },
 "route": { "rules": [ { "action": "sniff", "tcp_lookahead": { "ip_version": [6] } } ] }
 ```
 
-Limits: off by default; only `wireguard`, `openvpn-client` and `openconnect` tunnels refuse, a proxy outbound never does.
+Limits: off by default. Only `wireguard`, `openvpn-client` and `openconnect` tunnels refuse; a proxy outbound never does.
 
 No build tag · [feature](SPECS/FEATURES/023-FAST_FAIL/FEATURE.md) · [config](docs-lx/lx-block.md#lxfast_fail--a-refusal-to-the-app-when-a-tunnel-cannot-deliver-the-connection) ([RU](docs-lx/lx-block.ru.md#lxfast_fail--отказ-программе-если-туннель-не-довезёт-соединение)) · [a connection's path through the core](docs-lx/lx-connection-path.md) ([RU](docs-lx/lx-connection-path.ru.md))
 
-### `chain` builds a multi-hop path from groups without copying them
+### `chain` routes traffic through several servers in a row
 
-Entry, middle and exit are each chosen by their own selector or `urltest`, and the path follows the choice. At config load every node on a position ≥ 1, group members included, gets `detour` onto the hop of the position below; a node keeps one instance and one path, so a group on a position checks the path its traffic takes. The MTU alignment and strip filters of `lx.detour` apply to these nodes as to any node under `detour`.
+Each place in the chain can hold a node, a selector or a `urltest`. When a group picks another node, the path changes with it. At config load the core gives every node after the entry a `detour` to the previous hop, including nodes inside groups. Nodes are not copied, so a group measures delay on the same path its traffic takes. The MTU alignment and strip filters of `lx.detour` apply to these nodes.
 
 ```jsonc
 {
@@ -198,37 +205,53 @@ Entry, middle and exit are each chosen by their own selector or `urltest`, and t
 }
 ```
 
-The path shows in `detourList` and `GetChainStatus`, every change to a node in `GetOutboundConfig`; the hop tags `<tag>#0`, `<tag>#1`, … give per-layer latency through URLTest.
+`detourList` and `GetChainStatus` show the path of a connection, `GetOutboundConfig` the changed config of a node. URLTest measures the delay of each hop by the tags `<tag>#0`, `<tag>#1` and so on.
 
-Limits: a node or group on a position ≥ 1 belongs to that chain only — another chain takes a copy under another tag, and a WireGuard copy needs its own key. A node with a fixed local port (`listen_port`) works only as the entry.
+Limits: a node or group on a position ≥ 1 can be in one chain only. A second chain needs a copy under another tag, and a copy of a WireGuard node also needs its own key. A node with a fixed local port (`listen_port`) works only as the entry.
 
-`with_lx_chain` · verified on live stands, WireGuard on a position included · [feature](SPECS/FEATURES/015-CHAIN/FEATURE.md) · [config](docs-lx/lx-chain.md) ([RU](docs-lx/lx-chain.ru.md))
+`with_lx_chain` · verified on live stands, including WireGuard inside a chain · [feature](SPECS/FEATURES/015-CHAIN/FEATURE.md) · [config](docs-lx/lx-chain.md) ([RU](docs-lx/lx-chain.ru.md))
 
 ### `urltest` balances across a pool or holds one node until it fails
 
-A group of nodes spreads connections over several servers, keeps a reserve in list order or holds on to one working server, instead of always picking the node with the lowest delay:
+In sing-box, `urltest` always picks the node with the lowest delay. In the fork a group has three modes:
 
-- `mode: fastest`, the default, picks the fastest node and gives a connection that fails to open one second attempt through another node. When it opens there, the first node gets a penalty; a node with three penalties ranks below the good ones.
-- `tolerance: false` in `fastest` holds the node until it fails and probes only that node.
-- `mode: balancer` spreads connections over a pool of live nodes and keeps each site on its own node.
-- `mode: failover` uses the first live node of the `outbounds` list, moves down the list when it fails and comes back up when a node above answers again.
+- `mode: fastest` (the default) takes the fastest node. If a connection through it does not open, the core tries another node once. When the second attempt succeeds, the first node gets a penalty; after three penalties the group prefers nodes without problems.
+- `mode: balancer` spreads connections over a pool of live nodes. Each site stays on its own node.
+- `mode: failover` takes the first live node of the `outbounds` list. When it fails, the group moves to the next one, and returns when the first answers again.
 
-The former names `least_test` (`fastest`) and `round_robin` (`balancer`) are accepted with a startup warning.
+With `tolerance: false` in `fastest`, the group holds one node until it fails and probes only that node.
 
-A pool server that goes down between checks drops no requests: the connection opens through a neighbouring slot. A node that refuses connections leaves the pool in under a second; a node that accepts and stays silent is skipped by new connections from the 5th second and struck out about 41 s after it went silent. Its slot is taken at once by a node from the reserve of `max(⌈pool/2⌉, 1)` live nodes the scheduled check keeps. A node is struck out only when it stays silent on its own probe while a control node answers, so a phone falling asleep, a Wi-Fi switch or an ISP outage leave the pool alone. While nobody answers, the pause between checks grows 15 → 30 → 60 → 120 s. A site closed to one node opens through another node of the pool, while the rest of the traffic stays on its nodes.
+The mode names `least_test` (`fastest`) and `round_robin` (`balancer`) are accepted too, with a warning at startup.
+
+In `balancer` mode the failure of one server does not interrupt work:
+
+- If a node refuses connections, the connection opens through a neighbour, and the node leaves the pool in under a second.
+- If a node accepts connections and stays silent, new connections avoid it from the 5th second. It leaves the pool about 41 s after it went silent.
+- A reserve node takes the free place at once. The scheduled check keeps `max(⌈pool/2⌉, 1)` live nodes in reserve.
+- If a site is closed to one node, it opens through another node of the pool. The rest of the traffic stays on its nodes.
+
+A sleeping phone, a Wi-Fi change or an ISP outage does not change the pool: a node leaves only if it did not answer its own probe while a control node did. While no node answers, the pause between checks grows: 15, 30, 60, 120 s.
 
 ```jsonc
 { "type": "urltest", "tag": "auto", "outbounds": ["node-a", "node-b", "node-c", "node-d"],
   "mode": "balancer", "balancer": { "pool": 3 } }   // one site — one node by default
 ```
 
-Limits: recovery from failed connections works only in `balancer`; connections that reach a silent node in its first 5 seconds are lost; UDP failures move no sites; a network change the platform does not report (Windows Modern Standby included) can strike out a live node once, and it comes back by itself. The pool state for a UI (`GetPool`) is in a build with `with_lx_command`. The cost per connection — [measurements](SPECS/TASKS/019-URLTEST/HISTORY.md#task-138-implementation-report).
+Limits:
+
+- Recovery from failed connections works only in `balancer`.
+- Connections that reach a silent node in its first 5 seconds are lost.
+- UDP failures do not move a site to another node.
+- If the platform does not report a network change (this happens with Modern Standby on Windows), a live node can leave the pool once. It comes back by itself.
+- The pool state for a UI (`GetPool`) is only in builds with `with_lx_command`.
+
+What balancing costs per connection is shown in the [measurements](SPECS/TASKS/019-URLTEST/HISTORY.md#task-138-implementation-report).
 
 No build tag · verified on a device with a real multi-node pool · [feature](SPECS/FEATURES/007-URLTEST_BALANCE/FEATURE.md) · [guide](docs-lx/lx-urltest.md#pool-self-heal) ([RU](docs-lx/lx-urltest.ru.md#самовосстановление-пула)) · [`failover`](docs-lx/lx-urltest.md#4-failover--first-live-node-in-list-order) ([RU](docs-lx/lx-urltest.ru.md#4-failover--первый-живой-узел-по-порядку-списка))
 
-### A DNS server group answers from several servers as one
+### A DNS server group works when one of the servers is down
 
-Resolution survives one public resolver going down. A `dns.servers[]` entry of `type: group` queries its members in `stable`, `fastest` or `parallel` mode on a TTL model, and `hosts` answers local names before the network.
+A `dns.servers[]` entry with `type: group` joins several DNS servers into one. The modes `stable`, `fastest` and `parallel` set which of them are queried. The group avoids a server that returned an error for a while. Local names can be set in `hosts`; no query goes to the network for them.
 
 ```jsonc
 { "type": "group", "tag": "dns-public", "mode": "stable", "servers": ["dns-cf", "dns-google", "dns-quad9"] }
@@ -238,70 +261,70 @@ No build tag · [feature](SPECS/FEATURES/013-DNS_GROUP/FEATURE.md) · [guide](do
 
 ### Sniffers recognise WireGuard, OpenVPN, IKE, Tailscale and SIP behind a router
 
-A router routes other devices' VPN tunnels and SIP calls by rule: tunnels through one outbound, calls direct. The names `wireguard`, `openvpn`, `ike`, `tailscale`, `sip` work in the `sniff` action and in `protocol` rules; they match the first packet of a flow and run before the bittorrent sniffer, so WireGuard is not labelled `bittorrent`.
+A router can send the VPN tunnels and SIP calls of the devices on its network by different rules: tunnels through one outbound, calls direct. For this the `sniff` action and `protocol` rules have the names `wireguard`, `openvpn`, `ike`, `tailscale` and `sip`. The protocol is recognised by the first packet of a flow. These sniffers run before the bittorrent sniffer, so WireGuard is not labelled `bittorrent`.
 
-Limits: obfuscated tunnels (AmneziaWG with changed headers) and RTP are not recognised — route those by the server's `ip_cidr`.
+Limits: obfuscated tunnels (AmneziaWG with changed headers) and RTP are not recognised. Route them by the server's `ip_cidr`.
 
 No build tag · [feature](SPECS/FEATURES/016-SNIFF/FEATURE.md) · [guide](docs-lx/lx-sniff.md) ([RU](docs-lx/lx-sniff.ru.md))
 
 ### Idle WireGuard tunnels sleep on Android
 
-A profile with a dozen WireGuard or AmneziaWG nodes costs battery and memory only for the nodes in use. Upstream keeps every endpoint alive with its receive buffers and timers; `lx.wg.idle.suspend`, `suspend_reachable` and `teardown` put idle endpoints to sleep in three levels; a wake from the first two costs one round trip, from the third a rebuild. Measured on a device: eight sleeping endpoints freed 134 MB, process memory −31 % ([lx-energy.md](docs-lx/lx-energy.md), [RU](docs-lx/lx-energy.ru.md)).
+sing-box keeps every WireGuard and AmneziaWG node up with its buffers and timers, even when nobody uses it. The fork puts idle ones to sleep. The keys `suspend`, `suspend_reachable` and `teardown` in `lx.wg.idle` set three levels of sleep. From the first two a node wakes in one round trip; after `teardown` it has to be rebuilt. On a device, eight sleeping nodes freed 134 MB, and process memory went down by 31 % ([lx-energy.md](docs-lx/lx-energy.md), [RU](docs-lx/lx-energy.ru.md)).
 
-Limits: built into the AAR only (`with_lx_idle_suspend`); a desktop binary logs one warning, ignores the `lx.wg.idle` keys and keeps every endpoint up. An active `fastest` group probes every member and wakes the sleeping ones; `tolerance: false` probes only the node in use.
+Limits: sleep is available only in the AAR. A desktop binary ignores the `lx.wg.idle` keys, logs one warning and keeps every endpoint up. An active `fastest` group probes every member and wakes the sleeping ones; with `tolerance: false` it probes only the node in use.
 
 `with_lx_idle_suspend` · verified on a device · [feature](SPECS/FEATURES/008-ENERGY/FEATURE.md)
 
-### The `lxd` daemon keeps its control channel through every config change
+### The `lxd` daemon manages the core remotely
 
-A core on a router or a server is managed remotely and stays reachable when a new config is broken. `sing-box lxd` runs the core inside a daemon that owns the listening port, so the channel comes up before the core and outlives it.
+`sing-box lxd` runs the core inside a daemon. The control port belongs to the daemon, so it is available before the core starts and stays available if a new config does not work.
 
 ```bash
 sing-box lxd --state-dir ./lxd-state -c config.json
 ```
 
-- **Apply with rollback.** `POST /admin/apply` validates the candidate; if the start fails, the daemon returns to the last config that worked.
-- **One port, two planes.** gRPC for state and logs, REST `/admin/*` for control.
-- **mTLS with enrolment.** The daemon is its own CA, prints a one-time invite and knows clients by certificate afterwards.
-- **Host telemetry.** CPU per core, memory, temperature, disks, interfaces and an IP → device directory, over the same port.
-- **Rule-sets and geo bases are uploaded by name.** `PUT /admin/resources/{name}` refuses a rule-set the core cannot load and keeps the previous copy until a core has started with the new one.
-- **The core updates itself on a Linux router and on macOS.** `sing-box lxd update` downloads the release asset for the platform, verifies it against `SHA256SUMS`, swaps the binary atomically, restarts the service and rolls back if the new one does not come up; on a router with little flash it switches to a low-space mode.
-- **Service install.** Automatic on macOS and Windows. On Linux (systemd, OpenWrt / procd) the daemon prints a ready recipe and does not touch the disk; for OpenWrt there is an [installer script](scripts-lx/openwrt/README.md).
+- **A config is applied with rollback.** `POST /admin/apply` checks the new config. If the core does not start with it, the daemon returns to the last one that worked.
+- **One port serves everything.** State and logs are read over gRPC, control goes through REST `/admin/*`.
+- **Clients connect over mTLS.** The daemon issues the certificates itself. It prints a one-time invite for enrolment and then knows the client by its certificate.
+- **The daemon shows the state of the machine.** It reports CPU load per core, memory, temperature, disks, interfaces and an IP → device directory.
+- **Rule-sets and geo bases are uploaded by name.** `PUT /admin/resources/{name}` refuses a rule-set the core cannot read. The previous copy is kept until the core has started with the new one.
+- **One command updates the core on Linux routers and macOS.** `sing-box lxd update` downloads the release archive, verifies it against `SHA256SUMS`, swaps the binary atomically and restarts the service. If the new binary does not start, the previous one comes back. On a router with little flash it switches to a low-space mode.
+- **The daemon installs as a service.** On macOS and Windows this is automatic. On Linux (systemd, OpenWrt / procd) the daemon prints ready commands and writes nothing to the disk itself; for OpenWrt there is an [installer script](scripts-lx/openwrt/README.md).
 
-Limits: not in the Windows 7 build and not in the AAR.
+Limits: the daemon is not in the Windows 7 build or the AAR.
 
-`with_lxd` · verified on macOS; the OpenWrt scripts are tested in the field · [feature](SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md) · [operator's guide](docs-lx/lxd-daemon.md) ([RU](docs-lx/lxd-daemon.ru.md)) · [VPN on a dedicated SSID on OpenWrt](docs-lx/openwrt-vpn-ssid.md) ([RU](docs-lx/openwrt-vpn-ssid.ru.md))
+`with_lxd` · verified on macOS, the OpenWrt scripts on routers · [feature](SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md) · [operator's guide](docs-lx/lxd-daemon.md) ([RU](docs-lx/lxd-daemon.ru.md)) · [VPN on a dedicated SSID on OpenWrt](docs-lx/openwrt-vpn-ssid.md) ([RU](docs-lx/openwrt-vpn-ssid.ru.md))
 
 ## Who uses it
 
-The same core and the same config JSON run in different products; mapping subscription links to config fields is each product's own job.
+All these products run one core with one config format. Each product translates subscription links into config fields itself.
 
-- **Desktop** — [singbox-launcher](https://github.com/Leadaxe/singbox-launcher) bundles the binary and can run it as `lxd`.
+- **Desktop** — [singbox-launcher](https://github.com/Leadaxe/singbox-launcher) ships with this binary and can run it as `lxd`.
 - **Android** — [LxBox](https://github.com/Leadaxe/LxBox) embeds `libbox.aar`; F-Droid builds LxBox from source with sing-box-lx as a source library.
 - **Routers** — panels and scripts for Keenetic / Netcraze, OpenWrt and Asus Merlin install the core or embed it as a Go module.
 - **Other clients** — independent desktop, Android and Apple clients pin a release or fork the core; Hiddify's core documentation names sing-box-lx and utls-lx as the source of its REALITY `key_share`, DNS group modes and browser TLS fingerprints.
 - **Distributions** — the ALT Linux `sing-box` package is built with `with_xhttp` and `with_awg`.
 
-The full list with links and what each project takes — **[docs-lx/consumers.md](docs-lx/consumers.md)** ([RU](docs-lx/consumers.ru.md)), as of 2026-12-20.
+The full list with links is in **[docs-lx/consumers.md](docs-lx/consumers.md)** ([RU](docs-lx/consumers.ru.md)), as of 2026-12-20.
 
-## For developers: build a client, launcher or router firmware on this core
+## For apps and firmware
 
-A team shipping a VPN client, a desktop launcher, router firmware or a management panel gets four tools from this core:
+sing-box-lx has what authors of clients and firmware need:
 
-- [observability](#observability-over-grpc-the-app-sees-what-the-core-is-doing) — the live state of the core over gRPC;
-- [network impairment](#network-impairment-without-root-a-controlled-bad-link-inside-the-core) — the product tested on a bad link, without root, before users find the bugs;
-- [a daemon API and firmware hooks](#a-daemon-api-for-a-router-web-panel-and-firmware-hooks) — a router panel without an agent of its own;
-- [builds of any branch](#builds-of-any-branch-and-config-checks) — a fix tried on a device before the release.
+- An app gets the list of connections, DNS queries and the state of nodes [over gRPC](#the-state-of-the-core-is-available-over-grpc).
+- The core [simulates loss, delay and outages](#bad-network-simulation-without-root), so an app can be tested without root or a separate lab.
+- The `lxd` daemon has an [HTTP API for a router web panel](#a-daemon-api-for-a-router-web-panel-and-firmware-hooks). It runs the firmware's scripts when the core starts and stops.
+- [Any branch](#builds-of-any-branch-and-config-checks) can be built on GitHub and put on a device before the release.
 
-### Observability over gRPC: the app sees what the core is doing
+### The state of the core is available over gRPC
 
-A client or a panel shows the live state of the core without scraping logs or opening a Clash API port. One contract runs over two carriers: gRPC of the `lxd` daemon on a desktop, server or router, and the libbox `CommandClient` in the Android and iOS library. The fields mean the same on both, so one UI code path serves a phone and a remote router.
+An app gets the state of the core directly, without parsing logs and without a Clash API port. On a desktop, server or router the `lxd` daemon serves it over gRPC; in the Android and iOS library it is `CommandClient` from libbox. The fields are the same in both, so one UI code base works for a phone and for a remote router.
 
-- **Connections.** A stream of the connection table with each connection's path through groups and chains (`detourList`) and the rule that matched it (`GetRules`); closing a connection is one call.
+- **Connections.** The connection table is updated as a stream. Each connection shows its path through groups and chains (`detourList`) and the rule that matched (`GetRules`). A connection can be closed.
 - **DNS.** Every query with its answers and CNAME chain (`SubscribeDNSQueries`).
 - **Groups and nodes.** `GetGroups`, the balancer slots with `live` / `dead` / `quarantined` and the moved sites (`GetPool`), chains (`GetChainStatus`), DNS groups, the state of WireGuard / AmneziaWG and Tailscale endpoints by tag.
-- **Probes on demand.** The delay of one node (`URLTestOutbound`), which does not touch the groups' delay records, and which exit address a node gives (`GetURLViaOutbound`).
-- **The core as a whole.** The running config as written and as built (`GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`), the core's log, memory, goroutines, traffic.
+- **Probes on demand.** `URLTestOutbound` measures the delay of one node and does not change the groups' records. `GetURLViaOutbound` shows a node's external address.
+- **The core as a whole.** The config as written and as built (`GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`), the core's log, memory, goroutines, traffic.
 
 ```text
 SubscribeConnections{interval: 1s}       → the connection table with each connection's path
@@ -309,22 +332,21 @@ SubscribeDNSQueries{includeAnswers: true} → DNS queries with CNAME chains
 GetPool{tag}                             → balancer slots and their state
 ```
 
-The same calls work from a terminal: the fork extends the upstream `sing-box api` command with the `group pool`, `connection-test`, `peers`, `tailscale peers`, `dns clear-cache` and `impair` subcommands.
+The same calls work from a terminal. The fork adds the subcommands `group pool`, `connection-test`, `peers`, `tailscale peers`, `dns clear-cache` and `impair` to the upstream `sing-box api` command.
 
-Limits: the fork's calls are in a build with `with_lx_command`; without the tag they answer `Unimplemented`.
+Limits: without the `with_lx_command` tag the fork's calls answer `Unimplemented`.
 
 `with_lx_command` · consumed by LxBox · [feature](SPECS/FEATURES/006-OBSERVABILITY/FEATURE.md) · [API](docs-lx/lxd-grpc-api.md) ([RU](docs-lx/lxd-grpc-api.ru.md))
 
-### Network impairment without root: a controlled bad link inside the core
+### Bad network simulation without root
 
-A balancer, failover or a new transport is tested against live servers on a bad network without netem, root or a lab: the `impair` outbound degrades the link inside the core itself, on a desktop, a router or a phone. The config sets what to degrade, how much and when, and `seed` repeats a run exactly. It sits under a proxy node and degrades the road to its server in both directions from one end:
+The `impair` outbound degrades the link inside the core on a desktop, a router or a phone. With it a balancer, failover or a new transport is tested against live servers, with no netem, root or separate lab. The config sets the kinds of impairment and the schedule, and the same `seed` repeats them from run to run. `impair` is placed under a proxy node and degrades the path to the server in both directions:
 
-- a bottleneck rate with a queue, delay and jitter, rate swings;
-- loss in bursts (Gilbert model) for datagrams; on a TCP carrier a loss stops the stream the way a retransmission does;
-- random stalls of the whole link and outages on a schedule, once or in a repeating round, silent or with a connection reset;
-- sublinks for part of the traffic: one site, a port, every N-th connection, a share of UDP flows — when `impair` stands over a node, it sees each site;
-- profiles `dsl`, `lte-walk`, `wifi-lossy` and your own in `lx.impair_profiles`, one switch of `profile` changes the whole line;
-- `seed`: the same run with the same losses, jumps and stalls every time, so a difference between two runs comes from the build.
+- a rate limit with a queue, delay, jitter and rate swings;
+- datagram loss in bursts (Gilbert model); in TCP a loss stops the stream the way a retransmission does;
+- random stalls of the whole link and scheduled outages: once or in a loop, silent or with a connection reset;
+- separate impairment for part of the traffic: one site, a port, every N-th connection or a share of UDP flows. To tell sites apart, `impair` is placed over a node;
+- ready profiles `dsl`, `lte-walk`, `wifi-lossy` and your own in `lx.impair_profiles`; changing `profile` changes the whole link.
 
 ```jsonc
 { "type": "impair", "tag": "line-a", "seed": 1, "start": "first_use", "schedule_repeat": "2m",
@@ -334,7 +356,7 @@ A balancer, failover or a new transport is tested against live servers on a bad 
                 { "at": "70s", "link_params": { "outage": false } } ] }
 ```
 
-The experiment is driven at runtime, without a core restart that would reset the groups' state. `sing-box api impair set` or `SetImpair` over gRPC change the link mid-run, `ScheduleImpair` replaces the schedule, and observability shows how the pool and the connections respond:
+The impairment can be changed during a run, without restarting the core or resetting the state of groups. `sing-box api impair set` or the gRPC call `SetImpair` changes the link, `ScheduleImpair` changes the schedule. The same API shows how the pool and connections react:
 
 ```bash
 sing-box api impair set line-a '{"link_params": {"outage": true, "reset": true}}'   # break the link now
@@ -342,20 +364,22 @@ sing-box api group pool auto                                                    
 sing-box api impair set line-a '{"link_params": {"profile": "dsl"}}'                 # a steady line from now on
 ```
 
-`with_lx_impair` is in the release binaries and the AAR, adds 150 KB and does nothing until a config declares `"type": "impair"`; on start it logs a warning that the link is degraded on purpose. Limits: the receive side is degraded after the real network, so the server still sees the real round-trip time.
+`with_lx_impair` is in the release binaries and the AAR and adds 150 KB to the build. Without `"type": "impair"` in the config it does nothing; with it, the core warns in the log at startup that the link is degraded on purpose.
+
+Limits: incoming traffic is degraded after the real network, so the server sees the round-trip time without the impairment.
 
 [guide with recipes for `balancer` and `failover`](docs-lx/lx-impair.md#recipes-for-balancing-tests) ([RU](docs-lx/lx-impair.ru.md#рецепты-для-испытаний-балансировки)) · [feature](SPECS/FEATURES/020-IMPAIR/FEATURE.md)
 
 ### A daemon API for a router web panel, and firmware hooks
 
-A router panel is built on the `lxd` daemon's API, with no agent of its own on the device. Same port and same mTLS as observability:
+A router panel can work through the API of the `lxd` daemon, with no agent of its own on the device. The port and mTLS are the same as for gRPC:
 
-- **Who is on the network.** `GET /admin/clients-info` turns LAN addresses into devices: name, MAC, SSID, interface; `PUT /admin/clients-info/labels/{key}` keeps the name the operator gave.
+- **Devices on the network.** `GET /admin/clients-info` finds a device's name, MAC, SSID and interface by its LAN address. `PUT /admin/clients-info/labels/{key}` saves the name the operator gave.
 - **The state of the machine.** `GET /admin/host` — CPU per core, memory, thermal sensors, disks, file descriptors; `GET /admin/host/interfaces` — counters and rates of every interface; `GET /admin/stats` — the core's traffic and connections.
-- **Maintenance buttons.** `daemon.json` defines named commands (`"update": "/usr/bin/sing-box lxd update"`), and `POST /admin/commands/{name}` runs them by name with no input from the client; the output and exit code are read through the same API.
-- **Profiles.** `/admin/pprof` serves heap, goroutine, CPU and trace from the remote machine.
+- **Maintenance commands.** Named commands are set in `daemon.json` (`"update": "/usr/bin/sing-box lxd update"`), and `POST /admin/commands/{name}` runs them by name. A client cannot pass parameters to a command. The output and exit code are read through the same API.
+- **Profiling.** `/admin/pprof` serves heap, goroutine, CPU and trace from the remote machine.
 
-Hooks fit the core into firmware. The daemon runs scripts from `<state-dir>/hooks/` on `pre_start`, `post_start`, `post_reload` and `post_stop` and passes the event and reason (`LXD_EVENT`, `LXD_REASON`) and the TUN interface, address and MTU (`LXD_TUN_INTERFACE`, `LXD_TUN_ADDRESS`, `LXD_TUN_MTU`) in the environment. Firmware adds its own firewall rules and routes for the TUN that came up. A failing `pre_start` keeps the core from starting; the outcome of each hook's last run shows in `/admin/status`.
+With hooks, firmware adds its own firewall rules and routes when the TUN comes up. The daemon runs scripts from `<state-dir>/hooks/` on the events `pre_start`, `post_start`, `post_reload` and `post_stop`. In environment variables it passes the event and reason (`LXD_EVENT`, `LXD_REASON`) and the TUN interface, address and MTU (`LXD_TUN_INTERFACE`, `LXD_TUN_ADDRESS`, `LXD_TUN_MTU`). If `pre_start` fails, the core does not start. The result of each hook's last run is in `/admin/status`.
 
 ```sh
 #!/bin/sh
@@ -363,45 +387,45 @@ Hooks fit the core into firmware. The daemon runs scripts from `<state-dir>/hook
 nft add rule inet fw4 forward iifname "$LXD_TUN_INTERFACE" accept
 ```
 
-Limits: the daemon is not in the AAR or the Windows 7 build; on Windows it ignores hooks and warns about the `hooks` key.
+Limits: the daemon is not in the AAR or the Windows 7 build. On Windows it does not run hooks and warns about the `hooks` key.
 
 [operator's guide](docs-lx/lxd-daemon.md) ([RU](docs-lx/lxd-daemon.ru.md)) · [hooks](docs-lx/lxd-daemon.md#6a-hooks-the-daemon-runs-the-admins-scripts-when-the-core-changes-state) ([RU](docs-lx/lxd-daemon.ru.md#6a-хуки-демон-вызывает-скрипты-админа-при-смене-состояния-ядра)) · [feature](SPECS/FEATURES/014-LXD_DAEMON/FEATURE.md)
 
 ### Builds of any branch and config checks
 
-The `lx-build.yml` workflow builds a binary, Linux musl, the Android AAR or the Apple xcframework from any branch or tag of this repository, so a branch with a fix goes onto a device before the release:
+The `lx-build.yml` workflow builds any branch or tag of this repository: a binary, Linux musl, the Android AAR or the Apple xcframework. This way a fix can go onto a device before the release:
 
 ```bash
 gh workflow run lx-build.yml -f target=android-aar -f branch=<branch>
 make -f Makefile.lx lx-check      # build, then sing-box check every config in lx-test/config/
 ```
 
-## How the fork stays close to upstream
+## How the fork follows upstream
 
 ```
-upstream/stable  ──merge──►  lx  =  upstream  +  // lx seams  +  lx-owned files  +  5 fork submodules
+upstream/stable  ──merge──►  lx  =  upstream  +  // lx edits  +  lx files  +  5 fork submodules
                                      │
                                      └─►  tag vX.Y.Z-lx.N  ──►  lx-release.yml  ──►  GitHub Release
 ```
 
-- **Every `upstream/stable` release is merged by hand, never rebased.** The `lx` branch is never force-pushed; drift is measured against `upstream/stable` only.
-- **The fork's code is separable.** New code lives in its own files behind build tags; an edit in an upstream file carries an `// lx:` marker, and `grep -rn "// lx:"` lists them all. The Go module path stays `github.com/sagernet/sing-box`.
-- **Five fork submodules, each its upstream plus a few commits:** [wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx) (AmneziaWG runtime), [sing-tun-lx](https://github.com/Leadaxe/sing-tun-lx) (accept-loop self-heal, `rp_filter` put back on close), [gvisor-lx](https://github.com/Leadaxe/gvisor-lx) (handshake nil-guard), [utls-lx](https://github.com/Leadaxe/utls-lx) (`chrome_155` preset, handshake state released after the handshake), [sing-quic-lx](https://github.com/Leadaxe/sing-quic-lx) (UDP packet order in Hysteria 2, TUIC and Hysteria clients).
-- **Every fix has a removal condition.** Bugs found in the field are fixed here with a test; every patch in the [HOTFIXES registry](SPECS/FEATURES/004-HOTFIXES/FEATURE.md) names the condition under which it is removed.
+- **Every `upstream/stable` release is merged by hand, without rebase.** The `lx` branch is never force-pushed. Drift is measured only against `upstream/stable`.
+- **The fork's code is kept apart from upstream code.** New code is in its own files behind build tags. Edits in upstream files are marked `// lx:`, and `grep -rn "// lx:"` lists them. The Go module path stays `github.com/sagernet/sing-box`.
+- **Five dependencies are forked, each is upstream plus a few commits:** [wireguard-go-awg2-lx](https://github.com/Leadaxe/wireguard-go-awg2-lx) (AmneziaWG runtime), [sing-tun-lx](https://github.com/Leadaxe/sing-tun-lx) (accept loop recovery, `rp_filter` put back on close), [gvisor-lx](https://github.com/Leadaxe/gvisor-lx) (a nil check in the handshake), [utls-lx](https://github.com/Leadaxe/utls-lx) (`chrome_155` preset, handshake state released after the handshake), [sing-quic-lx](https://github.com/Leadaxe/sing-quic-lx) (UDP packet order in Hysteria 2, TUIC and Hysteria clients).
+- **Fixes to upstream are temporary.** Each is covered by a test and recorded in the [HOTFIXES registry](SPECS/FEATURES/004-HOTFIXES/FEATURE.md) with the condition for removing it.
 - **Releases.** Tags `vX.Y.Z-lx.N` are stable, `-rc.N` / `-alpha.N` / `-beta.N` are pre-releases. Procedure — [release runbook](docs-lx/lx-release-runbook.md) ([RU](docs-lx/lx-release-runbook.ru.md)); notes — [`docs-lx/releases/`](docs-lx/releases/); engineering log — [lx-changelog.md](docs-lx/lx-changelog.md).
-- **Rules and process.** [CONSTITUTION](SPECS/CONSTITUTION.md) holds the rules every feature lives by; [`SPECS/FEATURES`](SPECS/FEATURES/README.md) describes each feature's current state, [`SPECS/TASKS`](SPECS/README.md) each unit of work. The path of a feature and the PR requirements — [CONTRIBUTING.md](CONTRIBUTING.md).
+- **The rules and specs are public.** The general rules are in [CONSTITUTION](SPECS/CONSTITUTION.md), the state of features in [`SPECS/FEATURES`](SPECS/FEATURES/README.md), tasks in [`SPECS/TASKS`](SPECS/README.md). How to propose a feature and prepare a PR is described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Scope: client-first. The fork adds outbounds and endpoints; the one inbound is `trusttunnel`.
+The fork develops the client side: outbounds and endpoints. The only inbound it adds is `trusttunnel`.
 
 ## Known issues and common questions
 
 ### Xray Mux.Cool is not sing-box `multiplex`
 
-Xray's `mux` (Mux.Cool) and sing-box's `multiplex` block are different protocols with the same idea. `multiplex` speaks sing-mux (`smux` / `yamux` / `h2mux`) and works only when the server is sing-box with multiplex enabled; an Xray server does not understand it and the node stops passing traffic. So `mux` from an Xray link or subscription must not be translated into `multiplex` — drop it. Nothing is lost for UDP: a `vless` outbound already packs UDP as XUDP by default, see `packet_encoding` in the [VLESS outbound](https://sing-box.sagernet.org/configuration/outbound/vless/) reference.
+Xray's `mux` (Mux.Cool) and the `multiplex` block in sing-box are different protocols. `multiplex` uses sing-mux (`smux` / `yamux` / `h2mux`) and works only if the server runs sing-box with multiplex enabled. An Xray server does not understand it, and the node stops passing traffic. So do not translate `mux` from an Xray link or subscription into `multiplex`; drop it. This does not affect UDP: a `vless` outbound packs it as XUDP by default, see `packet_encoding` in the [VLESS outbound](https://sing-box.sagernet.org/configuration/outbound/vless/) reference.
 
 ### REALITY: `reality verification failed` after the server updated Xray
 
-Use the `chrome`, `firefox` or `safari` fingerprint and leave `key_share` empty — see [REALITY](#reality-works-with-current-xray-servers-including-post-quantum-x25519mlkem768). If the handshake hangs with no error, the network is losing the second segment of the ClientHello: add `record_fragment` or a `detour`. Symptom table — [xray-protocols-explained.md §2.7](docs-lx/xray-protocols-explained.md#27-typical-failures) ([RU](docs-lx/xray-protocols-explained.ru.md#27-типичные-отказы)).
+Set the `chrome`, `firefox` or `safari` fingerprint and leave `key_share` empty; more in the [REALITY](#reality-works-with-current-xray-servers-including-post-quantum-x25519mlkem768) section. If the handshake hangs with no error, the network is losing the second segment of the ClientHello: add `record_fragment` or a `detour`. Symptom table — [xray-protocols-explained.md §2.7](docs-lx/xray-protocols-explained.md#27-typical-failures) ([RU](docs-lx/xray-protocols-explained.ru.md#27-типичные-отказы)).
 
 ## Documentation
 
@@ -423,7 +447,7 @@ Use the `chrome`, `firefox` or `safari` fingerprint and leave `key_share` empty 
 | Sniffers | [docs-lx/lx-sniff.md](docs-lx/lx-sniff.md) ([RU](docs-lx/lx-sniff.ru.md)) |
 | A connection's path through the core | [docs-lx/lx-connection-path.md](docs-lx/lx-connection-path.md) ([RU](docs-lx/lx-connection-path.ru.md)) — two rule passes, sniffing, refusal versus break, `lx.fast_fail` |
 | `lxd` operator's guide | [docs-lx/lxd-daemon.md](docs-lx/lxd-daemon.md) ([RU](docs-lx/lxd-daemon.ru.md)) |
-| Observability API | [docs-lx/lxd-grpc-api.md](docs-lx/lxd-grpc-api.md) ([RU](docs-lx/lxd-grpc-api.ru.md)) — the contract clients speak, daemon and Android AAR alike; [lx-observability.md](docs-lx/lx-observability.md) ([RU](docs-lx/lx-observability.ru.md)) — the `CommandClient` methods the fork adds |
+| Core state API | [docs-lx/lxd-grpc-api.md](docs-lx/lxd-grpc-api.md) ([RU](docs-lx/lxd-grpc-api.ru.md)) — calls and fields for the daemon and the Android AAR; [lx-observability.md](docs-lx/lx-observability.md) ([RU](docs-lx/lx-observability.ru.md)) — the `CommandClient` methods the fork adds |
 | Network impairment | [docs-lx/lx-impair.md](docs-lx/lx-impair.md) ([RU](docs-lx/lx-impair.ru.md)) — the keys of `impair`, profiles, schedules, recipes |
 | OpenWrt walkthrough | [docs-lx/openwrt-vpn-ssid.md](docs-lx/openwrt-vpn-ssid.md) ([RU](docs-lx/openwrt-vpn-ssid.ru.md)) · [installer scripts](scripts-lx/openwrt/README.md) |
 | Who uses the core | [docs-lx/consumers.md](docs-lx/consumers.md) ([RU](docs-lx/consumers.ru.md)) |
@@ -450,7 +474,7 @@ Use the `chrome`, `firefox` or `safari` fingerprint and leave `key_share` empty 
 | `common/tls/` (`*_lx*`), `submodules/utls` | REALITY key share, fragmentation, fingerprint presets |
 | `common/sniff/*_lx.go` | sniffers |
 | `dns/transport/group/`, `common/dnstrack/` | DNS group and the query trace behind `SubscribeDNSQueries` |
-| `experimental/libbox/`, `daemon/` (`lx:` seams), `lxd/` | `CommandClient` extensions and the daemon |
+| `experimental/libbox/`, `daemon/` (`lx:` edits), `lxd/` | `CommandClient` extensions and the daemon |
 | `submodules/sing-tun`, `submodules/gvisor` | fork submodules for the TUN stack |
 
 ## Support the project
