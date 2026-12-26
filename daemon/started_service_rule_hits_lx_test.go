@@ -440,6 +440,9 @@ func TestRuleHits_P8_TrafficPerRule_LX(t *testing.T) {
 	waitTraffic(t, s, []int64{100, 300}, []int64{100, 300})
 	ruleConn, ruleDone = routeTCP(t, router, fmt.Sprintf("127.0.0.1:%d", rulePort))
 	echo(t, ruleConn, 50)
+	// The bytes are counted after their write has returned, so the echo is here
+	// a moment earlier; a close in between leaves them out of the sum.
+	waitTraffic(t, s, []int64{150, 300}, []int64{150, 300})
 	ruleConn.Close()
 	waitDone(t, ruleDone)
 	waitTraffic(t, s, []int64{150, 300}, []int64{150, 300})
@@ -468,8 +471,16 @@ func TestRuleHits_P8_ConnectionTestTrafficNotCounted_LX(t *testing.T) {
 			t.Fatal("the connection of the test is still open")
 		}
 	}
-	if _, download := s.instance.trafficManager.Total(); download < 1000 {
-		t.Fatalf("the test was not tracked: total download %d", download)
+	// The bytes are counted after their write has returned, which may be after
+	// the close; the total takes them in then as well.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		_, download := s.instance.trafficManager.Total()
+		if download >= 1000 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the test was not tracked: total download %d", download)
+		}
 	}
 	waitTraffic(t, s, []int64{0, 0}, []int64{0, 0})
 	conn, done := routeTCP(t, router, fmt.Sprintf("127.0.0.1:%d", port))
