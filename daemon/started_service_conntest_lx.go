@@ -92,6 +92,8 @@ func (t *connectionTest) run(stream grpc.ServerStreamingServer[ConnectionTestPro
 		Depth:     t.depth,
 		Emit:      t.emit,
 		Outbounds: t.instance.outboundManager, // the stream ctx carries no service registry
+		// DEPTH_DNS tests the queries themselves: connectIP is not used there.
+		AddressGiven: t.connectIP.IsValid() && t.depth != lxtrace.DepthDNS,
 	})
 	ctx = lxtrace.With(ctx, t.tr)
 	t.ctx = ctx
@@ -191,6 +193,9 @@ func (t *connectionTest) runAppDNS(ctx context.Context) netip.Addr {
 		metadata := t.metadata // a copy per query: the router annotates it
 		response, err := t.dnsRouter.Exchange(adapter.WithContext(stageCtx, &metadata), message, adapter.DNSQueryOptions{DisableCache: t.fresh})
 		if err != nil {
+			if ctx.Err() != nil {
+				stage.Stopped()
+			}
 			stage.End(err)
 			continue
 		}
