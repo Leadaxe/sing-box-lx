@@ -465,8 +465,10 @@ func (h *socksHelper) serve(conn net.Conn, dial int) {
 	_, _ = conn.Write(reply)
 	_, _ = upstream.Write(first)
 	go func() {
-		defer conn.Close()
 		_, _ = io.Copy(conn, upstream)
+		// A close with unread data would reset the connection, and the client
+		// might lose the last bytes of the server: a TLS alert.
+		_ = conn.(*net.TCPConn).CloseWrite()
 	}()
 	buffer := make([]byte, 32*1024)
 	for {
