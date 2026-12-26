@@ -346,6 +346,7 @@ On the 1.15 line the `stack` key itself is deprecated: `"system"` works as befor
 - **`ID` from `/etc/os-release`, not `DISTRIB_ID`.** Forks write their own name into `DISTRIB_ID` (RouteRich puts `RouteRich` there) while keeping `ID="openwrt"`.
 - **`127.0.0.1` next to `0.0.0.0` in `listen.address` stops the daemon** with `bind: address already in use`. `0.0.0.0` goes alone, it covers loopback.
 - **The installer takes the latest stable release**, as `sing-box lxd update` does. A pre-release is installed later with `sing-box lxd update --prerelease`; the update does not go back to an older version.
+- **`/tmp` is RAM.** The installer keeps only the 20–30 MB archive there and unpacks the binary straight onto flash. When the old and the new binary do not fit on flash together, it removes the old one first.
 - **`wget` on OpenWrt is `uclient-fetch`.** Without `-O` it saves a redirected GitHub asset under the name from the final URL.
 - **`wifi reload` tears down an SSH session over Wi-Fi.** So it is the last step, after the invite is minted and the summary saved.
 - **A dnsmasq restart drops DNS for the whole LAN** for a second.
