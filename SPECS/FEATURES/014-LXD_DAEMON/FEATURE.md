@@ -177,7 +177,9 @@ three restarts 5 s apart ([103](../../TASKS/103-LXD_WINDOWS_SERVICE/SPEC.md)).
   next to the source, and a sidecar with the hash of each file. The owner and the DACL are checked
   on every directory from the volume root; reparse points are refused, the volume is a fixed NTFS.
 - **The data** `<ProgramData>\sing-box-lxd` (`state\`, `logs\`) is taken into the ownership of
-  Administrators with a protected DACL before the secret is written.
+  Administrators with a protected DACL before the secret is written; what the command creates there
+  belongs to Administrators from the first run, whatever shell it is started from
+  ([208](../../TASKS/208-LXD_WINDOWS_DATA_OWNER/SPEC.md)).
 - **`install`** stops the service before it replaces the binary and brings the service back on the
   previous binary if a step fails.
 - **`status`** needs no rights; its codes are the ones of macOS, and 1 for an error.
@@ -257,6 +259,9 @@ The control listener comes up before the core.
   ([183](../../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md)): one `WARN`, an entry in
   `/admin/info.path_problems`, and `503` from the routes concerned. An untrusted `core.dir` leaves
   the daemon up without the core. An untrusted state directory is the only refusal to start.
+- **An option that upstream is about to remove does not end the daemon**
+  ([206](../../TASKS/206-LXD_DEPRECATED_NO_EXIT/SPEC.md)): it only warns, as libbox does, while
+  `sing-box run` exits.
 - The general rules — whom the daemon defends against, what root may run, write and delete — are in
   [SECURITY](../022-SECURITY/FEATURE.md).
 
@@ -328,6 +333,7 @@ The statuses are those of the tasks: `C` and `D` — done, `I` — implemented.
 | [181 — LXD_TAILDROP_FILE_OWNER](../../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md) | Received Taildrop files do not belong to root; also in [SECURITY](../022-SECURITY/FEATURE.md) | I |
 | [182 — LXD_CORE_CLOSE_DEADLINE](../../TASKS/182-LXD_CORE_CLOSE_DEADLINE/SPEC.md) | A close of the core that does not return ends the daemon | I |
 | [183 — LXD_FOREIGN_DIRS](../../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) | A function whose folder another user can write is off; also in [SECURITY](../022-SECURITY/FEATURE.md) | I |
+| [208 — LXD_WINDOWS_DATA_OWNER](../../TASKS/208-LXD_WINDOWS_DATA_OWNER/SPEC.md) | The data folders on Windows belong to Administrators from the first command | I |
 
 ## Documentation
 

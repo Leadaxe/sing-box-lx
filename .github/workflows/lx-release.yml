@@ -819,6 +819,7 @@ jobs:
           - **XHTTP** transport (\`with_xhttp\`) — Xray-compatible "splithttp", composes with Reality; modes \`auto\`, \`packet-up\`, \`stream-up\` and \`stream-one\`.
           - **CommandClient extensions** (\`with_lx_command\`) — native libbox gRPC parity for the Clash API dropped from the **Android AAR**: URLTestOutbound, GetRules, GetGroups/GetOutbounds, Connection.Detour, SubscribeDNSQueries. (Desktop/CLI binaries keep \`with_clash_api\` for external dashboards.)
           - **Tailscale** (\`with_tailscale\`) — upstream \`tailscale\` endpoint, DNS transport and DERP service, in the desktop and router binaries **and in the Android AAR** (there with upstream's \`ts_omit_*\` trims).
+          - **NetBird** (\`with_netbird\`) — upstream \`netbird\` endpoint and DNS server, in every build.
 
           Desktop binary build tags: \`$(make -f Makefile.lx -s lx-print-tags)\`
 

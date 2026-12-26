@@ -158,13 +158,19 @@ func TestRebindIfSessionStale(t *testing.T) {
 // keeps the session; anything else of 16 bytes does not.
 func TestWarpRefusalStartsHandshake(t *testing.T) {
 	t.Parallel()
-	for name, detour := range map[string]N.Dialer{"socket": nil, "detour": new(loopbackDetour)} {
+	for name, options := range map[string]nodeOptions{
+		"socket": {},
+		"detour": {detour: new(loopbackDetour)},
+		// The decoys and the junk go ahead of the handshake only: a refusal comes as it is.
+		"amneziawg": {awg: option.AmneziaWGOptions{I1: "<b 0xc0000000010811>", Jc: 2, Jmin: 40, Jmax: 70}},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			own, other := newKeyPair(t), newKeyPair(t)
 			reference := newReferencePeer(t, other, own.public, option.AmneziaWGOptions{})
 			relay := newUDPRelay(t, reference.port)
-			node := newLinkNode(t, own, other.public, nodeOptions{server: relay.address(), detour: detour})
+			options.server = relay.address()
+			node := newLinkNode(t, own, other.public, options)
 			node.link.peers[0].warp = true
 			packet := ip6Packet(testLocalIP, testRemoteIP, 1)
 			node.write(t, packet)

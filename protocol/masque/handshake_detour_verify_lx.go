@@ -37,6 +37,11 @@ const (
 	// limit, 88 bytes and more: it pads every datagram to all it may send.
 	smallDatagramLx = 60
 
+	// silentMoveTimeLx is the time without a datagram that ends a move over IPv6
+	// (O8), silentMoveRoundsLx times the one of the first datagram if that is more.
+	silentMoveTimeLx   = 1500 * time.Millisecond
+	silentMoveRoundsLx = 10
+
 	unverifiedReopenLx = "the server has not verified the address of the direct line, reopening"
 	unverifiedAcceptLx = "the server has not verified the address of the direct line, the tunnel is opened as it is"
 )
@@ -47,7 +52,8 @@ const (
 // go on with large datagrams alone, which pad its next check, and then stop.
 type pathWatchLx struct {
 	access   sync.Mutex
-	last     time.Time     // when the last datagram came
+	first    time.Time     // when the first datagram came
+	last     time.Time     // and the last
 	smallest int           // of the datagrams that came, 0 without any
 	verified chan struct{} // closed with the proof
 }
@@ -63,6 +69,9 @@ func (w *pathWatchLx) noteReceived(size int) {
 	w.access.Lock()
 	defer w.access.Unlock()
 	w.last = time.Now()
+	if w.first.IsZero() {
+		w.first = w.last
+	}
 	if w.smallest == 0 || size < w.smallest {
 		w.smallest = size
 	}
@@ -82,6 +91,14 @@ func (w *pathWatchLx) silentSince(from time.Time) bool {
 	w.access.Lock()
 	defer w.access.Unlock()
 	return !w.last.After(from)
+}
+
+// wentSilent tells that the server has answered on the line bound at boundAt and
+// then stopped.
+func (w *pathWatchLx) wentSilent(boundAt time.Time) bool {
+	w.access.Lock()
+	defer w.access.Unlock()
+	return !w.first.IsZero() && time.Since(w.last) > max(silentMoveTimeLx, silentMoveRoundsLx*w.first.Sub(boundAt))
 }
 
 // seen is for the log.
@@ -211,7 +228,7 @@ func (d *handshakeDetourLx) proveAddress(ctx context.Context, opening *detourOpe
 }
 
 // reopenUnverified counts an opening that ended with an address the server has
-// not verified and tells whether one more fits the series.
+// not verified, or with its silence during the move, and tells whether one more fits the series.
 func (d *handshakeDetourLx) reopenUnverified(opening *detourOpeningLx) bool {
 	d.access.Lock()
 	defer d.access.Unlock()

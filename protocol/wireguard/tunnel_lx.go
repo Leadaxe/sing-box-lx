@@ -22,6 +22,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
@@ -31,10 +32,15 @@ import (
 	"github.com/sagernet/sing-wireguard"
 	"github.com/sagernet/sing-wireguard/udp"
 	"github.com/sagernet/sing/common/buf"
+	"github.com/sagernet/sing/common/control"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
+
+// sameReturn is the longest time between the two announcements of one return of
+// the network; the next update of Android comes 1.5 seconds later.
+const sameReturn = 300 * time.Millisecond
 
 var errTornDownLx = E.New("WireGuard endpoint is torn down")
 
@@ -308,6 +314,17 @@ func (l tunnelLinkLx) Suspend() {
 	}
 }
 
+// DropSessions forgets the keys of a suspended link. The module keeps them, and
+// after a return of the network it sends data in the old session from another
+// address. A server that takes a session only where its handshake came from
+// (one address with many machines behind it, as WARP) stays silent, and the
+// module waits 15 seconds before it starts a handshake.
+func (l tunnelLinkLx) DropSessions() {
+	if state := l.holder.load(); state != nil {
+		state.link.DropSessions()
+	}
+}
+
 func (l tunnelLinkLx) Rebind() error {
 	if state := l.holder.load(); state != nil {
 		return state.link.Rebind()
@@ -318,6 +335,13 @@ func (l tunnelLinkLx) Rebind() error {
 func (l tunnelLinkLx) Close() error {
 	if state := l.holder.load(); state != nil {
 		return state.link.Close()
+	}
+	return nil
+}
+
+func (l tunnelLinkLx) RebindSameNetwork() error {
+	if state := l.holder.load(); state != nil {
+		return state.link.RebindSameNetwork()
 	}
 	return nil
 }
@@ -360,13 +384,99 @@ func (t tunnelOpsLx) Resume() error {
 		return w.resumeErrHook()
 	}
 	if w.active && (w.pause == nil || !w.pause.IsNetworkPaused()) {
-		err := w.link.Start()
+		err := w.openLinkLx()
 		if err != nil {
 			return err
 		}
 	}
 	w.idle.Store(false)
 	return nil
+}
+
+// openLinkLx opens the link. The sessions of a network that is gone are dropped
+// first. A pause may have come and gone before its goroutine had the lock, so
+// the link may still run. Under stateAccess.
+func (w *Endpoint) openLinkLx() error {
+	losses := w.networkLosses.Load()
+	if losses != w.lossesSeen.Load() {
+		w.link.Suspend()
+		w.link.DropSessions()
+		w.openedAt, w.openedOn = time.Now(), w.defaultInterfaceLx() // the interface first: the socket is bound to this one or a later one
+	}
+	err := w.link.Start()
+	w.lossesSeen.Store(losses) // last: awaitLinkLx reads it with no lock
+	return err
+}
+
+// updateFollowsOpenLx: this interface update is the one that ended the pause.
+// The network manager announces a return twice, by the end of the pause and by
+// the update, and the link was opened on the same interface a moment ago. To
+// open it again would only cut the handshake that has just left. A detour is
+// opened anew: what carries it resets its own connections on the update. Under
+// stateAccess.
+func (w *Endpoint) updateFollowsOpenLx() bool {
+	return w.udpDialer != nil && time.Since(w.openedAt) < sameReturn && w.defaultInterfaceLx() == w.openedOn
+}
+
+// rebindLx reopens the socket for an interface update. Android announces a change
+// twice, 1.5 seconds apart, and the second time the interface is the same. Under
+// stateAccess.
+func (w *Endpoint) rebindLx() error {
+	previous := w.openedOn
+	w.openedOn = w.defaultInterfaceLx()
+	if w.openedOn != nil && w.openedOn == previous {
+		return w.link.RebindSameNetwork()
+	}
+	return w.link.Rebind()
+}
+
+func (w *Endpoint) defaultInterfaceLx() *control.Interface {
+	if w.network == nil {
+		return nil
+	}
+	monitor := w.network.InterfaceMonitor()
+	if monitor == nil {
+		return nil
+	}
+	return monitor.DefaultInterface()
+}
+
+// awaitLinkLx: the network is back, and the link is about to be opened by the
+// goroutine of the pause. A packet sent before that would be dropped, and a DNS
+// query is one packet: it would wait for its timeout, 10 seconds.
+func (w *Endpoint) awaitLinkLx() {
+	if w.networkLosses.Load() == w.lossesSeen.Load() {
+		return
+	}
+	w.stateAccess.Lock()
+	defer w.stateAccess.Unlock()
+	if w.linkOverdueLx() {
+		w.startLink()
+	}
+}
+
+// linkOverdueLx: an awake endpoint has not acted on a loss of the network yet,
+// and there is a network. Under stateAccess.
+func (w *Endpoint) linkOverdueLx() bool {
+	return w.active && !w.idle.Load() && !(w.pause != nil && w.pause.IsNetworkPaused()) && w.networkLosses.Load() != w.lossesSeen.Load()
+}
+
+// sleeperNetworkChangedLx: the interface has changed under a sleeping endpoint.
+// The wake forgets its sessions. One that was waking up at this very moment may
+// have looked at the counter too early: it is restarted without them.
+func (w *Endpoint) sleeperNetworkChangedLx() {
+	w.networkLosses.Add(1)
+	if w.lossCheckPending.Swap(true) {
+		return // the check that waits for the lock will see this event too
+	}
+	go func() {
+		w.stateAccess.Lock()
+		defer w.stateAccess.Unlock()
+		w.lossCheckPending.Store(false) // before the counter is read
+		if w.linkOverdueLx() {
+			w.startLink()
+		}
+	}()
 }
 
 // Suspended reports whether the tunnel is held down.

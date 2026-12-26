@@ -5,6 +5,30 @@
 How [SPEC 139](SPEC.md) changed and what was rejected. The current state is
 in SPEC.md.
 
+## 2026-12-26 — the root cause and the failed HTTPS query
+
+**Before.** The root was the failure that finished first, so a rejected HTTPS
+query, or NXDOMAIN on it, was named the cause although A gave an address and it
+was the server that refused the connection.
+
+**Now.** With an address from any query the failures of the other `app_dns`
+queries are not the cause (§5.2). With `connectIP` none of them is.
+
+## 2026-12-26 — MatchRoute: which rule applies
+
+**Before.** The rule for a site was shown only by a connection test with
+`DEPTH_ROUTE`: a stream of stages, without the rule set that matched.
+
+**Now (the owner, 2026-12-26).** A unary call `MatchRoute` (§3.7) answers with
+the rule, the set in it, the other sets that hold the site, and the node. Every
+value the rules take from the connection can be given. The CLI command was
+rejected by the owner the same day: the call is for the clients of the daemon
+and for Android.
+
+**Rejected.** Going through `RouteConnectionEx`, as the connection test does:
+`hijack-dns` would read the test bytes as a DNS query and wait. The call stops
+at the rule instead.
+
 ## 2026-12-24 — the 1.15 line: WireGuard is `sing-wireguard`
 
 **Before.** The outer UDP of a WG/AWG endpoint was dialed by `wireguard-go`, and

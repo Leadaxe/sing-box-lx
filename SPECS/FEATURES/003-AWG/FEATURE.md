@@ -264,6 +264,7 @@ padding and headers are read from the same buffer. A whole class of edge cases c
 | [007 — AWG_OVER_WIREGUARD_DETOUR_GUARD](../../TASKS/007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) | The guard against AWG over WG; removed, the cause is eliminated | C |
 | [101 — WG_HANDSHAKE_GSO_RETRY_LOG_NOISE](../../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.md) | UDP GSO on the handshake paths. Every datagram of the burst is a send of its own: 1–3 byte junk does not end up in GSO and does not hang cards with hardware segmentation (issue #82). The log part is about the 1.14 line (LxBox #95) | D (part 2 — I) |
 | [153 — AWG_MASQUERADE_OVER_DETOUR](../../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) | The masquerade burst through a `detour`: the burst filter, the seam for the `lx.sniff_guard.quic` byte (issue #64). The task's keys `lx.awg_masquerade` and `lx.quic_sniff_decoy` are removed | C |
+| [209 — AWG_COUNTER_TAG](../../TASKS/209-AWG_COUNTER_TAG/SPEC.md) | The packet counter `<c>` in `i1`–`i5`, as in the Linux kernel module | I |
 | [112 — TAILSCALE_DIRECT_PATH_SEND_HEADROOM](../../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) | The 1.14 line only: AmneziaWG and Tailscale share a fork there, and the obfuscation must leave Tailscale its headroom before the datagram (issue #33). On 1.15 they share nothing | D |
 
 ## Documentation

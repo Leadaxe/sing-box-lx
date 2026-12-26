@@ -468,6 +468,10 @@ if [ "$NEED_DL" = 1 ]; then
     fi
 
     rm -f "$TARBALL"
+    # архив ложится в /tmp, то есть в RAM
+    TMP_KB=$(df -k /tmp 2>/dev/null | awk 'NR==2{print $4}')
+    [ -n "$TMP_KB" ] && [ "$TMP_KB" -lt 40000 ] \
+        && warn "в /tmp (RAM) свободно всего $((TMP_KB / 1024)) МБ — архив на 20–30 МБ может не поместиться"
     # -O обязателен: GitHub отдаёт ассет через redirect, и busybox-wget без -O
     # сохраняет файл под именем из КОНЕЧНОГО URL — не под именем ассета.
     wget -q -O "$TARBALL" "$BASE/$TARBALL" || die "не скачался $TARBALL
@@ -483,14 +487,28 @@ if [ "$NEED_DL" = 1 ]; then
         say "sha256:      совпал"
     fi
 
-    tar xzf "$TARBALL" || die "не распаковался"
-    # точный путь: find по всему /tmp мог бы подобрать старый бинарь от прежней распаковки
-    SRC="/tmp/sing-box-$VER-$ARCH/sing-box"
-    [ -f "$SRC" ] || SRC=$(find "/tmp/sing-box-$VER-$ARCH" -name sing-box -type f 2>/dev/null | head -1)
-    [ -n "$SRC" ] && [ -f "$SRC" ] || die "в архиве нет бинаря sing-box"
+    # Распаковка сразу на флеш: /tmp — это RAM, и архив вместе с распакованным
+    # бинарём на 75–90 МБ там не помещается на роутере со 128 МБ.
+    # Список файлов читает архив до конца, поэтому повреждённый архив виден
+    # раньше, чем тронут установленный бинарь.
+    LIST=$(tar -tzf "$TARBALL" 2>/dev/null) || die "архив повреждён"
+    MEMBER="sing-box-$VER-$ARCH/sing-box"
+    printf '%s\n' "$LIST" | grep -qx "$MEMBER" \
+        || MEMBER=$(printf '%s\n' "$LIST" | grep '/sing-box$' | head -1)
+    [ -n "$MEMBER" ] || die "в архиве нет бинаря sing-box"
+    # сначала остановить: место под запущенным бинарём при удалении не освобождается
     [ -x "$INIT" ] && "$INIT" stop >/dev/null 2>&1 || true
-    mv "$SRC" "$BIN"; chmod +x "$BIN"
-    rm -rf "/tmp/$TARBALL" /tmp/SHA256SUMS "/tmp/sing-box-$VER-$ARCH"
+    NEW="$BIN.new"
+    if ! tar -xzOf "$TARBALL" "$MEMBER" > "$NEW" 2>/dev/null; then
+        rm -f "$NEW"
+        [ -f "$BIN" ] || die "не распаковался в $(dirname "$BIN") — нет места? (нужен extroot)"
+        warn "старый и новый бинарь вместе не помещаются — заменяю на месте"
+        rm -f "$BIN"
+        tar -xzOf "$TARBALL" "$MEMBER" > "$NEW" 2>/dev/null || { rm -f "$NEW"
+            die "не распаковался в $(dirname "$BIN") — нет места? (нужен extroot; старый бинарь уже удалён)"; }
+    fi
+    chmod +x "$NEW"; mv "$NEW" "$BIN"
+    rm -f "/tmp/$TARBALL" /tmp/SHA256SUMS
 fi
 
 "$BIN" version >/dev/null 2>&1 || die "бинарь не запускается (не та архитектура?)"

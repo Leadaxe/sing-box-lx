@@ -82,7 +82,15 @@ reachable.
   any node through that server. All the tries of an opening but one cut the ClientHello, and once a cut one
   has passed, the next openings begin with it (ALGORITHM, O15).
 - **HTTP/3 only.** With the key the endpoint does not go to HTTP/2 or HTTP/1.1.
-- **IPv4 only** for the address of the server; a domain is resolved to IPv4.
+- **The address of the server is IPv4 or IPv6.** The temporary tunnel and the direct line are of its family, so with
+  an IPv6 one both the jump server and the direct line have to pass IPv6, and the endpoint needs an IPv6 address
+  in `address`. A domain is resolved to IPv4, and to IPv6 when there is no IPv4 address. Of the
+  addresses tried on the board `2606:4700:103::2` and `2606:4700:104::2` open the tunnel, port 443; `2606:4700:103::3`
+  answers with the certificate of another server, `2606:4700:102::2` refuses the registration. TCP over IPv6 uses small
+  segments with such a server, and UDP over IPv6 with packets of 1300 bytes did not pass on the board, 1252 did.
+- **Over IPv6 the first move fails in 5 to 25 openings of 100**, on the board; the cause is not known. WARP answers once and goes
+  silent. The endpoint opens the tunnel again by itself, which costs about 2.4 s. An opening without that takes 3.1 s from the
+  start of the process, over IPv4 2.8 s.
 - A chain does not put a `detour` on an endpoint with the key and names it in its list of
   changes as left out.
 - The temporary tunnel is not a node: it has no tag and is seen in no group, status or check.
@@ -92,7 +100,7 @@ reachable.
 - Without the key nothing changes.
 
 Load errors: the tag names nothing; the helper is the endpoint itself or goes through it;
-`detour` on the same endpoint; `version` 1 or 2; `server` is an IPv6 literal; the endpoint has
+`detour` on the same endpoint; `version` 1 or 2; `server` is an IPv6 literal without an IPv6 address in `address`; the endpoint has
 no `profile: cloudflare`.
 
 ## Limits
@@ -150,6 +158,7 @@ is `up`. A failed opening is in `lastError` with the texts below.
 | `the large packet of WARP was acknowledged before the move, TCP over IPv6 keeps small segments` | DEBUG |
 | `path carries full-size packets, new TCP connections over IPv6 use them`, as in [197](../197-MASQUE_PATH_PROBE/SPEC.md) | DEBUG |
 | `the direct line carries no large datagrams, reopening for a narrow line; remembered for 1h` | INFO |
+| `the server has gone silent on the direct line, reopening`, IPv6 only | INFO |
 | `the server has not verified the address of the direct line, reopening, smallest datagram N bytes`, or `, no datagram came` | INFO |
 | `the server has not verified the address of the direct line, the tunnel is opened as it is`, with the same end, after two openings more or when less than 5 s are left for the next one | WARN |
 | `the memory of the narrow direct line is over: 1h has passed`, at the next opening | DEBUG |
@@ -157,6 +166,7 @@ is `up`. A failed opening is in `lastError` with the texts below.
 | `handshake detour <tag>: <cause>` — the helper or the temporary tunnel | ERROR, as any failed opening |
 | `handshake through <tag>: <cause>` | ERROR |
 | `move to the direct line: no answer; UDP to the server may be blocked` | ERROR |
+| `move to the direct line: the server went silent after the first answer` — IPv6 only, the third time in a row | ERROR |
 | `move to the direct line: <cause>` — the socket could not be bound or the connection broke | ERROR |
 
 The causes the core words itself; any other is the error of the helper, of TLS or of QUIC as it is:
@@ -167,8 +177,10 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 | `handshake detour <tag>: the temporary tunnel broke: <error>` | it ended before the move |
 | `handshake detour <tag>: the server that answered is not WARP, 6 tries: <error>` | O2 |
 | `handshake detour <tag>: the tunnel has no IPv4 address` | O3 |
-| `handshake detour <tag>: the server has no IPv4 address: <domain>` | C4 |
-| `handshake detour <tag>: resolve the server: <error>` | C4 |
+| `handshake detour <tag>: the tunnel has no IPv6 address for the server <address>` | O3, the domain has IPv6 addresses only |
+| `handshake detour <tag>: <error>; the server address is IPv6, the jump server has to support IPv6` | the temporary tunnel to a server on IPv6 did not open |
+| `handshake detour <tag>: the server has no IPv4 or IPv6 address: <domain>` | C4 |
+| `handshake detour <tag>: resolve the server: <error>` | C4, the lookup failed |
 | `handshake through <tag>: the server did not answer in time` | the deadline of the opening ended inside the temporary tunnel |
 
 ## Acceptance

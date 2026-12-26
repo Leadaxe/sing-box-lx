@@ -56,7 +56,7 @@ Binaries are on **[GitHub Releases](https://github.com/Leadaxe/sing-box-lx/relea
 
 If you need a ready-made app rather than a core, take [singbox-launcher](https://github.com/Leadaxe/singbox-launcher) for desktop or [LxBox](https://github.com/Leadaxe/LxBox) for Android: both ship with this core. On OpenWrt an [installer script](scripts-lx/openwrt/README.md) downloads the binary, verifies its checksum and sets up the daemon.
 
-The release binaries come without SSTP and NetBird from regular sing-box, the Android library without NetBird, USB/IP and the Clash API.
+The release binaries come without SSTP from regular sing-box, the Android library without USB/IP and the Clash API.
 
 SFA (sing-box for Android) with this core is built by a community member in [megapro17/sing-box-lx-clients](https://github.com/megapro17/sing-box-lx-clients/releases); those builds are not made or tested here.
 
@@ -70,7 +70,7 @@ make -f Makefile.lx lx-check        # build, then check the sample configs in lx
 ```
 
 - **`--recurse-submodules` is required.** `go.mod` replaces four dependencies with fork submodules: `sing-wireguard`, `sing-tailscale`, `sing-tun` and `utls`. The fifth submodule, `wireguard-go`, is needed by the tests only. A clone without the submodules does not compile.
-- **Tags.** `make -f Makefile.lx lx-print-tags` prints the set. It has upstream's tags, among them `with_tailscale` and the VPN clients `with_openvpn`, `with_openconnect` and `with_ikev2`, and the fork's `with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_trusttunnel`, `with_lx_impair`. `with_sstp` is in the AAR only. There is no `with_gvisor` tag in 1.15: every tunnel runs on the TCP/IP stack of sing-tun. The upstream `Makefile` is untouched.
+- **Tags.** `make -f Makefile.lx lx-print-tags` prints the set. It has upstream's tags, among them `with_tailscale`, `with_netbird` and the VPN clients `with_openvpn`, `with_openconnect` and `with_ikev2`, and the fork's `with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_trusttunnel`, `with_lx_impair`. `with_sstp` is in the AAR only. There is no `with_gvisor` tag in 1.15: every tunnel runs on the TCP/IP stack of sing-tun. The upstream `Makefile` is untouched.
 - **Toolchain.** The Go version is pinned in [`go.version`](go.version) and read by CI and by the release; only the builds for Windows 7 and macOS 10.13–12 use upstream's patched Go. The upstream version the fork is based on is in [`upstream.version`](upstream.version).
 - **Android.** `make -f Makefile.lx lx-libbox` builds both AARs with upstream's `sing-ffi` (needs `jq`, a JDK and the Android NDK). The AAR has no `clash_api`, `usbip` or `lxd`: an Android app talks to the core over the native `CommandClient`.
 
@@ -151,6 +151,7 @@ MASQUE connects WARP where its WireGuard endpoint does not answer. The `masque-c
 The endpoint itself is upstream's; the fork adds to it:
 
 - A short form for WARP. With `profile: cloudflare` the two registration keys are enough, the core fills in the rest.
+- A choice of the exit country (`handshake_detour`). WARP lets traffic out in the country you connected from. With this key the tunnel is opened through your node in another country, and the traffic then goes directly, past that node. The exit country stays that of the node. [How it works and what it needs](docs-lx/masque-explained.md#15-the-exit-country-is-the-one-the-tunnel-was-opened-from).
 - Sleep on idle (`lx.masque.idle_timeout`). The tunnel closes and comes up on the next packet.
 - Networks with a smaller packet size. Over HTTP/3 the core asks servers for smaller TCP packets over IPv6 until it knows that the path carries full-size ones. Otherwise WARP drops them and pages hang.
 - A receive queue. With `"lx": { "masque": { "receive_queue": 512 } }` downloads through `tun` over HTTP/3 are about 15 % faster, for up to 0.7 MB of memory per loaded tunnel. We recommend this setting; without it receiving works as upstream.
@@ -342,7 +343,7 @@ An app gets the state of the core directly, without parsing logs and without a C
 - **Connections.** The connection table is updated as a stream. Each connection shows its path through groups and chains (`detourList`) and the rule that matched (`GetRules`). Connections and DNS queries refused by a rule come in the same stream if the client asks for them. A connection can be closed.
 - **DNS.** Every query with its answers and CNAME chain (`SubscribeDNSQueries`).
 - **Groups and nodes.** `GetGroups`, the balancer slots with `live` / `dead` / `quarantined` and the moved sites (`GetPool`), chains (`GetChainStatus`), DNS groups, the state of WireGuard / AmneziaWG and Tailscale endpoints by tag.
-- **Probes on demand.** `URLTestOutbound` measures the delay of one node and does not change the groups' records. `GetURLViaOutbound` shows a node's external address.
+- **Probes on demand.** `URLTestOutbound` measures the delay of one node and does not change the groups' records. `GetURLViaOutbound` shows a node's external address. `MatchRoute` says which routing rule and rule set apply to a site, without connecting to it.
 - **The core as a whole.** The config as written and as built (`GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`), the core's log, memory, goroutines, traffic.
 
 ```text
@@ -351,7 +352,7 @@ SubscribeDNSQueries{includeAnswers: true} → DNS queries with CNAME chains
 GetPool{tag}                             → balancer slots and their state
 ```
 
-The same calls work from a terminal. The fork adds the subcommands `group pool`, `connection-test`, `connection refused`, `peers`, `tailscale peers`, `dns clear-cache` and `impair` to the upstream `sing-box api` command ([command reference](docs-lx/lx-cli.md), [RU](docs-lx/lx-cli.ru.md)).
+The same calls, except `MatchRoute`, work from a terminal. The fork adds the subcommands `group pool`, `connection-test`, `connection refused`, `peers`, `tailscale peers`, `dns clear-cache` and `impair` to the upstream `sing-box api` command ([command reference](docs-lx/lx-cli.md), [RU](docs-lx/lx-cli.ru.md)).
 
 Limits: without the `with_lx_command` tag the fork's calls answer `Unimplemented`.
 

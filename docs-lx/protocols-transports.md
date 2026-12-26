@@ -518,6 +518,7 @@ Tag format: lowercase names, case and order matter, an unknown tag is an error.
 |-----|-------|
 | `<b 0xHEX>` | static bytes (the literal hex) |
 | `<t>` | the current time, Unix seconds, 4 bytes |
+| `<c>` | the packet counter, 4 bytes, big-endian: a random value at every handshake, plus one with every packet sent from `i1`–`i5`; takes no argument |
 | `<r N>` | N random bytes |
 | `<rc N>` | N random Latin letters |
 | `<rd N>` | N random digits |
@@ -774,6 +775,7 @@ masked anyway. The config is verified end-to-end against that server.
 | `jmin` above `jmax` | `amneziawg: jmin (70) must be <= jmax (40)` |
 | `h1`–`h4` that overlap, an unset one counts as `1`–`4` | `amneziawg: h1 and h2 must not overlap` |
 | an unknown tag in `i1`–`i5` | `amneziawg: parse i2: tag <q>: unknown tag` |
+| `<c>` with an argument, `<c 8>` | `amneziawg: parse i2: tag <c>: unexpected argument` |
 | broken hex, a length above 65535, an unclosed tag | `amneziawg: parse i1: tag <b>: encoding/hex: invalid byte: …` / `… tag <r>: length 70000 out of range [0, 65535]` / `amneziawg: parse i1: missing enclosing >` |
 | a size that fits no datagram | `amneziawg: s4 (70000) must be <= 63487`; the limits of `s1`, `s2`, `s3`, `jc` and `jmax` are near 65535 |
 | `i1` together with `id`/`ip`/`ib` | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
@@ -1033,7 +1035,7 @@ The config is rejected at load time if:
   - without the profile → `handshake_detour requires profile: cloudflare`;
   - together with `detour` → `handshake_detour conflicts with detour: the traffic of the node goes directly`;
   - with `version: 1` or `2` → `handshake_detour requires HTTP/3: remove version …`;
-  - with an IPv6 address in `server` → `handshake_detour requires an IPv4 server: …`;
+  - with an IPv6 address in `server` and none in `address` → `handshake_detour with an IPv6 server requires an IPv6 address in address: …`;
   - the tag names nothing → `handshake_detour: unknown outbound/endpoint tag: …`;
   - the tag is the node itself, or the path of the jump server goes through it →
     `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp`.
@@ -1192,8 +1194,10 @@ in your own country without a word. The connection fails, the node tries again a
 |---|---|
 | `handshake detour <tag>: <cause>` | the jump server does not answer or the temporary tunnel did not open |
 | `handshake detour <tag>: the server that answered is not WARP, 6 tries: …` | over TCP another Cloudflare server stands at the address: take another jump server or another `server`; or the jump server goes by the name of the site instead of the address: turn on `lx.sniff_guard` (below) |
+| `handshake detour <tag>: …; the server address is IPv6, the jump server has to support IPv6` | the temporary tunnel to a server on IPv6 did not open: most likely the jump server has no IPv6 |
 | `handshake through <tag>: <cause>` | the temporary tunnel is open, the connection inside it is not |
 | `move to the direct line: no answer; UDP to the server may be blocked` | the direct line does not pass UDP to the server |
+| `move to the direct line: the server went silent after the first answer` | WARP on IPv6 has stopped three times in a row during the move; the node tries again after a pause |
 | `move to the direct line: <cause>` | the direct socket did not open or the connection broke during the move |
 
 **A jump server that goes by the name.** Some proxy servers read the name of the site in the first packet of
@@ -1207,7 +1211,7 @@ What the key asks for and what it costs:
 - `profile: cloudflare`. The same keys written in full, without the profile, do not count.
 - No `detour` on the node, no `version: 1` or `2`: the node works over HTTP/3 alone and does not fall
   back to HTTP/2.
-- `server` is an IPv4 address or a domain; a domain is resolved to IPv4.
+- `server` is an IPv4 or IPv6 address or a domain; a domain is resolved to IPv4, and to IPv6 when it has no IPv4 address. For IPv6 take `2606:4700:103::2`, port 443, or `2606:4700:104::2` as a spare; `2606:4700:103::3` and `2606:4700:102::2` do not fit. Both the jump server and your own line have to pass IPv6, and `address` has to hold an IPv6 address. An opening over IPv6 takes 3.1 s from the start of the core on the stand against 2.8 s over IPv4. In 5–25% of the openings WARP goes silent during the move to the direct line; the node then opens the tunnel again by itself, about 2.4 s later, with the INFO line `the server has gone silent on the direct line, reopening`. TCP over IPv6 inside the tunnel uses smaller segments, and UDP packets over IPv6 of 1300 bytes do not pass (1252 do).
 - The server has to answer over HTTP/2 too: `162.159.198.2` does, `162.159.198.1` does not.
 - The jump server must not go through this node: not by `detour`, not in a chain, not as a member of a group.
 - A [`chain`](lx-chain.md) leaves such a node out: the node gets no `detour`, and `GetOutboundConfig`

@@ -84,7 +84,7 @@ func TestAppDNSSource_LX(t *testing.T) {
 }
 
 // appDNSServer answers net.test with A, AAAA (NODATA) and HTTPS, chain.test
-// with a CNAME to net.test, and anything else with NXDOMAIN and a SOA, on a
+// with a CNAME to net.test, slow.test with A only, and anything else with NXDOMAIN and a SOA, on a
 // loopback UDP port.
 func appDNSServer(t *testing.T) string {
 	t.Helper()
@@ -102,6 +102,12 @@ func appDNSServer(t *testing.T) string {
 			cname, _ := dns.NewRR("chain.test. 300 IN CNAME net.test.")
 			address, _ := dns.NewRR("net.test. 300 IN A 192.0.2.1")
 			response.Answer = []dns.RR{cname, address}
+		case "slow.test.":
+			if question.Qtype != dns.TypeA {
+				return // never answered
+			}
+			record, _ := dns.NewRR("slow.test. 300 IN A 127.0.0.1")
+			response.Answer = []dns.RR{record}
 		case "net.test.":
 			switch question.Qtype {
 			case dns.TypeA:
@@ -128,7 +134,8 @@ func appDNSServer(t *testing.T) string {
 }
 
 // appDNSService is routerService with DNS: fake.test → fakeip, hosts.test →
-// hosts, everything else → a UDP server on loopback.
+// hosts, refused.test and rejected.test → hosts with a loopback address (HTTPS
+// of the latter is rejected by a rule), everything else → a UDP server on loopback.
 func appDNSService(t *testing.T) *StartedService {
 	t.Helper()
 	host, port, err := net.SplitHostPort(appDNSServer(t))
@@ -145,12 +152,13 @@ func appDNSService(t *testing.T) *StartedService {
 		"dns": {
 			"servers": [
 				{"type": "udp", "tag": "remote", "server": "`+host+`", "server_port": `+port+`},
-				{"type": "hosts", "tag": "hosts", "predefined": {"hosts.test": "192.0.2.7"}},
+				{"type": "hosts", "tag": "hosts", "predefined": {"hosts.test": "192.0.2.7", "refused.test": "127.0.0.1", "rejected.test": "127.0.0.1"}},
 				{"type": "fakeip", "tag": "fake", "inet4_range": "198.18.0.0/15"}
 			],
 			"rules": [
 				{"domain": "fake.test", "query_type": ["A", "AAAA"], "server": "fake"},
-				{"domain": "hosts.test", "server": "hosts"}
+				{"domain": "rejected.test", "query_type": "HTTPS", "action": "reject"},
+				{"domain": ["hosts.test", "refused.test", "rejected.test"], "server": "hosts"}
 			],
 			"final": "remote"
 		},
@@ -238,4 +246,64 @@ func TestStartConnectionTest_AppDNS_LX(t *testing.T) {
 	hostsStages := appDNSStages(t, startedService, "hosts.test")
 	require.Equal(t, "local", attrOf(hostsStages["A"], "source"))
 	require.Equal(t, []string{"A 600 192.0.2.7"}, attrsOf(hostsStages["A"], "answer"))
+}
+
+// The root cause is what stopped the test: with an address from any query the
+// connection went on, and a failed HTTPS or AAAA query is not it.
+func TestStartConnectionTest_AppDNSRootCause_LX(t *testing.T) {
+	startedService := appDNSService(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	_, closedPort, err := net.SplitHostPort(listener.Addr().String())
+	require.NoError(t, err)
+	require.NoError(t, listener.Close())
+
+	for _, testCase := range []struct {
+		name      string
+		host      string
+		connectIP string
+		depth     ConnectionTestDepth
+		timeout   uint32
+		want      string // the top-level stage the root lies in, with the query type of app_dns
+		finding   string
+	}{
+		{name: "NXDOMAIN for HTTPS, the connection refused", host: "refused.test", want: stageDial},
+		{name: "HTTPS rejected, the connection refused", host: "rejected.test", want: stageDial, finding: lxtrace.FindingHTTPSQueryRejected},
+		{name: "HTTPS rejected, DNS only", host: "rejected.test", depth: ConnectionTestDepth_DEPTH_DNS, finding: lxtrace.FindingHTTPSQueryRejected},
+		{name: "HTTPS rejected, up to the route", host: "rejected.test", depth: ConnectionTestDepth_DEPTH_ROUTE, finding: lxtrace.FindingHTTPSQueryRejected},
+		{name: "no address", host: "nx.test", want: stageAppDNS + " A"},
+		{name: "no address, DNS only", host: "nx.test", depth: ConnectionTestDepth_DEPTH_DNS, want: stageAppDNS + " A"},
+		{name: "no address, connectIP given", host: "nx.test", connectIP: "127.0.0.1", want: stageDial},
+		{name: "no address, connectIP given, DNS only", host: "nx.test", connectIP: "127.0.0.1", depth: ConnectionTestDepth_DEPTH_DNS, want: stageAppDNS + " A"},
+		{name: "timed out in AAAA", host: "slow.test", timeout: 500, want: stageAppDNS + " AAAA"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			stream := newRecordingStream(context.Background())
+			require.NoError(t, startedService.StartConnectionTest(&ConnectionTestRequest{
+				Link:      "http://" + net.JoinHostPort(testCase.host, closedPort) + "/",
+				AppDNS:    true,
+				ConnectIP: testCase.connectIP,
+				Depth:     testCase.depth,
+				Timeout:   testCase.timeout,
+			}, stream))
+			result := stream.result()
+			require.NotNil(t, result)
+			require.Empty(t, result.Error)
+			stages := stream.finalStages()
+			byID := make(map[uint32]*ConnectionTestStage)
+			for _, stage := range stages {
+				byID[stage.Id] = stage
+			}
+			var got string
+			for stage := byID[result.RootCause]; stage != nil; stage = byID[stage.Parent] {
+				if got = stage.Kind; got == stageAppDNS {
+					got += " " + attrOf(stage, "type")
+				}
+			}
+			require.Equal(t, testCase.want, got, stages)
+			if testCase.finding != "" {
+				require.NotNil(t, wireFinding(result, testCase.finding), result.Findings)
+			}
+		})
+	}
 }

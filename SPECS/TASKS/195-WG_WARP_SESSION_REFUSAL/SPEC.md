@@ -34,8 +34,8 @@ the WARP node hangs for 15–20 seconds and then comes back by itself.
 | 5 | 15 seconds after the first unanswered packet the library's own timer (keepalive timeout 10 s + rekey timeout 5 s) starts a new handshake. It takes 60–200 ms, and the traffic is back |
 
 Leaving Wi-Fi does not show the pause: the network disappears for a moment, the
-core dropped the keys and started a new session at once. (Measured on the 1.14 line. On 1.15 a
-pause of the network keeps the keys, so there the refusal may come after this move too.)
+core dropped the keys and started a new session at once. (Measured on the 1.14 line. On 1.15
+a pause of the network drops the keys too, see [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md).)
 
 Measured on the emulator, through the application, against a live WARP: a pause
 of 15–20 seconds in 5 returns to Wi-Fi of 7 on lx.54 and in 7 of 7 on lx.57; in
@@ -118,7 +118,8 @@ What the core does then:
   false, or the old session is still good on the server, nothing is lost;
 - does not start it more often than the handshake limits already allow: not
   while a handshake is already in flight, and not sooner than 5 seconds after the
-  previous initiation — a refusal that comes earlier arms the handshake for that moment;
+  previous initiation — a refusal that comes earlier arms the handshake for that moment. After a
+  change of the interface the 1.15 line does not wait for a refusal at all, see below;
 - does not send it from the receive routine: `RequestHandshake` only arms the
   timer of the peer, and the initiation leaves from the timer's goroutine.
 
@@ -141,6 +142,20 @@ seconds after a return to Wi-Fi (an estimate: 57–188 ms for the refusal plus
 network. Ordinary WireGuard and AmneziaWG servers do not send such datagrams and
 see no change.
 
+**A server that says nothing (the 1.15 line).** A refusal does not always come. On the emulator on 2026-12-25 a WARP
+node over AmneziaWG got nothing for 14 seconds after Wi-Fi appeared: a 16-byte datagram from the address of the peer
+would have been logged in any case. So when a change of the interface has reopened the socket,
+the first data on the new one takes a handshake along, without waiting for a refusal or for the 15 seconds. One for each
+reopening, for any server, at least a second after the last; the keys stay, and the data goes on in the old session until
+the new one is there. The price is a handshake that a server which roams did not need.
+
+Android announces a change twice, 1.5 seconds apart, the second time with the same interface. With AmneziaWG every
+handshake is a burst of decoys and junk, so an update on the same interface makes none while the session is younger
+than 5 seconds and the server answers; with no answer for a second a handshake follows. A sleep takes the mark of the
+new socket off; if no data has met the change before the sleep, the keys go with it, and the wake starts with a
+handshake. Tests: `TestInterfaceChangeSilentServer`, `TestSameInterfaceUpdate`; `TestDataOnNewSocket`,
+`TestDataInSameNetwork` and `TestSleepOnNewSocket` in the fork.
+
 There is no option.
 
 ## Not covered
@@ -158,9 +173,8 @@ There is no option.
 
 Not checked:
 
-- WARP through AmneziaWG. Nothing was captured with it. On the 1.15 line the rule
+- Why WARP does not refuse a session behind AmneziaWG, and whether it is always so. On the 1.15 line the rule
   reads the datagram as it arrives, before AmneziaWG looks at it.
-- The 1.15 line on `sing-wireguard` against a live WARP.
 - A phone on a real mobile network. Everything was taken on the emulator and on
   a Mac.
 - A change of the external address, not only of the port.

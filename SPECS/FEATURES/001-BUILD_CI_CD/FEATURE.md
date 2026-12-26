@@ -30,7 +30,7 @@ with_quic, with_dhcp, with_wireguard, with_utls, with_clash_api,
 with_naive_outbound, with_purego, badlinkname, tfogo_checklinkname0,
 with_xhttp, with_awg, with_lx_command, with_lxd, with_openvpn,
 with_openconnect, with_ikev2, with_lx_chain, with_tailscale,
-with_trusttunnel, with_acme, with_ccm, with_ocm, with_cloudflared,
+with_netbird, with_trusttunnel, with_acme, with_ccm, with_ocm, with_cloudflared,
 with_usbip, with_lx_impair
 ```
 

@@ -259,6 +259,73 @@ func TestRootCauseEarliestAmongIndependentFailures(t *testing.T) {
 	}
 }
 
+// An app connects as soon as one query gives an address: the failures of the other
+// queries, and of what they ran, did not stop it.
+func TestRootCauseAppDNSAnswered(t *testing.T) {
+	type query struct {
+		answer string // empty: the query fails
+		nested bool   // fails at a tcp_connect of its own
+		stops  bool   // the test timed out in it
+	}
+	const ipv4, ipv6 = "A 600 192.0.2.1", "example.org. AAAA 600 2001:db8::1"
+	for _, testCase := range []struct {
+		name         string
+		queries      []query
+		dial         bool // a failed dial follows
+		addressGiven bool
+		want         string // the kind of the root and its index among that kind, empty: none
+	}{
+		{"HTTPS refused, the dial failed", []query{{answer: ipv4}, {answer: ipv6}, {}}, true, false, "dial 0"},
+		{"AAAA failed inside, the dial failed", []query{{answer: ipv4}, {nested: true}, {}}, true, false, "dial 0"},
+		{"only AAAA answered", []query{{}, {answer: ipv6}, {}}, true, false, "dial 0"},
+		{"nothing else failed", []query{{answer: ipv4}, {}, {}}, false, false, ""},
+		{"an answer without an address", []query{{answer: "CNAME 300 other.test."}, {}, {}}, true, false, "app_dns 1"},
+		{"no address", []query{{}, {}, {}}, true, false, "app_dns 0"},
+		{"no address, failed inside", []query{{nested: true}, {}, {}}, true, false, "tcp_connect 0"},
+		{"no address, the address was given", []query{{}, {}, {}}, true, true, "dial 0"},
+		{"timed out in AAAA", []query{{answer: ipv4}, {stops: true}}, false, false, "app_dns 1"},
+		{"timed out inside AAAA", []query{{answer: ipv4}, {nested: true, stops: true}}, false, false, "tcp_connect 0"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			trace := New(Options{AddressGiven: testCase.addressGiven})
+			ctx := With(context.Background(), trace)
+			for _, it := range testCase.queries {
+				queryCtx, stage := Begin(ctx, "app_dns", "example.org")
+				if it.answer != "" {
+					stage.Attr("answer", it.answer)
+					stage.End(nil)
+					continue
+				}
+				if it.nested {
+					_, tcp := Begin(queryCtx, "tcp_connect", "192.0.2.53:853")
+					tcp.End(errors.New("connection refused"))
+				}
+				if it.stops {
+					stage.Stopped()
+				}
+				stage.End(errors.New("rcode NXDOMAIN"))
+				time.Sleep(time.Millisecond)
+			}
+			if testCase.dial {
+				_, dial := Begin(ctx, "dial", "node")
+				dial.End(errors.New("connection refused"))
+			}
+			summary := trace.Finish(nil)
+			var got string
+			counts := make(map[string]int)
+			for _, stage := range summary.Stages {
+				if stage.ID == summary.RootCause {
+					got = stage.Kind + " " + strconv.Itoa(counts[stage.Kind])
+				}
+				counts[stage.Kind]++
+			}
+			if got != testCase.want {
+				t.Fatalf("root = %q, want %q", got, testCase.want)
+			}
+		})
+	}
+}
+
 func TestLostRaceExcludedFromRoot(t *testing.T) {
 	trace := New(Options{})
 	ctx := With(context.Background(), trace)

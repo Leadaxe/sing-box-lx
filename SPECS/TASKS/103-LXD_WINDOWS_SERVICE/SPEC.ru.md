@@ -87,8 +87,8 @@ DACL, `ProgramArguments[0]` → argv[0] из `BinaryPathName`, копия одн
 | библиотека | `…\sing-box-lxd\libcronet.dll` — только если лежит рядом с источником | как у exe |
 | сайдкар | `…\sing-box-lxd\sing-box-lxd.install.json` | как у exe |
 | каталог данных | `<ProgramData>\sing-box-lxd\` | Administrators; `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)` (наследуемый) |
-| state | `<ProgramData>\sing-box-lxd\state\` = `DefaultServiceStateDir(false)`: `daemon.json`, tls, клиенты, `resources`, `tailscale` | наследует |
-| логи | `<ProgramData>\sing-box-lxd\logs\`: `lxd.log` демона (+ `lxd.log.1`); `classic.log` там же пишет лаунчер | наследует |
+| state | `<ProgramData>\sing-box-lxd\state\` = `DefaultServiceStateDir(false)`: `daemon.json`, tls, клиенты, `resources`, `tailscale` | как у каталога данных |
+| логи | `<ProgramData>\sing-box-lxd\logs\`: `lxd.log` демона (+ `lxd.log.1`); `classic.log` там же пишет лаунчер | как у каталога данных |
 
 Чтение и исполнение набора для Authenticated Users (`FRFX`, без битов записи) нужно
 лаунчеру без прав: он считает sha набора и читает сайдкар (SPEC 141 §6). Инварианту 2.2 это

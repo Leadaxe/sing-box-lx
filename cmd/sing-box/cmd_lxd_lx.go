@@ -318,7 +318,7 @@ func lxdMain(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	return lxd.Run(globalCtx, daemonOptions)
+	return lxd.Run(contextWithLxdDeprecated(globalCtx, log.StdLogger()), daemonOptions)
 }
 
 // prepareLxd is the start checks that a restart does not change: the state
@@ -447,7 +447,7 @@ func lxdServiceBody(cmd *cobra.Command) (lxd.ServiceBody, error) {
 		}
 		// The SCM handler's ctx only carries the stop: the core needs the
 		// service registry of globalCtx, like the console path in lxdMain.
-		runCtx, cancel := context.WithCancel(globalCtx)
+		runCtx, cancel := context.WithCancel(contextWithLxdDeprecated(globalCtx, log.StdLogger()))
 		defer cancel()
 		defer context.AfterFunc(ctx, cancel)()
 		return lxd.Run(runCtx, daemonOptions)

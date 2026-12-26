@@ -85,8 +85,9 @@ client parity with amneziawg-go v3.1 (16 of 16 AWG2 parameters and 9 AWG3 keys) 
 - [081 receive index first](../TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.md) — a data packet with our live receiver index is classified as transport before the handshake candidates, so packets of colliding sizes are no longer lost.
 - [101 GSO retry log noise](../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.md) — the handshake paths no longer log a frightening ERROR when the bind has already resent the packet without GSO.
 - [112 Tailscale direct-path send headroom](../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.md) — the AWG graft removed the 8-byte headroom that Tailscale needs on the direct UDP path, so peers were visible but unreachable; the headroom is back.
-- [206 Tailscale AWG on 1.15](../TASKS/206-TAILSCALE_AWG_1_15/SPEC.md) — embedded AWG framing over direct links and DERP with independent control and peer-data detours.
+- [210 Tailscale AWG on 1.15](../TASKS/210-TAILSCALE_AWG_1_15/SPEC.md) — embedded AWG framing over direct links and DERP with independent control and peer-data detours.
 - [153 AWG masquerade over detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.md) — an AWG endpoint with `ip=quic` through a `detour` to VLESS on Xray did not come up, because Xray's QUIC sniffer sent the whole association to the decoy's SNI.
+- [209 the counter `<c>`](../TASKS/209-AWG_COUNTER_TAG/SPEC.md) — the tag of AmneziaWG 1.5 that amneziawg-go dropped and live subscriptions still have; a node with it loads now.
 
 ### [006 OBSERVABILITY](006-OBSERVABILITY/FEATURE.md)
 
@@ -223,6 +224,7 @@ and host telemetry. Build tag: `with_lxd`.
 - [181 owner of Taildrop files](../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md) — files received over Taildrop belong to `tailscale.taildrop_owner` (`nobody` by default), not to root.
 - [182 core close deadline](../TASKS/182-LXD_CORE_CLOSE_DEADLINE/SPEC.md) — a close of the core that does not return ends the daemon after the watchdog's report, at the latest 31 s; the init system restarts it with the last good config.
 - [183 foreign folders](../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) — a function whose folder another user can write is skipped with a `WARN` and an entry in `/admin/info.path_problems`.
+- [208 owner of the data on Windows](../TASKS/208-LXD_WINDOWS_DATA_OWNER/SPEC.md) — the first service command started from Git Bash left `logs\` to the account itself, and the launcher did not start the core; the folders belong to Administrators from the first run.
 
 ### [015 CHAIN](015-CHAIN/FEATURE.md)
 

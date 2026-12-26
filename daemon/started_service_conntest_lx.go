@@ -92,6 +92,8 @@ func (t *connectionTest) run(stream grpc.ServerStreamingServer[ConnectionTestPro
 		Depth:     t.depth,
 		Emit:      t.emit,
 		Outbounds: t.instance.outboundManager, // the stream ctx carries no service registry
+		// DEPTH_DNS tests the queries themselves: connectIP is not used there.
+		AddressGiven: t.connectIP.IsValid() && t.depth != lxtrace.DepthDNS,
 	})
 	ctx = lxtrace.With(ctx, t.tr)
 	t.ctx = ctx
@@ -191,20 +193,28 @@ func (t *connectionTest) runAppDNS(ctx context.Context) netip.Addr {
 		metadata := t.metadata // a copy per query: the router annotates it
 		response, err := t.dnsRouter.Exchange(adapter.WithContext(stageCtx, &metadata), message, adapter.DNSQueryOptions{DisableCache: t.fresh})
 		if err != nil {
+			if ctx.Err() != nil {
+				stage.Stopped()
+			}
 			stage.End(err)
 			continue
 		}
 		stage.Attr("rcode", dns.RcodeToString[response.Rcode])
 		for _, record := range response.Answer {
 			stage.Attr("answer", recordText(record, message.Question[0].Name))
-			if answer.IsValid() {
-				continue
-			}
+			var address netip.Addr
 			switch typed := record.(type) {
 			case *dns.A:
-				answer, _ = netip.AddrFromSlice(typed.A)
+				address, _ = netip.AddrFromSlice(typed.A)
 			case *dns.AAAA:
-				answer, _ = netip.AddrFromSlice(typed.AAAA)
+				address, _ = netip.AddrFromSlice(typed.AAAA)
+			}
+			if !address.IsValid() {
+				continue
+			}
+			t.answers = append(t.answers, address)
+			if !answer.IsValid() {
+				answer = address
 			}
 		}
 		if len(response.Answer) == 0 && (response.Rcode == dns.RcodeSuccess || response.Rcode == dns.RcodeNameError) {

@@ -56,7 +56,7 @@
 
 Если нужно готовое приложение, а не ядро, возьмите [singbox-launcher](https://github.com/Leadaxe/singbox-launcher) для десктопа или [LxBox](https://github.com/Leadaxe/LxBox) для Android: оба поставляются с этим ядром. На OpenWrt [скрипт установки](scripts-lx/openwrt/README.ru.md) скачивает бинарь, проверяет checksum и настраивает демон.
 
-В готовые бинари не входят SSTP и NetBird из обычного sing-box, в Android-библиотеку — NetBird, USB/IP и Clash API.
+В готовые бинари не входит SSTP из обычного sing-box, в Android-библиотеку — USB/IP и Clash API.
 
 SFA (sing-box for Android) с этим ядром собирает участник сообщества в [megapro17/sing-box-lx-clients](https://github.com/megapro17/sing-box-lx-clients/releases); здесь эти сборки не делаются и не проверяются.
 
@@ -70,7 +70,7 @@ make -f Makefile.lx lx-check        # сборка и проверка прим�
 ```
 
 - **`--recurse-submodules` обязателен.** `go.mod` заменяет четыре зависимости форк-сабмодулями: `sing-wireguard`, `sing-tailscale`, `sing-tun` и `utls`. Пятый сабмодуль, `wireguard-go`, нужен только тестам. Клон без сабмодулей не компилируется.
-- **Теги.** `make -f Makefile.lx lx-print-tags` печатает набор. В него входят теги апстрима, среди них `with_tailscale` и VPN-клиенты `with_openvpn`, `with_openconnect` и `with_ikev2`, и теги форка `with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_trusttunnel`, `with_lx_impair`. `with_sstp` есть только в AAR. Тега `with_gvisor` в 1.15 нет: все туннели работают на TCP/IP-стеке sing-tun. Апстримный `Makefile` не тронут.
+- **Теги.** `make -f Makefile.lx lx-print-tags` печатает набор. В него входят теги апстрима, среди них `with_tailscale`, `with_netbird` и VPN-клиенты `with_openvpn`, `with_openconnect` и `with_ikev2`, и теги форка `with_xhttp`, `with_awg`, `with_lx_command`, `with_lxd`, `with_lx_chain`, `with_trusttunnel`, `with_lx_impair`. `with_sstp` есть только в AAR. Тега `with_gvisor` в 1.15 нет: все туннели работают на TCP/IP-стеке sing-tun. Апстримный `Makefile` не тронут.
 - **Тулчейн.** Версия Go запинена в [`go.version`](go.version), её читают CI и релиз; патченый Go апстрима берут только сборки для Windows 7 и macOS 10.13–12. Версия апстрима, на которой стоит форк, — в [`upstream.version`](upstream.version).
 - **Android.** `make -f Makefile.lx lx-libbox` собирает оба AAR апстримным `sing-ffi` (нужны `jq`, JDK и Android NDK). В AAR нет `clash_api`, `usbip` и `lxd`: Android-приложение управляет ядром через нативный `CommandClient`.
 
@@ -151,6 +151,7 @@ MASQUE подключает WARP там, где не отвечает его Wir
 Сам endpoint апстримный, форк добавляет к нему:
 
 - Короткую форму для WARP. С `profile: cloudflare` достаточно указать два ключа регистрации, остальное ядро подставит само.
+- Выбор страны выхода (`handshake_detour`). WARP выпускает трафик в стране, откуда к нему подключились. С этим ключом туннель открывается через ваш узел в другой стране, а трафик потом идёт напрямую, мимо этого узла. Страна выхода остаётся страной узла. [Как это работает и что для этого нужно](docs-lx/masque-explained.ru.md#15-страна-выхода--та-откуда-открыт-туннель).
 - Сон в простое (`lx.masque.idle_timeout`). Туннель закрывается и поднимается на следующем пакете.
 - Работу в сетях с меньшим размером пакета. По HTTP/3 ядро просит у серверов меньшие пакеты TCP по IPv6, пока не узнает, что путь пропускает полные. Иначе WARP их выбрасывает и страницы зависают.
 - Очередь приёма. С `"lx": { "masque": { "receive_queue": 512 } }` закачки через `tun` по HTTP/3 быстрее примерно на 15 %, а память растёт на величину до 0,7 МБ на загруженный туннель. Эту настройку мы рекомендуем; без неё приём работает как в апстриме.
@@ -342,7 +343,7 @@ sing-box lxd --state-dir ./lxd-state -c config.json
 - **Соединения.** Таблица соединений обновляется потоком. Для каждого видны путь через группы и цепочки (`detourList`) и сработавшее правило (`GetRules`). Соединения и DNS-запросы, которые отвергло правило, приходят в том же потоке, если клиент их запросил. Соединение можно закрыть.
 - **DNS.** Каждый запрос с ответами и цепочкой CNAME (`SubscribeDNSQueries`).
 - **Группы и узлы.** `GetGroups`, слоты балансировщика с `live` / `dead` / `quarantined` и переведёнными сайтами (`GetPool`), цепочки (`GetChainStatus`), DNS-группы, состояние endpoint'ов WireGuard / AmneziaWG и Tailscale по тегу.
-- **Пробы по запросу.** `URLTestOutbound` измеряет задержку одного узла и не меняет записи групп. `GetURLViaOutbound` показывает внешний адрес узла.
+- **Пробы по запросу.** `URLTestOutbound` измеряет задержку одного узла и не меняет записи групп. `GetURLViaOutbound` показывает внешний адрес узла. `MatchRoute` говорит, какое правило маршрутизации и какой набор сработают для сайта, не подключаясь к нему.
 - **Ядро целиком.** Конфиг в исходном и собранном виде (`GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`), лог ядра, память, горутины, трафик.
 
 ```text
@@ -351,7 +352,7 @@ SubscribeDNSQueries{includeAnswers: true} → DNS-запросы с цепочк
 GetPool{tag}                             → слоты балансировщика и их состояние
 ```
 
-Те же вызовы доступны из терминала. Форк добавляет к апстримной команде `sing-box api` подкоманды `group pool`, `connection-test`, `connection refused`, `peers`, `tailscale peers`, `dns clear-cache` и `impair` ([справочник команд](docs-lx/lx-cli.ru.md)).
+Те же вызовы, кроме `MatchRoute`, доступны из терминала. Форк добавляет к апстримной команде `sing-box api` подкоманды `group pool`, `connection-test`, `connection refused`, `peers`, `tailscale peers`, `dns clear-cache` и `impair` ([справочник команд](docs-lx/lx-cli.ru.md)).
 
 Ограничения: без тега `with_lx_command` вызовы форка отвечают `Unimplemented`.
 

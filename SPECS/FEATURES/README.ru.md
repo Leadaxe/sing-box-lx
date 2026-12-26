@@ -84,8 +84,9 @@ AmneziaWG 2.0 и 3.x: WireGuard-endpoint, чьи пакеты не похожи 
 - [081 сначала receiver index](../TASKS/081-AWG_RECEIVE_INDEX_FIRST_CLASSIFICATION/SPEC.ru.md) — пакет данных с нашим живым receiver index классифицируется как transport раньше кандидатов в хендшейк, и пакеты совпадающих размеров больше не теряются.
 - [101 шум в логе при повторе без GSO](../TASKS/101-WG_HANDSHAKE_GSO_RETRY_LOG_NOISE/SPEC.ru.md) — пути хендшейка больше не пишут пугающий ERROR, когда bind уже переотправил пакет без GSO.
 - [112 запас в буфере для прямого пути Tailscale](../TASKS/112-TAILSCALE_DIRECT_PATH_SEND_HEADROOM/SPEC.ru.md) — графт AWG убрал 8 байт запаса, которые нужны Tailscale на прямом UDP-пути: пиры были видны, но недостижимы; запас возвращён.
-- [206 Tailscale AWG на ядре 1.15](../TASKS/206-TAILSCALE_AWG_1_15/SPEC.ru.md) — обработка кадров AWG на прямых соединениях и через DERP с раздельными путями управления и передачи данных.
+- [210 Tailscale AWG на ядре 1.15](../TASKS/210-TAILSCALE_AWG_1_15/SPEC.ru.md) — обработка кадров AWG на прямых соединениях и через DERP с раздельными путями управления и передачи данных.
 - [153 маскировка AWG через detour](../TASKS/153-AWG_MASQUERADE_OVER_DETOUR/SPEC.ru.md) — AWG-endpoint с `ip=quic` через `detour` на VLESS у Xray не поднимался: QUIC-сниффер Xray уводил всю ассоциацию на SNI приманки.
+- [209 счётчик `<c>`](../TASKS/209-AWG_COUNTER_TAG/SPEC.ru.md) — тег AmneziaWG 1.5, который amneziawg-go убрал, а в живых подписках он остался; узел с ним теперь загружается.
 
 ### [006 OBSERVABILITY](006-OBSERVABILITY/FEATURE.ru.md)
 
@@ -221,6 +222,7 @@ Build-tag: `with_lxd`.
 - [181 владелец файлов Taildrop](../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.ru.md) — файлы, принятые через Taildrop, принадлежат `tailscale.taildrop_owner` (по умолчанию `nobody`), а не root.
 - [182 срок на закрытие ядра](../TASKS/182-LXD_CORE_CLOSE_DEADLINE/SPEC.ru.md) — закрытие ядра, которое не возвращается, завершает демон после отчёта сторожа, не позже 31 с; система служб поднимает его с последним рабочим конфигом.
 - [183 чужие папки](../TASKS/183-LXD_FOREIGN_DIRS/SPEC.ru.md) — функция, в чью папку может писать другой пользователь, пропускается с `WARN` и записью в `/admin/info.path_problems`.
+- [208 владелец данных на Windows](../TASKS/208-LXD_WINDOWS_DATA_OWNER/SPEC.ru.md) — первая команда службы из Git Bash оставляла `logs\` самой учётной записи, и лаунчер не запускал ядро; теперь папки с первого запуска принадлежат Administrators.
 
 ### [015 CHAIN](015-CHAIN/FEATURE.ru.md)
 

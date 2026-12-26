@@ -558,7 +558,7 @@ func TestPathQuestionRenew(t *testing.T) {
 	first := question.id
 	for range 3 {
 		question.renew()
-		payload, matched := decodeUDP4Lx(question.datagram[1:], question.local, pathQuestionServerLx)
+		payload, matched := decodeUDPLx(question.datagram[1:], question.local, pathQuestionServerLx)
 		require.True(t, matched)
 		fresh := make([]byte, len(question.datagram)-1)
 		copy(fresh[udp4HeaderSizeLx:], payload)

@@ -102,6 +102,10 @@ service StartedService {
   // The tunnel of one masque-client endpoint (SPEC 203), a status snapshot
   // like GetWireGuardStatus.
   rpc GetMasqueStatus(MasqueStatusRequest) returns (MasqueEndpointStatus) {}
+  // Which route rule the running core would apply to a described connection
+  // (SPEC 139 §3.7). Nothing is connected to; only appDNS and a `resolve` rule
+  // ask DNS.
+  rpc MatchRoute(MatchRouteRequest) returns (MatchRouteResponse) {}
 
   // lx:end lx_command
 }
@@ -1554,6 +1558,58 @@ message ConnectionRefusal {
   int64 firstAt = 4; // unix milliseconds
   int64 lastAt = 5;
   uint32 queryType = 6; // network "dns" only: the RR type
+}
+
+// SPEC 139 §3.7 — a connection as the rules see it. Everything but target is
+// optional: what is not set the core determines as for a real connection.
+message MatchRouteRequest {
+  // Domain, address, host:port or URL. Case, spaces around, a dot at the end do
+  // not matter; national letters are converted to xn--.
+  string target = 1;
+  string network = 2; // "tcp" (default) or "udp"
+  uint32 port = 3; // 0: the port of target, else 443
+  ConnectionTestSource source = 4;
+  // First ask DNS the way an app does and match the address it gets: what a
+  // connection through TUN looks like. Nothing changes for an address in target.
+  bool appDNS = 5;
+  // The name of the connection when target is an address.
+  string domain = 6;
+  // What the sniffer would find, as in the rules; the sniffer does not run then.
+  string protocol = 7;
+  string client = 8;
+  uint32 sourcePort = 9; // 0: a random one
+  string sourceHostname = 10;
+  string user = 11; // the system user of the program; "root" is also user_id 0
+}
+message MatchRouteNotEvaluated {
+  int32 ruleIndex = 1;
+  string rule = 2;
+  string reason = 3;
+}
+message MatchRouteResponse {
+  // An invalid request (ruleIndex -1, no rule), or why the router would refuse
+  // the connection at the rule named below. A reject rule is not an error.
+  string error = 1;
+  int32 ruleIndex = 2; // position in route.rules; -1: no rule matched, the final outbound
+  string rule = 3; // the description of the rule; "final"
+  string action = 4; // route, bypass, reject, hijack-dns; the action that failed with error
+  string outbound = 5; // named by the rule or by route.final
+  repeated string chain = 6; // outbound and, through its groups, the node of this moment
+  // The rule set by which the rule matched, the first one in the order of the
+  // rule; empty when the rule matched by a condition of its own.
+  string ruleSet = 7;
+  // Every rule set of the config that holds the target, in config order. A set
+  // no rule uses is unloaded by the core and never listed.
+  repeated string ruleSets = 8;
+  repeated string addresses = 9; // from appDNS, else from a `resolve` rule
+  // The appDNS query: the server that answered, the DNS rule ("final" without
+  // one), and why there is no address. Matching goes on with the domain then.
+  string dnsServer = 10;
+  string dnsRule = 11;
+  string dnsError = 12;
+  // Rules up to the matched one, itself included, whose outcome depends on
+  // something unknown: the address of a domain, the name or the protocol.
+  repeated MatchRouteNotEvaluated notEvaluated = 13;
 }
 
 // lx:end lx_command

@@ -116,7 +116,7 @@ func (p *linkPeer) healBeforeInitiation(packet *buf.Buffer) bool {
 // suspended or closed meanwhile: Rebind does nothing then, and a send would dial
 // a detour socket nobody closes.
 func (l *Link) rebind(trigger string) bool {
-	err := l.Rebind()
+	err := l.RebindFresh()
 	if l.suspended.Load() || l.heal.closed.Load() {
 		return false
 	}

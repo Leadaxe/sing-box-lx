@@ -509,6 +509,7 @@ AWG-поля — обычный WireGuard endpoint, байт-в-байт как 
 |-----|--------|
 | `<b 0xHEX>` | статические байты (литеральный hex) |
 | `<t>` | текущее время, Unix-секунды, 4 байта |
+| `<c>` | счётчик пакетов, 4 байта, старший первым: на каждом рукопожатии случайное значение, с каждым отправленным пакетом `i1`–`i5` на единицу больше; аргумента нет |
 | `<r N>` | N случайных байт |
 | `<rc N>` | N случайных латинских букв |
 | `<rd N>` | N случайных цифр |
@@ -760,6 +761,7 @@ mtu ≤ 1500 − 28 (UDP/IP) − 32 (WireGuard) − S4 junk-байт
 | `jmin` больше `jmax` | `amneziawg: jmin (70) must be <= jmax (40)` |
 | `h1`–`h4` пересекаются, незаданный считается за `1`–`4` | `amneziawg: h1 and h2 must not overlap` |
 | незнакомый тег в `i1`–`i5` | `amneziawg: parse i2: tag <q>: unknown tag` |
+| `<c>` с аргументом, `<c 8>` | `amneziawg: parse i2: tag <c>: unexpected argument` |
 | битый hex, длина больше 65535, незакрытый тег | `amneziawg: parse i1: tag <b>: encoding/hex: invalid byte: …` / `… tag <r>: length 70000 out of range [0, 65535]` / `amneziawg: parse i1: missing enclosing >` |
 | размер, который не влезает в датаграмму | `amneziawg: s4 (70000) must be <= 63487`; пределы `s1`, `s2`, `s3`, `jc` и `jmax` — около 65535 |
 | `i1` вместе с `id`/`ip`/`ib` | `amneziawg: id/ip/ib masquerade conflicts with an explicit i1; use one or the other` |
@@ -1020,7 +1022,7 @@ ClientHello на h2 защищают узловой `tls.fragment` и секци
   - без профиля → `handshake_detour requires profile: cloudflare`;
   - вместе с `detour` → `handshake_detour conflicts with detour: the traffic of the node goes directly`;
   - с `version: 1` или `2` → `handshake_detour requires HTTP/3: remove version …`;
-  - с адресом IPv6 в `server` → `handshake_detour requires an IPv4 server: …`;
+  - с адресом IPv6 в `server` и без него в `address` → `handshake_detour with an IPv6 server requires an IPv6 address in address: …`;
   - тег никого не называет → `handshake_detour: unknown outbound/endpoint tag: …`;
   - тег самого узла или jump-сервер, чей путь идёт через этот узел →
     `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp`.
@@ -1145,7 +1147,7 @@ Jump-сервер — любой исходящий, группа или endpoin
 1. открывает через jump-сервер временный туннель к тому же серверу по HTTP/2;
 2. внутри него открывает своё соединение по HTTP/3;
 3. ждёт до 1 с первый крупный пакет WARP, переводит соединение на прямую линию и ждёт там ответ на
-   DNS-запрос `cloudflare.com` к `1.1.1.1`, отправленный через туннель;
+   DNS-запрос `cloudflare.com` к `1.1.1.1` (с сервером на IPv6 — к `2606:4700:4700::1111`), отправленный через туннель;
 4. закрывает временный туннель, ждёт до 1 с крупный пакет WARP на прямой линии и начинает нести трафик.
 
 **Чего стоит ключ при открытии туннеля:**
@@ -1180,8 +1182,10 @@ reopening for a narrow line; remembered for 1h`.
 |---|---|
 | `handshake detour <тег>: <причина>` | jump-сервер не отвечает или временный туннель не открылся |
 | `handshake detour <тег>: the server that answered is not WARP, 6 tries: …` | по TCP на этом адресе стоит другой сервер Cloudflare: возьмите другой jump-сервер или другой `server`; либо jump-сервер идёт не по адресу, а по имени сайта: включите `lx.sniff_guard` (ниже) |
+| `handshake detour <тег>: …; the server address is IPv6, the jump server has to support IPv6` | временный туннель к серверу на IPv6 не открылся: скорее всего, у jump-сервера нет IPv6 |
 | `handshake through <тег>: <причина>` | временный туннель открыт, а соединение внутри него — нет |
 | `move to the direct line: no answer; UDP to the server may be blocked` | прямая линия не пропускает UDP до сервера |
+| `move to the direct line: the server went silent after the first answer` | WARP по IPv6 три раза подряд замолчал при переезде; узел попробует снова после паузы |
 | `move to the direct line: <причина>` | прямой сокет не открылся или соединение оборвалось во время переезда |
 
 **Jump-сервер, который идёт по имени.** Некоторые прокси-серверы читают имя сайта в первом пакете соединения и
@@ -1195,7 +1199,7 @@ reopening for a narrow line; remembered for 1h`.
 - `profile: cloudflare`. Те же ключи, записанные полностью, без профиля, не подходят.
 - На узле нет `detour`, `version: 1` и `version: 2`: узел работает только по HTTP/3 и на HTTP/2 не
   переходит.
-- `server` — адрес IPv4 или домен; домен разрешается в IPv4.
+- `server` — адрес IPv4 или IPv6 либо домен; домен разрешается в IPv4, а если адреса IPv4 нет — в IPv6. По IPv6 берите `2606:4700:103::2`, порт 443, запасной — `2606:4700:104::2`; `2606:4700:103::3` и `2606:4700:102::2` не подходят. IPv6 должны пропускать и jump-сервер, и своя линия, а в `address` нужен адрес IPv6. Открытие по IPv6 занимает на стенде 3,1 с от запуска ядра против 2,8 с по IPv4. В 5–25% открытий WARP замолкает при переходе на прямую линию; узел сам открывает туннель заново, это добавляет около 2,4 с, в логе строка INFO `the server has gone silent on the direct line, reopening`. TCP по IPv6 внутри туннеля идёт меньшими сегментами, а пакеты UDP по IPv6 в 1300 байт не проходят (1252 проходят).
 - Сервер должен отвечать и по HTTP/2: `162.159.198.2` отвечает, `162.159.198.1` — нет.
 - Jump-сервер не должен идти через этот же узел: ни по `detour`, ни в цепочке, ни как член группы.
 - [`chain`](lx-chain.ru.md) такой узел обходит: `detour` он не получает, причину называет

@@ -7,8 +7,10 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing/common/control"
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
@@ -17,6 +19,18 @@ type lifecycleLx struct {
 	flows  flowsLx
 	// resumeErrHook stands in for a socket that cannot be reopened. Tests only.
 	resumeErrHook func() error
+	// networkLosses counts the events after which the sessions made before are of
+	// no use: a pause of the network, and a change of the interface under a
+	// sleeping endpoint. It is counted in the callback itself; openLinkLx acts
+	// on it. lossesSeen is written under stateAccess.
+	networkLosses atomic.Uint64
+	lossesSeen    atomic.Uint64
+	// openedAt is the moment of the last opening after a loss, openedOn the default
+	// interface of that and of every reopening. Guarded by stateAccess.
+	openedAt time.Time
+	openedOn *control.Interface
+	// lossCheckPending keeps a series of events at one goroutine.
+	lossCheckPending atomic.Bool
 	// SPEC 020 idle-suspend state. lastActivity is the unix-nano timestamp of the
 	// last dial through this endpoint, stamped at PostStart and on every dial entry.
 	// idleAsleep is true while the endpoint is Down due to idle-suspend (distinct

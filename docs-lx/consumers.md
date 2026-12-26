@@ -19,6 +19,7 @@ Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-11
   - [The API and the AAR](#the-api-and-the-aar)
   - [Building the core](#building-the-core)
 - [What changed between the 1.15 pre-releases](#what-changed-between-the-115-pre-releases)
+  - [`v1.15.0-lx.1-rc.13` after rc.12](#v1150-lx1-rc13-after-rc12)
   - [`v1.15.0-lx.1-rc.12` after rc.11](#v1150-lx1-rc12-after-rc11)
   - [`v1.15.0-lx.1-rc.11` after rc.10](#v1150-lx1-rc11-after-rc10)
   - [`v1.15.0-lx.1-rc.10` after rc.9](#v1150-lx1-rc10-after-rc9)
@@ -33,7 +34,7 @@ Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-11
 
 ## Projects built on sing-box-lx
 
-Independent projects that ship, embed or build on this core. They are not maintained here; the list reflects their public repositories as of 2026-12-20.
+Independent projects that ship, embed or build on this core. They are not maintained here; the list reflects their public repositories as of 2026-12-26.
 
 ### Clients and apps
 
@@ -67,6 +68,24 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [Aurora VPN](https://github.com/JustRin/aurora-vpn) | Windows client with sing-box and Xray engines | recognises the sing-box-lx core by its `-lx` version and enables AmneziaWG servers only on it |
 | [KVT](https://github.com/kostiashkaaa/KVT-client) | Windows client with split routing | bundles a pinned sing-box-lx release as a separate binary for AmneziaWG servers |
 | [meshbox](https://github.com/Petrenko-Daniil/meshbox) | client and server engine of MeshVPN, pre-alpha | embeds pinned sing-box-lx sources with its own patch series on top |
+| [Chameleon](https://github.com/Rabkaps/Chameleon) | client for Android and desktop (Compose Multiplatform) | its Android build takes `libbox` from a pinned sing-box-lx release and checks the SHA-256 |
+| [NekoPro](https://github.com/MoonlitNeko/NekoProForAndroid) | Android client of the NekoBox line, based on OwnBox | builds its core from the sources of a pinned sing-box-lx tag; on the 1.15 line |
+| [ZHub](https://github.com/othoryel/zhub) | Zapret 2, VPN and a Telegram proxy in one app for Windows and Linux | sing-box-lx is its VPN engine; the app downloads it from the releases of this repository |
+| [FoxTunnel](https://github.com/Floorys/FoxTunnel) | Firefox extension with a local helper for Windows | the helper downloads a pinned sing-box-lx release, checks the SHA-256 and runs it |
+| 3vpn ([Android](https://github.com/sobhan-oliaei/3vpn-android-app), [Windows](https://github.com/sobhan-oliaei/3vpn-windows-app)) | subscription clients with a Persian interface | ship their own reduced builds of sing-box-lx |
+| [Arrow VPN](https://github.com/arrow-systems-org/arrow-vpn-windows) | Windows client for its own and third-party subscriptions | sing-box-lx is its engine |
+| RedShift ([Android](https://github.com/mindwork73/Redshift), [Windows](https://github.com/mindwork73/Redshift-Desktop)) | clients of the RedPill Cloud service | run sing-box-lx inside the app process: through JNI on Android, as a Go module from a pinned tag on Windows |
+| [Lampa Desktop](https://github.com/VerentiX/Lampa-Desktop) | Windows client of Lampa VPN | ships its own build of a pinned sing-box-lx tag with a patch on top |
+| [Fetu](https://github.com/0xccbox/fetu) | VPN client for Android, Android TV, Windows, Linux and macOS | pins a sing-box-lx release and checks the SHA-256 |
+| [Native](https://github.com/obuqwe/native-tunnel) | menu bar client for macOS (Swift) | builds its only core from the `lx` branch |
+| [sing-box-win](https://github.com/cyannuk/sing-box-win) | tray client for Windows | embeds the core as a Go module through `replace` on a release tag, together with the sing-box-lx submodule forks |
+| [NurVPN](https://github.com/javoxir5543/NurVPN) | Android client | ships its own rebuild of the sing-box-lx `libbox` |
+| [Amnezia MT](https://github.com/Skeltx/Amnezia-MT) | Android client for AmneziaWG with several tunnels at once | its routing engine is its own `libbox` build from a pinned sing-box-lx tag |
+| [Cyber6](https://github.com/6ixbidev/Cyber6-Android) | Android client for V2Ray, WireGuard and MASQUE | uses `libbox` built from a sing-box-lx tag as one of its cores |
+| [LxPilot](https://github.com/chaospersei/lxpilot) | native macOS client made for sing-box-lx (SwiftUI) | downloads the core from the releases of this repository and checks it against `SHA256SUMS` |
+| [Waarp](https://github.com/INNVoices/waarp) | per-app routing for Windows and Android | its Android `libbox` is its own build of a pinned sing-box-lx version |
+| [OmniVPN](https://github.com/Betalgezia/OmniVPN) | Android client | uses `libbox` from a pinned sing-box-lx release |
+| [Vector](https://github.com/dp0sk/Vector) | native Linux client with interchangeable engines | ships a pinned sing-box-lx release next to sing-box and Xray |
 
 ### Router scripts
 
@@ -78,7 +97,7 @@ Independent projects that ship, embed or build on this core. They are not mainta
 | [mawg](https://github.com/MarkinAlexander/mawg) | WireGuard / AmneziaWG manager for Keenetic / Netcraze and OpenWrt | installs sing-box-lx from its panel as the engine for proxy nodes |
 | [cheburnet](https://github.com/ph4n70m1984/cheburnet) | transparent proxy and routing daemon | offers sing-box-lx as a core in its installer and builds packages from a release tag |
 | [singA](https://github.com/infinjest/singA) | transparent proxy gateway for OpenWrt with a web GUI | sing-box-lx is its core; the installer takes the latest release |
-| [Forkop](https://github.com/ushan0v/forkop) | rule-based traffic routing for OpenWrt | its core, [sing-box-forkop](https://github.com/ushan0v/sing-box-forkop), carries the TrustTunnel implementation from this repository — 19 of its 26 TrustTunnel files are byte-identical to the ones here — without naming the source |
+| [Forkop](https://github.com/ushan0v/forkop) | rule-based traffic routing for OpenWrt | its core, [sing-box-forkop](https://github.com/ushan0v/sing-box-forkop), takes [TrustTunnel](https://github.com/ushan0v/sing-box-forkop/commit/9bde9d40d), a part of the AmneziaWG work and a number of fixes from sing-box-lx and names it as the origin in its commit messages |
 | [RouterBox](https://github.com/nekl3103/RouterBox) | OpenWrt client with a LuCI panel | sing-box-lx is its core |
 | [xkeen-ik](https://github.com/icomium/xkeen-ik) | web panel for Keenetic that installs SKeen with sing-box-lx | downloads the sing-box-lx release for the router's architecture and checks its SHA-256 and `with_xhttp` |
 | [Ruter v2](https://github.com/GennadyVyazmin/ruter-v2) | VPN gateway on Debian | downloads a pinned sing-box-lx archive and checks its SHA-256 |
@@ -124,7 +143,7 @@ For authors of config generators and of code that calls the core's API. The 1.15
 | `"tailscale"` in `sniffer` of a `sniff` action | `unknown sniffer: tailscale` | `tailscale-disco`: [sniffers](lx-sniff.md#the-core-recognises-vpn-tunnels-and-calls) |
 | `fragment: true` and `record_fragment: true` in one `tls` block | `` `fragment` and `record_fragment` are mutually exclusive `` | keep one method, see the next table |
 
-**Options deprecated in 1.14 stop the `sing-box` binary.** Upstream removes them in 1.16. On 1.14 they give a warning; on 1.15 `sing-box run`, `check` and `lxd` log an error and exit unless the environment has `ENABLE_DEPRECATED_<NAME>=true`. `check` finds only a part of them: the rest is read at start. In the AAR they stay warnings in `GetDeprecatedNotes`, with `Impending` set. Replacements are in the [upstream migration guide](https://sing-box.sagernet.org/en/docs/migration/).
+**Options deprecated in 1.14 stop the `sing-box` binary.** Upstream removes them in 1.16. On 1.14 they give a warning; on 1.15 `sing-box run` and `check` log an error and exit unless the environment has `ENABLE_DEPRECATED_<NAME>=true`. `lxd` did the same up to rc.12; since rc.13 it only warns. `check` finds only a part of them: the rest is read at start. In the AAR they stay warnings in `GetDeprecatedNotes`, with `Impending` set. Replacements are in the [upstream migration guide](https://sing-box.sagernet.org/en/docs/migration/).
 
 | Option | `<NAME>` |
 |---|---|
@@ -178,6 +197,22 @@ For authors of config generators and of code that calls the core's API. The 1.15
 ## What changed between the 1.15 pre-releases
 
 For those already built with one 1.15 pre-release and moving to the next.
+
+### `v1.15.0-lx.1-rc.13` after rc.12
+
+Fixes to rc.12 on the same upstream. libbox gets one call, `CommandClient.MatchRoute`; the rest of its public API
+and `apiVersion` (`7`) do not change, no key is removed. The steps of rc.12 below still have to be made by a client that comes from rc.11.
+
+| rc.12 | rc.13 | What the client does |
+|---|---|---|
+| an IPv6 address in `server` of a `masque-client` with `handshake_detour`: a load error | works; an IPv6 address in `address` is required, without it `handshake_detour with an IPv6 server requires an IPv6 address in address: …` | allow it in the form. Suggest `2606:4700:103::2` with port 443, then `2606:4700:104::2`; `2606:4700:103::3` and `2606:4700:102::2` do not fit. Tell the user that IPv6 is needed on their network and on the jump server, and that the first try can fail: the node repeats by itself |
+| after silence over `handshake_detour` the status stays `up` | the tunnel may be opened up to three times in a row, all this time the state is `connecting` | do not take a `connecting` of 10–15 s for a failure on a bad network |
+| new failures of `handshake_detour` | `move to the direct line: the server went silent after the first answer`; `the server has no IPv4 or IPv6 address: …`; `…; the server address is IPv6, the jump server has to support IPv6` | show the text; if you match on text, add them |
+| WireGuard and AmneziaWG were silent for 15–20 s after the network returned | they shake hands again at once | remove a workaround, if you restarted the core after a change of the network |
+| — | `MatchRoute`: which route rule and rule set apply to a site, answered by the running core without connecting ([fields](lxd-grpc-api.md#message-field-reference)) | nothing, or add a check "which rule applies". For apps behind TUN set `appDNS`; show `notEvaluated`: those rules could not be decided. An older core answers `Unimplemented` |
+| NetBird was in the AAR only | the `netbird` endpoint and DNS server are in every build (`with_netbird`) | nothing. A `setup_key` that is not a UUID stops the core at the start: `invalid setup key` |
+| `lxd` exited on an option deprecated in 1.14 | it warns; `sing-box run` still exits ([the table above](#the-config-does-not-load)) | nothing for `lxd` |
+| the Kotlin compiler of the AAR was the one of the CI image | it is pinned in `kotlin.version` | build from source with that version to get the same classes |
 
 ### `v1.15.0-lx.1-rc.12` after rc.11
 
@@ -235,7 +270,7 @@ config, so check the node when it is imported.
 | `SubscribeTaildropInbox` of a node with `disable_taildrop` gives an empty list | `FailedPrecondition`, `Taildrop is disabled on this node` | do not subscribe while the key is set |
 | `lastHandshakeUnix` of a WireGuard peer is `0` after a wake | the time of the last handshake while its session is valid, up to 180 s | nothing |
 | — | `localURL`, `supportsDeviceCode`, `deviceCode` in the VPN login form, `RequestVPNDeviceCode` in libbox | optional |
-| — | the RPCs of NetBird, `SubscribeNetBirdStatus` and others | nothing: the builds of the fork have no NetBird |
+| — | the RPCs of NetBird, `SubscribeNetBirdStatus` and others | nothing, or show the node: since rc.13 every build of the fork has NetBird (`with_netbird`), a user can add the `netbird` endpoint in the config by hand |
 
 The numbers of the existing fields of the proto have not changed.
 
@@ -325,7 +360,7 @@ together with `profile: cloudflare`. The config does not load when:
 | no `profile: cloudflare` | `handshake_detour requires profile: cloudflare` |
 | `detour` on the same node | `handshake_detour conflicts with detour: the traffic of the node goes directly` |
 | `version` is 1 or 2 | `handshake_detour requires HTTP/3: remove version …` |
-| `server` is an IPv6 address | `handshake_detour requires an IPv4 server: …` |
+| `server` is an IPv6 address and `address` has none | `handshake_detour with an IPv6 server requires an IPv6 address in address: …` |
 | the tag names nothing | `handshake_detour: unknown outbound/endpoint tag: …` |
 | the tag is the node itself, or the path of that node goes through it | `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp` |
 

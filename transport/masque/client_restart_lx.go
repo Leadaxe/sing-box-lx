@@ -24,6 +24,7 @@ type connectionResetLx struct {
 	// opening cancels the opening of a tunnel that is running; guarded by
 	// Client.access.
 	opening context.CancelCauseFunc
+	pauses  int // counts Suspend; guarded by Client.access (SPEC 204)
 }
 
 // openingLx makes the opening of a tunnel end with a network change (lx: SPEC

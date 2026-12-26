@@ -207,10 +207,35 @@ func (l *Link) Start() error {
 
 // Rebind reopens the socket: the network has changed.
 func (l *Link) Rebind() error {
+	return l.rebindWith(l.Link.Rebind)
+}
+
+// RebindSameNetwork reopens the socket on the interface it was on (SPEC 195).
+func (l *Link) RebindSameNetwork() error {
+	return l.rebindWith(l.Link.RebindSameNetwork)
+}
+
+func (l *Link) rebindWith(rebind func() error) error {
 	if l.detour != nil {
 		l.detour.reset()
 	}
-	return l.Link.Rebind()
+	for _, p := range l.peers {
+		p.cycle.answered() // those sent into the network before do not prove a dead path in this one (SPEC 041)
+	}
+	return rebind()
+}
+
+// RebindFresh is Rebind on another port, unless the config pins it (SPEC 041).
+func (l *Link) RebindFresh() error {
+	if l.detour != nil {
+		l.detour.reset()
+	}
+	return l.Link.RebindFresh()
+}
+
+// DropSessions makes the next packet of every peer start a handshake.
+func (l *Link) DropSessions() {
+	l.device.DropSessions()
 }
 
 func (l *Link) Suspend() {
