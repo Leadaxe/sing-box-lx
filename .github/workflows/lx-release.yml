@@ -743,6 +743,22 @@ jobs:
           git remote add upstream https://github.com/SagerNet/sing-box.git 2>/dev/null || true
           git fetch --no-tags upstream 'refs/tags/v*:refs/tags/v*' 2>/dev/null || true
           BASE="$(git describe --tags --match 'v*' --exclude 'v*-lx*' --abbrev=0 HEAD 2>/dev/null || true)"
+          # Upstream force-pushes `testing`: a later tag may then point at a rewritten commit that
+          # is not our ancestor, although the same change is merged (rc.12 and rc.13 of the 1.15
+          # line reported beta.4 while carrying beta.6). A rewrite keeps the author date and the
+          # subject, so take the newest tag of the same X.Y whose commit is in our history by that
+          # pair. The suffix order puts vX.Y.Z above its own prereleases.
+          if [ -n "$BASE" ]; then
+            git log --format='%at %s' HEAD > "$RUNNER_TEMP/upstream-subjects"
+            for T in $(git -c versionsort.suffix=-alpha -c versionsort.suffix=-beta -c versionsort.suffix=-rc \
+                tag --list "$(echo "$BASE" | cut -d. -f1,2).*" --sort=-v:refname | grep -v -e '-lx'); do
+              if [ "$T" = "$BASE" ]; then break; fi
+              if grep -qxF -e "$(git log -1 --format='%at %s' "$T")" "$RUNNER_TEMP/upstream-subjects"; then
+                BASE="$T"
+                break
+              fi
+            done
+          fi
           if [ -z "$BASE" ]; then
             BASE="$(git log --grep='Merge' --pretty=%s | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?' | head -1)"
           fi
