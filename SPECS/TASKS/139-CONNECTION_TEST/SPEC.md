@@ -470,7 +470,8 @@ a real connection.
 
 **Response.**
 
-- `error` — an invalid request (then `ruleIndex` is -1 and `rule` is empty),
+- `error` — an invalid request or a refusal before the first rule, such as a
+  fakeip address without a record (then `ruleIndex` is -1 and `rule` is empty),
   or why the router would refuse the connection at the named rule: a failed
   `resolve`, a node without UDP. `reject` and `hijack-dns` are answers, not
   errors.
