@@ -40,6 +40,20 @@ func (r *Router) countRuleHit(ctx context.Context, index int) {
 	r.ruleHits[index].Add(1)
 }
 
+// ruleMatchedLx is the match hook of the main loop: countRuleHit for an entry of
+// route.rules, plus the recorder of MatchRoute (SPEC 139 §3.7), which looks at the
+// connection before the action of the rule is applied.
+func (r *Router) ruleMatchedLx(ctx context.Context, metadata *adapter.InboundContext, index int) {
+	if trace := lxtrace.From(ctx); trace != nil {
+		trace.RuleMatched(index, r.rules[index])
+		recordMatchLx(ctx, metadata, index)
+		return
+	}
+	if uint(index) < uint(len(r.ruleHits)) {
+		r.ruleHits[index].Add(1)
+	}
+}
+
 // countPreMatchHit counts the rule, or the final outbound, that gave a TUN flow
 // its verdict in PreMatch (П3): only a verdict that ends the flow before the
 // stack counts, and only the rule that made it. Reject, drop and hijack-dns end

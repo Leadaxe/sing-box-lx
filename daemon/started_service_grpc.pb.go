@@ -80,6 +80,7 @@ const (
 	StartedService_ScheduleImpair_FullMethodName                 = "/daemon.StartedService/ScheduleImpair"
 	StartedService_GetImpairStatus_FullMethodName                = "/daemon.StartedService/GetImpairStatus"
 	StartedService_ClearDNSCache_FullMethodName                  = "/daemon.StartedService/ClearDNSCache"
+	StartedService_MatchRoute_FullMethodName                     = "/daemon.StartedService/MatchRoute"
 )
 
 // StartedServiceClient is the client API for StartedService service.
@@ -162,6 +163,10 @@ type StartedServiceClient interface {
 	// Clears the DNS cache of the running instance, as Clash API
 	// /cache/dns/flush does (SPEC 172).
 	ClearDNSCache(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// Which route rule the running core would apply to a described connection
+	// (SPEC 139 §3.7). Nothing is connected to; only appDNS and a `resolve` rule
+	// ask DNS.
+	MatchRoute(ctx context.Context, in *MatchRouteRequest, opts ...grpc.CallOption) (*MatchRouteResponse, error)
 }
 
 type startedServiceClient struct {
@@ -1002,6 +1007,16 @@ func (c *startedServiceClient) ClearDNSCache(ctx context.Context, in *emptypb.Em
 	return out, nil
 }
 
+func (c *startedServiceClient) MatchRoute(ctx context.Context, in *MatchRouteRequest, opts ...grpc.CallOption) (*MatchRouteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MatchRouteResponse)
+	err := c.cc.Invoke(ctx, StartedService_MatchRoute_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // StartedServiceServer is the server API for StartedService service.
 // All implementations must embed UnimplementedStartedServiceServer
 // for forward compatibility.
@@ -1082,6 +1097,10 @@ type StartedServiceServer interface {
 	// Clears the DNS cache of the running instance, as Clash API
 	// /cache/dns/flush does (SPEC 172).
 	ClearDNSCache(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
+	// Which route rule the running core would apply to a described connection
+	// (SPEC 139 §3.7). Nothing is connected to; only appDNS and a `resolve` rule
+	// ask DNS.
+	MatchRoute(context.Context, *MatchRouteRequest) (*MatchRouteResponse, error)
 	mustEmbedUnimplementedStartedServiceServer()
 }
 
@@ -1350,6 +1369,10 @@ func (UnimplementedStartedServiceServer) GetImpairStatus(context.Context, *Impai
 
 func (UnimplementedStartedServiceServer) ClearDNSCache(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method ClearDNSCache not implemented")
+}
+
+func (UnimplementedStartedServiceServer) MatchRoute(context.Context, *MatchRouteRequest) (*MatchRouteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MatchRoute not implemented")
 }
 func (UnimplementedStartedServiceServer) mustEmbedUnimplementedStartedServiceServer() {}
 func (UnimplementedStartedServiceServer) testEmbeddedByValue()                        {}
@@ -2376,6 +2399,24 @@ func _StartedService_ClearDNSCache_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _StartedService_MatchRoute_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MatchRouteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(StartedServiceServer).MatchRoute(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: StartedService_MatchRoute_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(StartedServiceServer).MatchRoute(ctx, req.(*MatchRouteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // StartedService_ServiceDesc is the grpc.ServiceDesc for StartedService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -2554,6 +2595,10 @@ var StartedService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ClearDNSCache",
 			Handler:    _StartedService_ClearDNSCache_Handler,
+		},
+		{
+			MethodName: "MatchRoute",
+			Handler:    _StartedService_MatchRoute_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

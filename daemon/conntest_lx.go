@@ -97,7 +97,8 @@ type connectionTest struct {
 	ctx     context.Context
 	cancel  context.CancelCauseFunc
 	started time.Time
-	target  string // destination as dialed; the proxy_header target
+	target  string       // destination as dialed; the proxy_header target
+	answers []netip.Addr // every address runAppDNS got
 	conns   closers
 
 	sendFailed atomic.Bool

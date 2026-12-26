@@ -197,14 +197,19 @@ func (t *connectionTest) runAppDNS(ctx context.Context) netip.Addr {
 		stage.Attr("rcode", dns.RcodeToString[response.Rcode])
 		for _, record := range response.Answer {
 			stage.Attr("answer", recordText(record, message.Question[0].Name))
-			if answer.IsValid() {
-				continue
-			}
+			var address netip.Addr
 			switch typed := record.(type) {
 			case *dns.A:
-				answer, _ = netip.AddrFromSlice(typed.A)
+				address, _ = netip.AddrFromSlice(typed.A)
 			case *dns.AAAA:
-				answer, _ = netip.AddrFromSlice(typed.AAAA)
+				address, _ = netip.AddrFromSlice(typed.AAAA)
+			}
+			if !address.IsValid() {
+				continue
+			}
+			t.answers = append(t.answers, address)
+			if !answer.IsValid() {
+				answer = address
 			}
 		}
 		if len(response.Answer) == 0 && (response.Rcode == dns.RcodeSuccess || response.Rcode == dns.RcodeNameError) {
