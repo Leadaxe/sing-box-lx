@@ -84,6 +84,9 @@ type Options struct {
 	// Outbounds lets Routed unfold nested selectors when the ctx the test
 	// runs on carries no service registry (the gRPC stream ctx does not).
 	Outbounds adapter.OutboundManager
+	// AddressGiven: the connection goes to an address the test did not take from
+	// its app_dns queries, so no failure among them is what stopped it.
+	AddressGiven bool
 }
 
 // DefaultMaxStages is the stage cap of a test (SPEC 139 §5.15).
@@ -138,6 +141,8 @@ type Stage struct {
 	// unawaited: the parent does not wait for this stage's outcome, so the
 	// parent's OK never recovers its failure (see Unawaited).
 	unawaited bool
+	// stopped: the test ended at this stage (see Stopped).
+	stopped bool
 
 	// lookup stages only: the resolver/domain pair for cycle detection.
 	lookupResolver string
@@ -413,6 +418,18 @@ func (s *Stage) Unawaited() {
 	s.access.Unlock()
 }
 
+// Stopped marks an app_dns stage at which the test ended, by its timeout: nothing
+// ran after it, so its failure is the root cause even when another query gave an
+// address.
+func (s *Stage) Stopped() {
+	if s == nil {
+		return
+	}
+	s.access.Lock()
+	s.stopped = true
+	s.access.Unlock()
+}
+
 // Mark closes the stage with a non-failure outcome that is not plain OK:
 // Reused, NoAck, NotEvaluated or Skipped. The second close is ignored.
 func (s *Stage) Mark(result Result) {
@@ -580,7 +597,7 @@ func (t *Trace) Finish(cause error) Summary {
 		}
 		t.access.Unlock()
 	}
-	summary.RootCause = rootCause(stages)
+	summary.RootCause = rootCause(stages, t.opts.AddressGiven)
 	return summary
 }
 
@@ -597,10 +614,11 @@ func (t *Trace) RouteRecorded() bool {
 }
 
 // rootCause implements SPEC 139 §5.2: among Failed stages that did not lose a
-// race and were not recovered by an ancestor that ended OK after them, the one that finished
+// race, were not recovered by an ancestor that ended OK after them and are not
+// app_dns queries the connection did without, the one that finished
 // first and has no Failed descendant. Ties by end time go to the deeper stage,
 // then to the smaller id.
-func rootCause(stages []*Stage) uint32 {
+func rootCause(stages []*Stage, addressGiven bool) uint32 {
 	failed := make(map[uint32]bool, len(stages))
 	unawaited := make(map[uint32]bool, len(stages))
 	ends := make(map[uint32]time.Time, len(stages))
@@ -635,6 +653,16 @@ func rootCause(stages []*Stage) uint32 {
 			}
 		}
 	}
+	// An app connects as soon as one of its queries gives an address: NXDOMAIN or
+	// a reject for HTTPS or AAAA next to an answered A stops nothing, whatever
+	// happened inside those queries.
+	if addressGiven || appDNSAnswered(stages) {
+		for _, s := range stages {
+			if query := s.appDNSQuery(); query != nil && !query.stopped {
+				delete(failed, s.id)
+			}
+		}
+	}
 	if len(failed) == 0 {
 		return 0
 	}
@@ -665,6 +693,32 @@ func rootCause(stages []*Stage) uint32 {
 		return a.id < b.id
 	})
 	return candidates[0].id
+}
+
+// appDNSAnswered reports whether any app_dns query gave an address.
+func appDNSAnswered(stages []*Stage) bool {
+	for _, s := range stages {
+		if s.kind != stageKindAppDNS {
+			continue
+		}
+		snapshot := s.snapshot()
+		for _, answer := range attrValues(&snapshot, "answer") {
+			if answerAddress(answer).IsValid() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// appDNSQuery returns the app_dns stage s is or lies in, nil when there is none.
+func (s *Stage) appDNSQuery() *Stage {
+	for ; s != nil; s = s.parent {
+		if s.kind == stageKindAppDNS {
+			return s
+		}
+	}
+	return nil
 }
 
 // matchedRule is a match of the router: an entry of route.rules, or the final
