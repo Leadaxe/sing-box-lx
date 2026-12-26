@@ -74,6 +74,7 @@ type TailscaleEndpointStatus struct {
 	// Health warnings from the backend; empty when healthy.
 	Health []string
 	// lx:end tailscale-status
+	Transport *TailscaleTransportStatus // lx: per-endpoint applied mode
 }
 
 type TailscaleUserGroup struct {

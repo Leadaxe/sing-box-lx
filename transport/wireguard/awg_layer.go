@@ -254,6 +254,10 @@ var paddingSources = sync.Pool{New: func() any {
 // encode turns a WireGuard message into the datagram of the wire, in place when
 // the buffer has the room. Handshake messages already carry their type word.
 func (l *awgLayer) encode(kind uint32, message *buf.Buffer, window int, source *mrand.ChaCha8) *buf.Buffer {
+	return l.encodeWithHeadroom(kind, message, window, 0, source)
+}
+
+func (l *awgLayer) encodeWithHeadroom(kind uint32, message *buf.Buffer, window, headroom int, source *mrand.ChaCha8) *buf.Buffer {
 	size := message.Len()
 	protected := transportHeaderSize
 	trailer := 0
@@ -263,9 +267,10 @@ func (l *awgLayer) encode(kind uint32, message *buf.Buffer, window int, source *
 			trailer = mrand.IntN(room)
 		}
 	}
-	if message.Start() < l.padding[kind] || message.FreeLen() < trailer {
-		grown := buf.NewSize(l.padding[kind] + size + trailer)
-		grown.Resize(l.padding[kind], 0)
+	front := headroom + l.padding[kind]
+	if message.Start() < front || message.FreeLen() < trailer {
+		grown := buf.NewSize(front + size + trailer)
+		grown.Resize(front, 0)
 		grown.Write(message.Bytes())
 		message.Release()
 		message = grown
