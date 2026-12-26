@@ -5,6 +5,15 @@
 How [SPEC 139](SPEC.md) changed and what was rejected. The current state is
 in SPEC.md.
 
+## 2026-12-26 — the root cause and the failed HTTPS query
+
+**Before.** The root was the failure that finished first, so a rejected HTTPS
+query, or NXDOMAIN on it, was named the cause although A gave an address and it
+was the server that refused the connection.
+
+**Now.** With an address from any query the failures of the other `app_dns`
+queries are not the cause (§5.2). With `connectIP` none of them is.
+
 ## 2026-12-26 — MatchRoute: which rule applies
 
 **Before.** The rule for a site was shown only by a connection test with

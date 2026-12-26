@@ -462,6 +462,7 @@ a real connection.
   sniffer gets nothing and returns at once, without waiting for its timeout.
   A given `protocol` switches the sniffer off; for `tls`, `http` and `quic`
   the domain of `target` then counts as sniffed at the `sniff` rule.
+  To check a site over QUIC, set `network` = `udp` and `protocol` = `quic`.
 - **Given values are known from the first rule.** A real connection learns
   its protocol, client and, behind TUN, its name only at a `sniff` rule. With
   `protocol`, `client` or `domain` given, a rule on them that stands before
@@ -569,10 +570,21 @@ actual path, not the expected one.
    recovered: a transport retried on its own, another server answered;
    a stage its parent does not wait for, such as the XHTTP download
    response, is never recovered — [#89](https://github.com/Leadaxe/sing-box-lx/issues/89)),
+   and failures of `app_dns` queries the connection did without (below),
    take the one that finished first and has no failed
    descendants: the deepest failure that stopped the pipeline. Stages
    that did not run because of it are `SKIPPED`. PLAN §4 implements this
    rule.
+
+   An app connects as soon as one of its queries gives an address. So when
+   any `app_dns` query gave one, the failures of the others, with everything
+   inside them, are not the cause: NXDOMAIN or a reject for HTTPS or AAAA
+   next to an answered A. With no address from any of them the cause is in
+   DNS. With `connectIP` the address does not come from DNS, so no `app_dns`
+   failure is the cause, except at `DEPTH_DNS`, which tests only the queries.
+   A query in which the overall timeout expired stays a cause: the test
+   ended there. The stages stay `FAILED`, and the finding
+   `https_query_rejected` (§6) does not depend on the cause.
 3. **Skips are not hidden.** A stage not run because of a cache, a live
    connection or a tunnel already up is `REUSED` with an age, not `OK`
    with zero milliseconds.
@@ -801,6 +813,10 @@ cause of the failure.
     is in `notEvaluated`. A DNS failure is in `dnsError`.
 25. MatchRoute: every field of the request changes the rule that matches; a
     UDP request does not wait for the timeout of a `sniff` rule.
+26. Root cause with `appDNS`: A gave an address, HTTPS got NXDOMAIN or a
+    reject, the server refused the connection — the root is in `dial`; at
+    `DEPTH_DNS` and `DEPTH_ROUTE` there is no root. No query gave an address —
+    the root is in `app_dns`. The timeout expired in AAAA — the root is there.
 
 ## 9. Delivery in two releases
 

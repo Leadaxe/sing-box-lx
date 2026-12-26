@@ -662,7 +662,7 @@ you describe. Nothing is connected to
 | `network`, `port` | string, uint32 | `tcp` (default) / `udp`; `0` — the port of `target`, else 443 |
 | `appDNS` | bool | first ask DNS as an app does and match the address it gets |
 | `domain` | string | the name of the connection when `target` is an address |
-| `protocol`, `client` | string | what the sniffer would find: `quic`, `chromium`; the sniffer does not run then. Known from the first rule, while a real connection learns them at the `sniff` rule: set them only when you need them |
+| `protocol`, `client` | string | what the sniffer would find: `quic`, `chromium`; the sniffer does not run then. Known from the first rule, while a real connection learns them at the `sniff` rule: set them only when you need them. To check a site over QUIC, set `network` = `udp` and `protocol` = `quic` |
 | `source` | `ConnectionTestSource` | as in `StartConnectionTest` |
 | `sourcePort`, `sourceHostname`, `user` | uint32, string, string | the source port, the name of the device, the system user of the program |
 
