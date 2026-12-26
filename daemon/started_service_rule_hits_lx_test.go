@@ -471,8 +471,16 @@ func TestRuleHits_P8_ConnectionTestTrafficNotCounted_LX(t *testing.T) {
 			t.Fatal("the connection of the test is still open")
 		}
 	}
-	if _, download := s.instance.trafficManager.Total(); download < 1000 {
-		t.Fatalf("the test was not tracked: total download %d", download)
+	// The bytes are counted after their write has returned, which may be after
+	// the close; the total takes them in then as well.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		_, download := s.instance.trafficManager.Total()
+		if download >= 1000 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the test was not tracked: total download %d", download)
+		}
 	}
 	waitTraffic(t, s, []int64{0, 0}, []int64{0, 0})
 	conn, done := routeTCP(t, router, fmt.Sprintf("127.0.0.1:%d", port))
