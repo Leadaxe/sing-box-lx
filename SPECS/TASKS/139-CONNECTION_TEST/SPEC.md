@@ -462,10 +462,15 @@ a real connection.
   A given `protocol` switches the sniffer off; for `tls`, `http` and `quic`
   the domain of `target` then counts as sniffed at the `sniff` rule.
   To check a site over QUIC, set `network` = `udp` and `protocol` = `quic`.
+- **Given values are known from the first rule.** A real connection learns
+  its protocol, client and, behind TUN, its name only at a `sniff` rule. With
+  `protocol`, `client` or `domain` given, a rule on them that stands before
+  `sniff` matches here and does not match for a real connection.
 
 **Response.**
 
-- `error` — an invalid request (then `ruleIndex` is -1 and `rule` is empty),
+- `error` — an invalid request or a refusal before the first rule, such as a
+  fakeip address without a record (then `ruleIndex` is -1 and `rule` is empty),
   or why the router would refuse the connection at the named rule: a failed
   `resolve`, a node without UDP. `reject` and `hijack-dns` are answers, not
   errors.

@@ -579,7 +579,7 @@ Where each condition of a rule takes its value:
 
 | Response field | Type | Meaning |
 |---|---|---|
-| `error` | string | an invalid request (`ruleIndex` is -1, `rule` is empty), or why the core would refuse the connection at `rule`. `reject` is not an error |
+| `error` | string | an invalid request or a refusal before the first rule, such as a fakeip address without a record (`ruleIndex` is -1, `rule` is empty), or why the core would refuse the connection at `rule`. `reject` is not an error |
 | `ruleIndex`, `rule` | int32, string | the place in `route.rules` from zero, as `Rule.index`, and the text of the rule; -1 and `final` when no rule matched |
 | `action` | string | `route`, `bypass`, `reject`, `hijack-dns` |
 | `outbound`, `chain` | string, repeated string | what the rule named, and the way from it through the groups to the current node |
