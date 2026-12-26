@@ -153,6 +153,12 @@ in `IdleSinceSeconds`. For other outbounds the fields are empty and 0.
   with a tag through that node. The request can name the app, the process or the source address the
   test runs for. The default timeout is 15 s, the maximum 60 s
   ([connection test](../SPECS/TASKS/139-CONNECTION_TEST/SPEC.md)).
+- **`MatchRoute(request)`** — tells which route rule the running core applies to a connection the
+  request describes, by which rule set, in which other sets the target lies and to which node it goes.
+  Nothing is connected to. For an app behind TUN call `SetAppDNS(true)`: such an app connects to an
+  address, and rules by address apply to it. An invalid request comes in `ErrorMessage`
+  ([fields](lxd-grpc-api.md#message-field-reference),
+  [MatchRoute: which rule applies](../SPECS/TASKS/139-CONNECTION_TEST/SPEC.md#37-matchroute-which-rule-applies)).
 - **`StartSTUNTestWithStages(server, tag, handler)`** — the upstream STUN test that also reports the
   stages when it goes by the routing rules, that is with an empty tag.
 - **`SetImpair`**, **`ScheduleImpair`**, **`GetImpairStatus`** — control the test outbound `impair`

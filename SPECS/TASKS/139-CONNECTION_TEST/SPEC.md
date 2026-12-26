@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — `StartConnectionTest`: active connection test with a stage trace. The RPC is a §3.6 bridge; the trace (`common/lxtrace` and its insertions) is lx logic isolated under CONSTITUTION §3.2–3.3, with its merge cost fixed in §10 |
-| Status | D (done) — released in `v1.14.4-lx.24`; release 1 on `lx` 2026-10-27, release 2 on `lx` 2026-10-28; see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14. Addition 2026-11-29: response headers in the result (§3.3), owner's decision; on `lx`, checked live through WARP, shipped in `v1.14.4-lx.39`. Addition 2026-12-01: STUN test through the router (§3.5), owner's decision — on `lx`, checked by the owner on a router through the launcher (the request to `stun.rtc.yandex.net` went direct by the rule, stages shown), shipped in `v1.14.6-lx.42`. Addition 2026-12-01: network quality test through the router (§3.6), approved by the owner, shipped in `v1.14.7-lx.44`; the same release unfolds a manual group on the `outboundTag` path (§4, criterion 22); see [HISTORY.md](HISTORY.md) |
+| Status | D (done) — released in `v1.14.4-lx.24`; release 1 on `lx` 2026-10-27, release 2 on `lx` 2026-10-28; see [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md); closed by the owner 2026-11-14. Addition 2026-11-29: response headers in the result (§3.3), owner's decision; on `lx`, checked live through WARP, shipped in `v1.14.4-lx.39`. Addition 2026-12-01: STUN test through the router (§3.5), owner's decision — on `lx`, checked by the owner on a router through the launcher (the request to `stun.rtc.yandex.net` went direct by the rule, stages shown), shipped in `v1.14.6-lx.42`. Addition 2026-12-01: network quality test through the router (§3.6), approved by the owner, shipped in `v1.14.7-lx.44`; the same release unfolds a manual group on the `outboundTag` path (§4, criterion 22). Addition 2026-12-26: MatchRoute (§3.7), owner's decision — in `v1.15.0-lx.1-rc.13` and on `lx`, for `v1.14.11-lx.62`; see [HISTORY.md](HISTORY.md) |
 | Branch | `lx` |
 | Related | [#59](https://github.com/Leadaxe/sing-box-lx/issues/59) (request: DNS through the router and rule match — closed by this task) · [Leadaxe/LxBox#176](https://github.com/Leadaxe/LxBox/issues/176) ("Connection Check" screen) · [058](../058-GET_URL_VIA_OUTBOUND/SPEC.md) (HTTP probe through a node — the model for errors and body limits) · [018](../018-DNS_QUERY_STREAM/SPEC.md) · [035](../035-DNS_GROUP_OBSERVABILITY/SPEC.md) (DNS attribution and group probes) · [017](../017-CONNECTION_DETOUR_CHAIN/SPEC.md) · [038](../038-GOMOBILE_STRING_RETURN_FRAME_KILL/SPEC.md) (libbox return shape) |
 
@@ -410,6 +410,109 @@ progress messages get new fields, and this test has no stages.
 libbox and the CLI do not change: upstream `StartNetworkQualityTest` and
 `sing-box api networkquality` with an empty tag go through the router.
 
+### 3.7 MatchRoute: which rule applies
+
+Owner's decision 2026-12-26: a person types a site, the running core answers
+which rule of the current config applies, by which rule set, and to which
+node the connection goes. The site is not connected to.
+
+`rpc MatchRoute(MatchRouteRequest) returns (MatchRouteResponse)`, unary, in
+builds with `with_lx_command`; without the tag — `Unimplemented`. In libbox —
+`CommandClient.MatchRoute`: the result is an object with getters and
+iterators, as in §3.3. `apiVersion` does not change.
+
+**How it works.** The rules are matched by the router's own loop
+(`matchRule`), the one every connection goes through. The connection is
+described by the request and handed over with a trace, so it is not counted
+in the rule counters and moves nothing in the groups. A recorder in the context sees the connection at every match, before
+the rule changes it.
+
+**Request.** Only `target` is required: a domain, an address, `host:port` or
+a URL. Case, spaces around and a dot at the end do not matter; national
+letters are converted to `xn--`. What is not set the core determines as for
+a real connection.
+
+| Condition of a rule | From where |
+|---|---|
+| `domain`, `domain_suffix`, `domain_keyword`, `domain_regex` | `target`; `domain` when the target is an address |
+| `ip_cidr`, `ip_is_private`, `ip_version` | the address in `target`, or the one found by `appDNS` or a `resolve` rule |
+| `port`, `port_range` | `port`, else the port of `target`, else 443 |
+| `network` | `network` |
+| `protocol`, `client` | `protocol`, `client`; without them the sniffer, when a `sniff` rule runs |
+| `inbound`, `auth_user` | `source.inbound`, `source.authUser` |
+| `source_ip_cidr`, `source_ip_is_private` | `source.sourceIP`, else 127.0.0.1 |
+| `source_port`, `source_port_range` | `sourcePort`, else a random one |
+| `source_mac_address`, `source_hostname` | `source.sourceMAC`, `sourceHostname`, else the neighbor table by the source address |
+| `process_name`, `process_path`, `process_path_regex` | `source.processPath` |
+| `package_name`, `package_name_regex` | `source.packageName` |
+| `user_id`, `user` | `source.uid` (or by the package on Android), `user`; `user` = `root` is also `user_id` 0 |
+| `rule_set` | the same values, by the conditions inside the set |
+| `clash_mode`, `network_type`, `network_is_expensive`, `network_is_constrained`, `wifi_ssid`, `wifi_bssid`, `interface_address`, `network_interface_address`, `default_interface_address`, `preferred_by` | the state of the core and the device at this moment; cannot be given |
+
+- **`appDNS`.** The mechanism of the connection test (A, AAAA, HTTPS through
+  the DNS rules): the rules are matched for the first address of the answer.
+  A program behind TUN without fakeip connects to an address, so for it set
+  `appDNS`. Without it the answer is right for a connection that comes with a
+  domain: from a proxy inbound or with a fakeip address. An address in
+  `target` makes no query.
+- **Sniffing.** A `sniff` rule reads what a browser would send: a TLS
+  ClientHello for port 443 and `https`, an HTTP request for port 80 and
+  `http`. For another port and for UDP the first bytes are unknown: the
+  sniffer gets nothing and returns at once, without waiting for its timeout.
+  A given `protocol` switches the sniffer off; for `tls`, `http` and `quic`
+  the domain of `target` then counts as sniffed at the `sniff` rule.
+  To check a site over QUIC, set `network` = `udp` and `protocol` = `quic`.
+
+**Response.**
+
+- `error` — an invalid request (then `ruleIndex` is -1 and `rule` is empty),
+  or why the router would refuse the connection at the named rule: a failed
+  `resolve`, a node without UDP. `reject` and `hijack-dns` are answers, not
+  errors.
+- `ruleIndex` — the place in `route.rules` from zero, as `Rule.Index` of
+  `GetRules`; -1 — no rule matched, `rule` is `final`.
+- `rule`, `action`, `outbound`; `chain` — the outbound and, through its
+  groups, the node they point at now. A `balancer` group picks per
+  connection, its last pick is shown.
+- `ruleSet` — the set by which the rule matched, the first one in the order
+  of the rule. Empty when the rule matched by a condition of its own, also
+  when a set repeats it, and for an inverted rule. In a logical rule: `or` —
+  of the first branch that matched, `and` — of the first branch that has one.
+  `rule_set_ip_cidr_match_source` is taken into account.
+- `ruleSets` — every set of the config that holds the target, in config
+  order, the sets of the DNS rules included. The core unloads a set no rule
+  uses, so such a set is never listed. A set that matched the source is in
+  `ruleSet` only.
+- `addresses`, `dnsServer`, `dnsRule`, `dnsError` — the `appDNS` query; the
+  addresses also come from a `resolve` rule. `dnsServer` is empty when the
+  DNS rule answered itself. With `dnsError` there is no address, and the
+  rules are matched for the domain; a real program would not connect.
+- `notEvaluated` — the rules up to the matched one, itself included, whose
+  outcome depends on something unknown, with the reason: the address of a
+  domain (without `appDNS` and `resolve`), and after a `sniff` rule the
+  domain, the protocol or the client. Set the missing field to settle them.
+
+The answer to `video.test`; `ruleIndex` is 0 and is not printed:
+
+```json
+{
+  "rule": "rule_set=[ads video]",
+  "action": "route",
+  "outbound": "proxy",
+  "chain": ["proxy", "inner", "node"],
+  "ruleSet": "video",
+  "ruleSets": ["video", "wide", "dns-only"]
+}
+```
+
+**DNS.** `appDNS` and a `resolve` rule ask DNS and fill its cache as a real
+query does. The call is bounded by 15 s.
+
+**What is not there.** A CLI command: the owner's decision of 2026-12-26, the
+call is for the clients of the daemon and for Android. Substituting the state
+of the device (the last row of the table). `user_id` 0 through `source.uid`,
+where 0 means "not set": use `user` = `root`.
+
 ## 4. Stages
 
 Each stage is one step of the pipeline. A stage started inside another one
@@ -462,10 +565,21 @@ actual path, not the expected one.
    recovered: a transport retried on its own, another server answered;
    a stage its parent does not wait for, such as the XHTTP download
    response, is never recovered — [#89](https://github.com/Leadaxe/sing-box-lx/issues/89)),
+   and failures of `app_dns` queries the connection did without (below),
    take the one that finished first and has no failed
    descendants: the deepest failure that stopped the pipeline. Stages
    that did not run because of it are `SKIPPED`. PLAN §4 implements this
    rule.
+
+   An app connects as soon as one of its queries gives an address. So when
+   any `app_dns` query gave one, the failures of the others, with everything
+   inside them, are not the cause: NXDOMAIN or a reject for HTTPS or AAAA
+   next to an answered A. With no address from any of them the cause is in
+   DNS. With `connectIP` the address does not come from DNS, so no `app_dns`
+   failure is the cause, except at `DEPTH_DNS`, which tests only the queries.
+   A query in which the overall timeout expired stays a cause: the test
+   ended there. The stages stay `FAILED`, and the finding
+   `https_query_rejected` (§6) does not depend on the cause.
 3. **Skips are not hidden.** A stage not run because of a cache, a live
    connection or a tunnel already up is `REUSED` with an age, not `OK`
    with zero milliseconds.
@@ -684,6 +798,20 @@ cause of the failure.
     each group with the selected node, `dial` names the final node, its
     type and `via_group`; the connection is opened through the group
     itself.
+23. MatchRoute (§3.7), a real box: a rule with two sets names the second
+    one when it matched, `ruleSets` also lists the set of the next rule;
+    `final`, `reject`, `hijack-dns`, `and` / `or`, an inverted branch, a
+    set for the source, a national domain; a selector is unfolded to the
+    node of its current choice; the rule counters do not grow.
+24. MatchRoute: a domain whose address lies in a set of addresses matches
+    different rules with and without `appDNS`; without it the rule of the set
+    is in `notEvaluated`. A DNS failure is in `dnsError`.
+25. MatchRoute: every field of the request changes the rule that matches; a
+    UDP request does not wait for the timeout of a `sniff` rule.
+26. Root cause with `appDNS`: A gave an address, HTTPS got NXDOMAIN or a
+    reject, the server refused the connection — the root is in `dial`; at
+    `DEPTH_DNS` and `DEPTH_ROUTE` there is no root. No query gave an address —
+    the root is in `app_dns`. The timeout expired in AAAA — the root is there.
 
 ## 9. Delivery in two releases
 
@@ -726,6 +854,14 @@ a nil-safe call that costs one `ctx.Value` check without a trace:
 | `daemon/started_service.go` | §3.5 | 1 block in `StartSTUNTest`: an empty tag hands the call to the lx handler (a stub without the tag returns "not handled") |
 | `daemon/started_service.go` | §3.6 | 2 blocks in `StartNetworkQualityTest`: with an empty tag the test runs on a guarded stream (§5.10), and the dialer and the test slot come from the lx file (a stub without the tag returns "not handled"). Proto, libbox, the CLI and `common/networkquality` do not change |
 | `dns/transport/https.go`, `dns/transport/quic/http3.go` | 2 | 2 lines each where the exchange takes its client: under `fresh` a one-off DoH / DoH3 client, closed after the exchange (their connections live in the HTTP client, not in the pool); 1 changed line in `https.go`: a fresh query's timeout does not reset the production client |
+
+MatchRoute (§3.7) in upstream files: the proto and one of our lines in
+`route/route.go`, where the match hook of the main loop is `ruleMatchedLx`
+(`route/rule_hits_lx.go`) instead of `countRuleHit`. The router method and the
+recorder are in `route/match_route_lx.go`. To check on a merge:
+`route/rule/rule_match_route_lx.go` repeats with a third answer how a rule
+combines its conditions with a set; `TestUnknownRuleAgreesLx` compares it with
+`Match`.
 
 A consumer-side alternative does not exist: the route decision, sniffing,
 group selection and nested resolves are visible only inside the core, and

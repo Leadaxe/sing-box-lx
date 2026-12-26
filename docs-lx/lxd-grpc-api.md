@@ -96,13 +96,13 @@ documented in [lxd-daemon.md](lxd-daemon.md).
 
 ## Fork RPCs exist only in builds with `with_lx_command`
 
-Sixteen observability RPCs live inside an `lx:begin lx_command` … `lx:end lx_command` block and
+Seventeen observability RPCs live inside an `lx:begin lx_command` … `lx:end lx_command` block and
 exist only when the binary is built with `with_lx_command`:
 
 `URLTestOutbound`, `GetRules`, `GetGroups`, `GetGroup`, `GetOutbounds`, `SubscribeDNSQueries`,
 `GetPool`, `GetDNSGroups`, `GetRunningConfig`, `GetEffectiveConfig`, `GetOutboundConfig`,
 `GetURLViaOutbound`, `GetChainStatus`, `GetWireGuardStatus`, `GetTailscaleStatus`,
-`StartConnectionTest`.
+`StartConnectionTest`, `MatchRoute`.
 
 The same block also carries control RPCs outside this document's scope:
 
@@ -335,6 +335,7 @@ full picture.
 | `GetURLViaOutbound → body` | **lx**: probe returning the response body — which exit IP this node gives |
 | `GetChainStatus(tag) → ChainState` | **lx**: state of one `chain` outbound — per position the resolved node, `transparent`, `disabled`, errors; dial and error counters |
 | `StartConnectionTest → stream ConnectionTestProgress` | **lx**: checks one URL by the path the traffic of an app takes and streams the stages: DNS, rules, groups, dial, HTTP. The last message is the result with the root cause ([lx-observability.md](lx-observability.md#tests)) |
+| `MatchRoute(MatchRouteRequest) → MatchRouteResponse` | **lx**: which route rule applies to a described connection, by which rule set, and to which node it goes; nothing is connected to |
 | `SubscribeLog(SubscribeLogRequest) → stream Log` | the core's log, not the daemon's; the daemon's log is served by the admin REST ([lxd-daemon.md](lxd-daemon.md)); **lx**: with `structured` each line comes as separate values, see `Log.Message` below |
 
 `Status.trafficAvailable` distinguishes "zero traffic" from "traffic accounting
@@ -538,6 +539,72 @@ gives:
 
 The method is always `GET`.
 
+**`MatchRoute`** (**lx**) — which route rule the running core applies to a connection
+you describe. Nothing is connected to
+([MatchRoute: which rule applies](../SPECS/TASKS/139-CONNECTION_TEST/SPEC.md#37-matchroute-which-rule-applies)).
+
+| Request field | Type | Meaning |
+|---|---|---|
+| `target` | string | the only required one: a domain, an address, `host:port` or a URL; national letters are converted |
+| `network`, `port` | string, uint32 | `tcp` (default) / `udp`; `0` — the port of `target`, else 443 |
+| `appDNS` | bool | first ask DNS as an app does and match the address it gets |
+| `domain` | string | the name of the connection when `target` is an address |
+| `protocol`, `client` | string | what the sniffer would find: `quic`, `chromium`; the sniffer does not run then. Known from the first rule, while a real connection learns them at the `sniff` rule: set them only when you need them. To check a site over QUIC, set `network` = `udp` and `protocol` = `quic` |
+| `source` | `ConnectionTestSource` | on whose behalf the connection goes: `inbound`, `packageName`, `uid`, `processPath`, `sourceIP`, `sourceMAC`, `authUser` |
+| `sourcePort`, `sourceHostname`, `user` | uint32, string, string | the source port, the name of the device, the system user of the program |
+
+> [!IMPORTANT]
+> For programs behind TUN set `appDNS = true`: they connect to an address, and rules and
+> rule sets by address apply to them. Without it the answer is right for a connection that comes with
+> a domain: through a proxy inbound or with fakeip.
+
+Where each condition of a rule takes its value:
+
+| Condition of a rule | From where |
+|---|---|
+| `domain`, `domain_suffix`, `domain_keyword`, `domain_regex` | `target`; `domain` when the target is an address |
+| `ip_cidr`, `ip_is_private`, `ip_version` | the address in `target`, or the one found by `appDNS` or a `resolve` rule |
+| `port`, `port_range` | `port`, else the port of `target`, else 443 |
+| `network` | `network` |
+| `protocol`, `client` | `protocol`, `client`; without them the sniffer, when a `sniff` rule runs |
+| `inbound`, `auth_user` | `source.inbound`, `source.authUser` |
+| `source_ip_cidr`, `source_ip_is_private` | `source.sourceIP`, else 127.0.0.1 |
+| `source_port`, `source_port_range` | `sourcePort`, else a random one |
+| `source_mac_address`, `source_hostname` | `source.sourceMAC`, `sourceHostname`, else the neighbor table by the source address |
+| `process_name`, `process_path`, `process_path_regex` | `source.processPath` |
+| `package_name`, `package_name_regex` | `source.packageName` |
+| `user_id`, `user` | `source.uid` (or by the package on Android), `user`; `user` = `root` is also `user_id` 0 |
+| `rule_set` | the same values, by the conditions inside the set |
+| `clash_mode`, `network_type`, `network_is_expensive`, `network_is_constrained`, `wifi_ssid`, `wifi_bssid`, `interface_address`, `network_interface_address`, `default_interface_address`, `preferred_by` | the state of the core and the device at this moment; cannot be given |
+
+| Response field | Type | Meaning |
+|---|---|---|
+| `error` | string | an invalid request (`ruleIndex` is -1, `rule` is empty), or why the core would refuse the connection at `rule`. `reject` is not an error |
+| `ruleIndex`, `rule` | int32, string | the place in `route.rules` from zero, as `Rule.index`, and the text of the rule; -1 and `final` when no rule matched |
+| `action` | string | `route`, `bypass`, `reject`, `hijack-dns` |
+| `outbound`, `chain` | string, repeated string | what the rule named, and the way from it through the groups to the current node |
+| `ruleSet` | string | the set by which the rule matched; empty when it matched by a condition of its own |
+| `ruleSets` | repeated string | every set of the config that holds the target. A set no rule uses is unloaded by the core and never listed |
+| `addresses` | repeated string | what DNS returned, for `appDNS` or a `resolve` rule |
+| `dnsServer`, `dnsRule`, `dnsError` | string | the `appDNS` query: who answered, by which DNS rule, why there is no address |
+| `notEvaluated` | repeated `{ruleIndex, rule, reason}` | the rules up to the matched one whose outcome depends on something unknown, such as the address of a domain |
+
+The answer to `video.test` (`ruleIndex` 0 is not printed):
+
+```json
+{
+  "rule": "rule_set=[ads video]",
+  "action": "route",
+  "outbound": "proxy",
+  "chain": ["proxy", "inner", "node"],
+  "ruleSet": "video",
+  "ruleSets": ["video", "wide", "dns-only"]
+}
+```
+
+The match is not counted in the rule counters and changes nothing in the groups. `appDNS`
+and a `resolve` rule do ask DNS.
+
 **`RunningConfig`** (`GetRunningConfig`, **lx**): a single `content` field
 (string) — the canonical serialization of the options the core built from
 (post-override). It is not byte-identical to the profile text the client sent:
@@ -559,7 +626,7 @@ changed behaviour.
 
 ### Added
 
-Sixteen observability RPCs behind `with_lx_command`, all absent upstream:
+Seventeen observability RPCs behind `with_lx_command`, all absent upstream:
 
 | RPC | Why |
 |---|---|
@@ -576,6 +643,7 @@ Sixteen observability RPCs behind `with_lx_command`, all absent upstream:
 | `GetURLViaOutbound` | probe one node, get the response body |
 | `GetChainStatus` | state of one `chain` outbound by tag |
 | `StartConnectionTest` | the path of one connection stage by stage |
+| `MatchRoute` | the rule and the rule set for a site, answered by the running core |
 
 ### Extended
 
