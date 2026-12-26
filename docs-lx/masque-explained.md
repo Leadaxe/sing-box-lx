@@ -279,6 +279,10 @@ neutral SNI by default.
 In the fork's stable line WARP connects through the `masque` outbound described here. On the 1.15
 line the fork moves the WARP profile onto the upstream transport; that line has no stable release.
 
+Only the 1.15 line has the key `handshake_detour`: the WARP tunnel is opened through a node in another
+country, the traffic then goes directly, and the exit country stays that of the node
+([how it works](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/masque-explained.md#15-the-exit-country-is-the-one-the-tunnel-was-opened-from)).
+
 ## 7. Keys and examples
 
 ### 7.1 Node keys
