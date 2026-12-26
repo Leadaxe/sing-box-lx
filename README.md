@@ -151,6 +151,7 @@ MASQUE connects WARP where its WireGuard endpoint does not answer. The `masque-c
 The endpoint itself is upstream's; the fork adds to it:
 
 - A short form for WARP. With `profile: cloudflare` the two registration keys are enough, the core fills in the rest.
+- A choice of the exit country (`handshake_detour`). WARP lets traffic out in the country you connected from. With this key the tunnel is opened through your node in another country, and the traffic then goes directly, past that node. The exit country stays that of the node. [How it works and what it needs](docs-lx/masque-explained.md#15-the-exit-country-is-the-one-the-tunnel-was-opened-from).
 - Sleep on idle (`lx.masque.idle_timeout`). The tunnel closes and comes up on the next packet.
 - Networks with a smaller packet size. Over HTTP/3 the core asks servers for smaller TCP packets over IPv6 until it knows that the path carries full-size ones. Otherwise WARP drops them and pages hang.
 - A receive queue. With `"lx": { "masque": { "receive_queue": 512 } }` downloads through `tun` over HTTP/3 are about 15 % faster, for up to 0.7 MB of memory per loaded tunnel. We recommend this setting; without it receiving works as upstream.
