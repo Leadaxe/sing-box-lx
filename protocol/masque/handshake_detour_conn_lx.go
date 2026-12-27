@@ -31,8 +31,9 @@ const (
 	directLargeLx = 5
 	// quicMinimumPacketLx is what QUIC takes for a smaller initial_packet_size.
 	quicMinimumPacketLx = 1200
-	// largeHoldLx is how long a large datagram waits for the move.
-	largeHoldLx = 500 * time.Millisecond
+	// largeHoldLx is how long a large datagram waits for the move: the whole time
+	// of the handshake before it (O17) and half a second for the rest.
+	largeHoldLx = rehearseTimeLx + 500*time.Millisecond
 )
 
 // movableConnLx is the UDP socket under the main connection (lx: SPEC 204

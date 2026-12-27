@@ -40,6 +40,10 @@ type limitedConn struct {
 	loss   int           // percent of the datagrams of the direct lines, each way
 	swells func() bool   // when set and true, a verified line gets everything of 1452 bytes
 
+	// The rehearsals of the direct lines are past the limit: a server verifies the
+	// address for each connection apart.
+	rehearsals rehearsalIDs
+
 	access sync.Mutex
 	peers  map[string]*limitedPeer
 }
@@ -54,10 +58,7 @@ type limitedPeer struct {
 }
 
 func (c *limitedConn) peer(address string) *limitedPeer {
-	c.server.access.Lock()
-	isExit := c.server.exits[address]
-	c.server.access.Unlock()
-	if isExit {
+	if c.server.isExit(address) {
 		return nil
 	}
 	peer := c.peers[address]
@@ -76,6 +77,9 @@ func (c *limitedConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	if err != nil {
 		return n, address, err
 	}
+	if !c.server.isExit(address.String()) && c.rehearsals.note(p[:n]) {
+		return n, address, nil
+	}
 	c.access.Lock()
 	defer c.access.Unlock()
 	if peer := c.peer(address.String()); peer != nil {
@@ -89,6 +93,11 @@ func (c *limitedConn) ReadFrom(p []byte) (int, net.Addr, error) {
 }
 
 func (c *limitedConn) WriteTo(p []byte, address net.Addr) (int, error) {
+	if c.rehearsals.owns(p) {
+		packet := append([]byte(nil), p...)
+		time.AfterFunc(c.delay, func() { _, _ = c.PacketConn.WriteTo(packet, address) })
+		return len(p), nil
+	}
 	if len(p) == 1200 && !c.isVerified(address.String()) {
 		// The server of the stand checks the address too, with the full size at
 		// once, and does not follow the client before that. It goes past the

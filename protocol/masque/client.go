@@ -132,6 +132,9 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		return nil, err
 	}
 	httpClient.SetWARPLx(options.WARP) // lx: SPEC 110
+	if handshakeDetour != nil {
+		handshakeDetour.client = httpClient // lx: SPEC 204
+	}
 	clientEndpoint := &ClientEndpoint{
 		endpointBase: endpointBase{
 			Adapter: endpoint.NewAdapterWithDialerOptions(C.TypeMASQUEClient, tag, []string{N.NetworkTCP, N.NetworkUDP, N.NetworkICMP}, options.DialerOptions),

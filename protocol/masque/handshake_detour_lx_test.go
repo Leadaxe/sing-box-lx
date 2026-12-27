@@ -91,6 +91,10 @@ type detourServer struct {
 	conns   []*quic.Conn
 	streams []*http3.Stream // of the tunnels over HTTP/3
 	packets chan []byte
+	// detoured tells that a connection is opened through a temporary tunnel; one
+	// opened past it is a rehearsal of the direct line.
+	detoured  bool
+	rehearsed []*quic.Conn
 }
 
 func detourCertificate(t *testing.T) (stdtls.Certificate, string) {
@@ -145,6 +149,10 @@ func startDetourServerOn(t *testing.T, host string, probe bool, limits ...*limit
 		ConnContext: func(ctx context.Context, conn *quic.Conn) context.Context {
 			server.access.Lock()
 			defer server.access.Unlock()
+			if server.detoured && !server.exits[conn.RemoteAddr().String()] {
+				server.rehearsed = append(server.rehearsed, conn)
+				return ctx
+			}
 			server.conns = append(server.conns, conn)
 			server.openers = append(server.openers, conn.RemoteAddr().String())
 			return ctx
@@ -161,7 +169,7 @@ func startDetourServerOn(t *testing.T, host string, probe bool, limits ...*limit
 	// The server does not measure the path itself: the large datagrams are the
 	// test's.
 	quicConfig := &quic.Config{EnableDatagrams: true, InitialPacketSize: 1200, DisablePathMTUDiscovery: true, Tracer: server.measured.trace}
-	quicListener, err := transport.ListenEarly(http3.ConfigureTLSConfig(&stdtls.Config{Certificates: tlsConfig.Certificates}), quicConfig)
+	quicListener, err := transport.ListenEarly(http3.ConfigureTLSConfig(&stdtls.Config{Certificates: tlsConfig.Certificates, ClientAuth: stdtls.RequestClientCert}), quicConfig)
 	require.NoError(t, err)
 	go http3Server.ServeListener(quicListener)
 	t.Cleanup(func() {
@@ -581,8 +589,10 @@ type directLines struct {
 	N.Dialer
 	blocked atomic.Bool
 	narrow  atomic.Bool
-	mutes   int // so many first lines bring one datagram and no more
+	mutes   int // so many first lines bring one datagram and no more, the rehearsal apart
 	onDial  func(conn *movableConnLx)
+
+	rehearsals rehearsalIDs
 
 	access sync.Mutex
 	ports  []string
@@ -631,16 +641,20 @@ func (c *directLinesConn) Write(p []byte) (int, error) {
 	if c.lines.blocked.Load() {
 		return len(p), nil
 	}
+	c.lines.rehearsals.note(p)
 	return c.Conn.Write(p)
 }
 
 func (c *directLinesConn) Read(p []byte) (int, error) {
 	for {
 		n, err := c.Conn.Read(p)
+		if err == nil && c.lines.rehearsals.owns(p[:n]) {
+			return n, nil
+		}
 		if err == nil && c.isMute && c.hasOne {
 			continue
 		}
-		c.hasOne = true
+		c.hasOne = c.hasOne || err == nil // the rehearsal ends its reads with a deadline
 		if err != nil || n <= 1312 || !c.lines.narrow.Load() {
 			return n, err
 		}
@@ -713,6 +727,9 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 		helper:  startSocksHelper(t),
 		journal: &detourJournal{ContextLogger: log.NewNOPFactory().Logger()},
 	}
+	stand.server.access.Lock()
+	stand.server.detoured = true
+	stand.server.access.Unlock()
 	stand.direct = &directLines{}
 	if options.prepare != nil {
 		options.prepare(stand)
@@ -824,12 +841,13 @@ func TestHandshakeDetour(t *testing.T) {
 		"DEBUG handshake detour helper: carrier open",
 		"DEBUG handshake through helper: large packet of WARP before the move: true, waited N ms",
 		"DEBUG handshake through helper done, moving to the direct line",
+		"INFO handshake on the direct line before the move done in N ms",
 		"INFO moved to the direct line, " + port + " -> " + stand.server.address.String(),
 		"INFO tunnel established over h3",
-	}, "\n"), regexp.MustCompile(`waited \d+ ms`).ReplaceAllString(strings.Join(slices.DeleteFunc(strings.Split(stand.journal.all(), "\n"), func(line string) bool {
+	}, "\n"), regexp.MustCompile(`\d+ ms`).ReplaceAllString(strings.Join(slices.DeleteFunc(strings.Split(stand.journal.all(), "\n"), func(line string) bool {
 		// These two come when the datagram does, before or after the move is proven.
 		return strings.Contains(line, "large datagram on the direct line") || strings.Contains(line, widePathLineLx)
-	})[:5], "\n"), "waited N ms"))
+	})[:6], "\n"), "N ms"))
 }
 
 // O5: the result of the wait for a large datagram is known at the move; without

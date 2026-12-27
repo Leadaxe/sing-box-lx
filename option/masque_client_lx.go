@@ -39,6 +39,10 @@ type MASQUEClientLXOptions struct {
 	// through before it moves to the direct line (SPEC 204). It needs the
 	// profile and, unlike the keys above, stays in the expanded options.
 	HandshakeDetour string `json:"handshake_detour,omitempty" reference:"outbound"`
+	// HandshakeDetourWarmup is the handshake on the direct line before that move
+	// (SPEC 204, O17): made unless it is false. Without handshake_detour it means
+	// nothing. It stays in the expanded options too.
+	HandshakeDetourWarmup *bool `json:"handshake_detour_warmup,omitempty"`
 	// MTUByProfile marks an mtu filled in by the profile (SPEC 196): the
 	// alignment (SPEC 120) treats it as a default, not as a written value.
 	MTUByProfile bool `json:"-"`
@@ -153,7 +157,7 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 		})
 	}
 
-	expanded.MASQUEClientLXOptions = MASQUEClientLXOptions{HandshakeDetour: o.HandshakeDetour, WARP: true}
+	expanded.MASQUEClientLXOptions = MASQUEClientLXOptions{HandshakeDetour: o.HandshakeDetour, HandshakeDetourWarmup: o.HandshakeDetourWarmup, WARP: true}
 	record("profile", o.Profile, nil, masqueProfileRemovedReason)
 	record("private_key", o.PrivateKey, nil, masqueProfileRemovedReason)
 	record("public_key", o.PublicKey, nil, masqueProfileRemovedReason)

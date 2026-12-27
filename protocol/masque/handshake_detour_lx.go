@@ -88,6 +88,8 @@ type handshakeDetourLx struct {
 	unverified      int
 	unverifiedSince time.Time
 	now             func() time.Time
+	client          *transportHTTP.Client // of the endpoint, for O17
+	unrehearsed     bool                  // O17 is turned off (C8)
 }
 
 // remembered tells whether the direct line is known to be narrow, and on which
@@ -196,12 +198,15 @@ func newHandshakeDetourLx(ctx context.Context, logger log.ContextLogger, tag str
 		headers:   headers,
 		guard:     lxsniffguard.FromContext(ctx).Node(tag),
 		now:       time.Now,
+
+		unrehearsed: options.HandshakeDetourWarmup != nil && !*options.HandshakeDetourWarmup,
 	}, nil
 }
 
 // quicDialerLx dials the UDP sockets of the endpoint. With handshake_detour a
-// socket takes over a connection whose handshake is done, so lx.sniff_guard
-// neither shapes nor judges it.
+// socket takes over a connection whose handshake is done. The handshake before it
+// on the same socket (O17) is for the network to see and may fail, so
+// lx.sniff_guard neither shapes nor judges the socket.
 func quicDialerLx(ctx context.Context, tag string, options option.MASQUEClientEndpointOptions, dialer N.Dialer, logger logger.Logger) N.Dialer {
 	if options.HandshakeDetour != "" {
 		return lxdatagram.UnguardedDialer(dialer, logger)
@@ -529,7 +534,7 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 	return conn, nil
 }
 
-// move is O5–O9 and O16.
+// move is O5–O9, O16 and O17.
 func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, stream io.ReadWriteCloser) (io.ReadWriteCloser, error) {
 	conn := opening.conn
 	conn.noteReply()
@@ -553,6 +558,9 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 	defer cancel()
 	line, err := d.direct.DialContext(moveCtx, N.NetworkUDP, M.SocksaddrFromNetIP(conn.server))
 	if err == nil {
+		if !d.unrehearsed {
+			line = d.rehearse(moveCtx, line)
+		}
 		wide := conn.wide
 		conn.bind(line)
 		if wide && !conn.wide {

@@ -492,6 +492,41 @@ func TestMASQUEClientNoDuplicateKeys(t *testing.T) {
 	require.Contains(t, duplicateJSONKeys(base, reflect.TypeFor[versionOptions]()), "private_key")
 }
 
+// lx: SPEC 204 C8 — the key keeps "not set" and false apart, stays in the
+// expanded options and asks for nothing.
+func TestHandshakeDetourWarmup(t *testing.T) {
+	t.Parallel()
+	const key = "handshake_detour_warmup"
+	keys := newWARPKeys(t)
+	yes, no := true, false
+	for written, want := range map[string]*bool{``: nil, `, "` + key + `": true`: &yes, `, "` + key + `": false`: &no} {
+		for _, detour := range []string{``, `, "handshake_detour": "de"`} {
+			options := decodeMASQUEClient(t, keys.node(detour+written))
+			expanded, changes, err := options.ExpandLXProfile()
+			require.NoError(t, err)
+			for _, change := range changes {
+				require.NotEqual(t, key, change.Field)
+			}
+			for _, options := range []*option.MASQUEClientEndpointOptions{options, expanded} {
+				require.Equal(t, want, options.HandshakeDetourWarmup)
+				content, err := json.Marshal(options)
+				require.NoError(t, err)
+				var fields map[string]any
+				require.NoError(t, json.Unmarshal(content, &fields))
+				value, isWritten := fields[key]
+				require.Equal(t, want != nil, isWritten)
+				if want != nil {
+					require.Equal(t, *want, value)
+				}
+			}
+		}
+		// Nor without the profile.
+		plain := &option.MASQUEClientEndpointOptions{MASQUEClientLXOptions: option.MASQUEClientLXOptions{HandshakeDetourWarmup: want}}
+		_, _, err := plain.ExpandLXProfile()
+		require.NoError(t, err)
+	}
+}
+
 // lx: SPEC 204 C2 — an IPv6 server needs an IPv6 address of the tunnel.
 func TestHandshakeDetourServer6(t *testing.T) {
 	t.Parallel()

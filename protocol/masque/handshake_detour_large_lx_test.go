@@ -38,6 +38,40 @@ type measuredConn struct {
 	number qlog.PacketNumber // of the packet with it, -1 before
 	last   map[int]string    // where the last datagram of each size came from
 	by     string            // where the ACK came from
+	kinds  map[string][]byte // the first byte of every datagram from past the temporary tunnel
+	// network, when set, is a filter on the direct lines: it tells which of their
+	// datagrams pass.
+	network func(flow *directFlow, datagram []byte, isReply bool) bool
+	flows   map[string]*directFlow
+}
+
+// directFlow is what a filter knows of one address and port.
+type directFlow struct {
+	number  int // from 1
+	begun   bool
+	isMuted bool
+}
+
+func (c *measuredConn) setNetwork(network func(flow *directFlow, datagram []byte, isReply bool) bool) {
+	c.access.Lock()
+	defer c.access.Unlock()
+	c.network = network
+}
+
+// passes is asked under access.
+func (c *measuredConn) passes(address string, datagram []byte, isReply bool) bool {
+	if c.network == nil {
+		return true
+	}
+	flow := c.flows[address]
+	if flow == nil {
+		if c.flows == nil {
+			c.flows = make(map[string]*directFlow)
+		}
+		flow = &directFlow{number: len(c.flows) + 1}
+		c.flows[address] = flow
+	}
+	return c.network(flow, datagram, isReply)
 }
 
 // probe sends a datagram in a real packet, so that QUIC acknowledges it.
@@ -54,7 +88,12 @@ func (c *measuredConn) probe(stream *http3.Stream, to string) {
 }
 
 func (c *measuredConn) WriteTo(p []byte, address net.Addr) (int, error) {
+	isExit := c.server.isExit(address.String())
 	c.access.Lock()
+	if !isExit && !c.passes(address.String(), p, true) {
+		c.access.Unlock()
+		return len(p), nil
+	}
 	isProbe := c.to == address.String() && c.number >= 0
 	if isProbe {
 		c.to = ""
@@ -75,6 +114,18 @@ func (c *measuredConn) WriteTo(p []byte, address net.Addr) (int, error) {
 
 func (c *measuredConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	n, address, err := c.PacketConn.ReadFrom(p)
+	if err == nil && n > 0 && !c.server.isExit(address.String()) {
+		c.access.Lock()
+		if c.kinds == nil {
+			c.kinds = make(map[string][]byte)
+		}
+		c.kinds[address.String()] = append(c.kinds[address.String()], p[0])
+		isLost := !c.passes(address.String(), p[:n], false)
+		c.access.Unlock()
+		if isLost {
+			return 0, address, nil
+		}
+	}
 	if err == nil {
 		c.access.Lock()
 		if c.last != nil {
