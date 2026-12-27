@@ -110,8 +110,10 @@ func (c *ClientBind) connect() (*wireConn, error) {
 	// freeze hit).
 	dialCtx, dialCancel := context.WithTimeout(c.bindCtx, clientBindDialTimeout)
 	dialCtx, carrier := adapter.ContextWithCarrierRecord(dialCtx) // lx: SPEC 060 — which outbound carries the socket
+	dialCtx, nodeSocket := adapter.ContextWithNodeSocket(dialCtx) // lx: SPEC 210 — the endpoints below stay awake under it
 	udpConn, err := c.dialer.ListenPacket(dialCtx, c.destination)
 	if err != nil {
+		nodeSocket.Closed() // lx: SPEC 210
 		dialCancel()
 		return nil, err
 	}
@@ -119,6 +121,7 @@ func (c *ClientBind) connect() (*wireConn, error) {
 		PacketConn: bufio.NewPacketConn(udpConn),
 		done:       make(chan struct{}),
 		path:       lxdatagram.GuardPath(udpConn, carrier), // lx: SPEC 060
+		nodeSocket: nodeSocket,                             // lx: SPEC 210
 	}
 	// lx: SPEC 071 — release the timeout context only when this connection
 	// generation dies, NOT on return. Since SPEC 077 the XHTTP dial returns
@@ -286,6 +289,9 @@ type wireConn struct {
 	// detour, or a detour to a direct outbound) or the relay that carries it
 	// — lx: SPEC 060.
 	path lxsniffguard.Path
+	// nodeSocket holds the WG/AWG endpoints the socket goes through awake —
+	// lx: SPEC 210.
+	nodeSocket *adapter.NodeSocket
 }
 
 // Path reports the path of the bind's socket and its generation (the
@@ -310,6 +316,7 @@ func (w *wireConn) Close() error {
 	default:
 	}
 	w.PacketConn.Close()
+	w.nodeSocket.Closed() // lx: SPEC 210
 	close(w.done)
 	return nil
 }
