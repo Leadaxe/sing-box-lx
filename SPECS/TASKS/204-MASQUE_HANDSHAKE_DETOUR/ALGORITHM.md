@@ -5,7 +5,7 @@
 **Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
 
 Status: the rules of sections 3–7 are in the code of `lx-1.15` (`protocol/masque/handshake_detour*_lx.go`) and were
-checked on the board against a live WARP on 2026-12-24 (section 8).
+checked on the board against a live WARP on 2026-12-24, O17 on 2026-12-27 (section 8).
 
 ## 1. Model
 
@@ -16,8 +16,9 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
   the traffic. Its QUIC connection is the **main connection**.
 - **M3.** The **direct line** is the UDP socket the endpoint would dial without the key: its own
   dialer with the wrappers it has today (the truncation of long datagrams, the read deadline,
-  `udp_fragment`, `bind_interface` and so on). `lx.sniff_guard` does not judge this socket: no
-  handshake happens on it. The TLS handshake of the carrier (M4) is another matter: O15.
+  `udp_fragment`, `bind_interface` and so on). `lx.sniff_guard` neither
+  shapes nor judges this socket: the main connection comes to it with its handshake done, and the handshake before
+  that (O17) is there for the network to see and may fail. The TLS handshake of the carrier (M4) is another matter: O15.
 - **M4.** The **carrier** is a temporary second tunnel to the same server with the same
   credentials, over HTTP/2. Its TCP connection is dialed through the helper. It carries only the
   UDP datagrams of the main connection, as IP packets from the tunnel's own address to the address and
@@ -44,7 +45,9 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
 | Tries of the carrier inside one opening when a server that is not WARP answers (O2) | 6 | stand: 4 of 10 from Frankfurt, a repeat passes; through a Swedish jump server about half of the handshakes land on another server; a try takes about 0.3 s |
 | The same when the connection ends or breaks (O15) | 3 | as before |
 | First QUIC packet of the main connection | as without the key: `mtu` + 51 | stand: 1331 and 1351 pass the carrier; with 1252 a packet of the full `mtu` did not pass in 10 s |
-| A large datagram held back from QUIC until the move (O6) | at most 0.5 s | QUIC sends its ACK within 25 ms, bound or not; on the board the move takes milliseconds |
+| A large datagram held back from QUIC until the move (O6) | at most 0.9 s | QUIC sends its ACK within 25 ms, bound or not; 0.4 s for the handshake of O17, 0.5 s for the rest of the move, which takes milliseconds on the board |
+| Time of the handshake on the direct line (O17) | 0.4 s | it takes one round trip: 134–146 ms on the board, 65 ms on a network with a filter; a lost first datagram is repeated after 0.2 s and still fits |
+| Packets of that handshake (O17) | up to 1200 bytes, the least QUIC allows | with the first packet of the main connection, `mtu` + 51, a narrow line would lose it |
 | Wait for the first large datagram before the move (O5) | up to 1 s | stand: it comes after 0.24–0.36 s, 0.7–0.8 s with a helper in the USA |
 | A large datagram, everywhere in this task | a UDP datagram from 1333 bytes, as in [197](../197-MASQUE_PATH_PROBE/ALGORITHM.md) | 197 |
 | The question that proves the move | a DNS query for `cloudflare.com`, type A, to `1.1.1.1`, or `2606:4700:4700::1111` when the family is IPv6, through the tunnel, at once and every 450 ms | stand; as in Aether |
@@ -86,6 +89,9 @@ checked on the board against a live WARP on 2026-12-24 (section 8).
 - **C7.** A chain ([CHAIN](../../FEATURES/015-CHAIN/FEATURE.md)) does not rewrite an endpoint
   that has `handshake_detour`: it gets no `detour` from the chain, and the list of changes of the
   config names it as left out.
+- **C8.** `handshake_detour_warmup`, a boolean next to `handshake_detour`, is for O17: absent or `true`, the handshake is made;
+  `false`, it is not, and the move is as before O17, on the first socket and without one datagram more. Without
+  `handshake_detour` it means nothing and is no load error. Absent and `false` stay apart in the config the core prints.
 
 ## 4. One opening
 
@@ -110,8 +116,8 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   later ones wait too, or QUIC would close their numbers with its own and drop the large one as repeated. A large datagram that
   comes before the 2xx reply, as from a server on IPv6, holds nothing back: the reply would wait behind it. Its
   acknowledgement leaves through the carrier, there is no wait after the reply, and the connection is **narrow** from the move on.
-- **O6.** Then the stage becomes `moving`: bind the direct line (M3), send from it, give QUIC the
-  datagrams held back by O5 in their order, and send the question of section 2 through the tunnel. Held for 0.5 s without a move,
+- **O6.** Then O17, and the stage becomes `moving`: bind the direct line (M3), send from it, give QUIC the
+  datagrams held back by O5 in their order, and send the question of section 2 through the tunnel. Held for 0.9 s without a move,
   they are given to QUIC anyway, and the connection is **narrow** from the move on: their acknowledgement has left
   through the carrier. Reading continues from both the carrier and the
   direct line. From here on the large datagrams of the main connection that newly come through the
@@ -205,6 +211,21 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
     network change; an opening begun on the network before does not count. In the status it is as in O9: `state`
     is `connecting` through all the openings.
 
+- **O17.** A handshake on the direct line before the main connection, for every opening unless C8 turns it off, between O5 and O6. A
+  network with a filter that keeps the state of every UDP flow sees the main connection begin in the middle, and
+  some networks lose such a flow. So the new socket first carries a whole QUIC handshake with the same server and
+  the same `tls.server_name`, and the main connection goes on from the same port after it.
+  - It is a connection apart. It gives no client certificate, asks for no tunnel and ends without a word: after the
+    Finished message of the client nothing of it leaves, no close either. What the server still sends to it is
+    dropped before the main connection reads the socket, and proves nothing for O7, O8, O9, O16 and W2. The
+    certificate of the server is judged by the config; a wrong one is written to the journal and ends nothing.
+  - It is done: O6 on this socket.
+  - It is not done in its time, or it broke: O6 on the same socket all the same. A move has one line and one port. A
+    second socket for this case was refused by the owner (2026-12-27): it makes the network side hard to follow.
+  - It cannot be made (ECH, no TLS config to use, no route): O6 without it.
+  - `lx.sniff_guard` has no say in it, on or off: its setting is for the temporary tunnel through the jump server.
+  - No outcome is remembered: the next opening makes the handshake again.
+
 ## 5. Failures
 
 - **F1.** Helper or carrier. The opening fails with `handshake detour <tag>: <cause>`.
@@ -217,7 +238,8 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   during O9 too.
 - **F4.** In every failure the carrier and the main connection are closed, and **the endpoint
   never opens the tunnel without the helper**: not over HTTP/3 from the direct line, not over
-  HTTP/2. No datagram of the main connection leaves the direct line before O6.
+  HTTP/2. No datagram of the main connection leaves the direct line before O6. The handshake of O17 is no exception:
+  it comes after the carrier has opened the main connection, and no tunnel is asked for on it.
 - **F5.** After a failure the endpoint retries by its usual rule: 1 s, doubling, at most 1 min,
   from the start of section 4. A network change and a wake start at once, as today. A narrow line
   found by O9 and an address not verified by O16 are not failures: the next opening starts at once and has 15 s
@@ -433,6 +455,22 @@ builds, more than 100 openings; the build with the rules as they are now is at t
     1.5 s of O8 come from this. With them a failure costs 2.4 s, not 6.6; the opening takes 3.09 s at the median, 5.3 at the
     90th percentile and 8.5 at worst; over IPv4 2.84, 2.96 and 3.09 s.
 - **UDP over IPv6 inside the tunnel**, server on IPv6, `mtu` 1300: packets of 1252 bytes pass, of 1300 do not. Over IPv4 1400 pass.
+- **The handshake on the direct line (O17)**, the board, 2026-12-27, server `162.159.198.2:443`, `mtu` 1300, jump servers
+  in Milan and Amsterdam. The build began the handshake with a packet of `mtu` + 51.
+  - 20 openings through each jump server, without the handshake and with it: the tunnel is open and the country is that
+    of the jump server over IPv4 and IPv6 in 40 of 40 and 40 of 40. The handshake takes 141 / 153 ms and 134 / 196 ms,
+    median / worst. From the first line of the journal until the tunnel is open 1180 / 1399 ms without it, 1310 / 2020 ms
+    with it: 130 ms more at the median. The worst was slow inside the carrier, before the handshake.
+  - 30 minutes, a check every 45 s over IPv4 and IPv6: no failure and the same country in 82 of 82, in both builds.
+  - 20% of losses: open 15 of 15 in both, none silent for 13 s. From the start of the process 4.20 / 6.41 s against
+    3.47 / 5.29 s. In 4 moves of 19 the handshake did not end in 0.4 s.
+  - A made-up filter that loses a UDP flow whose first datagram is not an Initial, a second after its start: without the
+    handshake the tunnel went silent in 5 openings of 5, with it all 5 lived for 20 s and gave 1 MB.
+  - The relay saw no datagram of the left connection after its Finished message.
+- **Two networks with a filter**, a mobile and a wired one, 2026-12-27, the same build: before, the tunnel opened there and was
+  silent from the first request on; now it carries traffic and the exit is in the country of the jump server. The
+  handshake took 65 ms.
+- Not checked: hours of work on a network with a filter, other providers; the handshake on a narrow line; `lx.sniff_guard` on.
 
 ## 9. Scenarios
 
@@ -460,5 +498,8 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 19 | The server stops answering after a confirmed move | an ordinary break (F6): the core notices after about 30 s and opens the tunnel again |
 | 20 | The server has not verified the address of the direct line: its question or our answer to it was lost | the tunnel is opened again at once, at most twice (O16): 1–2 s of the check and a whole opening each time. No opening begins with less than 5 s left of the 15 s; the tunnel is then taken as it is. An opening of the series that fails is F1–F3, then F5 |
 | 20a | A wide connection, nothing comes to the direct line for 1 s after the move, and the line is an ordinary one: Wi-Fi dropped out | taken for a narrow line (O16): one more opening and an hour without large packets. An accepted price, as № 15: the endpoint cannot tell the two apart |
-| 21 | The move is late | the large datagram waits for it (O5, O6); later than 0.5 s TCP over IPv6 uses small segments |
+| 21 | The move is late | the large datagram waits for it (O5, O6); later than 0.9 s TCP over IPv6 uses small segments |
 | 22 | A server on IPv6 goes silent during the move | the next opening begins after about 1.8 s (O8), at most twice; the third silence is F3 |
+| 23 | The network of the direct line loses a flow whose beginning it has not seen | the handshake of O17 is that beginning, the tunnel works |
+| 24 | The network blocks WARP by the name in the handshake | the handshake marks the line, and the move gets no answer: F3. Another `tls.server_name`, or C8 with `false` |
+| 25 | The network of № 23, and the handshake was lost | the line has no beginning: F3 after 5 s, and the next opening makes the handshake again |

@@ -871,6 +871,7 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `private_key` | string (base64) | with a profile | — | the client EC private key, DER. The client certificate is issued from it at load time |
 | `public_key` | string (base64) | with a profile | — | the server PKIX public key, DER, ECDSA. The server is authenticated by it |
 | `handshake_detour` | string | — | none | the tag of the node through which the tunnel is opened; the traffic then goes directly, and the exit country is that node's ([§3.13](#313-opening-through-another-node--handshake_detour)). With `profile: cloudflare` only |
+| `handshake_detour_warmup` | bool | `true` | none | before the connection of `handshake_detour` moves to the direct line, the node makes a full handshake with the same server there; `false` turns it off ([§3.13](#313-opening-through-another-node--handshake_detour)). Without `handshake_detour` it does nothing |
 
 `private_key` or `public_key` without `profile: cloudflare` is a load error. Idle sleep and the receive queue are set outside the node:
 `lx.masque.idle_timeout` ([§3.8](#38-sleep-and-keepalive)) and `lx.masque.receive_queue` ([§3.7](#37-http-version)).
@@ -1156,8 +1157,8 @@ node:
 
 1. opens a temporary tunnel to the same server over HTTP/2 through the jump server;
 2. opens its own connection over HTTP/3 inside it;
-3. waits up to 1 s for the first large packet of WARP, moves the connection to the direct line and waits
-   there for the answer to a DNS query for `cloudflare.com` sent to `1.1.1.1` through the tunnel;
+3. waits up to 1 s for the first large packet of WARP, makes a full handshake with the same server on the
+   direct line, moves the connection there and waits for the answer to a DNS query for `cloudflare.com` sent to `1.1.1.1` through the tunnel;
 4. closes the temporary tunnel, waits up to 1 s for a large packet of WARP on the direct line and starts
    carrying traffic.
 
@@ -1179,6 +1180,24 @@ has the INFO line `the direct line carries no large datagrams, reopening for a n
 of this check is lost, WARP sends almost nothing for 10 seconds and more. The node sees it by the sizes of the
 answers, opens the tunnel again at once, at most twice, and starts carrying traffic after that. The log has the
 INFO line `the server has not verified the address of the direct line, reopening`.
+
+**A network that cuts connections it has not seen begin.** The connection comes to the direct line already open, and
+some networks cut such a flow: the tunnel is up and carries no data. So before the move the node makes a full
+QUIC handshake with the same server from the same port, without your certificate, and drops it. On the direct line the
+network now sees an ordinary beginning of a connection with the name from `tls.server_name`. It adds one round trip to
+WARP to an opening, usually 0.1 s, and 0.4 s at most. If the handshake fails, the connection moves all the same, on the same port. The
+log has the INFO line `handshake on the direct line before the move done in … ms` or `… failed after … ms, moving
+without it: …`. With ECH there is no such handshake.
+`handshake_detour_warmup`: `false` turns it off: the opening is then shorter by that round trip, and in a network of this kind the tunnel
+is silent.
+
+**If WARP with `handshake_detour` does not work,** go in this order:
+
+1. Remove `handshake_detour` and find a name in `tls.server_name` with which ordinary WARP opens in this network, for
+   example `"tls": { "server_name": "2gis.com" }`. The default is `www.cloudflare.com`, and some networks block WARP by it.
+2. If you need another country, put `handshake_detour` back and keep the name. The handshake on the direct line turns
+   on by itself; `done` in the line above means it got its answer, `failed` that it did not.
+3. If the tunnel is silent with the jump server and works without it, set `"handshake_detour_warmup": false`.
 
 **A line with losses.** If the large packet of WARP is lost, the node takes an ordinary line for
 one that does not pass large packets and works without them for an hour.

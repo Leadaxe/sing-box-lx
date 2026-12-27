@@ -112,10 +112,17 @@ What to know:
 - **The other node is needed at every opening of the tunnel:** at start, after a break, after a network change and after sleep. Between openings it may be off.
 - **If the other node is unavailable, there is no tunnel.** The core does not connect directly instead: you would exit in your own country without noticing. It retries by itself, with a pause from 1 s to 1 minute.
 - **The tunnel takes longer to open:** usually about 1 s instead of 0.3 s, 2–3 s through a server in the US. On a line that does not carry large packets it is about 3 s, about 10 s at worst.
+- **The network sees an ordinary beginning of a connection.** Some networks cut a UDP flow whose beginning they have not seen, and a connection that came over from the other node looks like that: the tunnel was up and carried no data. So the node first makes a full handshake with WARP on your line and only then moves the connection there. An observer on the line now sees a connection to the WARP address with the name from `tls.server_name`, as without the key. The price is about 0.1 s per opening, 0.4 s at most. `handshake_detour_warmup`: `false` turns the handshake off.
 - **Only HTTP/3 works.** The direct line has to let UDP through to WARP: such a node does not fall back to HTTP/2.
 - **`detour` and `handshake_detour` do not go together:** the core does not load such a config. `detour` takes all the traffic through another node, `handshake_detour` only the opening.
 - **The farther the country, the slower:** inside Cloudflare the traffic goes there and back.
 - **Cloudflare chooses the exit country** and may change this rule. The core does not check the country.
+
+**If WARP with `handshake_detour` does not work,** go in this order:
+
+1. Remove `handshake_detour` and find a name in `tls.server_name` with which ordinary WARP opens in this network, for example `"tls": { "server_name": "2gis.com" }`. The default is `www.cloudflare.com`, and some networks block WARP by it.
+2. If you need another country, put `handshake_detour` back and keep the name. The handshake on your line turns on by itself.
+3. If the tunnel is silent with the jump server and works without it, set `"handshake_detour_warmup": false`.
 
 The opening step by step, the requirements for the server address and the error texts are in [protocols-transports §3.13](protocols-transports.md#313-opening-through-another-node--handshake_detour).
 
@@ -373,6 +380,7 @@ The node is written in `endpoints`, not in `outbounds`. In routes, groups and `d
 | `on_demand` | — | `false` | pause for a node nothing refers to (§5.3) |
 | `detour` | — | — | which node or group to use to reach the endpoint (§2.2) |
 | `handshake_detour` | — | — | which node or group opens the tunnel; the traffic then goes directly, the exit country is that node's. The tunnel then opens in about 1 s instead of 0.3 s, on a line that does not pass large packets in about 3 s, about 10 s at worst (§1.5, [protocols-transports §3.13](protocols-transports.md#313-opening-through-another-node--handshake_detour)) |
+| `handshake_detour_warmup` | — | — | a full handshake with WARP on your line before the connection moves there. On unless set to `false` (§1.5) |
 | `udp_fragment` | — | fragmentation allowed | `false` forbids fragmentation of outer datagrams (§4.4) |
 
 The other connection fields (`bind_interface`, `routing_mark`, `connect_timeout`, `domain_resolver` and others) work as on any node. The full list of keys is in [protocols-transports §3](protocols-transports.md#3-masque-connect-ip--warp).

@@ -292,6 +292,7 @@ The core has no `masque` outbound: a config with `"type": "masque"` does not loa
 | `private_key` | — | The WARP registration key, base64 of a DER EC key. At load time the core issues a self-signed client certificate from it |
 | `public_key` | — | The WARP server key, base64 of a DER PKIX key: the server is authenticated by it, not by the name in the certificate |
 | `handshake_detour` | the tunnel is opened directly | The tag of the node through which the tunnel is opened; the traffic then goes directly, and the exit country is that node's. With the profile only ([how it works and what it asks for](protocols-transports.md#313-opening-through-another-node--handshake_detour)) |
+| `handshake_detour_warmup` | `true` | A full handshake with WARP on the direct line before the connection of `handshake_detour` moves there: without it some networks cut the connection. `false` turns it off ([why](protocols-transports.md#313-opening-through-another-node--handshake_detour)) |
 
 With the profile, `private_key`, `public_key` and the upstream `address` are required: WARP assigns the addresses at
 registration and does not send them. `private_key` or `public_key` without the profile is an error.
