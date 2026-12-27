@@ -122,9 +122,13 @@ func (w *Endpoint) budgetRegister() {
 // after takes the slow path of resumeOnDial, waits for resumeMu and wakes the
 // endpoint. started stays true until busy has answered, so no dial is refused
 // as "not ready" meanwhile.
+//
+// SPEC 210 — the socket of another node opened through this one refuses the sleep
+// the same way, whoever asks for it but the manual switch (busy is nil there). The
+// dial counts it before it reads idleAsleep, and no packet of it ever dials again.
 func (w *Endpoint) fallAsleepLocked(busy func() bool) bool {
 	w.idleAsleep.Store(true)
-	if busy != nil && busy() {
+	if busy != nil && (w.nodeSockets.Load() > 0 || busy()) {
 		w.idleAsleep.Store(false)
 		return false
 	}
