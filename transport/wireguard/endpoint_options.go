@@ -3,6 +3,7 @@ package wireguard
 import (
 	"context"
 	"net/netip"
+	"sync/atomic" // lx: SPEC 210
 	"time"
 
 	"github.com/sagernet/sing-box/option" // lx: awg — option.AmneziaWGOptions
@@ -47,6 +48,9 @@ type EndpointOptions struct {
 	// LazyDevice skips building the tun device in NewEndpoint: the endpoint is
 	// born torn down and the first Rebuild builds it (SPEC 097).
 	LazyDevice bool
+	// SocketDials is above zero while the bind dials its socket through a detour
+	// (SPEC 210).
+	SocketDials *atomic.Int32
 	// lx:end lazy-build
 }
 

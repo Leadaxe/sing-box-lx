@@ -43,6 +43,9 @@ type ClientBind struct {
 	done                chan struct{}
 	destination         M.Socksaddr
 	reserved            [3]uint8
+	dials               *atomic.Int32 // lx: SPEC 210 — above zero while the socket is being dialed
+	stopped             atomic.Bool   // lx: SPEC 210 — stopDial until the next Open
+	dialCancel          atomic.Pointer[context.CancelFunc]
 }
 
 func NewClientBind(ctx context.Context, logger logger.Logger, dialer N.Dialer, destination M.Socksaddr, reserved [3]uint8) *ClientBind {
@@ -92,6 +95,10 @@ func (c *ClientBind) connect() (*wireConn, error) {
 			return serverConn, nil
 		}
 	}
+	if c.dials != nil { // lx: SPEC 210
+		c.dials.Add(1)
+		defer c.dials.Add(-1)
+	}
 	// lx: SPEC 071/072 — bound the dial. It runs while holding connAccess, and a
 	// detour dial into a half-alive node can block forever (field dump: 54
 	// minutes inside an unread XHTTP upload pipe), starving every Send, the
@@ -109,6 +116,14 @@ func (c *ClientBind) connect() (*wireConn, error) {
 	// cycling every detour conn at 15 s and re-rolling the raise dice until the
 	// freeze hit).
 	dialCtx, dialCancel := context.WithTimeout(c.bindCtx, clientBindDialTimeout)
+	// lx:begin SPEC 210 — see stopDial
+	c.dialCancel.Store(&dialCancel)
+	defer c.dialCancel.Store(nil)
+	if c.stopped.Load() {
+		dialCancel()
+		return nil, net.ErrClosed
+	}
+	// lx:end SPEC 210
 	dialCtx, carrier := adapter.ContextWithCarrierRecord(dialCtx) // lx: SPEC 060 — which outbound carries the socket
 	dialCtx, nodeSocket := adapter.ContextWithNodeSocket(dialCtx) // lx: SPEC 210 — the endpoints below stay awake under it
 	udpConn, err := c.dialer.ListenPacket(dialCtx, c.destination)
@@ -146,6 +161,7 @@ func (c *ClientBind) Open(port uint16) (fns []conn.ReceiveFunc, actualPort uint1
 	default:
 	}
 	c.bindCtx, c.bindDone = context.WithCancel(c.ctx)
+	c.stopped.Store(false) // lx: SPEC 210
 	return []conn.ReceiveFunc{c.receive}, 0, nil
 }
 

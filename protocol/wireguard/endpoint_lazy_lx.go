@@ -187,10 +187,19 @@ func (w *Endpoint) LiveFlows() bool {
 // Lock order: the caller may hold its own resumeMu (a torn-down requester), and
 // takes ours; we take budget.mu in Release. Nothing here waits on another
 // endpoint.
+//
+// SPEC 210 — an endpoint that is dialing its own socket through a detour is no
+// victim, whoever asks: closing its link waits for that dial, and the dial may be
+// the very one that asks for the slot, or wait for the asker. It is looked at before
+// resumeMu as well, because the holder of the lock may be waiting for the same dial.
+// A dial that starts after the look finds the asker dialing and does not wait for it.
 func (w *Endpoint) TeardownForBudget() evictionVerdict {
+	if w.socketDials.Load() > 0 {
+		return evictionRefused
+	}
 	w.resumeMu.Lock()
 	defer w.resumeMu.Unlock()
-	if w.closing.Load() || w.torndown.Load() {
+	if w.closing.Load() || w.torndown.Load() || w.socketDials.Load() > 0 {
 		return evictionRefused
 	}
 	awake := w.started.Load()

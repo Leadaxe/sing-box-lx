@@ -32,6 +32,7 @@ func (e *Endpoint) Suspend() {
 	defer e.stateAccess.Unlock()
 	e.suspended.Store(true)
 	if wgDevice := e.loadDevice(); wgDevice != nil { // issue #75
+		e.stopDetourDial() // SPEC 210
 		wgDevice.Down()
 		e.markSessionDown() // lx: SPEC 145
 	}

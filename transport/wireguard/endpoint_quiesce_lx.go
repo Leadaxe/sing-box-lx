@@ -30,6 +30,7 @@ func (e *Endpoint) QuiesceForShutdown() {
 		e.stateAccess.Lock()
 		defer e.stateAccess.Unlock()
 		if wgDevice := e.loadDevice(); wgDevice != nil {
+			e.stopDetourDial() // SPEC 210
 			wgDevice.Down()
 		}
 	}()

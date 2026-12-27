@@ -135,6 +135,7 @@ func (e *Endpoint) Teardown() {
 	// a queued pause event finds no device.
 	e.stateAccess.Lock()
 	if e.device != nil {
+		e.stopDetourDial() // SPEC 210
 		e.device.Down()
 		e.device.Close()
 		e.storeDevice(nil) // issue #75

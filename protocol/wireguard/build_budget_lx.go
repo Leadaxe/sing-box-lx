@@ -20,7 +20,8 @@ package wireguard
 // Lock order: requester.resumeMu → budget.mu (short) → victim.resumeMu, and
 // budget.mu is never held while calling into an endpoint. Only a torn-down
 // endpoint acquires, and a torn-down endpoint is never a victim, so no cycle
-// of resumeMu waits can form.
+// of resumeMu waits can form. Nor through the dial of a detour socket, which the
+// link of a victim waits for: see TeardownForBudget (SPEC 210).
 //
 // rank runs under requester.resumeMu and may run the router's walk, which
 // takes the endpoint manager's lock (and group locks). So nothing that holds
