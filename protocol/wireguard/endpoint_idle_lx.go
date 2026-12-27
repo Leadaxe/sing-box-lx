@@ -8,6 +8,8 @@ package wireguard
 import (
 	"context"
 	"time"
+
+	"github.com/sagernet/sing-box/adapter"
 )
 
 // idleSuspendTransferThreshold is the minimum rx+tx byte delta between two
@@ -153,6 +155,7 @@ func (w *Endpoint) TeardownIfSlept(threshold time.Duration) {
 // has no dial context and passes nil; its wait is bounded by buildWaitMax.
 func (w *Endpoint) resumeOnDial(ctx context.Context) bool {
 	w.stampActivity()
+	adapter.CarryNodeSocket(ctx, &w.nodeSockets) // SPEC 210 — before idleAsleep is read, see fallAsleepLocked
 	// lx: SPEC 106 — a disabled endpoint stays down; checked again under the lock.
 	if w.disabled.Load() {
 		return false

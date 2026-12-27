@@ -65,6 +65,7 @@ func (d *detourDialer) dial(ctx context.Context, destination M.Socksaddr) (*deto
 	ctx, cancel := context.WithCancelCause(ctx)
 	timer := time.AfterFunc(detourDialTimeout, func() { cancel(context.DeadlineExceeded) })
 	ctx, carrier := adapter.ContextWithCarrierRecord(ctx) // SPEC 060 — which outbound carries the socket
+	ctx, nodeSocket := adapter.ContextWithNodeSocket(ctx) // SPEC 210 — the endpoints below stay awake under it
 	conn, err := d.Dialer.ListenPacket(ctx, destination)
 	if !timer.Stop() && err == nil { // too late, and the context of the socket is gone
 		conn.Close()
@@ -74,28 +75,33 @@ func (d *detourDialer) dial(ctx context.Context, destination M.Socksaddr) (*deto
 		if cause := context.Cause(ctx); cause == context.DeadlineExceeded {
 			err = cause
 		}
+		nodeSocket.Closed()
 		cancel(nil)
 		return nil, err
 	}
 	socket := &detourSocket{path: lxdatagram.GuardPath(conn, carrier), is6: destination.IsIPv6()}
 	if _, isSystem := conn.(*net.UDPConn); isSystem {
+		nodeSocket.Closed()
 		cancel(nil) // a socket of the system does not need it
 		socket.PacketConn = conn
 	} else {
-		socket.PacketConn = &detourConn{PacketConn: conn, release: cancel}
+		socket.PacketConn = &detourConn{PacketConn: conn, nodeSocket: nodeSocket, release: cancel}
 	}
 	return socket, nil
 }
 
 // detourConn ends the context of its dial when it is closed: a link opens many
-// sockets, and the endpoint they are dialed for lives to the end of the box.
+// sockets, and the endpoint they are dialed for lives to the end of the box. The
+// endpoints below stop counting it then as well (SPEC 210).
 type detourConn struct {
 	net.PacketConn
-	release context.CancelCauseFunc
+	nodeSocket *adapter.NodeSocket
+	release    context.CancelCauseFunc
 }
 
 func (c *detourConn) Close() error {
 	err := c.PacketConn.Close()
+	c.nodeSocket.Closed()
 	c.release(nil)
 	return err
 }
