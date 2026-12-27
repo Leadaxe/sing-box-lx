@@ -84,6 +84,8 @@ type Router struct {
 	fastFailProbeLx *fastFailProbesLx
 	// lx: SPEC 191 — QUIC connections refused by a rule
 	udpRefusalsLx udpRefusalMemoryLx
+	// lx: SPEC 018 — broken platform calls of the process search
+	platformSearchFailuresLx platformSearchFailuresLx
 }
 
 func NewRouter(ctx context.Context, logFactory log.Factory, options option.RouteOptions, dnsOptions option.DNSOptions) *Router {

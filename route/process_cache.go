@@ -33,6 +33,7 @@ func (r *Router) findProcessInfoCached(ctx context.Context, network string, sour
 		return entry.result, entry.err
 	}
 	result, err := process.FindProcessInfo(r.processSearcher, ctx, network, source, destination, level)
+	r.reportPlatformSearchLx(ctx, err) // lx: SPEC 018
 	r.processCache.Add(key, processCacheEntry{result: result, err: err})
 	return result, err
 }
