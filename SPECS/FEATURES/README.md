@@ -143,6 +143,7 @@ drain and heat, RSS down 31 %. Build tag: `with_lx_idle_suspend` (mobile builds 
 - [098 `lx` root config block](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) — a root `lx` block holds all global fork knobs by subsystem: `lx.wg`, `lx.masque`, `lx.naive`.
 - [106 WG endpoint toggle](../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.md) — turning a WG or AWG endpoint off and on by hand over gRPC `SetEndpointEnabled`; off puts it to sleep and rejects dials.
 - [158 WG queued packet buffers](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) — `lx.wg.buffers` sets how many 64 KB receive buffers a tunnel holds: 16.4 MB per tunnel by default, 1 MB at `read_datagram_count: 8`.
+- [210 the lower node of a WG chain](../TASKS/210-WG_CHAIN_LOWER_NODE_SLEEP/SPEC.md) — a WG or AWG node does not fall asleep while another WG or AWG node is awake over it: the first site after a silence hung for about 15 s.
 
 ### [009 MASQUE_WARP](009-MASQUE_WARP/FEATURE.md)
 

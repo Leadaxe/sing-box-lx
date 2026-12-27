@@ -141,6 +141,7 @@ endpoint'ов и счётчики срабатываний правил. Build-t
 - [098 корневой блок конфига `lx`](../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) — корневой блок `lx` держит все глобальные ручки форка по подсистемам: `lx.wg`, `lx.masque`, `lx.naive`.
 - [106 тумблер WG-endpoint'а](../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.ru.md) — ручное выключение и включение WG- или AWG-endpoint'а по gRPC `SetEndpointEnabled`; выключенный спит и отвергает дайлы.
 - [158 буферы пакетов в очереди WG](../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) — `lx.wg.buffers` задаёт, сколько буферов приёма по 64 КБ держит туннель: 16,4 МБ на туннель по умолчанию, 1 МБ при `read_datagram_count: 8`.
+- [210 нижний узел цепочки WG](../TASKS/210-WG_CHAIN_LOWER_NODE_SLEEP/SPEC.ru.md) — WG- или AWG-узел не засыпает, пока над ним не спит другой WG- или AWG-узел: первый сайт после тишины висел около 15 с.
 
 ### [009 MASQUE_WARP](009-MASQUE_WARP/FEATURE.ru.md)
 
