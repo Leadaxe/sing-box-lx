@@ -85,6 +85,9 @@ type lifecycleLx struct {
 	// nodeSockets counts the sockets other WG/AWG endpoints keep open through this
 	// one (SPEC 210). It does not fall asleep under them.
 	nodeSockets atomic.Int32
+	// socketDials is above zero while this endpoint dials its own socket through a
+	// detour (SPEC 210), see TeardownForBudget.
+	socketDials atomic.Int32
 	// closing is set at the top of Close (before resumeMu) so an in-flight
 	// resumeOnDial wake aborts instead of starting a fresh device rebuild that
 	// Close would then have to wait out. SPEC 030 fast shutdown.

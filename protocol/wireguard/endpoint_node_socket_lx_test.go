@@ -57,6 +57,29 @@ func TestNodeSocket_notABudgetVictim(t *testing.T) {
 	}
 }
 
+// A node that is dialing its own socket is refused without its lock: whoever holds
+// the lock may be waiting for that very dial.
+func TestNodeSocket_dialingNodeIsNoVictim(t *testing.T) {
+	w := builtEndpoint(newTestBudget(t, 1, nil), "upper", time.Hour, true)
+	w.socketDials.Add(1)
+	w.resumeMu.Lock()
+	verdict := make(chan evictionVerdict, 1)
+	go func() { verdict <- w.TeardownForBudget() }()
+	select {
+	case got := <-verdict:
+		if got != evictionRefused {
+			t.Error("torn down in the middle of its dial: ", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("waits for the lock of a dialing node")
+	}
+	w.resumeMu.Unlock()
+	w.socketDials.Add(-1)
+	if got := w.TeardownForBudget(); got != evictionDone {
+		t.Fatal("not a victim after the dial: ", got)
+	}
+}
+
 // The switch is the user's word: the socket above does not outweigh it.
 func TestNodeSocket_manualSwitchWins(t *testing.T) {
 	w := newIdleTestEndpoint()

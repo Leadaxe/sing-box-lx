@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -27,6 +28,7 @@ var detourDialTimeout = C.TCPTimeout
 type detourDialer struct {
 	N.Dialer
 	ctx     context.Context
+	dials   *atomic.Int32 // LinkOptions.Dials
 	access  sync.Mutex
 	parked  *detourSocket
 	current *detourSocket
@@ -60,6 +62,10 @@ func (d *detourDialer) ListenPacket(ctx context.Context, destination M.Socksaddr
 }
 
 func (d *detourDialer) dial(ctx context.Context, destination M.Socksaddr) (*detourSocket, error) {
+	if d.dials != nil {
+		d.dials.Add(1)
+		defer d.dials.Add(-1)
+	}
 	// The timer ends the dial only. The context lives on with the binding: a
 	// detour may keep the socket on it past the return (SPEC 072).
 	ctx, cancel := context.WithCancelCause(ctx)

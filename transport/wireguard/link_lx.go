@@ -89,6 +89,8 @@ type LinkOptions struct {
 	Port      uint16
 	// Detour carries the datagrams instead of a socket of our own.
 	Detour N.Dialer
+	// Dials is above zero while a socket is being dialed through Detour (SPEC 210).
+	Dials *atomic.Int32
 }
 
 // Link is udp.Link with the layer in between.
@@ -146,7 +148,7 @@ func NewLink(device *wg.Device[struct{}], mtu int, options LinkOptions) *Link {
 	options.UDP.Device = (*linkDevice)(l)
 	path := func(M.Socksaddr) (lxsniffguard.Path, any, error) { return lxsniffguard.Path{Direct: true}, nil, nil }
 	if options.Detour != nil {
-		l.detour = &detourDialer{Dialer: options.Detour, ctx: options.Context}
+		l.detour = &detourDialer{Dialer: options.Detour, ctx: options.Context, dials: options.Dials}
 		path = l.detour.path
 		l.Link = udp.NewDetourLink(options.Context, device, options.UDP, l.detour)
 	} else {
