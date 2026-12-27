@@ -16789,8 +16789,14 @@
             "wrong-checksum",
             "wrong-ack",
             "wrong-md5",
-            "wrong-timestamp"
+            "wrong-timestamp",
+            "wrong-ttl"
           ]
+        },
+        "spoof_ttl": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
         },
         "kernel_tx": {
           "type": "boolean"
@@ -17611,8 +17617,14 @@
                 "wrong-checksum",
                 "wrong-ack",
                 "wrong-md5",
-                "wrong-timestamp"
+                "wrong-timestamp",
+                "wrong-ttl"
               ]
+            },
+            "tls_spoof_ttl": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
             }
           }
         },
@@ -17672,8 +17684,14 @@
                 "wrong-checksum",
                 "wrong-ack",
                 "wrong-md5",
-                "wrong-timestamp"
+                "wrong-timestamp",
+                "wrong-ttl"
               ]
+            },
+            "tls_spoof_ttl": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
             }
           },
           "required": [
@@ -17739,8 +17757,14 @@
                 "wrong-checksum",
                 "wrong-ack",
                 "wrong-md5",
-                "wrong-timestamp"
+                "wrong-timestamp",
+                "wrong-ttl"
               ]
+            },
+            "tls_spoof_ttl": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
             }
           },
           "required": [
