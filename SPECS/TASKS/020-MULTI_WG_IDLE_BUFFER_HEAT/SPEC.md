@@ -146,7 +146,8 @@ lastTransferSum += delta
 if delta >= 4096:                               // real (non-TCP) traffic of established flows
     stampActivity(); exit
 idleAsleep.Store(true)
-if dialsInFlight > 0 or IdleSince() < eff:      // a dial entered since the first look
+if nodeSockets > 0 or                           // another WG/AWG node keeps a socket through this one (SPEC 210)
+   dialsInFlight > 0 or IdleSince() < eff:      // a dial entered since the first look
     idleAsleep.Store(false); exit
 started.Store(false)
 tunnel.Suspend()                                // the socket closes, the timers stop
@@ -158,6 +159,8 @@ The second look closes the race with a dial that entered while the gates below w
 **The live-traffic gates** do not let an endpoint with live traffic be shut down. Dials alone are not enough to count activity: the data of an established connection goes app→conn→netstack→device without entering the protocol Endpoint. Without the gates an endpoint with a live download that fell out of the active tree (the selector moved away, the pool was rebuilt) would be shut down in the middle of the transfer despite `interrupt_exist_connections=false`. There are two gates, both outside the hot path (only for suspend candidates):
 1. **`ActiveTCPFlows()`** — the number of TCP connections that end in the tunnel's stack: an exact sign of live flows (downloads, push sockets), immune to WG keepalive/rekey. Without a stamp — as soon as the last flow closes, the endpoint is idle again. The `tun.Go` stack keeps no such counter, so the endpoint counts itself ([`flows_lx.go`](../../../protocol/wireguard/flows_lx.go)): a dial through it (+1 on success, −1 on the first `Close`) and a connection a peer opens into it (+1 when the stack hands it to the handler, −1 when the handler reports it closed). A connection the far side has finished but the owner has not closed yet still counts (errs towards staying awake). A tun flow the router forwards to the endpoint packet by packet (pre-match `PreMatchFlow`: no `sniff` or other rule that needs the stream before the route) never ends in the stack and is not counted. Each packet it sends stamps the activity, so it is protected only while it is not silent in both directions for longer than the threshold. A dial through a system interface (`system: true`) is not counted either. The same gate guards the build budget's eviction ([SPEC 097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)).
 2. **A threshold on the counter delta** (`delta >= 4096` bytes between decisions) — for non-TCP traffic (QUIC/UDP flows). A "the counters moved" check is not enough: keepalive (32 B/interval) and periodic rekey (~240 B/~2 min) move rx/tx constantly, and a peer with `persistent_keepalive` would never fall asleep, its keepalive timers would go on waking the radio. This noise does not reach the threshold, a live flow exceeds it at once. The cost: a silent QUIC flow (rare pings) will not reach the threshold and will be put to sleep; QUIC re-establishes or migrates, the case is accepted.
+
+**The socket of another node** is neither of the two: a WG/AWG node above, with a `detour` here, dials once and then sends a few bytes, so both gates miss it. The endpoint counts such sockets and does not fall asleep under them: [the lower node of a chain does not sleep under a live upper one](../210-WG_CHAIN_LOWER_NODE_SLEEP/SPEC.md).
 
 **`resumeOnDial()`** — at the start of every dial:
 ```

@@ -150,6 +150,8 @@ a build is needed, N of N built
   woken while it is switched off by hand. It combines with the `lx.wg` keys.
 - **A disabled feature starts nothing** — without a threshold the periodic
   sweep does not start at all.
+- **A chain sleeps from the top**: a WG/AWG node does not fall asleep and is not freed while
+  another WG/AWG node is awake over it ([SPEC 210](../../TASKS/210-WG_CHAIN_LOWER_NODE_SLEEP/SPEC.md)).
 - **The ceiling does not cut live connections**: a node with an unfinished access, an established
   TCP stream or noticeable traffic since the previous sample is not freed.
 - **A switched-off node does not wake on access**, but it can be freed
@@ -184,6 +186,7 @@ a build is needed, N of N built
 | [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.md) | The root `lx` config block: `lx.wg.idle` (sleep keys and the keys of [SPEC 097](../../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.md)), `lx.wg.buffers` and `lx.wg.connected_socket` ([SPEC 158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md), [SPEC 160](../../TASKS/160-WG_DIRECT_SEND_COST/SPEC.md)), `lx.masque.idle_timeout` (global default), `lx.naive` (reserved for [SPEC 096](../../TASKS/096-NAIVE_ENGINE_POOL/SPEC.md)) | D |
 | [106 — WG_ENDPOINT_TOGGLE](../../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.md) | Manual switching on and off of a WG/AWG node through gRPC `SetEndpointEnabled`, the `disabled` state | D |
 | [158 — WG_QUEUED_PACKET_BUFFERS](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.md) | `lx.wg.buffers` on the 1.14 line: how many 64 KB receive buffers a tunnel holds; on 1.15 the block does nothing (shared with [HOTFIXES](../004-HOTFIXES/FEATURE.md)) | I |
+| [210 — WG_CHAIN_LOWER_NODE_SLEEP](../../TASKS/210-WG_CHAIN_LOWER_NODE_SLEEP/SPEC.md) | The lower WG/AWG node of a chain does not fall asleep under a live upper one | I |
 
 [SPEC 020](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) also holds the measurements, the refuted first hypothesis about what holds the memory, the
 test plan and the results.
