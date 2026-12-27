@@ -160,6 +160,8 @@ MASQUE подключает WARP там, где не отвечает его Wir
 }
 ```
 
+**Страна выхода, в пререлизах 1.15.** WARP выпускает трафик в стране, откуда к нему подключились. С ключом `handshake_detour` туннель открывается через ваш узел в другой стране, а трафик потом идёт напрямую, мимо этого узла. Страна выхода остаётся страной узла. В 1.14 этого ключа нет: нужны [пререлиз 1.15](https://github.com/Leadaxe/sing-box-lx/releases) и endpoint `masque-client` вместо outbound'а `masque`. [Как это работает и что для этого нужно](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/masque-explained.ru.md#15-страна-выхода--та-откуда-открыт-туннель).
+
 Ограничения: ядро не регистрирует устройство в WARP, ключи нужно получить в клиентском приложении или конвертере. HTTP-прокси не может быть `detour` для `h3`, потому что не передаёт UDP; в этом случае нужен `h2`. MASQUE не связан с ключами *маскировки* AmneziaWG (`id`, `ip`, `ib`).
 
 Без build-тега (нужны `with_quic`, `with_gvisor`) · проверено на устройстве в Wi-Fi и LTE, `h3` и `h2` · [фича](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.ru.md) · [конфиг](docs-lx/lx-config.ru.md#4-masque-outbound--cloudflare-warp) · [справочник](docs-lx/protocols-transports.ru.md#3-masque-outbound-connect-ip--warp) · [как устроен MASQUE](docs-lx/masque-explained.ru.md)

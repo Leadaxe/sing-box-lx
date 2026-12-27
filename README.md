@@ -160,6 +160,8 @@ MASQUE connects WARP where its WireGuard endpoint does not answer. If the networ
 }
 ```
 
+**The exit country, in the 1.15 pre-releases.** WARP lets traffic out in the country you connected from. With the key `handshake_detour` the tunnel is opened through your node in another country, and the traffic then goes directly, past that node. The exit country stays that of the node. 1.14 does not have this key: it takes a [1.15 pre-release](https://github.com/Leadaxe/sing-box-lx/releases) and the `masque-client` endpoint instead of the `masque` outbound. [How it works and what it needs](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/masque-explained.md#15-the-exit-country-is-the-one-the-tunnel-was-opened-from).
+
 Limits: the core does not register a WARP device, so the keys have to come from a client app or a converter. An HTTP proxy cannot be the `detour` for `h3`, because it does not carry UDP; use `h2` there. MASQUE is unrelated to the AmneziaWG *masquerade* keys (`id`, `ip`, `ib`).
 
 No build tag (needs `with_quic`, `with_gvisor`) · verified on a device on Wi-Fi and LTE, `h3` and `h2` · [feature](SPECS/FEATURES/009-MASQUE_WARP/FEATURE.md) · [config](docs-lx/lx-config.md#4-masque-outbound--cloudflare-warp) ([RU](docs-lx/lx-config.ru.md#4-masque-outbound--cloudflare-warp)) · [reference](docs-lx/protocols-transports.md#3-masque-outbound-connect-ip--warp) ([RU](docs-lx/protocols-transports.ru.md#3-masque-outbound-connect-ip--warp)) · [how MASQUE works](docs-lx/masque-explained.md) ([RU](docs-lx/masque-explained.ru.md))
