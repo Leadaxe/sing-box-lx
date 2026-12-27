@@ -1734,6 +1734,15 @@ func tailscaleEndpointStatusToProto(tag string, s *adapter.TailscaleEndpointStat
 	if s.ExitNode != nil {
 		result.ExitNode = tailscalePeerToProto(s.ExitNode)
 	}
+	// lx:begin tailscale_awg
+	if t := s.Transport; t != nil {
+		result.Transport = &TailscaleTransportStatus{
+			ConfiguredMode: t.ConfiguredMode, AppliedMode: t.AppliedMode,
+			ProfileID: t.ProfileID, ProfileFingerprint: t.ProfileFingerprint,
+			Applied: t.Applied, LastError: t.LastError,
+		}
+	}
+	// lx:end tailscale_awg
 	return result
 }
 

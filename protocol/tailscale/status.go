@@ -41,7 +41,8 @@ func (t *Endpoint) convertStatus(snapshot *tailscale.Snapshot) *adapter.Tailscal
 		BackendState: snapshot.State,
 		AuthURL:      snapshot.AuthURL,
 		KeyAuth:      t.keyAuth,
-		Health:       snapshot.Warnings(), // lx: SPEC 115
+		Health:       snapshot.Warnings(),                     // lx: SPEC 115
+		Transport:    t.transportStatusLx(snapshot.State, ""), // lx
 	}
 	result.WaitingFileCount, result.ReceivingFileCount, result.UnreadFileCount = t.taildrop.fileCounts()
 	network := snapshot.Network
