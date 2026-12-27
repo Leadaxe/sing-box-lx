@@ -75,6 +75,14 @@ SERVFAIL). ProcessInfo is taken from `adapter.ContextFrom(ctx).ProcessInfo`.
 before both fast-path hijack calls (idempotent, cached by `{network,source,
 destination}`), otherwise the event reaches the emit with `ProcessInfo==nil`.
 
+**When the search itself breaks.** On Android and Apple systems the application that embeds libbox answers
+which app opened a connection. If that call fails, connections and DNS queries stay without an app, and the
+package and process rules do not match them; the application may not see it, because the failure can happen
+before its code is reached. The core warns at the `warn` level: about the first failure at once, with its
+reason, then at most once a minute, with the number of failures in between. "The owner was not found" is a
+usual answer and gives no warning. The `info` line `failed to search process` for every connection stays
+(`route/process_failure_lx.go`; line 1.15).
+
 ### Layer 2 — transport (command multiplex)
 
 The server gRPC stream and proto are the same as for any `Subscribe*`. The client calls them from
