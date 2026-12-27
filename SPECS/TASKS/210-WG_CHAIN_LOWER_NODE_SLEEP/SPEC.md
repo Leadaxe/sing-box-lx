@@ -37,7 +37,7 @@ With `teardown` the device below is closed after the sleep, the socket of the up
 - The manual switch ([SPEC 106](../106-WG_ENDPOINT_TOGGLE/SPEC.md)) is stronger than the rule: a node switched off goes down under any socket.
 - A UDP flow of an application (DNS, QUIC) does not count, as before: otherwise nodes would stop sleeping.
 
-**How a socket of a node is told apart.** The upper node puts a mark into the context of the dial of its socket. The dial carries it through selectors, `urltest`, chains and proxies in between, and every WG/AWG node it reaches counts the socket until its owner closes it. The mark is not a wrapper around the connection: the packet path is untouched, the cost is one context lookup per dial. A DNS query made on the way is not counted.
+**How a socket of a node is told apart.** The upper node puts a mark into the context of the dial of its socket. The dial carries it through selectors, `urltest`, chains and proxies that open a connection of their own for it, and every WG/AWG node it reaches counts the socket until its owner closes it. The mark is not a wrapper around the connection: the packet path is untouched, the cost is one context lookup per dial. A DNS query made on the way is not counted.
 
 ## Which upper nodes count
 
@@ -58,6 +58,7 @@ For these nodes nothing changes. A pause of up to their timeout is possible afte
 | Case | Answer |
 |------|--------|
 | The lower node behind a selector or `urltest` | the member that carries the socket counts it. When the group moves on, it closes the socket of the upper node, and the former member may sleep |
+| `hysteria`, `hysteria2` or `tuic` between the two WG/AWG nodes | the socket is not counted, whether their connection is already open or not: they carry everything over one QUIC connection and open it on their own, not on the dial of the upper node. The lower node sleeps as before this task; see their row above |
 | Both asleep, the upper one wakes | the upper node opens its socket through the lower one; that is a dial, it wakes the lower node and is counted at once |
 | Both keep each other awake | impossible: a `detour` cannot make a loop, the core does not start with one, and the lower node does not keep the upper one awake |
 | The network changes | the upper node closes the socket and opens another; the count follows. Between the two the lower node may fall asleep, and the new dial wakes it |
@@ -66,6 +67,19 @@ For these nodes nothing changes. A pause of up to their timeout is possible afte
 | The dial fails, or its deadline passes | the owner ends the count; a dial that comes through after that is not counted |
 | The core stops, or the upper node is torn down or switched off | its socket is closed, and with it the count |
 | `build_max` | a lower node in use is refused as a victim, like one with a live TCP connection; the upper one, when idle, is a victim and frees the lower one |
+
+## A ceiling the chain does not fit in
+
+With `build_max` full, the upper node built and the lower one not, the upper node used to hang for ever. The dial of its socket asks for a slot for the lower node, the ceiling picked the quiet upper node as the victim, and to put it to sleep its link waited for that same dial. The manual switch, the tick and the stop of the core then waited for the same locks. Two chains at once could pick each other.
+
+**A node that is dialing its own socket through a `detour` is not a victim, whoever asks for the slot.** The flag is looked at before the node's lock and once more under it. No ring of waits is left: an asker waits only for a dial that began after its look, and that dial finds the asker dialing and does not wait for it. The dial itself ends within 15 s.
+
+| Nothing to tear down | What happens |
+|----------------------|--------------|
+| `build_overflow: "wait"` | the dial waits for a slot up to 15 s, then fails with `build budget exhausted` in the log and is tried again. A chain longer than `build_max` never comes up, connections through it end by their own timeout |
+| `build_overflow: "build"` | the lower node is built over the ceiling at once, with a warning in the log |
+
+The switch, the tick and the stop of the core wait no longer than the dial.
 
 ## Price
 
@@ -76,8 +90,9 @@ With `build_max` below the number of nodes in live chains a build now waits, or 
 ## Code
 
 - `adapter/node_socket_lx.go` (new) — the mark: `ContextWithNodeSocket`, `CarryNodeSocket`, `NodeSocket.Closed`.
-- `protocol/wireguard/endpoint_idle_lx.go`, `resumeOnDial` — the count; `endpoint_lazy_lx.go`, `fallAsleepLocked` — the refusal, one place for the tick, the ceiling and `on_demand`.
+- `protocol/wireguard/endpoint_idle_lx.go`, `resumeOnDial` — the count; `endpoint_lazy_lx.go`, `fallAsleepLocked` — the refusal, one place for the tick, the ceiling and `on_demand`; `TeardownForBudget` — a dialing node is no victim.
 - The owner of the socket: `transport/wireguard/client_bind.go` (`connect`, `wireConn.Close`).
+- `transport/wireguard/client_bind_stop_lx.go` (new) — the dial of the socket is ended before the device goes down: the device closes the socket under a lock the dialing sender holds.
 
 ## Acceptance
 
@@ -85,3 +100,4 @@ With `build_max` below the number of nodes in live chains a build now waits, or 
 2. The same with a fresh session of the upper node and without `teardown`.
 3. Without connections both nodes are asleep after the silence, as before. Five runs per line.
 4. Guards under `-race`: `endpoint_chain_lx_test.go` (a live chain; the lower node directly, behind a selector, behind `urltest`; a network change; a UDP flow of an application) and `endpoint_node_socket_lx_test.go` (the ceiling, the switch, `on_demand`, a dial against the tick). The live chain is red on the old code.
+5. A ceiling the chain does not fit in, one chain and two, `endpoint_chain_budget_lx_test.go`: the switch, the tick and the stop of the core end within the deadline of the dial; with `build` both nodes come up. Red without the rule above.
