@@ -19,6 +19,7 @@ Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-11
   - [The API and the AAR](#the-api-and-the-aar)
   - [Building the core](#building-the-core)
 - [What changed between the 1.15 pre-releases](#what-changed-between-the-115-pre-releases)
+  - [`v1.15.0-lx.1-rc.14` after rc.13](#v1150-lx1-rc14-after-rc13)
   - [`v1.15.0-lx.1-rc.13` after rc.12](#v1150-lx1-rc13-after-rc12)
   - [`v1.15.0-lx.1-rc.12` after rc.11](#v1150-lx1-rc12-after-rc11)
   - [`v1.15.0-lx.1-rc.11` after rc.10](#v1150-lx1-rc11-after-rc10)
@@ -197,6 +198,16 @@ For authors of config generators and of code that calls the core's API. The 1.15
 ## What changed between the 1.15 pre-releases
 
 For those already built with one 1.15 pre-release and moving to the next.
+
+### `v1.15.0-lx.1-rc.14` after rc.13
+
+Fixes to rc.13 on the same upstream. The public API of libbox and `apiVersion` (`7`) do not change, no key is removed.
+
+| rc.13 | rc.14 | What the client does |
+|---|---|---|
+| — | a new key of the `masque-client` node: `handshake_detour_warmup`, `true` or `false`, `true` without the key. The node makes a handshake with WARP on the direct line before it moves the connection there ([why](masque-explained.md#15-the-exit-country-is-the-one-the-tunnel-was-opened-from)) | nothing: it is on by itself. Show a switch next to `handshake_detour`; without that key it has no effect. Cores before rc.14 do not know the key, and a config with it does not load |
+| with `handshake_detour` there was no site name on the direct line | the name is visible: it is `tls.server_name`, `www.cloudflare.com` by default | where the network does not let that name through, set another one, the one an ordinary WARP node opens with |
+| the connection test named a rejected DNS query of type HTTPS as the cause, although the address had been received | it names the place where the connection itself broke | nothing |
 
 ### `v1.15.0-lx.1-rc.13` after rc.12
 
