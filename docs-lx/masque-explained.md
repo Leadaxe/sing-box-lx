@@ -105,14 +105,24 @@ WARP picks the country once, when the tunnel opens. The key `handshake_detour` b
 }
 ```
 
-`handshake_detour` takes the tag of any node or group of the same config that carries TCP. With a server in Germany, sites see you in Germany.
+The node the tunnel is opened through is called the jump server. `handshake_detour` takes the tag of any node or group of the same config that carries TCP. With a jump server in Germany, sites see you in Germany.
+
+**How the connection goes:**
+
+1. The node opens a connection to WARP through the jump server. WARP sees a German address and gives this connection an exit in Germany.
+2. On your direct line the node makes a second, ordinary handshake with WARP and drops it. It carries no traffic; it is there for the network, which sees a normal beginning of a connection.
+3. The first connection moves to the same direct line. WARP knows it by a number inside the packets, not by the address, so it does not break and the country stays.
+4. From then on all traffic goes directly, and the jump server is needed only for the next opening.
+
+**Why step 2.** Some networks, mobile and wired, cut a flow they have not seen begin. Without this step the connection comes to your line already open, and in such a network the tunnel is up but sites do not open. The step adds about 0.1 s to an opening, 0.4 s at most. If the handshake fails, the connection moves to the direct line all the same. The step is on by itself; `"handshake_detour_warmup": false` in the same node turns it off.
+
+**What the network sees.** The address of WARP and the name from `tls.server_name`, as with an ordinary WARP node. With `false` there is no name on the direct line: it went inside the connection to the jump server.
 
 What to know:
 
-- **The other node is needed at every opening of the tunnel:** at start, after a break, after a network change and after sleep. Between openings it may be off.
-- **If the other node is unavailable, there is no tunnel.** The core does not connect directly instead: you would exit in your own country without noticing. It retries by itself, with a pause from 1 s to 1 minute.
+- **The jump server is needed at every opening of the tunnel:** at start, after a break, after a network change and after sleep. Between openings it may be off.
+- **If the jump server is unavailable, there is no tunnel.** The core does not connect directly instead: you would exit in your own country without noticing. It retries by itself, with a pause from 1 s to 1 minute.
 - **The tunnel takes longer to open:** usually about 1 s instead of 0.3 s, 2–3 s through a server in the US. On a line that does not carry large packets it is about 3 s, about 10 s at worst.
-- **The network sees an ordinary beginning of a connection.** Some networks cut a UDP flow whose beginning they have not seen, and a connection that came over from the other node looks like that: the tunnel was up and carried no data. So the node first makes a full handshake with WARP on your line and only then moves the connection there. An observer on the line now sees a connection to the WARP address with the name from `tls.server_name`, as without the key. The price is about 0.1 s per opening, 0.4 s at most. `handshake_detour_warmup`: `false` turns the handshake off.
 - **Only HTTP/3 works.** The direct line has to let UDP through to WARP: such a node does not fall back to HTTP/2.
 - **`detour` and `handshake_detour` do not go together:** the core does not load such a config. `detour` takes all the traffic through another node, `handshake_detour` only the opening.
 - **The farther the country, the slower:** inside Cloudflare the traffic goes there and back.
@@ -120,8 +130,8 @@ What to know:
 
 **If WARP with `handshake_detour` does not work,** go in this order:
 
-1. Remove `handshake_detour` and find a name in `tls.server_name` with which ordinary WARP opens in this network, for example `"tls": { "server_name": "2gis.com" }`. The default is `www.cloudflare.com`, and some networks block WARP by it.
-2. If you need another country, put `handshake_detour` back and keep the name. The handshake on your line turns on by itself.
+1. Remove `handshake_detour` and find a name in `tls.server_name` with which ordinary WARP opens in this network, for example `"tls": { "server_name": "2gis.com" }`. The default is `www.cloudflare.com`; if the network does not let it through, another one is needed.
+2. If you need another country, put `handshake_detour` back and keep the name. Step 2 turns on by itself.
 3. If the tunnel is silent with the jump server and works without it, set `"handshake_detour_warmup": false`.
 
 The opening step by step, the requirements for the server address and the error texts are in [protocols-transports §3.13](protocols-transports.md#313-opening-through-another-node--handshake_detour).

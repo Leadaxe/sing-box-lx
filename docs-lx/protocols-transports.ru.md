@@ -1181,8 +1181,8 @@ direct line before the move done in … ms` или `… failed after … ms, mov
 **Если WARP с `handshake_detour` не идёт,** действуйте по порядку:
 
 1. Уберите `handshake_detour` и подберите в `tls.server_name` имя, с которым в этой сети открывается обычный WARP,
-   например `"tls": { "server_name": "2gis.com" }`. По умолчанию стоит `www.cloudflare.com`, и некоторые сети глушат
-   WARP по нему.
+   например `"tls": { "server_name": "2gis.com" }`. По умолчанию стоит `www.cloudflare.com`;
+   если сеть его не пропускает, нужно другое.
 2. Если нужна другая страна, верните `handshake_detour`, а имя оставьте. Рукопожатие на прямой линии включится само;
    `done` в строке выше значит, что ответ на него пришёл, `failed` — что нет.
 3. Если с jump-сервером туннель молчит, а без него работает, задайте `"handshake_detour_warmup": false`.

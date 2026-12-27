@@ -1194,7 +1194,8 @@ is silent.
 **If WARP with `handshake_detour` does not work,** go in this order:
 
 1. Remove `handshake_detour` and find a name in `tls.server_name` with which ordinary WARP opens in this network, for
-   example `"tls": { "server_name": "2gis.com" }`. The default is `www.cloudflare.com`, and some networks block WARP by it.
+   example `"tls": { "server_name": "2gis.com" }`. The default is `www.cloudflare.com`;
+   if the network does not let it through, another one is needed.
 2. If you need another country, put `handshake_detour` back and keep the name. The handshake on the direct line turns
    on by itself; `done` in the line above means it got its answer, `failed` that it did not.
 3. If the tunnel is silent with the jump server and works without it, set `"handshake_detour_warmup": false`.
