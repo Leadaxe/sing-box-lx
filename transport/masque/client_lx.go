@@ -40,6 +40,12 @@ type ClientLXOptions struct {
 	// connections of the HTTP client are closed. ErrReopenLx is not a failure:
 	// the loop begins the next opening at once. SniffGuardDial runs inside open.
 	AroundOpen func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error)
+	// Broken is called when an open tunnel has ended by itself (lx: SPEC 204),
+	// not by a refusal of the registration, and Paused on every Suspend. A pause
+	// that is taken back at once may bring both. They are called under the lock of
+	// the client.
+	Broken func()
+	Paused func()
 }
 
 // connectLx is connect with a refused registration named in the error, also when

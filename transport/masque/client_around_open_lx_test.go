@@ -8,6 +8,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
+	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 
@@ -103,4 +104,33 @@ func TestAroundOpenReopen(t *testing.T) {
 		require.Empty(t, status.LastError)
 		require.Equal(t, adapter.EndpointStateConnecting, status.State)
 	}
+}
+
+// lx: SPEC 204, O17 — which ends of an attempt are those of an open tunnel by
+// itself, and that a pause is told.
+func TestBroken(t *testing.T) {
+	t.Parallel()
+	silence := E.New("timeout: no recent network activity")
+	for name, test := range map[string]struct {
+		established bool
+		err         error
+		want        int
+	}{
+		"silence":               {established: true, err: silence, want: 1},
+		"the end of the tunnel": {established: true, err: io.EOF, want: 1},
+		"not open":              {err: silence},
+		"refused registration":  {established: true, err: E.Cause1(transportHTTP.ErrRegistrationRefusedLx, silence)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var broken int
+			client := &Client{lx: ClientLXOptions{Broken: func() { broken++ }}}
+			client.attemptEndedLx(test.established, test.err)
+			require.Equal(t, test.want, broken)
+		})
+	}
+	var paused int
+	client := &Client{lx: ClientLXOptions{Paused: func() { paused++ }}}
+	client.pausedLx()
+	require.Equal(t, 1, paused)
 }

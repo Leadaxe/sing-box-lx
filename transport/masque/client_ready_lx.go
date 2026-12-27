@@ -6,7 +6,10 @@ package masque
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	transportHTTP "github.com/sagernet/sing-box/transport/http"
 )
 
 // http3FallbackTimeoutLx is how long the opening of a tunnel waits for HTTP/3
@@ -28,6 +31,9 @@ func (c *Client) MarkStartedLx() {
 func (c *Client) attemptEndedLx(established bool, err error) {
 	c.lxFailures.attemptFailed(err)
 	c.lxTunnel.dropped = established && err != nil
+	if c.lx.Broken != nil && c.lxTunnel.dropped && !errors.Is(err, transportHTTP.ErrRegistrationRefusedLx) {
+		c.lx.Broken()
+	}
 }
 
 // UpLx reports a session that is ready and not being torn down. Upstream's

@@ -55,6 +55,7 @@ func TestHandshakeDetourSleepWhileMoving(t *testing.T) {
 	stand.direct.blocked.Store(false)
 	stand.endpoint.client.Resume()
 	stand.requireUp(t)
+	require.Zero(t, stand.journal.count(rehearsalTurned))
 	require.NotContains(t, stand.journal.all(), "ERROR")
 }
 
@@ -129,6 +130,7 @@ func TestHandshakeDetourClose(t *testing.T) {
 			begun := time.Now()
 			stand.scope.Close()
 			require.Less(t, time.Since(begun), time.Second)
+			require.Empty(t, stand.endpoint.handshakeDetour.rehearsal.next)
 			require.Eventually(t, func() bool { return stand.helper.open() == 0 && stand.through.open.Load() == 0 }, 2*time.Second, time.Millisecond)
 			dials := stand.helper.dials.Load()
 			time.Sleep(1500 * time.Millisecond)

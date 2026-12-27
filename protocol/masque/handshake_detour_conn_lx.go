@@ -100,6 +100,7 @@ type movableConnLx struct {
 	readDeadline time.Time
 	deadline     pipe.Deadline
 
+	life      *lineLifeLx                 // set before the first read (O17)
 	boundAt   time.Time                   // set by bind
 	watch     atomic.Pointer[pathWatchLx] // O16; nil but from bind to the end of the opening
 	closed    chan struct{}
@@ -131,6 +132,7 @@ func newMovableConnLx(server netip.AddrPort, local netip.AddrPort, initialPacket
 		settled:        make(chan struct{}),
 		deadline:       pipe.MakeDeadline(),
 		closed:         make(chan struct{}),
+		life:           new(lineLifeLx),
 	}
 }
 
@@ -331,6 +333,7 @@ func (c *movableConnLx) readLine(p []byte) (int, error) {
 	n, err := c.reading.Read(p)
 	c.countDirect(n)
 	c.watch.Load().noteReceived(n)
+	c.life.noteReceived(n)
 	return n, err
 }
 
