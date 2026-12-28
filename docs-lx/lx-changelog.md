@@ -21,7 +21,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 #### v1.15.0-lx.1-rc.16
 
-Готовится. Пререлиз линии 1.15: перенос апстрима `testing` от 2026-12-28.
+2026-12-28. Пререлиз линии 1.15: перенос апстрима v1.15.0-beta.7.
 
 **Что заметите:**
 
@@ -52,13 +52,13 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
   - Было: на роутере с потерями 1 % отдача через WireGuard шла на 61 Мбит/с, через MASQUE — на 5.
   - Стало: 215 и 80 Мбит/с. Соединения внутри туннеля управляют скоростью по BBR, раньше — по cubic.
   - Скачивание от этого не меняется: его темп задаёт сервер. Памяти уходит больше, в пике на 4–13 МиБ.
-  - Вернуть прежний способ: `"congestion_control": "cubic"` в узле. Ключ новый, ещё он принимает `bbr` и `reno`.
 - 🚀 **Скачивание через MASQUE по HTTP/3 быстрее на роутерах.** На замере 58 Мбит/с вместо 27, а процессор тратит на тот же объём почти вдвое меньше. Очередь приёма на 1024 пакета теперь есть без настройки, раньше было 32. Ключ `lx.masque.receive_queue` работает, но больше не нужен.
+- 🚀 **BBR вместо cubic и в соединениях QUIC:** транспорт `quic` у VLESS, VMess и Trojan, DNS-серверы `quic` и `h3`, загрузки ядра по HTTP/3. Настраивать ничего не нужно. XHTTP по HTTP/3 остаётся на cubic.
 - 🐛 **WireGuard и AmneziaWG с `bind_interface` переподключаются, когда у этого интерфейса меняется адрес.**
 - 🐛 **Два узла Tailscale с одним `state_directory` — ошибка загрузки.** Если каталог ещё держит другое ядро, не запустится только этот узел, а его состояние останется целым.
-- ✨ **Новое в правилах и TLS:** `ip_match_ptr` в DNS-правилах сопоставляет адрес из обратного запроса (PTR); у подмены ClientHello появился способ `wrong-ttl` с ключами `spoof_ttl` и `tls_spoof_ttl`.
+- ✨ **Новое в DNS-правилах:** `ip_match_ptr` сопоставляет адрес из обратного запроса (PTR).
 
-**Для приложений поверх ядра:** в libbox `TailscaleHostname` переименован в `DeviceHostname`. Ссылки для входа в VPN теперь приходят в `links`: в libbox это вместо `openURL`, `localURL` и `deviceCode`; в gRPC поле `openURL` устарело, `localURL`, `supportsDeviceCode` и `deviceCode` убраны.
+**Для приложений поверх ядра:** в libbox `TailscaleHostname` переименован в `DeviceHostname`. Ссылки для входа в VPN теперь приходят в `links`: в libbox это вместо `openURL`, `localURL` и `deviceCode`; в gRPC поле `openURL` устарело, `localURL`, `supportsDeviceCode` и `deviceCode` убраны. Уведомление о том, что Tailscale ждёт входа, ядро больше не шлёт: ссылка для входа, как и раньше, в статусе узла и в логе.
 
 Подробности переноса — в [записи о переносах апстрима](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ).
 

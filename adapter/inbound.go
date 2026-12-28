@@ -87,7 +87,8 @@ type InboundContext struct {
 	UDPTimeout                time.Duration
 	TLSFragment               option.TLSFragment
 	TLSFragmentFallbackDelay  time.Duration
-	TLSSpoof                  tlsspoof.Options
+	TLSSpoof                  string
+	TLSSpoofMethod            tlsspoof.Method
 
 	NetworkStrategy *C.NetworkStrategy
 	FallbackDelay   time.Duration

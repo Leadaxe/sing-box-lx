@@ -210,12 +210,14 @@ func (h *Handle) Close() error {
 			if err != nil {
 				errs = append(errs, err)
 			}
+			h.device = 0
 		}
 		if h.event != 0 {
 			err := windows.CloseHandle(h.event)
 			if err != nil {
 				errs = append(errs, err)
 			}
+			h.event = 0
 		}
 		h.closeErr = E.Errors(errs...)
 	})

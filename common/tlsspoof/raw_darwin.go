@@ -59,7 +59,6 @@ var darwinStructSize = sync.OnceValues(func() (int, error) {
 
 type darwinSpoofer struct {
 	method      Method
-	ttl         uint8
 	src         netip.AddrPort
 	dst         netip.AddrPort
 	rawFD       int
@@ -68,26 +67,15 @@ type darwinSpoofer struct {
 	receiveNext uint32
 }
 
-func newPrefixWriter(conn net.Conn, options Options) (prefixWriter, error) {
-	spoofer, err := newRawSpoofer(conn, options.Method, options.TTL)
-	if err != nil {
-		return nil, err
-	}
-	return rawPrefixWriter{spoofer}, nil
-}
-
-func newRawSpoofer(conn net.Conn, method Method, ttl uint8) (rawSpoofer, error) {
+func newRawSpoofer(conn net.Conn, method Method) (rawSpoofer, error) {
 	if method == MethodWrongTimestamp {
 		return nil, E.New("tls_spoof: wrong-timestamp is not supported on macOS")
-	}
-	if method == MethodWrongTTL && ttl == 0 {
-		ttl = defaultWrongTTL
 	}
 	_, src, dst, err := tcpEndpoints(conn)
 	if err != nil {
 		return nil, err
 	}
-	fd, sockaddr, err := openDarwinRawSocket(src, dst, method, ttl)
+	fd, sockaddr, err := openDarwinRawSocket(src, dst)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +86,6 @@ func newRawSpoofer(conn net.Conn, method Method, ttl uint8) (rawSpoofer, error) 
 	}
 	return &darwinSpoofer{
 		method:      method,
-		ttl:         ttl,
 		src:         src,
 		dst:         dst,
 		rawFD:       fd,
@@ -151,7 +138,7 @@ func readDarwinTCPSequence(src, dst netip.AddrPort) (uint32, uint32, error) {
 	return 0, 0, E.New("tls_spoof: connection ", src, "->", dst, " not found in pcblist_n")
 }
 
-func openDarwinRawSocket(src, dst netip.AddrPort, method Method, ttl uint8) (int, unix.Sockaddr, error) {
+func openDarwinRawSocket(src, dst netip.AddrPort) (int, unix.Sockaddr, error) {
 	if dst.Addr().Is4() {
 		return openIPv4RawSocket(dst)
 	}
@@ -169,20 +156,13 @@ func openDarwinRawSocket(src, dst netip.AddrPort, method Method, ttl uint8) (int
 		unix.Close(fd)
 		return -1, nil, E.Cause(err, "bind AF_INET6 SOCK_RAW")
 	}
-	if method == MethodWrongTTL {
-		err = unix.SetsockoptInt(fd, unix.IPPROTO_IPV6, unix.IPV6_UNICAST_HOPS, int(ttl))
-		if err != nil {
-			unix.Close(fd)
-			return -1, nil, E.Cause(err, "set IPV6_UNICAST_HOPS")
-		}
-	}
 	sockaddr := &unix.SockaddrInet6{Port: int(dst.Port()), Addr: dst.Addr().As16()}
 	return fd, sockaddr, nil
 }
 
 func (s *darwinSpoofer) Inject(payload []byte) error {
 	if !s.src.Addr().Is4() {
-		segment, err := buildSpoofTCPSegment(s.method, s.ttl, s.src, s.dst, s.sendNext, s.receiveNext, 0, payload)
+		segment, err := buildSpoofTCPSegment(s.method, s.src, s.dst, s.sendNext, s.receiveNext, 0, payload)
 		if err != nil {
 			return err
 		}
@@ -192,7 +172,7 @@ func (s *darwinSpoofer) Inject(payload []byte) error {
 		}
 		return nil
 	}
-	frame, err := buildSpoofFrame(s.method, s.ttl, s.src, s.dst, s.sendNext, s.receiveNext, 0, nil, payload)
+	frame, err := buildSpoofFrame(s.method, s.src, s.dst, s.sendNext, s.receiveNext, 0, nil, payload)
 	if err != nil {
 		return err
 	}

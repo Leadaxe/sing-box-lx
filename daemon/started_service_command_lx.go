@@ -88,8 +88,10 @@ func (s *StartedService) URLTestOutbound(ctx context.Context, request *URLTestOu
 	}
 
 	// The node is woken and waited for before the clock of the measurement starts.
+	// The wait takes the call and the deadline apart: testCtx ends at the same moment as
+	// the deadline, and as a cancelled call it would take the reason out of the answer.
 	deadline, _ := testCtx.Deadline()
-	probe, err := boxService.prepareProbeLx(testCtx, deadline, tag)
+	probe, err := boxService.prepareProbeLx(ctx, deadline, tag)
 	defer probe.Release()
 	if err != nil {
 		return &URLTestOutboundResponse{Error: err.Error()}, nil

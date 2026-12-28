@@ -21,7 +21,6 @@ const (
 
 type linuxSpoofer struct {
 	method      Method
-	ttl         uint8
 	src         netip.AddrPort
 	dst         netip.AddrPort
 	rawFD       int
@@ -31,18 +30,7 @@ type linuxSpoofer struct {
 	timestamp   uint32
 }
 
-func newPrefixWriter(conn net.Conn, options Options) (prefixWriter, error) {
-	if options.Method == MethodWrongTTL {
-		return newWrongTTLSpoofer(conn, options)
-	}
-	spoofer, err := newRawSpoofer(conn, options.Method, options.TTL)
-	if err != nil {
-		return nil, err
-	}
-	return rawPrefixWriter{spoofer}, nil
-}
-
-func newRawSpoofer(conn net.Conn, method Method, ttl uint8) (rawSpoofer, error) {
+func newRawSpoofer(conn net.Conn, method Method) (rawSpoofer, error) {
 	tcpConn, src, dst, err := tcpEndpoints(conn)
 	if err != nil {
 		return nil, err
@@ -60,7 +48,6 @@ func newRawSpoofer(conn net.Conn, method Method, ttl uint8) (rawSpoofer, error) 
 	}
 	spoofer := &linuxSpoofer{
 		method:      method,
-		ttl:         ttl,
 		src:         src,
 		dst:         dst,
 		rawFD:       fd,
@@ -182,7 +169,7 @@ func (s *linuxSpoofer) loadSequenceNumbers(tcpConn *net.TCPConn) error {
 }
 
 func (s *linuxSpoofer) Inject(payload []byte) error {
-	frame, err := buildSpoofFrame(s.method, s.ttl, s.src, s.dst, s.sendNext, s.receiveNext, s.timestamp, nil, payload)
+	frame, err := buildSpoofFrame(s.method, s.src, s.dst, s.sendNext, s.receiveNext, s.timestamp, nil, payload)
 	if err != nil {
 		return err
 	}

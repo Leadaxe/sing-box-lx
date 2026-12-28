@@ -23,11 +23,7 @@ import (
 )
 
 func newRuleActionRouteOptions(options option.RawRouteOptionsActionOptions) (RuleActionRouteOptions, error) {
-	spoof, err := tlsspoof.ParseOptions(options.TLSSpoof, options.TLSSpoofMethod, options.TLSSpoofTTL)
-	if err != nil {
-		return RuleActionRouteOptions{}, err
-	}
-	err = spoof.CheckFragment(options.TLSFragment != "")
+	spoof, spoofMethod, err := tlsspoof.ParseOptions(options.TLSSpoof, options.TLSSpoofMethod)
 	if err != nil {
 		return RuleActionRouteOptions{}, err
 	}
@@ -42,6 +38,7 @@ func newRuleActionRouteOptions(options option.RawRouteOptionsActionOptions) (Rul
 		TLSFragment:               options.TLSFragment,
 		TLSFragmentFallbackDelay:  time.Duration(options.TLSFragmentFallbackDelay),
 		TLSSpoof:                  spoof,
+		TLSSpoofMethod:            spoofMethod,
 	}, nil
 }
 
@@ -216,7 +213,8 @@ type RuleActionRouteOptions struct {
 	UDPTimeout                time.Duration
 	TLSFragment               option.TLSFragment
 	TLSFragmentFallbackDelay  time.Duration
-	TLSSpoof                  tlsspoof.Options
+	TLSSpoof                  string
+	TLSSpoofMethod            tlsspoof.Method
 }
 
 func (r *RuleActionRouteOptions) Type() string {
@@ -256,12 +254,9 @@ func (r *RuleActionRouteOptions) Descriptions() []string {
 	if r.TLSFragment == C.TLSFragmentSegment && r.TLSFragmentFallbackDelay > 0 {
 		descriptions = append(descriptions, F.ToString("tls-fragment-fallback-delay=", r.TLSFragmentFallbackDelay.String()))
 	}
-	if r.TLSSpoof.ServerName != "" {
-		descriptions = append(descriptions, F.ToString("tls-spoof=", r.TLSSpoof.ServerName))
-		descriptions = append(descriptions, F.ToString("tls-spoof-method=", r.TLSSpoof.Method.String()))
-		if r.TLSSpoof.Method == tlsspoof.MethodWrongTTL {
-			descriptions = append(descriptions, F.ToString("tls-spoof-ttl=", r.TLSSpoof.TTL))
-		}
+	if r.TLSSpoof != "" {
+		descriptions = append(descriptions, F.ToString("tls-spoof=", r.TLSSpoof))
+		descriptions = append(descriptions, F.ToString("tls-spoof-method=", r.TLSSpoofMethod.String()))
 	}
 	return descriptions
 }

@@ -2,11 +2,7 @@ package tlsspoof
 
 import (
 	"net"
-	"sync"
-	"sync/atomic"
-	"time"
 
-	C "github.com/sagernet/sing-box/constant"
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
@@ -18,7 +14,6 @@ const (
 	MethodWrongAcknowledgment
 	MethodWrongMD5Sig
 	MethodWrongTimestamp
-	MethodWrongTTL
 )
 
 const (
@@ -27,65 +22,28 @@ const (
 	MethodNameWrongAcknowledgment = "wrong-ack"
 	MethodNameWrongMD5Sig         = "wrong-md5"
 	MethodNameWrongTimestamp      = "wrong-timestamp"
-	MethodNameWrongTTL            = "wrong-ttl"
-
-	defaultWrongTTL uint8 = 6
 )
 
-type Options struct {
-	ServerName string
-	Method     Method
-	TTL        uint8
-}
-
-func ParseOptions(spoof, method string, ttl uint8) (Options, error) {
+func ParseOptions(spoof, method string) (string, Method, error) {
 	if spoof == "" {
 		if method != "" {
-			return Options{}, E.New("spoof_method requires spoof")
+			return "", 0, E.New("spoof_method requires spoof")
 		}
-		if ttl != 0 {
-			return Options{}, E.New("spoof_ttl requires spoof")
-		}
-		return Options{}, nil
+		return "", 0, nil
 	}
 	if !PlatformSupported {
-		return Options{}, E.New("tls_spoof is not supported on this platform")
+		return "", 0, E.New("tls_spoof is not supported on this platform")
 	}
 	parsedMethod, err := ParseMethod(method)
 	if err != nil {
-		return Options{}, err
+		return "", 0, err
 	}
-	options := Options{
-		ServerName: spoof,
-		Method:     parsedMethod,
-	}
-	if parsedMethod == MethodWrongTTL {
-		if ttl == 0 {
-			options.TTL = defaultWrongTTL
-		} else {
-			options.TTL = ttl
-		}
-	} else if ttl != 0 {
-		return Options{}, E.New("spoof_ttl requires spoof_method wrong-ttl")
-	}
-	return options, nil
-}
-
-func (o Options) CheckFragment(hasFragment bool) error {
-	if o.ServerName != "" && C.IsLinux && o.Method == MethodWrongTTL && hasFragment {
-		return E.New("wrong-ttl and TLS fragmentation are mutually exclusive on Linux and Android")
-	}
-	return nil
+	return spoof, parsedMethod, nil
 }
 
 func ParseMethod(s string) (Method, error) {
 	switch s {
-	case "":
-		if C.IsAndroid {
-			return MethodWrongTTL, nil
-		}
-		return MethodWrongSequence, nil
-	case MethodNameWrongSequence:
+	case "", MethodNameWrongSequence:
 		return MethodWrongSequence, nil
 	case MethodNameWrongChecksum:
 		return MethodWrongChecksum, nil
@@ -95,8 +53,6 @@ func ParseMethod(s string) (Method, error) {
 		return MethodWrongMD5Sig, nil
 	case MethodNameWrongTimestamp:
 		return MethodWrongTimestamp, nil
-	case MethodNameWrongTTL:
-		return MethodWrongTTL, nil
 	default:
 		return 0, E.New("tls_spoof: unknown method: ", s)
 	}
@@ -114,17 +70,9 @@ func (m Method) String() string {
 		return MethodNameWrongMD5Sig
 	case MethodWrongTimestamp:
 		return MethodNameWrongTimestamp
-	case MethodWrongTTL:
-		return MethodNameWrongTTL
 	default:
 		return "unknown"
 	}
-}
-
-type prefixWriter interface {
-	WritePrefix(fake, real []byte) (consumed int, abort bool, err error)
-	Cancel()
-	Close() error
 }
 
 type rawSpoofer interface {
@@ -132,45 +80,30 @@ type rawSpoofer interface {
 	Close() error
 }
 
-type rawPrefixWriter struct {
-	rawSpoofer
-}
-
-func (w rawPrefixWriter) WritePrefix(fake, real []byte) (int, bool, error) {
-	return 0, false, w.Inject(fake)
-}
-
-func (w rawPrefixWriter) Cancel() {
-	if canceler, ok := w.rawSpoofer.(interface{ Cancel() }); ok {
-		canceler.Cancel()
-	}
-}
-
 type Conn struct {
 	net.Conn
-	spoofer          prefixWriter
-	fakeHello        []byte
-	access           sync.Mutex
-	injected         atomic.Bool
-	closed           atomic.Bool
-	failedErr        error
-	closeOnce        sync.Once
-	closeErr         error
-	spooferCloseOnce sync.Once
-	spooferCloseErr  error
+	spoofer   rawSpoofer
+	fakeHello []byte
+	injected  bool
 }
 
-func NewConn(conn net.Conn, options Options) (*Conn, error) {
-	if options.Method == MethodWrongTTL && options.TTL == 0 {
-		options.TTL = defaultWrongTTL
-	}
-	fakeHello, err := buildFakeClientHello(options.ServerName)
-	if err != nil {
-		return nil, E.Cause(err, "tls_spoof: build fake ClientHello")
-	}
-	spoofer, err := newPrefixWriter(conn, options)
+func NewConn(conn net.Conn, method Method, fakeSNI string) (*Conn, error) {
+	spoofer, err := newRawSpoofer(conn, method)
 	if err != nil {
 		return nil, err
+	}
+	result, err := newConn(conn, spoofer, fakeSNI)
+	if err != nil {
+		spoofer.Close()
+		return nil, err
+	}
+	return result, nil
+}
+
+func newConn(conn net.Conn, spoofer rawSpoofer, fakeSNI string) (*Conn, error) {
+	fakeHello, err := buildFakeClientHello(fakeSNI)
+	if err != nil {
+		return nil, E.Cause(err, "tls_spoof: build fake ClientHello")
 	}
 	return &Conn{
 		Conn:      conn,
@@ -180,74 +113,25 @@ func NewConn(conn net.Conn, options Options) (*Conn, error) {
 }
 
 func (c *Conn) Write(b []byte) (n int, err error) {
-	if c.injected.Load() || len(b) == 0 {
+	if c.injected {
 		return c.Conn.Write(b)
 	}
-	c.access.Lock()
-	if c.injected.Load() {
-		c.access.Unlock()
-		return c.Conn.Write(b)
-	}
-	if c.closed.Load() {
-		c.access.Unlock()
-		return 0, net.ErrClosed
-	}
-	if c.failedErr != nil {
-		failedErr := c.failedErr
-		c.access.Unlock()
-		return 0, failedErr
-	}
-	consumed, abort, writeErr := c.spoofer.WritePrefix(c.fakeHello, b)
-	if writeErr != nil {
-		c.failedErr = E.Cause(writeErr, "tls_spoof: inject")
-		c.spoofer.Cancel()
-		closeErr := c.closeSpoofer()
-		if abort {
-			_ = c.closeConn()
+	defer func() {
+		closeErr := c.spoofer.Close()
+		if err == nil && closeErr != nil {
+			err = E.Cause(closeErr, "tls_spoof: close spoofer")
 		}
-		c.access.Unlock()
-		return consumed, E.Append(c.failedErr, closeErr, func(e error) error {
-			return E.Cause(e, "tls_spoof: close spoofer")
-		})
-	}
-	if consumed < len(b) {
-		n, err = c.Conn.Write(b[consumed:])
-	}
-	c.injected.Store(true)
-	c.access.Unlock()
+	}()
+	err = c.spoofer.Inject(c.fakeHello)
 	if err != nil {
-		c.spoofer.Cancel()
+		return 0, E.Cause(err, "tls_spoof: inject")
 	}
-	closeErr := c.closeSpoofer()
-	if err == nil && closeErr != nil {
-		err = E.Cause(closeErr, "tls_spoof: close spoofer")
-	}
-	return consumed + n, err
-}
-
-func (c *Conn) closeConn() error {
-	c.closeOnce.Do(func() {
-		c.closeErr = c.Conn.Close()
-	})
-	return c.closeErr
-}
-
-func (c *Conn) closeSpoofer() error {
-	c.spooferCloseOnce.Do(func() {
-		c.spooferCloseErr = c.spoofer.Close()
-	})
-	return c.spooferCloseErr
+	c.injected = true
+	return c.Conn.Write(b)
 }
 
 func (c *Conn) Close() error {
-	c.closed.Store(true)
-	c.spoofer.Cancel()
-	if !c.access.TryLock() {
-		_ = c.Conn.SetWriteDeadline(time.Now())
-		c.access.Lock()
-	}
-	defer c.access.Unlock()
-	return E.Append(c.closeConn(), c.closeSpoofer(), func(e error) error {
+	return E.Append(c.Conn.Close(), c.spoofer.Close(), func(e error) error {
 		return E.Cause(e, "tls_spoof: close spoofer")
 	})
 }
@@ -257,7 +141,7 @@ func (c *Conn) ReaderReplaceable() bool {
 }
 
 func (c *Conn) WriterReplaceable() bool {
-	return c.injected.Load()
+	return c.injected
 }
 
 func (c *Conn) Upstream() any {

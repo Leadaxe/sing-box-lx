@@ -33,29 +33,16 @@ const closeGracePeriod = 2 * time.Second
 // scheduler.
 type windowsSpoofer struct {
 	method   Method
-	ttl      uint8
 	src, dst netip.AddrPort
 	divertH  *windivert.Handle
 
 	fakeReady chan []byte   // buffered(1): staged by Inject
 	done      chan struct{} // closed by run() on exit
-	canceled  atomic.Bool
 	closeOnce sync.Once
 	runErr    atomic.Pointer[error]
 }
 
-func newPrefixWriter(conn net.Conn, options Options) (prefixWriter, error) {
-	spoofer, err := newRawSpoofer(conn, options.Method, options.TTL)
-	if err != nil {
-		return nil, err
-	}
-	return rawPrefixWriter{spoofer}, nil
-}
-
-func newRawSpoofer(conn net.Conn, method Method, ttl uint8) (rawSpoofer, error) {
-	if method == MethodWrongTTL && ttl == 0 {
-		ttl = defaultWrongTTL
-	}
+func newRawSpoofer(conn net.Conn, method Method) (rawSpoofer, error) {
 	_, src, dst, err := tcpEndpoints(conn)
 	if err != nil {
 		return nil, err
@@ -70,7 +57,6 @@ func newRawSpoofer(conn net.Conn, method Method, ttl uint8) (rawSpoofer, error) 
 	}
 	s := &windowsSpoofer{
 		method:    method,
-		ttl:       ttl,
 		src:       src,
 		dst:       dst,
 		divertH:   divertH,
@@ -79,11 +65,6 @@ func newRawSpoofer(conn net.Conn, method Method, ttl uint8) (rawSpoofer, error) 
 	}
 	go s.run()
 	return s, nil
-}
-
-func (s *windowsSpoofer) Cancel() {
-	s.canceled.Store(true)
-	_ = s.divertH.Close()
 }
 
 func (s *windowsSpoofer) Inject(payload []byte) error {
@@ -105,7 +86,7 @@ func (s *windowsSpoofer) Close() error {
 		case <-s.done:
 		case <-time.After(closeGracePeriod):
 			// Force Recv() to return by closing the divert handle.
-			s.Cancel()
+			s.divertH.Close()
 			<-s.done
 		}
 	})
@@ -115,11 +96,7 @@ func (s *windowsSpoofer) Close() error {
 	return nil
 }
 
-func (s *windowsSpoofer) recordErr(err error) {
-	if !s.canceled.Load() {
-		s.runErr.Store(&err)
-	}
-}
+func (s *windowsSpoofer) recordErr(err error) { s.runErr.Store(&err) }
 
 func (s *windowsSpoofer) run() {
 	defer close(s.done)
@@ -127,13 +104,9 @@ func (s *windowsSpoofer) run() {
 
 	buf := make([]byte, windivert.MTUMax)
 	for {
-		if s.canceled.Load() {
-			return
-		}
 		n, addr, err := s.divertH.Recv(buf)
 		if err != nil {
-			if s.canceled.Load() ||
-				errors.Is(err, windows.ERROR_OPERATION_ABORTED) ||
+			if errors.Is(err, windows.ERROR_OPERATION_ABORTED) ||
 				errors.Is(err, windows.ERROR_NO_DATA) {
 				return
 			}
@@ -183,15 +156,12 @@ func (s *windowsSpoofer) run() {
 		if parsed := header.ParseTCPOptions(tcpOptions); parsed.TS {
 			timestamp = parsed.TSVal
 		}
-		frame, err := buildSpoofFrame(s.method, s.ttl, s.src, s.dst, seq, ack, timestamp, tcpOptions, fake)
+		frame, err := buildSpoofFrame(s.method, s.src, s.dst, seq, ack, timestamp, tcpOptions, fake)
 		if err != nil {
 			s.recordErr(err)
 			return
 		}
 		fakeAddr := addr // inherit Outbound, IfIdx
-		// WinDivert64.sys decrements TTL and rejects TTL==1 with
-		// STATUS_HOPLIMIT_EXCEEDED when Impostor is set.
-		fakeAddr.SetImpostor(false)
 		// buildSpoofFrame emits ready-to-wire bytes. The driver recomputes
 		// checksums on Send when TCPChecksum/IPChecksum are 0 — which would
 		// overwrite the intentionally corrupt checksum in WrongChecksum mode.

@@ -132,8 +132,7 @@ type _OutboundTLSOptions struct {
 	Fragment                   TLSFragment                     `json:"fragment,omitempty"`
 	FragmentFallbackDelay      badoption.Duration              `json:"fragment_fallback_delay,omitempty"`
 	Spoof                      string                          `json:"spoof,omitempty"`
-	SpoofMethod                string                          `json:"spoof_method,omitempty" enum:"wrong-sequence,wrong-checksum,wrong-ack,wrong-md5,wrong-timestamp,wrong-ttl"`
-	SpoofTTL                   uint8                           `json:"spoof_ttl,omitempty"`
+	SpoofMethod                string                          `json:"spoof_method,omitempty" enum:"wrong-sequence,wrong-checksum,wrong-ack,wrong-md5,wrong-timestamp"`
 	KernelTx                   bool                            `json:"kernel_tx,omitempty"`
 	KernelRx                   bool                            `json:"kernel_rx,omitempty"`
 	HandshakeTimeout           badoption.Duration              `json:"handshake_timeout,omitempty"`

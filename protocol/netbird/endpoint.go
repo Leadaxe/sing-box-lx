@@ -17,7 +17,6 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/endpoint"
-	"github.com/sagernet/sing-box/common/clientcert"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/iponly"
 	C "github.com/sagernet/sing-box/constant"
@@ -73,7 +72,6 @@ type Endpoint struct {
 	systemInterface bool
 	onDemand        bool
 	exitNode        string
-	certificates    []clientcert.Source
 	client          *netbird.Client
 	deviceOptions   device.Options
 	device          device.Device
@@ -155,11 +153,6 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		deviceLogin = netbird.DeviceLoginFallback
 	}
 
-	certificates, err := newPostureCertificates(ctx, options.PostureCertificates)
-	if err != nil {
-		return nil, err
-	}
-
 	client := netbird.NewClient(netbird.Options{
 		Hostname:        hostname,
 		AppName:         "sing-box",
@@ -194,30 +187,28 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		systemInterface: options.System,
 		onDemand:        options.OnDemand,
 		exitNode:        options.ExitNode,
-		certificates:    certificates,
 		client:          client,
 	}
 	netbirdEndpoint.deviceOptions = device.Options{
-		Context:              ctx,
-		Logger:               logger,
-		System:               options.System,
-		Handler:              netbirdEndpoint,
-		TCPCongestionControl: options.CongestionControl,
-		UDPTimeout:           cmp.Or(time.Duration(options.UDPTimeout), C.UDPTimeout),
-		ICMPTimeout:          C.ICMPTimeout,
-		UDPMapping:           tun.NATMapping(options.UDPMapping),
-		UDPFiltering:         tun.NATFiltering(options.UDPFiltering),
-		UDPNATMax:            options.UDPNATMax,
-		InterfaceFinder:      networkManager.InterfaceFinder(),
-		Name:                 options.Name,
-		NamePrefix:           "netbird",
-		MTU:                  mtu,
-		PacketFrontHeadroom:  netbird.PacketFrontHeadroom,
-		PacketRearHeadroom:   netbird.PacketRearHeadroom,
-		RouteByDestination:   client.OutboundQueue,
-		StackFlow:            netbirdEndpoint.isStackFlow,
-		InterfaceRoute:       true,
-		Configuration:        device.Configuration{MTU: mtu},
+		Context:             ctx,
+		Logger:              logger,
+		System:              options.System,
+		Handler:             netbirdEndpoint,
+		UDPTimeout:          cmp.Or(time.Duration(options.UDPTimeout), C.UDPTimeout),
+		ICMPTimeout:         C.ICMPTimeout,
+		UDPMapping:          tun.NATMapping(options.UDPMapping),
+		UDPFiltering:        tun.NATFiltering(options.UDPFiltering),
+		UDPNATMax:           options.UDPNATMax,
+		InterfaceFinder:     networkManager.InterfaceFinder(),
+		Name:                options.Name,
+		NamePrefix:          "netbird",
+		MTU:                 mtu,
+		PacketFrontHeadroom: netbird.PacketFrontHeadroom,
+		PacketRearHeadroom:  netbird.PacketRearHeadroom,
+		RouteByDestination:  client.OutboundQueue,
+		StackFlow:           netbirdEndpoint.isStackFlow,
+		InterfaceRoute:      true,
+		Configuration:       device.Configuration{MTU: mtu},
 	}
 	return netbirdEndpoint, nil
 }
