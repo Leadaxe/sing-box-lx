@@ -930,7 +930,7 @@ The fork's `masque` outbound, removed in `1.15.0-lx.1-rc.9`, held the connection
 below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY.md).
 
 - **G1.** The rules apply to `masque-client` without `on_demand`. An endpoint with `on_demand` behaves as
-  upstream's: a use lifts the pause and waits for the tunnel.
+  upstream's: paused by the reference manager it refuses at once, woken by it it makes a use wait for the tunnel.
 - **G2.** A connection or a packet connection through an endpoint whose tunnel is ready goes on at once.
 - **G3.** The tunnel is coming up — an attempt to connect is running, or a session is open and not ready yet, or a
   session cancelled by a network change is being replaced: the connection waits for the tunnel, at most 15 s
@@ -941,9 +941,12 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
   between attempts are upstream's, 1 s … 1 min. The exception is G10.
 - **G5.** A refusal at once, as upstream's: before the PostStart stage (the connect loop is not started, and the
   start of the core would wait for itself) and for a tunnel paused by an order of the reference manager.
-- **G6.** A delay measurement (`urltest.URLTest`: the automatic group, a manual measurement, the `tools` commands)
-  does not wait: with a tunnel that is not ready it is refused at once. A measurement counts the time from the
-  start of the connection, and the wait for the tunnel would end up in the record. For "not ready" the automatic
+- **G6.** The connection of a delay measurement (`urltest.URLTest`) does not wait: with a tunnel that is not ready it is
+  refused at once. A measurement counts the time from the
+  start of the connection, and the wait for the tunnel would end up in the record. The `tools` commands
+  ([SPEC 198](../198-TOOLS_ENDPOINT_START/SPEC.md)) and a measurement of one node
+  ([SPEC 015 §3.8](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md#38-a-measurement-of-one-node-waits-for-its-tunnel)) wait for the
+  tunnel before they start the clock. For "not ready" the automatic
   group has its rechecks after 5, 15 and 30 s
   ([ALGORITHM 019](../019-URLTEST/ALGORITHM.md), K1–K6); their sign is the same state method of
   the node, and it answers "not ready" for as long as the tunnel is not ready.

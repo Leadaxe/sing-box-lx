@@ -107,7 +107,8 @@ endpoint с ожиданием она сначала поднимает тунн
 - `cmd/sing-box/cmd_tools.go`: одна вставка `// lx: SPEC 198` в
   `createPreStartedClient()` после `PreStart()`: `instance.StartToolsEndpoint(<-o>)`.
 - `box_lx_tools_endpoint.go`: `Box.StartToolsEndpoint(tag)`. Собирает
-  endpoint цепочки `detour`, в том числе через outbound (зависимости первыми), проводит
+  endpoint цепочки `detour`, в том числе через outbound (зависимости первыми; `adapter.EndpointChain`, общий с
+  замером одного узла, [SPEC 015 §3.8](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md#38-замер-одного-узла-ждёт-его-туннель)), проводит
   каждый через стадии post-start и started менеджером endpoint, затем ждёт
   каждый endpoint, который реализует `adapter.EndpointReadyWaiter`, не дольше
   `C.TCPTimeout`. Ошибка закрывает box, как ошибка `PreStart()`.

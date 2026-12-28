@@ -595,11 +595,13 @@ an outbound or an endpoint; response
 deadline (bounded only by the call). Judge the outcome by `error`: with an empty
 `error` a `delay` of `0` is a success under 1 ms. An unknown tag also comes in `error`. The probe neither writes nor erases the core's delay record: the delay comes only in
 this reply, it does not show up in `SubscribeGroups` or `SubscribeOutbounds`, and a failed probe
-does not change any node's liveness for the groups. The probe does not wait for a tunnel that is
-still coming up: for `masque-client`, `openvpn-client`, `openconnect`, `ikev2-client` and
-`sstp-client` without `on_demand` it comes back at once with `endpoint is not ready yet` in `error`,
-and the core does not repeat it. Only a [`urltest` group](lx-urltest.md#5-how-a-group-checks-its-nodes)
-rechecks its own nodes 5, 15 and 30 seconds later.
+does not change any node's liveness for the groups.
+
+`URLTestOutbound` and `GetURLViaOutbound` wake a node that sleeps by `on_demand` and wait for a tunnel that is
+not up yet, those of the nodes in its `detour` included; after the call the node goes back to sleep. The wait is not part
+of `delay` or `elapsedMs`, but it is part of `timeout`; with `timeout` `0` it is 15 seconds at most. If
+the tunnel does not come up, `error` is `endpoint is not ready yet: <reason>`. A node that is switched off, has
+been refused for good or waits for a login answers at once.
 
 Both `URLTestOutbound` and `GetURLViaOutbound` verify TLS as the core does: with the
 roots of the `certificate` section of the config and the time of the core.

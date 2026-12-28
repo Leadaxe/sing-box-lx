@@ -193,8 +193,8 @@ with a connection error.
   scheduled run probes the pool nodes every time. A forced run is a recheck from the daemon API or the clash API,
   a network change signal, the penalty valve, a cascade from a parent.
 - **A member that is not ready** — a tunnel node (`masque-client`, `openvpn`, `openconnect`, `sstp`,
-  `ikev2` without `on_demand`, and a node behind a `detour` to one) that refused a probe because its
-  tunnel was not up is probed again 5, 15 and 30 s later; the first answer ends the series, and
+  `ikev2`, `netbird`, and a node behind a `detour` to one) that refused a probe because its
+  tunnel was not up, or because it sleeps by `on_demand` (Tailscale too), is probed again 5, 15 and 30 s later; the first answer ends the series, and
   the selection is revised by the rules of the mode. No run waits for it; the numbers are
   constants. On line 1.14 these are `openvpn`
   and `openconnect` — [ALGORITHM §4.7](ALGORITHM.md#47-a-member-that-is-not-ready).

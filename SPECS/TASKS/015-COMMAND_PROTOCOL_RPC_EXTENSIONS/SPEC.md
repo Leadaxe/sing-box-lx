@@ -242,6 +242,23 @@ The `Interval` field in the request is a `time.Duration`, that is, nanoseconds. 
 
 A difference from upstream for any client: one that did not set an interval gets ticks 5 times more often than in upstream. The limit was introduced after a launcher that sent `1000` in milliseconds: the server started a ticker at 1 µs, and `SubscribeConnections` took a whole CPU core (commit `fca1d367e`). The owner refused to return 1 s for an unset interval.
 
+### 3.8 A measurement of one node waits for its tunnel
+
+`URLTestOutbound` and `GetURLViaOutbound` are asked for by a person or an app and answer "does this node work". A tunnel endpoint brings its tunnel up in the background after the start, and an `on_demand` one sleeps while the routing does not refer to it: both refuse a connection at once, and the call called a live node dead (L×Box, 1.15.0-lx.1-rc.16). The rules, line 1.15 only:
+
+- **What is waited for.** The endpoints the node leads to through `detour`, through outbounds too, and its own one, dependencies first, up to a group: its members are not touched. The node of `handshake_detour` counts while the tunnel it opens is not up. The walk is `adapter.EndpointChain`, the same one the `tools` commands use ([SPEC 198](../198-TOOLS_ENDPOINT_START/SPEC.md)).
+- **The delay does not include the wait.** The clock starts once every endpoint accepts connections; so does `elapsedMs` of `GetURLViaOutbound`.
+- **One deadline for the wait and the measurement:** `timeout` and the call itself. Without `timeout` the wait is not longer than 15 s (`C.TCPTimeout`).
+- **The answer of a dead node** comes at the deadline and names the reason the node gave: `endpoint is not ready yet: <error of the last attempt>`. An endpoint below the measured one is named in front: `endpoint/<type>[<tag>]: …`. A failed attempt does not end the wait, the node makes the next one. A WireGuard node has no attempts to report: if a measurement times out and no peer has answered a handshake, the error starts with `no handshake with the peer`.
+- **At once** answer a node switched off by hand anywhere on the path, a client that has stopped with a final error, a registration WARP refuses, a rejected Tailscale key, a VPN client that waits for a login (`login required`).
+- **An `on_demand` node is awake for the time of the call.** The reference manager stays the one owner of its sleep: the call adds the endpoints to what the manager counts as needed (`adapter.EndpointHolder`, `route/reference_hold_lx.go`) and takes them back at the end, on an error and on a cancel. Calls add up. The orders come only from the manager's pass, so a change of the routing or a pause of the device during the call is carried out by the pass after the last release.
+- **WireGuard and AWG** are left out of the hold: they wake for the connection of the measurement itself, through the build budget, and fall asleep by their own rules ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)). The wait before it wakes and builds nothing and does not move the idle clock.
+- **A Tailscale node without `on_demand`** is ready as soon as it has its network map: it works without the control server.
+
+A group never waits for a member: its probes do not go through here ([ALGORITHM 019](../019-URLTEST/ALGORITHM.md#47-a-member-that-is-not-ready), K2). Neither do the exit addresses, the network quality test and the STUN test.
+
+The code is `daemon/probe_ready_lx.go`; the wait of each endpoint is `adapter.EndpointUpWaiter`, in `probe_ready_lx.go` of its package, or `adapter.EndpointReadyWaiter`. Tests: `daemon/probe_ready_lx_test.go`, `daemon/probe_ready_live_lx_test.go` (a started core), `route/reference_hold_lx_test.go`, `protocol/{masque,wireguard}/probe_ready_lx_test.go`.
+
 ---
 
 ## 4. Acceptance criteria
@@ -252,6 +269,7 @@ A difference from upstream for any client: one that did not set an interval gets
 4. (✅ rc.4) `GetOutbounds` returns the same as `SubscribeOutbounds` (all outbounds + endpoints with the delay from history).
 5. (✅ rc.4) After the `len<2` fix: groups with 1 node are visible both in the start broadcast of `SubscribeGroups` and in `GetGroups`.
 5a. (§3.6) `URLTestOutbound` ends with the gRPC per-call `ctx` and takes its values from `boxService.ctx` (a root from `certificate` is trusted): cancelling a call (gRPC CANCELLED) breaks one in-flight test at the dial, the other streams (Connections/Groups) are alive; the service does not stop. A mass cancel is done by the client (N pooled calls). A server batch RPC is not introduced.
+5b. (§3.8) A measurement right after the start, of a sleeping `on_demand` node and of a chain succeeds; the node sleeps again after it. A dead server: the deadline and the reason.
 6. A build without `with_lx_command`: compiles, all RPCs → `codes.Unimplemented`, behavior = upstream.
 7. The `Makefile.lx` proto target regenerates `*.pb.go` reproducibly; the generated code is gofmt-clean, without `// lx:` markers.
 8. CI is green on both builds (§2.3).

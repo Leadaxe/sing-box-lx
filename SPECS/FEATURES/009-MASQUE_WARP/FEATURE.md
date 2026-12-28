@@ -107,7 +107,7 @@ application traffic → internal IP stack → IP packets → into the tunnel
 - **The endpoint loop opens the tunnel, not a connection.** After a break it
   reconnects by itself with a pause from 1 s to 1 minute. A connection made
   while the tunnel is coming up waits for it, up to 15 s; `endpoint is not ready
-  yet` at once is what a delay measurement and a connection between failed
+  yet` at once is what a check of a `urltest` group and a connection between failed
   attempts get ([SPEC 110](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md), §15).
 - **The other client endpoints of upstream wait differently.** `openvpn-client`, `openconnect`,
   `ikev2-client` and `sstp-client` have one bring-up window of 15 s for the whole node: connections

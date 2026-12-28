@@ -108,6 +108,8 @@ the handler always returns `(resp, nil)`. The source of truth is the `error` fie
   "where did the domain resolve through this node".
 - **`elapsedMs`** — the full exchange time, including reading the body; it is not
   a latency measurement and is not written to the urltest history (see §3).
+  The time spent waking the node and waiting for its tunnel is not counted
+  ([SPEC 015 §3.8](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md#38-a-measurement-of-one-node-waits-for-its-tunnel)).
 - Request **`headers`**: applied as-is; a pair with the key `Host`
   overrides the request `Host` (in Go it is a separate field, not a header).
   The core does not replace `User-Agent` by default; if a custom one is needed, the client

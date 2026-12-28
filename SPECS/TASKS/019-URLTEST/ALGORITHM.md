@@ -255,14 +255,16 @@ on a start) left the member without a record until the next scheduled run, `inte
   right after the refusal a tunnel node on the path of the probe reports that it refuses
   connections because its tunnel is not up: the leaf of `m`, or a node the leaf dials through
   (`detour`). The sign is the state the node reports; the text of the error is not looked at. The
-  nodes that report it are the client endpoints `masque-client`, `openvpn`, `openconnect`, `sstp`
-  and `ikev2` without `on_demand`; on line 1.14, which has neither the other ones nor
-  `on_demand`, `openvpn` and `openconnect`. The `masque` outbound of line 1.14 opens its tunnel
-  inside the connection itself and is never "not ready". With `on_demand`, and after the node's own idle sleep, a
+  nodes that report it are the client endpoints `masque-client`, `openvpn`, `openconnect`, `sstp`,
+  `ikev2` and `netbird`; on line 1.14, which does not have the other ones, `openvpn` and `openconnect`.
+  With `on_demand` they and Tailscale report it for a node that sleeps by the order of the reference
+  manager too: the first run of a group is earlier than the manager's first pass, which wakes the
+  members. The `masque` outbound of line 1.14 opens its tunnel
+  inside the connection itself and is never "not ready". After the node's own idle sleep a
   connection wakes the tunnel and waits for it instead of being refused: such a node is never "not
   ready". Neither is a node whose client stopped with a terminal error, such as rejected
-  credentials. WireGuard, AWG and Tailscale do not have this window: they are started before the
-  first run, and a probe through them waits for the handshake; their refusals (switched off by
+  credentials. WireGuard, AWG and Tailscale without `on_demand` do not have this window: they are started before the
+  first run, and a probe through them waits for the handshake; a sleeping WireGuard node wakes for the probe; their refusals (switched off by
   hand, a failed start, the build budget) are not "not ready". The probe result itself is
   ordinary: the record is erased and the policy reacts as to any probe that did not answer.
 - **K2. A series of re-probes.** A not-ready outcome of a probe of the group — in a scheduled,
@@ -921,7 +923,10 @@ AI PM the same day:
   in the fork's own files, and the group reads it right after the refusal. The cost is L20.
 - **П18. Who gets re-probes (K1).** The owner's thesis named WireGuard and AWG too. They have no
   such window at a start, and a re-probe would wake a WireGuard node that sleeps and take a slot of
-  the build budget: they get none. Nodes with `on_demand` get none either.
+  the build budget: they get none. Nodes with `on_demand` got none either until 2026-12-28: since
+  upstream's change of that day they refuse a connection while they sleep, and a member asleep at the
+  start of the core stayed without a record until the next scheduled run. Now they get them as the
+  others do.
 - **П19. The rule applies to any probe of the group, not only to the first run (K2):** the same
   window opens after a network change, when the tunnel restarts its session and the forced run of
   N1 comes at once.

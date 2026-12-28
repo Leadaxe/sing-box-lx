@@ -71,6 +71,11 @@ What changes: idle connections of unused outbounds are closed
 a moment after `Box.Start` returns, not before it. This is an optimization, it has
 no consumers that need the guarantee "already closed by the end of `Start`".
 
+**Wakes first (2026-12-28).** A pass gives all its orders to wake, then its orders to close: `applyKeepIdle` and the
+reset of an unreferenced DNS transport put the closes off to the end of the pass (`runSleepsLx`,
+`route/reference_hold_lx.go`). Otherwise a close that waits on the lock of one node holds up the wake of
+the nodes after it in the config. A pass that comes after a close that hangs still waits for it.
+
 The cause in sing-mux (`offer` under a lock for the duration of a dial) stays:
 a fifth fork submodule is not created for this, and we do not propose it to upstream (ban).
 Its side effect — a queue of parallel streams behind one slow
@@ -92,6 +97,8 @@ lock, dialing without it). Either of the two is enough. On a merge: a conflict i
   while the call is still blocked, and the call itself must arrive with `keep=false`.
   Before the fix — red (`Start(Started) blocked …`), after — green, `-race`,
   `-count=3`.
+- The same file, `TestReferenceManagerUpdate_wakesBeforeSleeps`: a close that hangs, a needed outbound after it in
+  the config gets its order all the same.
 - `go test ./route/...` under `LX_TAGS` — green; `make -f Makefile.lx lx-build` —
   passes.
 - Live: on the reporter's config (issue #49) `Starting → Started` without a
@@ -100,5 +107,5 @@ lock, dialing without it). Either of the two is enough. On a merge: a conflict i
 
 ## 5. Files
 
-- `route/reference.go` — `Start`: the first `update()` in a goroutine before `loop()` (`// lx: SPEC 136`)
+- `route/reference.go` — `Start`: the first `update()` in a goroutine before `loop()`, `applyKeepIdle`: the closes put off (`// lx: SPEC 136`)
 - `route/reference_start_lx_test.go` — the regression test (new)

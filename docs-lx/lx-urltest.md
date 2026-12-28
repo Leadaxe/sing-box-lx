@@ -557,10 +557,10 @@ These rules hold in every mode.
   the same rules. A check cut short by the timeout of whoever asked for it, and a check started
   before the latest network change, give their result to nobody else: a new check runs.
 - **A tunnel node that is not ready yet is checked again.** The nodes `masque-client` (WARP),
-  `openvpn-client`, `openconnect`, `sstp-client` and `ikev2-client` without `on_demand` bring their tunnel up in the
+  `openvpn-client`, `openconnect`, `sstp-client`, `ikev2-client` and `netbird` bring their tunnel up in the
   background — after the core starts, the network changes, the device wakes up — and refuse a
   delay measurement at once until then ([a user connection](lx-connection-path.md#while-a-tunnel-is-coming-up-a-connection-waits) is held until the tunnel
-  is ready meanwhile, for up to 15 seconds). A check of the group in those fractions of a second does not wait
+  is ready meanwhile, for up to 15 seconds, by every one of them but `netbird`). A check of the group in those fractions of a second does not wait
   for them and ends as usual, and such a node, and only it, is checked again 5, 15 and 30 seconds
   after it. The first answer cancels the remaining rechecks; a node not ready at the third one
   waits for the next scheduled check. An answer to a recheck is an ordinary check result: `fastest`
@@ -568,8 +568,8 @@ These rules hold in every mode.
   returns to a node higher in the list after the second answer; `balancer` gives it only an empty
   or a dead slot; holding (`tolerance: false`) does not change its node. Connections at such a
   change are broken or kept per `interrupt_exist_connections`. The numbers are not configurable.
-  Nodes with `on_demand`, WireGuard, AWG and Tailscale get no rechecks: a connection through them
-  waits for the tunnel itself
+  A node with `on_demand` that sleeps when the group checks it, Tailscale included, gets the same rechecks. WireGuard, AWG and
+  Tailscale without `on_demand` get none: a connection through them waits for the tunnel itself
   ([the rules of the recheck](../SPECS/TASKS/019-URLTEST/ALGORITHM.md#47-a-member-that-is-not-ready)).
 
   The log has these lines at INFO:

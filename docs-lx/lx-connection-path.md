@@ -153,8 +153,10 @@ for the tunnel:
   `openconnect`, `ikev2-client` and `sstp-client` only the connections of the first 15 s wait, later ones are refused immediately.
 - **The reason of the refusal.** `masque-client`, `ikev2-client` and `sstp-client` add it after the colon. For
   `openvpn-client` and `openconnect` it is only in the log of the endpoint.
-- **A delay measurement does not wait**: the wait would end up in the measured number. A `urltest` group checks such a
+- **A check of a `urltest` group does not wait**: the wait would end up in the measured number. The group checks such a
   node again 5, 15 and 30 seconds later ([lx-urltest §5](lx-urltest.md#5-how-a-group-checks-its-nodes)).
+- **A manual measurement of one node** wakes the node, waits for its tunnel and only then starts the clock. If the tunnel does not
+  come up in the time given, the answer names the reason; without a time of its own the wait is 15 s at most.
 - **With `on_demand: true`** the node sleeps while nothing in routing refers to it and refuses a connection at once then. While
   something does, the tunnel is up or coming up, and the connection waits for it up to 15 s. A WireGuard node wakes for a connection in either case.
 - **In packet mode** nothing waits: packets that come before the tunnel is up are dropped, and the app sends them again.

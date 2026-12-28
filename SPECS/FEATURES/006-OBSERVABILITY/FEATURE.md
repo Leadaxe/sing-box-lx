@@ -64,7 +64,7 @@ The table names the gRPC methods; the methods of the libbox client are described
 
 | Call | What it returns |
 |-------|----------------|
-| `URLTestOutbound` | A latency measurement of one node, not of the whole group; cancellable |
+| `URLTestOutbound` | A latency measurement of one node, not of the whole group; cancellable. Wakes the node and waits for its tunnel outside the measured time |
 | `GetGroups` | Groups for the selection screens, a light list: up to 10 nodes of each group and the total number of nodes; for a `urltest` group — the mode and, in `fastest`, the node for UDP when it differs from the selected one |
 | `GetGroup` | One group in full: all nodes, the `tolerance` threshold, the `hold` retention, the `interval_seconds` period, the check state (`check_running`, `check_forced`, `check_urgent`, `last_check_time`) and the `penalties` of every node of a `fastest` group with halving taken into account ([SPEC 168](../../TASKS/019-URLTEST/HISTORY.md#6-наблюдаемость-и-лог)) |
 | `GetOutbounds` | A flat list of nodes; for a WG/AWG node also the device state (`endpointState`, `idleSinceSeconds`), without peers |

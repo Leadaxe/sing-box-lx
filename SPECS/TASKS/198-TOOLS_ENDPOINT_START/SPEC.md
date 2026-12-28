@@ -108,7 +108,8 @@ There is no option.
 - `cmd/sing-box/cmd_tools.go`: one `// lx: SPEC 198` insertion in
   `createPreStartedClient()`, after `PreStart()`: `instance.StartToolsEndpoint(<-o>)`.
 - `box_lx_tools_endpoint.go`: `Box.StartToolsEndpoint(tag)`. It collects the
-  endpoints of the `detour` chain, through outbounds too (dependencies first),
+  endpoints of the `detour` chain, through outbounds too (dependencies first;
+  `adapter.EndpointChain`, shared with the measurement of one node, [SPEC 015 §3.8](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md#38-a-measurement-of-one-node-waits-for-its-tunnel)),
   runs the post-start and started stages on each through the endpoint manager,
   then waits for each endpoint that implements `adapter.EndpointReadyWaiter`,
   not longer than `C.TCPTimeout`. An error closes the box, as one of `PreStart()`.
