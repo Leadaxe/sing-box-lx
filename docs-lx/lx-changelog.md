@@ -21,7 +21,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 #### v1.15.0-lx.1-rc.16
 
-2026-12-28. Пререлиз линии 1.15: перенос апстрима v1.15.0-beta.7.
+2026-12-29. Пререлиз линии 1.15: перенос апстрима v1.15.0-beta.7.
 
 **Что заметите:**
 
