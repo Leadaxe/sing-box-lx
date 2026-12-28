@@ -218,8 +218,8 @@ replace github.com/sagernet/sing-tailscale => ./submodules/sing-tailscale
 // lx:end sing-tailscale-fork
 
 // lx:begin singtun-selfheal (SPECS/TASKS/040)
-// Fork of sing-tun (branch lx-1.15) based on upstream 302c4921e72c (the go.mod
-// revision, upstream testing at v1.15.0-beta.3), plus our patches. SPEC 040:
+// Fork of sing-tun (branch lx-1.15) based on upstream a487cbded42e (the go.mod
+// revision), plus our patches. SPEC 040:
 // system-stack acceptLoop self-heal — on an
 // unexpected Accept error the listener is logged (errno names the killer) and
 // recreated instead of the loop silently dying forever (every new TCP → instant

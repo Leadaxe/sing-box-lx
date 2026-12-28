@@ -12,7 +12,6 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-tailscale"
-	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -118,7 +117,7 @@ func TestTailscaleIdleState_LX(t *testing.T) {
 func TestTailscaleOrderOutlivesSwitch_LX(t *testing.T) {
 	endpoint := newToggleTestEndpoint(true, false)
 	endpoint.onDemand = true
-	endpoint.client = tailscale.NewClient(tailscale.Options{Logger: logger.NOP()})
+	endpoint.client = tailscale.NewClient(tailscale.Options{})
 	enable := func(enabled bool) {
 		t.Helper()
 		if err := endpoint.SetEnabled(enabled); err != nil {
@@ -153,7 +152,7 @@ func TestTailscaleOrderOutlivesSwitch_LX(t *testing.T) {
 func TestToolsWaitWakesOnDemand_LX(t *testing.T) {
 	endpoint := newToggleTestEndpoint(true, false)
 	endpoint.onDemand = true
-	endpoint.client = tailscale.NewClient(tailscale.Options{Logger: logger.NOP()})
+	endpoint.client = tailscale.NewClient(tailscale.Options{})
 	endpoint.SetKeepIdleConnections(false)
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
