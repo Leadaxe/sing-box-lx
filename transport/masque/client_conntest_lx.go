@@ -23,6 +23,9 @@ type tunnelStateLx struct {
 	// dropped is set while the loop pauses after a working session ended with
 	// an error (lx: SPEC 110 §15, G10); guarded by Client.access.
 	dropped bool
+	// around is set when AroundOpen has opened the tunnel of the attempt (lx: SPEC
+	// 204); the loop's alone.
+	around bool
 }
 
 func (s *tunnelStateLx) opened(vhttp string) {

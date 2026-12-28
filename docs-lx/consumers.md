@@ -199,6 +199,14 @@ For authors of config generators and of code that calls the core's API. The 1.15
 
 For those already built with one 1.15 pre-release and moving to the next.
 
+### `v1.15.0-lx.1-rc.15` after rc.14
+
+In preparation. The public API of libbox and `apiVersion` (`7`) do not change, no key is added or removed.
+
+| rc.14 | rc.15 | What the client does |
+|---|---|---|
+| with `handshake_detour_warmup` on, the handshake on the direct line was made at every opening; a network that does not let it through never opened the tunnel | after an attempt that has not held for 30 s the next one goes the other way, without the handshake or with it again; the way that has held is what the next openings begin with, until the core restarts | nothing. Do not advise turning the switch off for such a network any more: the core tries without the handshake by itself. `false` still turns it off for good |
+
 ### `v1.15.0-lx.1-rc.14` after rc.13
 
 Fixes to rc.13 on the same upstream. The public API of libbox and `apiVersion` (`7`) do not change, no key is removed.

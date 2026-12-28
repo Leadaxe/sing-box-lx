@@ -90,6 +90,8 @@ type handshakeDetourLx struct {
 	now             func() time.Time
 	client          *transportHTTP.Client // of the endpoint, for O17
 	unrehearsed     bool                  // O17 is turned off (C8)
+	rehearsal       rehearsalTurnLx       // of O17, under access
+	lifeTime        time.Duration         // lineLifeTimeLx
 }
 
 // remembered tells whether the direct line is known to be narrow, and on which
@@ -134,6 +136,7 @@ func (d *handshakeDetourLx) networkChanged() {
 	d.narrowUntil = time.Time{}
 	d.unverified = 0
 	d.network++
+	d.rehearsal.cut()
 	d.access.Unlock()
 	if wasNarrow {
 		d.logger.Debug(narrowLineChangedLx)
@@ -198,6 +201,7 @@ func newHandshakeDetourLx(ctx context.Context, logger log.ContextLogger, tag str
 		headers:   headers,
 		guard:     lxsniffguard.FromContext(ctx).Node(tag),
 		now:       time.Now,
+		lifeTime:  lineLifeTimeLx,
 
 		unrehearsed: options.HandshakeDetourWarmup != nil && !*options.HandshakeDetourWarmup,
 	}, nil
@@ -241,13 +245,14 @@ type detourOpeningLx struct {
 	narrow  bool           // for a narrow line (O13)
 	ipv6    bool           // the temporary tunnel is dialed to a server on IPv6
 	network int
+	cuts    int // rehearsalTurnLx.cuts when it began
 	begun   time.Time
 }
 
 // open is one opening (section 4). The tunnel client closes the connections of
 // the HTTP client after an error, the main connection among them (F4).
 func (d *handshakeDetourLx) open(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
-	opening := &detourOpeningLx{begun: d.now()}
+	opening := &detourOpeningLx{begun: d.now(), cuts: d.rehearsalCuts()}
 	opening.narrow, opening.network = d.remembered()
 	if rest := d.seriesRest(); rest > 0 {
 		var cancel context.CancelFunc
@@ -274,6 +279,7 @@ func (d *handshakeDetourLx) open(ctx context.Context, open func(ctx context.Cont
 		return stream, nil
 	}
 	moved, err := d.move(ctx, opening, stream)
+	d.learnRehearsal(ctx, opening, err)
 	if err != nil {
 		reopened = err == masque.ErrReopenLx
 		conn.unbind()
@@ -558,7 +564,7 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 	defer cancel()
 	line, err := d.direct.DialContext(moveCtx, N.NetworkUDP, M.SocksaddrFromNetIP(conn.server))
 	if err == nil {
-		if !d.unrehearsed {
+		if d.rehearses() {
 			line = d.rehearse(moveCtx, line)
 		}
 		wide := conn.wide

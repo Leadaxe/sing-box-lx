@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — a WARP node over HTTP/3 opens its connection through another node and then carries the traffic directly; the exit country is the one of that other node |
-| Status | S (specified) — the code is in `lx-1.15`, released since `v1.15.0-lx.1-rc.10`, O15 since `rc.11`, O17 since `rc.14`; checked on the board against a live WARP on 2026-12-24 and 2026-12-27 ([ALGORITHM](ALGORITHM.md), section 8) |
+| Status | S (specified) — the code is in `lx-1.15`, released since `v1.15.0-lx.1-rc.10`, O15 since `rc.11`, O17 since `rc.14`, its turns go into `rc.15`; checked on the board against a live WARP on 2026-12-24, 2026-12-27 and 2026-12-28 ([ALGORITHM](ALGORITHM.md), section 8) |
 | Source | the owner's decision of 2026-12-24 ([HISTORY](HISTORY.md)); the idea is `--handshake-via` of [Aether](https://github.com/CluvexStudio/Aether/wiki/Exit-country) |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 | Lines | 1.15 only (the `masque-client` endpoint) |
@@ -87,8 +87,12 @@ reachable.
   seen, and the moved connection is such a flow: the tunnel opened there and was silent from the first request on. So the
   endpoint first makes a whole QUIC handshake with the same server and `tls.server_name` from the port the
   connection moves to, without the client certificate, and leaves it without a word. It takes at most 0.4 s. When it
-  fails, the connection moves all the same, on the same port. `handshake_detour_warmup`: `false` turns the handshake off, and the move is as
-  it was without it; absent or `true`, it is made. The key means nothing without `handshake_detour`. `lx.sniff_guard` does not
+  fails, the connection moves all the same, on the same port. Other networks know the beginning of QUIC, and there the handshake
+  spoils the port. So the attempts go by turns: each one that comes to the direct line goes the other way than the one before it, whether that one opened the tunnel
+  or not. An attempt is a good one when the server is still answering 30 s after the opening. After it, after a sleep and after a network change
+  the next attempt goes as the last good one did; when the core starts, with the handshake. The number of
+  attempts and the pauses do not change. `handshake_detour_warmup`: `false` turns the handshake off for good, and the move is as
+  it was without it; absent or `true`, it is made by turns. The key means nothing without `handshake_detour`. `lx.sniff_guard` does not
   affect the handshake ([ALGORITHM](ALGORITHM.md), C8 and O17).
 - **HTTP/3 only.** With the key the endpoint does not go to HTTP/2 or HTTP/1.1.
 - **The address of the server is IPv4 or IPv6.** The temporary tunnel and the direct line are of its family, so with
@@ -119,8 +123,10 @@ no `profile: cloudflare`.
   and helpers of nine other locations worked. Two more
   networks, a mobile and a wired one, both with a filter that lost the moved connection: with the handshake on the direct
   line the tunnel works there. Hours of work on them and other providers are not checked.
-- **A network that blocks WARP by the name.** There the handshake may spoil a line on which the move would have passed
-  without it. Another `tls.server_name` helps, or `handshake_detour_warmup`: `false`. No such case has been seen.
+- **A network that knows the beginning of QUIC, or the name in it.** There the handshake spoils the port, and the first opening
+  after the core has started fails after 5 s; the next one goes without it.
+- **A network that loses a tunnel only after it has opened.** The core notices the silence of a tunnel without the handshake
+  after about 40 s, and the next opening makes the handshake. If the last good attempt was without it, as after a move from another network, a tunnel put to sleep sooner than that opens without the handshake again ([ALGORITHM](ALGORITHM.md), O17).
 - **What the network sees on the direct line** is an ordinary beginning of a QUIC connection to the server, with
   the name of `tls.server_name`. Without the handshake there is no beginning and no name.
 - **The traffic goes to the helper's country inside Cloudflare.** A far helper is slower:
@@ -149,7 +155,7 @@ no `profile: cloudflare`.
   to `1.1.1.1` through the tunnel: one at once and one every 450 ms until the answer, at most
   12 per opening, and after the move for the check of the address, one or two, on a line with losses
   several within a second. The answers do not reach the applications; the source ports are 20000–31999,
-  apart from the ports of connections. On the direct line, one QUIC handshake at every opening, unless it is turned off: a few datagrams
+  apart from the ports of connections. On the direct line, one QUIC handshake at an opening, unless its turn is to go without it or it is turned off: a few datagrams
   of up to 1200 bytes.
 - The behaviour belongs to Cloudflare and may change without notice. Then the node fails or the
   country becomes the person's own; the core does not check the country.
@@ -171,6 +177,7 @@ is `up`. A failed opening is in `lastError` with the texts below.
 | `handshake on the direct line before the move done in <N> ms`, with `, with a wrong certificate of the server: <error>` when it is not the one of the config | INFO |
 | `handshake on the direct line before the move failed after <N> ms, moving without it: <error>` | INFO |
 | `handshake on the direct line before the move not made: <cause>`, with ECH for one | DEBUG |
+| `handshake on the direct line before the move skipped: <reason>`; the reason is `the attempt before this one went with it` or `the last tunnel that worked went without it` | INFO |
 | `moved to the direct line, <local> -> <server>` | INFO |
 | `large datagram on the direct line: <N> bytes, <N> ms after the move began`, the first five of a connection | DEBUG |
 | `the large packet of WARP was acknowledged before the move, TCP over IPv6 keeps small segments` | DEBUG |
@@ -237,8 +244,11 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 13. Loopback, O17: the server sees a new port begin with an Initial packet and a whole handshake, then the main
     connection; nothing of that handshake leaves after its end, and its late datagrams prove nothing. Its packets are of
     1200 bytes at most. A network that loses a flow without a beginning: the tunnel opens; with the
-    handshake lost it is F3, and the next opening works. A handshake without an answer: the move passes on the same
-    port. Turned off: the direct line begins with the main connection.
+    handshake lost it is F3, and the opening after the next works. A handshake without an answer: the move passes on the same
+    port. Turned off: the direct line begins with the main connection, after a failure too. A network that loses a flow
+    with a beginning: the second opening works, and the first one after a network change goes without the handshake. A failure before the
+    move and an opening that goes on for a narrow line do not change the turn. A tunnel that ends by itself sooner than the 30 s is followed by an
+    attempt of the other mode, later by the default, as after a pause and a network change.
 14. On the board, O17: the country, the time of an opening and 30 minutes of work with the handshake and without it. Result:
     ALGORITHM, section 8.
 

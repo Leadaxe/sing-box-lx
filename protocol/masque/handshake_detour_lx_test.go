@@ -589,7 +589,7 @@ type directLines struct {
 	N.Dialer
 	blocked atomic.Bool
 	narrow  atomic.Bool
-	mutes   int // so many first lines bring one datagram and no more, the rehearsal apart
+	mutes   int // so many first lines bring one datagram QUIC cannot read and no more, the rehearsal apart
 	onDial  func(conn *movableConnLx)
 
 	rehearsals rehearsalIDs
@@ -651,8 +651,11 @@ func (c *directLinesConn) Read(p []byte) (int, error) {
 		if err == nil && c.lines.rehearsals.owns(p[:n]) {
 			return n, nil
 		}
-		if err == nil && c.isMute && c.hasOne {
-			continue
+		if err == nil && c.isMute {
+			if c.hasOne {
+				continue
+			}
+			clear(p[:n]) // it may hold the answer to the question of the move
 		}
 		c.hasOne = c.hasOne || err == nil // the rehearsal ends its reads with a deadline
 		if err != nil || n <= 1312 || !c.lines.narrow.Load() {
@@ -699,17 +702,18 @@ type detourStand struct {
 }
 
 type detourOptions struct {
-	domain  string // the name of the server, and no server_name in its tls
-	probe   bool   // the server sends a large datagram before the move
-	node    string // more keys of the endpoint
-	tls     string // the keys of its tls that name the server's key
-	moreTLS string // and more of them, after a comma
-	idle    time.Duration
-	warp    bool // as `profile: cloudflare` marks it
-	guard   *lxsniffguard.Guard
-	limited *limitedConn
-	ipv6    bool // the server is on IPv6
-	prepare func(stand *detourStand)
+	domain   string // the name of the server, and no server_name in its tls
+	probe    bool   // the server sends a large datagram before the move
+	node     string // more keys of the endpoint
+	tls      string // the keys of its tls that name the server's key
+	moreTLS  string // and more of them, after a comma
+	idle     time.Duration
+	warp     bool // as `profile: cloudflare` marks it
+	guard    *lxsniffguard.Guard
+	limited  *limitedConn
+	ipv6     bool // the server is on IPv6
+	prepare  func(stand *detourStand)
+	lifeTime time.Duration // O17
 }
 
 func newDetourStand(t *testing.T, options detourOptions) *detourStand {
@@ -764,6 +768,9 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	stand.widthStand = &widthStand{endpoint: created.(*ClientEndpoint), packets: stand.server.packets}
 	stand.direct.Dialer = stand.endpoint.handshakeDetour.direct
 	stand.endpoint.handshakeDetour.direct = stand.direct
+	if options.lifeTime > 0 {
+		stand.endpoint.handshakeDetour.lifeTime = options.lifeTime
+	}
 	scope := adapter.NewScope(ctx, stand.journal)
 	stand.scope = scope
 	t.Cleanup(func() { scope.Close() })
@@ -1024,6 +1031,7 @@ func TestHandshakeDetourReopens(t *testing.T) {
 		stand.direct.blocked.Store(false)
 		stand.endpoint.InterfaceUpdated(t.Context())
 		stand.requireUp(t)
+		require.Zero(t, stand.journal.count(rehearsalTurned))
 		require.NotContains(t, stand.journal.all(), "ERROR")
 	})
 	t.Run("sleep in the middle", func(t *testing.T) {

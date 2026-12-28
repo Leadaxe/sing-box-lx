@@ -37,7 +37,16 @@ func (c *Client) openAroundLx(ctx context.Context) (io.ReadWriteCloser, error) {
 		}
 		return nil, err
 	}
+	c.lxTunnel.around = true
 	return stream, nil
+}
+
+// pausedLx is Suspend as an opening sees it, under Client.access.
+func (c *Client) pausedLx() {
+	c.lxReset.pauses++
+	if c.lx.Paused != nil {
+		c.lx.Paused()
+	}
 }
 
 // cancelInterruptedLx cancels an opening once the loop is going to drop its

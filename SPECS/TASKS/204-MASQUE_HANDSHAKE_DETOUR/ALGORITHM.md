@@ -5,7 +5,7 @@
 **Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
 
 Status: the rules of sections 3–7 are in the code of `lx-1.15` (`protocol/masque/handshake_detour*_lx.go`) and were
-checked on the board against a live WARP on 2026-12-24, O17 on 2026-12-27 (section 8).
+checked on the board against a live WARP on 2026-12-24, O17 on 2026-12-27 and its turns on 2026-12-28 (section 8).
 
 ## 1. Model
 
@@ -48,6 +48,7 @@ checked on the board against a live WARP on 2026-12-24, O17 on 2026-12-27 (secti
 | A large datagram held back from QUIC until the move (O6) | at most 0.9 s | QUIC sends its ACK within 25 ms, bound or not; 0.4 s for the handshake of O17, 0.5 s for the rest of the move, which takes milliseconds on the board |
 | Time of the handshake on the direct line (O17) | 0.4 s | it takes one round trip: 134–146 ms on the board, 65 ms on a network with a filter; a lost first datagram is repeated after 0.2 s and still fits |
 | Packets of that handshake (O17) | up to 1200 bytes, the least QUIC allows | with the first packet of the main connection, `mtu` + 51, a narrow line would lose it |
+| How long after the opening the server has to answer for the attempt to be good (O17) | 30 s | journals of two networks with a filter: the tunnel without the handshake broke 40 and 43 s after the opening, and QUIC ends a silent connection after 30 s, so the last answer came in the first 13 s; an idle server is asked every 15 s |
 | Wait for the first large datagram before the move (O5) | up to 1 s | stand: it comes after 0.24–0.36 s, 0.7–0.8 s with a helper in the USA |
 | A large datagram, everywhere in this task | a UDP datagram from 1333 bytes, as in [197](../197-MASQUE_PATH_PROBE/ALGORITHM.md) | 197 |
 | The question that proves the move | a DNS query for `cloudflare.com`, type A, to `1.1.1.1`, or `2606:4700:4700::1111` when the family is IPv6, through the tunnel, at once and every 450 ms | stand; as in Aether |
@@ -89,8 +90,8 @@ checked on the board against a live WARP on 2026-12-24, O17 on 2026-12-27 (secti
 - **C7.** A chain ([CHAIN](../../FEATURES/015-CHAIN/FEATURE.md)) does not rewrite an endpoint
   that has `handshake_detour`: it gets no `detour` from the chain, and the list of changes of the
   config names it as left out.
-- **C8.** `handshake_detour_warmup`, a boolean next to `handshake_detour`, is for O17: absent or `true`, the handshake is made;
-  `false`, it is not, and the move is as before O17, on the first socket and without one datagram more. Without
+- **C8.** `handshake_detour_warmup`, a boolean next to `handshake_detour`, is for O17: absent or `true`, the handshake is made by turns, as O17 says;
+  `false`, it is never made, and the move is as before O17, on the first socket and without one datagram more. Without
   `handshake_detour` it means nothing and is no load error. Absent and `false` stay apart in the config the core prints.
 
 ## 4. One opening
@@ -211,7 +212,7 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
     network change; an opening begun on the network before does not count. In the status it is as in O9: `state`
     is `connecting` through all the openings.
 
-- **O17.** A handshake on the direct line before the main connection, for every opening unless C8 turns it off, between O5 and O6. A
+- **O17.** A handshake on the direct line before the main connection, between O5 and O6, by turns; C8 turns it off for good. A
   network with a filter that keeps the state of every UDP flow sees the main connection begin in the middle, and
   some networks lose such a flow. So the new socket first carries a whole QUIC handshake with the same server and
   the same `tls.server_name`, and the main connection goes on from the same port after it.
@@ -224,7 +225,29 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
     second socket for this case was refused by the owner (2026-12-27): it makes the network side hard to follow.
   - It cannot be made (ECH, no TLS config to use, no route): O6 without it.
   - `lx.sniff_guard` has no say in it, on or off: its setting is for the temporary tunnel through the jump server.
-  - No outcome is remembered: the next opening makes the handshake again.
+  - **The turns.** Another kind of network knows the beginning of a QUIC connection and drops the flow or sends it elsewhere: the
+    handshake spoils the port there, and the move gets no answer. The endpoint cannot tell the two kinds apart, and whether one
+    opening has passed is partly chance. So the attempts go by turns, and nothing stops the turns.
+    - An **attempt** is an opening that has come to the direct line. It is a **good** one when the tunnel has opened and a datagram of the
+      server came 30 s after that or later. The time of the datagram counts, not of the break: the core sees a break 30 s and
+      more after the server has gone silent. A network of the first kind may let a tunnel without the handshake open and lose
+      it a second later.
+    - The **default** is the mode of the last good attempt; when the core starts, with the handshake. It only puts the mode more
+      likely to pass first. A tunnel that has merely opened does not change it.
+    - After a good attempt the next one goes by the default. After any other, whether it has opened the tunnel or not, the next one goes
+      the other way: with the handshake, without it, with it again.
+    - After a pause, a network change or the close of the endpoint the next attempt goes by the default, whatever they cut: an
+      opening, the time between two of them or an open tunnel. A tunnel good by then has set the default.
+    - No attempts, the turn stays: F1, F2, a direct line that could not be bound, a refusal of the registration. An opening that goes on
+      by O8, O9 or O16 is the same attempt and keeps its mode.
+    - The default and the turn live in memory until the core restarts; a network change does not reset the default. The number
+      of attempts, the pauses (F5) and the times are the same.
+    - Known limits. A tunnel used for less than 30 s at a time never sets the default: in the second kind of network every such use
+      begins with an attempt that fails. After a move from a network of the second kind to one of the first the default is "without"; it changes
+      after a tunnel is used for about 40 s without a pause, the time the core takes to see the silence.
+    - The outcome of the handshake itself is not looked at: in the second kind of network it may well be done, with
+      a server that is not WARP.
+    - An opening without the handshake writes one INFO line with the reason.
 
 ## 5. Failures
 
@@ -470,6 +493,27 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 - **Two networks with a filter**, a mobile and a wired one, 2026-12-27, the same build: before, the tunnel opened there and was
   silent from the first request on; now it carries traffic and the exit is in the country of the jump server. The
   handshake took 65 ms.
+- **The handshake by turns (O17)**, the board, 2026-12-28, a live WARP; the networks are made up. Three WARP nodes in a chain, the last one with
+  the key and `lx.sniff_guard` on in the second and the third row, or one node with a jump server in Milan in the last one. Every opening counted is a new process
+  of the core.
+
+  | Network | `rc.14` | By turns |
+  |---|---|---|
+  | ordinary | 5 of 5 at the first attempt, 5.43 s | 20 of 20 at the first attempt, with the handshake, 5.32 s |
+  | drops a flow that begins with an Initial | 0 of 3, 12 attempts | 10 of 10 at the second attempt |
+  | sends a flow elsewhere by the name in the Initial | 0 of 3, 15 attempts | 10 of 10 at the second attempt |
+  | loses a flow without a beginning a second after its start | 3 of 3 at the first attempt | 10 of 10 at the first attempt |
+
+  - In the second and the third network the tunnel then worked for 36 s and the network changed: the first attempt went without the handshake and
+    opened the tunnel in 20 of 20. In 6 of them its flow was cut after a minute more: the core saw the break 42 s later, and the first attempt opened
+    the tunnel again, 3.5–3.9 s after that, in 6 of 6.
+  - The attempt that fails costs 6.5 s with one node and 9–11 s in the chain.
+  - The fourth network with the default "without", brought from the second one: the tunnel opened and was silent, the core saw it 31 s after the
+    opening, and the next attempt made the handshake; the first answer came 36 s after the change of the network in 3 of 3.
+  - The fourth network, the first attempt lost by a short failure of the line: the first answer came 33 s after the line was back in 3 of 3, against 2 s in
+    `rc.14`, which makes the handshake every time.
+  - A build in which an open tunnel stopped the turns opened without the handshake every time in both cases, to the end of the run: 5 silent tunnels in
+    150 s and 7 in 200 s.
 - Not checked: hours of work on a network with a filter, other providers; the handshake on a narrow line; `lx.sniff_guard` on.
 
 ## 9. Scenarios
@@ -501,5 +545,5 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 21 | The move is late | the large datagram waits for it (O5, O6); later than 0.9 s TCP over IPv6 uses small segments |
 | 22 | A server on IPv6 goes silent during the move | the next opening begins after about 1.8 s (O8), at most twice; the third silence is F3 |
 | 23 | The network of the direct line loses a flow whose beginning it has not seen | the handshake of O17 is that beginning, the tunnel works |
-| 24 | The network blocks WARP by the name in the handshake | the handshake marks the line, and the move gets no answer: F3. Another `tls.server_name`, or C8 with `false` |
-| 25 | The network of № 23, and the handshake was lost | the line has no beginning: F3 after 5 s, and the next opening makes the handshake again |
+| 24 | The network knows the beginning of QUIC or the name in it, and drops the flow or sends it elsewhere | the handshake spoils the port: F3 after 5 s. The next opening goes without it and opens the tunnel, and once that tunnel has worked for 30 s the default is without it (O17) |
+| 25 | The network of № 23, and the handshake was lost | the line has no beginning: F3 after 5 s. The next opening goes without the handshake and may fail too, the one after that makes it (O17). If the tunnel without it opens and goes silent, the core notices after about 30 s, and the next opening makes the handshake |
