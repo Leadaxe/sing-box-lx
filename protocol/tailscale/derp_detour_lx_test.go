@@ -78,7 +78,7 @@ func (trapNetwork) AutoRedirectOutputMarkFunc() control.Func                 { r
 func (trapNetwork) DefaultOptions() adapter.NetworkOptions                   { return adapter.NetworkOptions{} }
 
 func (trapNetwork) InterfaceMonitor() tun.DefaultInterfaceMonitor { return nil }
-func (trapNetwork) UpdateInterfaces() error                         { return nil }
+func (trapNetwork) UpdateInterfaces() error                       { return nil }
 
 type trapEndpoints struct{ adapter.EndpointManager }
 
