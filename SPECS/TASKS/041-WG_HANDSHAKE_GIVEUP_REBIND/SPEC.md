@@ -72,6 +72,8 @@ the port is impossible, would never let a slow dial through the lower node end, 
   repetition of one would lose the answer to the other.
 - **An initiation that has not left yet is not counted as unanswered.** While the previous one waits for the DNS name of the
   server, this rule does not change the port: a new socket would begin the lookup anew every 5 s.
+- **A cookie reply holds the port for one repetition.** A server under load answers an initiation with a cookie, good only for
+  the address and port it came from; the repetition leaves from the same port, and a new cookie holds it once more.
 - **The first initiation of a new cycle** — after a pause of more than 30 s — leaves from the old port, its repetition takes a new one.
 
 **Three triggers** work where this rule does not, and the nudge always does:
@@ -187,6 +189,8 @@ The 1.15 line, tests of [`link_lx_test.go`](../../../transport/wireguard/link_lx
       then silence (`TestRetryFromFreshPortEnds`)
 - [x] two peers without an answer change the port together (`TestRetryFromFreshPortShared`); an initiation waiting for the
       name of the server keeps its socket (`TestRetryKeepsLookup`)
+- [x] a server under load: the second initiation comes from the same port with the cookie, the handshake is made — WireGuard and AWG
+      (`TestRetryWithCookie`), WARP with `profile` (`TestWARPProfileCookie`); the port is held for one repetition (`TestCookieHoldsPortOnce`)
 - [x] a `detour`, a configured port, a live session of another peer: the socket is reopened ahead of the fourth initiation,
       once per window, the initiation is not doubled (`TestSelfHealAfterThree`)
 - [x] repetitions during a sleep, a wake, a network change and the close, under `-race` (`TestRetryFromFreshPortRaces`)

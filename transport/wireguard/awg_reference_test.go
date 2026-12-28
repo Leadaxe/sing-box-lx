@@ -282,6 +282,42 @@ func requirePacket(t *testing.T, received <-chan []byte, want []byte, within tim
 	}
 }
 
+// serverUnderLoad answers an initiation without the cookie of its sender, the
+// port included, with a cookie. The packets are in the form of the wire, options
+// tell the paddings and the type of the answer.
+type serverUnderLoad struct {
+	checker  device.CookieChecker
+	s1, s3   int
+	wireType uint32
+	replies  int
+}
+
+func newServerUnderLoad(server [32]byte, s1, s3 int, wireType uint32) *serverUnderLoad {
+	s := &serverUnderLoad{s1: s1, s3: s3, wireType: wireType}
+	s.checker.Init(device.NoisePublicKey(server))
+	return s
+}
+
+func (s *serverUnderLoad) reply(packet []byte, source netip.AddrPort) []byte {
+	if s == nil || len(packet) != s.s1+initiationSize {
+		return nil
+	}
+	message := packet[s.s1:]
+	address, _ := source.MarshalBinary()
+	if !s.checker.CheckMAC1(message) || s.checker.CheckMAC2(message, address) {
+		return nil
+	}
+	reply, err := s.checker.CreateReply(message, binary.LittleEndian.Uint32(message[4:]), address, s.wireType)
+	if err != nil {
+		return nil
+	}
+	s.replies++
+	var b bytes.Buffer
+	b.Write(make([]byte, s.s3))
+	binary.Write(&b, binary.LittleEndian, reply)
+	return b.Bytes()
+}
+
 // udpRelay stands between the two and records what passes, by direction.
 type udpRelay struct {
 	socket *net.UDPConn
@@ -293,6 +329,8 @@ type udpRelay struct {
 	// them is lost.
 	from   []uint16
 	deafTo int
+	// load, if set, asks for a cookie ahead of every handshake.
+	load *serverUnderLoad
 	// reserved are put into the answers, as WARP does.
 	reserved atomic.Pointer[[3]byte]
 	// answers, if set, is the socket the answers leave from.
@@ -334,6 +372,11 @@ func newUDPRelay(t *testing.T, serverPort uint16) *udpRelay {
 				r.from = append(r.from, source.Port())
 				if distinct := slices.Compact(slices.Clone(r.from)); len(distinct) <= r.deafTo {
 					r.access.Unlock()
+					continue
+				}
+				if reply := r.load.reply(packet, source); reply != nil {
+					r.access.Unlock()
+					socket.WriteToUDPAddrPort(reply, source)
 					continue
 				}
 				r.client = source

@@ -331,6 +331,8 @@ type linkPeer struct {
 	sent                 sentSession
 	cycle                handshakeCycle
 	port                 atomic.Uint64 // healState.ports at the last initiation
+	initiation           atomic.Uint32 // the index of the last initiation
+	cookie               atomic.Int64  // when a cookie came for it, unix nanoseconds
 	refusal              refusalState
 	format               *warpFormat // nil without `profile` (SPEC 211)
 }
@@ -373,6 +375,8 @@ func (p *linkPeer) SendInitiation(packet *buf.Buffer) error {
 
 func (p *linkPeer) sendInitiation(packet *buf.Buffer) error {
 	p.port.Store(p.link.heal.ports.Load())
+	p.initiation.Store(binary.LittleEndian.Uint32(packet.Bytes()[4:]))
+	p.cookie.Store(0)
 	p.link.heal.sending.Add(1)
 	defer p.link.heal.sending.Add(-1)
 	var burst [][]byte
@@ -544,6 +548,9 @@ func (d *linkDevice) Receive(datagrams []wg.Datagram) {
 		index := binary.LittleEndian.Uint32(content[4:])
 		if run == nil || run.answer != nil || run.Source != datagram.Source || runIndex != index || binary.LittleEndian.Uint32(content) != kindTransport {
 			run, runIndex = &linkSource{Source: datagram.Source, link: (*Link)(d), answer: answer}, index
+			if len(content) == cookieReplySize && binary.LittleEndian.Uint32(content) == kindCookie {
+				(*Link)(d).receiveCookie(index)
+			}
 		}
 		run.bytes += uint64(size)
 		run.longest = max(run.longest, size)

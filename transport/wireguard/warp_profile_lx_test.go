@@ -42,7 +42,8 @@ type warpStandIn struct {
 	mute     int     // so many answers to a handshake are lost
 	deaf     int     // so many initiations are lost
 	other    [4]byte // the machine an initiation without a tag comes to; zero: the same
-	hold     bool    // keeps the data to the client in down only
+	load     *serverUnderLoad
+	hold     bool // keeps the data to the client in down only
 	form     map[uint32]string
 	from     []netip.AddrPort // of up
 	up, down [][]byte
@@ -101,6 +102,9 @@ func (s *warpStandIn) run() {
 			s.up = append(s.up, bytes.Clone(packet))
 			var refusal []byte
 			packet, refusal = s.toServer(packet)
+			if reply := s.load.reply(packet, source); reply != nil {
+				refusal = s.toClient(reply)
+			}
 			if refusal != nil {
 				packet, destination = refusal, source
 			}
@@ -365,6 +369,21 @@ func TestWARPProfileFreshPorts(t *testing.T) {
 	initiations, _ := p.warp.seen()
 	require.Equal(t, []string{"c1046b0003", "c1046b0003", "c100000000"}, initiations)
 	require.Len(t, p.warp.ports(), 3)
+}
+
+// The cookie of a server under load comes in the format of WARP too.
+func TestWARPProfileCookie(t *testing.T) {
+	t.Parallel()
+	own, other := newKeyPair(t), newKeyPair(t)
+	warp := newWARPStandIn(t, other, own.public)
+	warp.set(func() { warp.load = newServerUnderLoad(other.public, 0, 0, kindCookie) })
+	node := newLinkNode(t, own, other.public, nodeOptions{warp: true, awg: fastRekey, server: warp.address()})
+	packet := ip6Packet(testLocalIP, testRemoteIP, 100)
+	node.write(t, packet)
+	requirePacket(t, warp.received, packet, 10*time.Second)
+	initiations, _ := warp.seen()
+	require.Len(t, initiations, 2, "the cookie was not used")
+	require.Len(t, warp.ports(), 1)
 }
 
 // An answer is lost: the handshake is repeated with the tag once, then without. A

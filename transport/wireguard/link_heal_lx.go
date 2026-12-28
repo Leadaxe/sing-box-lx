@@ -130,7 +130,26 @@ func (p *linkPeer) healBeforeInitiation(packet *buf.Buffer) bool {
 
 // turnsPort reports whether every repetition goes out from another port.
 func (l *Link) turnsPort() bool {
-	return l.heal.freshPort && l.detour == nil && !slices.ContainsFunc(l.peers, (*linkPeer).active)
+	return l.heal.freshPort && l.detour == nil && !slices.ContainsFunc(l.peers, func(p *linkPeer) bool {
+		return p.active() || p.hasCookie()
+	})
+}
+
+// receiveCookie notes the cookie of a server under load. It is good for the
+// address and the port it came to, so the next initiation has to leave from
+// there; the one after that is free again unless another cookie comes.
+func (l *Link) receiveCookie(index uint32) {
+	for _, p := range l.peers {
+		if p.initiation.Load() == index {
+			p.cookie.Store(time.Now().UnixNano())
+		}
+	}
+}
+
+// hasCookie reports whether the last initiation was answered with a cookie and
+// the handshake may still be going on.
+func (p *linkPeer) hasCookie() bool {
+	return time.Now().UnixNano()-p.cookie.Load() < int64(p.link.cyclePause)
 }
 
 // leftPort reports whether the link has another port since the last initiation

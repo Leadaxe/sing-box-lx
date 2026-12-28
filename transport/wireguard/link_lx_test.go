@@ -132,12 +132,75 @@ func TestRetryFromFreshPort(t *testing.T) {
 				packet := ip6Packet(testLocalIP, testRemoteIP, 1)
 				node.write(t, packet)
 				requirePacket(t, reference.received, packet, 10*time.Second)
-				ports := relay.initiationPorts(awg.S1)
+				ports := relay.initiationPorts(int(awg.S1))
 				require.Len(t, ports, silent+1, "the handshake was not made with the first port that is heard")
 				requireAllDifferent(t, ports)
 			})
 		}
 	}
+}
+
+// A server under load answers with a cookie, which is good for the port the
+// initiation came from: the repetition leaves from there, with the cookie.
+func TestRetryWithCookie(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		awg      option.AmneziaWGOptions
+		wireType uint32
+	}{
+		"wireguard": {option.AmneziaWGOptions{}, kindCookie},
+		"amneziawg": {option.AmneziaWGOptions{S1: 3, S3: 5, H1: "1000001", H2: "1000002", H3: "1000003", H4: "1000004"}, 1000003},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			own, other := newKeyPair(t), newKeyPair(t)
+			reference := newReferencePeer(t, other, own.public, test.awg)
+			relay := newUDPRelay(t, reference.port)
+			relay.load = newServerUnderLoad(other.public, int(test.awg.S1), int(test.awg.S3), test.wireType)
+			awg := test.awg
+			awg.RekeyTimeout = "1"
+			node := newLinkNode(t, own, other.public, nodeOptions{awg: awg, server: relay.address()})
+			packet := ip6Packet(testLocalIP, testRemoteIP, 1)
+			node.write(t, packet)
+			requirePacket(t, reference.received, packet, 10*time.Second)
+			ports := relay.initiationPorts(int(awg.S1))
+			require.Len(t, ports, 2, "the cookie was not used")
+			require.Equal(t, ports[0], ports[1])
+			relay.access.Lock()
+			defer relay.access.Unlock()
+			require.Equal(t, 1, relay.load.replies)
+		})
+	}
+}
+
+// A cookie holds the port for one repetition, and only the one for the last
+// initiation does.
+func TestCookieHoldsPortOnce(t *testing.T) {
+	t.Parallel()
+	server := M.ParseSocksaddr("127.0.0.1:9")
+	node := newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{server: server})
+	initiation := func(index uint32) *buf.Buffer {
+		packet := make([]byte, initiationSize)
+		packet[0] = kindInitiation
+		binary.LittleEndian.PutUint32(packet[4:], index)
+		return buf.As(packet)
+	}
+	cookie := func(index uint32) {
+		packet := make([]byte, cookieReplySize)
+		packet[0] = kindCookie
+		binary.LittleEndian.PutUint32(packet[4:], index)
+		(*linkDevice)(node.link).Receive([]wg.Datagram{{Source: &replySource{address: server.AddrPort()}, Buffer: buf.As(packet)}})
+	}
+	p := node.link.peers[0]
+	p.sendInitiation(initiation(7))
+	cookie(6)
+	require.True(t, node.link.turnsPort(), "a cookie for another initiation")
+	cookie(7)
+	require.False(t, node.link.turnsPort())
+	p.sendInitiation(initiation(8))
+	require.True(t, node.link.turnsPort(), "the cookie has been used")
+	cookie(7)
+	require.True(t, node.link.turnsPort(), "a late cookie")
 }
 
 func (r *udpRelay) initiationPorts(padding int) (ports []uint16) {
