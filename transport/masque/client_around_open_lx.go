@@ -37,6 +37,7 @@ func (c *Client) openAroundLx(ctx context.Context) (io.ReadWriteCloser, error) {
 		}
 		return nil, err
 	}
+	c.lxTunnel.around = true
 	return stream, nil
 }
 

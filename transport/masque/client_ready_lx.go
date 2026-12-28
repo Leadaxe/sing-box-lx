@@ -31,7 +31,7 @@ func (c *Client) MarkStartedLx() {
 func (c *Client) attemptEndedLx(established bool, err error) {
 	c.lxFailures.attemptFailed(err)
 	c.lxTunnel.dropped = established && err != nil
-	if c.lx.Broken != nil && c.lxTunnel.dropped && !errors.Is(err, transportHTTP.ErrRegistrationRefusedLx) {
+	if c.lx.Broken != nil && c.lxTunnel.around && err != nil && !errors.Is(err, transportHTTP.ErrRegistrationRefusedLx) {
 		c.lx.Broken()
 	}
 }

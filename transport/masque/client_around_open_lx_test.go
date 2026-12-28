@@ -112,20 +112,21 @@ func TestBroken(t *testing.T) {
 	t.Parallel()
 	silence := E.New("timeout: no recent network activity")
 	for name, test := range map[string]struct {
-		established bool
-		err         error
-		want        int
+		around bool
+		err    error
+		want   int
 	}{
-		"silence":               {established: true, err: silence, want: 1},
-		"the end of the tunnel": {established: true, err: io.EOF, want: 1},
+		"silence":               {around: true, err: silence, want: 1},
+		"the end of the tunnel": {around: true, err: io.EOF, want: 1},
 		"not open":              {err: silence},
-		"refused registration":  {established: true, err: E.Cause1(transportHTTP.ErrRegistrationRefusedLx, silence)},
+		"refused registration":  {around: true, err: E.Cause1(transportHTTP.ErrRegistrationRefusedLx, silence)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var broken int
 			client := &Client{lx: ClientLXOptions{Broken: func() { broken++ }}}
-			client.attemptEndedLx(test.established, test.err)
+			client.lxTunnel.around = test.around
+			client.attemptEndedLx(false, test.err)
 			require.Equal(t, test.want, broken)
 		})
 	}
@@ -134,3 +135,45 @@ func TestBroken(t *testing.T) {
 	client.pausedLx()
 	require.Equal(t, 1, paused)
 }
+
+// brokenStream is a tunnel whose server is gone.
+type brokenStream struct{}
+
+func (brokenStream) Read([]byte) (int, error)    { return 0, errGone }
+func (brokenStream) Write(p []byte) (int, error) { return len(p), nil }
+func (brokenStream) Close() error                { return nil }
+
+var errGone = E.New("gone")
+
+// A tunnel that ends before the server has assigned its addresses was open too.
+func TestBrokenBeforeReady(t *testing.T) {
+	t.Parallel()
+	httpClient, err := transportHTTP.NewClient(transportHTTP.ClientOptions{Server: M.ParseSocksaddr("127.0.0.1:1"), Version: 1})
+	require.NoError(t, err)
+	broken := make(chan struct{}, 10)
+	client, err := NewClient(ClientOptions{
+		Context:    t.Context(),
+		Logger:     logger.NOP(),
+		HTTPClient: httpClient,
+		Handler:    headroomHandler{},
+		LX: ClientLXOptions{
+			AroundOpen: func(context.Context, func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
+				return brokenStream{}, nil
+			},
+			Broken: func() { broken <- struct{}{} },
+		},
+	})
+	require.NoError(t, err)
+	client.Start()
+	defer client.Close()
+	select {
+	case <-broken:
+	case <-time.After(5 * time.Second):
+		t.Fatal("not told")
+	}
+	require.False(t, client.Ready())
+}
+
+type headroomHandler struct{ ClientHandler }
+
+func (headroomHandler) FrontHeadroom() int { return 0 }

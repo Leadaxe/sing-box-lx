@@ -75,6 +75,8 @@ type rehearsalTurnLx struct {
 }
 
 func (r *rehearsalTurnLx) opened(life *lineLifeLx) {
+	// The end of the one before may have been no news: a refused registration.
+	r.settleLast()
 	r.mode, r.life, r.cutsAtOpen = r.next, life, r.cuts
 }
 
@@ -101,11 +103,15 @@ func (r *rehearsalTurnLx) ended() {
 
 // cut is a pause or a network change.
 func (r *rehearsalTurnLx) cut() {
+	r.settleLast()
+	r.cuts++
+	r.next = r.byDefault
+}
+
+func (r *rehearsalTurnLx) settleLast() {
 	if r.life != nil && r.cuts == r.cutsAtOpen {
 		r.settle()
 	}
-	r.cuts++
-	r.next = r.byDefault
 }
 
 // settle sets the default when the last tunnel was a good attempt.
@@ -143,7 +149,7 @@ func (d *handshakeDetourLx) rehearses() bool {
 // learnRehearsal takes the end of an opening. It is an attempt when it has come to
 // the direct line and nothing has cut it; ErrReopenLx goes on with the same one.
 func (d *handshakeDetourLx) learnRehearsal(ctx context.Context, opening *detourOpeningLx, err error) {
-	if opening.conn.line.Load() == nil || err == masque.ErrReopenLx {
+	if d.unrehearsed || opening.conn.line.Load() == nil || err == masque.ErrReopenLx {
 		return
 	}
 	isCut := err != nil && ctx.Err() != nil && !errors.Is(context.Cause(ctx), context.DeadlineExceeded)

@@ -421,6 +421,11 @@ func TestHandshakeDetourRehearsalOffFails(t *testing.T) {
 	require.Equal(t, 2, stand.direct.count())
 	require.Empty(t, stand.server.rehearsals())
 	require.Zero(t, stand.journal.count("handshake on the direct line"))
+	detour := stand.endpoint.handshakeDetour
+	detour.access.Lock()
+	defer detour.access.Unlock()
+	require.Empty(t, detour.rehearsal.next)
+	require.Nil(t, detour.rehearsal.life)
 }
 
 // A failure before the move says nothing about the handshake.
@@ -515,9 +520,10 @@ func TestRehearsalTurn(t *testing.T) {
 		"FOLBFC":   "Wwww",
 		"FOLBFOCF": "WwwWwW",
 		"FOLBOLB":  "Wwww",
-		"OCB":      "WW", // a quick pause brings both
-		"OBB":      "Ww", // two tunnels of one connection
-		"OBLB":     "WW", // the second one of them has lived
+		"FOLOC":    "Wwww", // the end of the first one was not told: a refused registration
+		"OCB":      "WW",   // a quick pause brings both
+		"OBB":      "Ww",   // two tunnels of one connection
+		"OBLB":     "WW",   // the second one of them has lived
 	} {
 		t.Run(steps, func(t *testing.T) {
 			t.Parallel()
