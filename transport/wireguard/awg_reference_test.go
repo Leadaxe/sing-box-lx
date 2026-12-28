@@ -189,6 +189,7 @@ type nodeOptions struct {
 	// neighbour adds a peer without them, at 192.0.2.3:2408.
 	neighbour bool
 	logger    log.ContextLogger
+	warp      bool // profile: cloudflare
 }
 
 func newLinkNode(t *testing.T, own keyPair, remote [32]byte, o nodeOptions) *linkNode {
@@ -212,13 +213,14 @@ func newLinkNode(t *testing.T, own keyPair, remote [32]byte, o nodeOptions) *lin
 		},
 	}
 	ApplyOptions(&options, layer, func() *Link { return n.link })
+	ApplyWARPFormat(&options, o.warp)
 	n.device, err = wg.NewDevice(options)
 	require.NoError(t, err)
 	if o.context == nil {
 		o.context = t.Context()
 	}
 	n.link = NewLink(n.device, mtu, LinkOptions{
-		Context: o.context, Logger: logger, Tag: "awg", AmneziaWG: layer, Port: o.port, Detour: o.detour,
+		Context: o.context, Logger: logger, Tag: "awg", AmneziaWG: layer, Port: o.port, Detour: o.detour, WARP: o.warp,
 		UDP: udp.Options{Logger: logger, Lookup: func(context.Context, string) ([]netip.Addr, error) {
 			return []netip.Addr{loopback4}, nil
 		}},

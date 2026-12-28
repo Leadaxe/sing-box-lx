@@ -146,6 +146,7 @@ func (l *Link) RebindIfSessionStale() bool {
 		if !l.rebind("nudge") {
 			return
 		}
+		l.newSocket()
 		for _, p := range stale {
 			// The keys are dead anyway, and an initiation that is out left on
 			// the closed socket.
