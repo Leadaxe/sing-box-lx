@@ -3,8 +3,8 @@
 package wireguard
 
 // SPEC 212 — which addresses of the server the handshakes go to. The detour
-// carries both families to one server; IPv6 answers at once and IPv4 later, so
-// whatever is asked over both comes up over IPv6.
+// carries both families to one server, IPv4 with a delay, so whatever is asked over
+// both comes up over IPv6: the server drops the second copy of an initiation.
 
 import (
 	"context"
@@ -108,7 +108,6 @@ func (c *familyConn) read(index int) {
 		}
 		datagram := familyDatagram{append([]byte(nil), buffer[:n]...), familyServer6}
 		if index == 0 {
-			time.Sleep(50 * time.Millisecond)
 			datagram.server = familyServer4
 		}
 		select {
@@ -141,6 +140,11 @@ func (c *familyConn) WriteTo(packet []byte, address net.Addr) (int, error) {
 		return 0, errors.New("invalid endpoint state")
 	}
 	if lost {
+		return len(packet), nil
+	}
+	if index == 0 {
+		content := append([]byte(nil), packet...)
+		time.AfterFunc(50*time.Millisecond, func() { c.sockets[0].WriteTo(content, net.UDPAddrFromAddrPort(c.detour.server)) })
 		return len(packet), nil
 	}
 	return c.sockets[index].WriteTo(packet, net.UDPAddrFromAddrPort(c.detour.server))
@@ -235,8 +239,10 @@ func (n *familyNode) lastHandshake() time.Time { return n.PeerStatuses()[0].Last
 // up starts the first handshake and returns the order of the initiations.
 func (n *familyNode) up(t *testing.T) string {
 	t.Helper()
-	n.write(t)
-	n.awaitHandshake(t, time.Time{})
+	require.Eventually(t, func() bool {
+		n.write(t) // again and again: the device comes up on its own, and drops what is early
+		return !n.lastHandshake().IsZero()
+	}, 15*time.Second, 50*time.Millisecond, "no handshake")
 	return n.detour.take()
 }
 
