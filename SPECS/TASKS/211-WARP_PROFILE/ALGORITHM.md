@@ -48,10 +48,9 @@ and what was not is in [HISTORY](HISTORY.md).
   back once the count has started anew.
 - **S4.** A new socket starts the count anew: a change of the network, a wake, a nudge by the consumer. What was lost with the
   old socket says nothing about the machine, and the tag is what keeps the connections. The self-heal
-  ([041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md)) reopens the socket after unanswered initiations and leaves the count. It
-  comes no sooner than ahead of the fourth initiation, so both attempts with the tag have left by then. The exception is
-  initiations the socket did not take: the self-heal counts them and S3 does not, so an attempt with the tag may be left, and it
-  goes on the new socket.
+  ([041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md)) reopens the socket after unanswered initiations and leaves the count. On a
+  node without a valid session that is ahead of every repetition, so the first repetition with the tag leaves from a new port:
+  the tag leads to its machine from any.
 - **S5.** Data and keepalives go in the format and with the tag of the session they are encrypted for: the current one or
   the one before it, by the number in the packet. A rekey that changes the format so does not spoil the packets already queued.
 - **S6.** A usual session gets `reserved` of the config in bytes 1–3, as a node without `profile`. A tagged one does not use it.

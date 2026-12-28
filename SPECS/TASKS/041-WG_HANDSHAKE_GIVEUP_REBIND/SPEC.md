@@ -8,7 +8,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — a behaviour gap in upstream `wireguard-go`, hitting our users |
-| Status | D (done) — v1 (rebind on give-up) in rc.4, live BindUpdate in the field dump of 01.08; v2 (early rebind + wake nudge) implemented 02.08, uphold 6/6. The early trigger is confirmed by the field stand of the complaint (CPH2411, rc.3, 02.08): 4 live `trigger=early` firings in 25 min of observation, in the recorded episode 13:04:00 — a rebind after 7 deaf initiations and `received handshake response` in the same second (observed through the LxBox §345 verbose logs). What remains is only `trigger=nudge` end-to-end (the LxBox USER_PRESENT chain §340; not caught on the stand: the owner's active manual testing restarted the tunnel, the sessions did not have time to go stale outside the debounce window) |
+| Status | D (done) — v1 (rebind on give-up) in rc.4, live BindUpdate in the field dump of 01.08; v2 (early rebind + wake nudge) implemented 02.08, uphold 6/6. The early trigger is confirmed by the field stand of the complaint (CPH2411, rc.3, 02.08): 4 live `trigger=early` firings in 25 min of observation, in the recorded episode 13:04:00 — a rebind after 7 deaf initiations and `received handshake response` in the same second (observed through the LxBox §345 verbose logs). What remains is only `trigger=nudge` end-to-end (the LxBox USER_PRESENT chain §340; not caught on the stand: the owner's active manual testing restarted the tunnel, the sessions did not have time to go stale outside the debounce window); v3 (28.12, the 1.15 line) — another port for every repetition |
 | Branch | `lx` (at the owner's direction — no separate branch, no release cut) |
 | Base | v1: 311eb0f9f (rc.4); v2: f7a7d1a2d (commit 768398e12 + submodule f007282..1255464) |
 | Related | [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (sleep gate), [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) (both bind paths), [SPEC 007](../007-AWG_OVER_WIREGUARD_DETOUR_GUARD/SPEC.md) (the original ClientBind analysis); the nudge consumer is the LxBox wake-nudge task (a USER_PRESENT receiver → `RebindStaleEndpoints()`, filed in the LxBox repo) |
@@ -58,7 +58,23 @@ resolver goes through a WG group.
 ## What to build
 
 One self-healing mechanism — reopening the UDP socket on a new ephemeral port and
-sending the handshake initiation from it — with three triggers:
+sending the handshake initiation from it.
+
+**Another port for every repetition (`retry`, v3).** On a node without a valid session every repetition of an
+initiation leaves from a new port, the first one about 5 s into the cycle. A server that is silent to one
+port of the client may answer another: WARP behaves so. The intervals and the number of the initiations are
+the same, and the pause of 90 s does not apply to this rule. It holds when the config sets no port
+(`listen_port`), the node has no `detour` and no peer of the node has a valid session. Otherwise a change of
+the port is impossible, would never let a slow dial through the lower node end, or would hit the session of another peer.
+
+- **Several peers without an answer change the port together.** If the node has left its port since the last
+  initiation of the peer — because of another peer or the nudge — the repetition leaves from the current port. Otherwise the
+  repetition of one would lose the answer to the other.
+- **An initiation that has not left yet is not counted as unanswered.** While the previous one waits for the DNS name of the
+  server, this rule does not change the port: a new socket would begin the lookup anew every 5 s.
+- **The first initiation of a new cycle** — after a pause of more than 30 s — leaves from the old port, its repetition takes a new one.
+
+**Three triggers** work where this rule does not, and the nudge always does:
 
 1. **Early (`early`, v2).** Three initiations of the cycle are unanswered and the session is
    dead (the predicate is below): the fourth, about 15 s into the cycle, leaves from the new
@@ -87,7 +103,7 @@ authenticated packet from the peer zeroes the count. A pause between two initiat
 of more than 30 s, or of three `rekey_timeout` of AmneziaWG if that is longer, starts a new cycle. Traffic does not restart the count: while a handshake is
 running the module sends initiations by its own timer only, not more often than once in 5 s.
 
-**The mechanism does not feed itself.** `early` and `late` live in a running cycle, and a
+**The mechanism does not feed itself.** `retry`, `early` and `late` live in a running cycle, and a
 cycle starts only with outgoing traffic to the peer (a `persistent_keepalive_interval` set by
 the user counts as traffic) or with the nudge. When the module has ended a cycle and there is
 no traffic, the tunnel is silent: a node with a dead server sends nothing, keeps its socket and
@@ -107,14 +123,15 @@ initiation that is out (`Peer.Restart`) and sends a new one at once, past the li
 logged.
 
 **If the socket did not open**, the core writes an error, the initiation is dropped, and the tunnel
-stays without a socket until the next rebind: a network change or the next trigger, not earlier than in 90 s.
+stays without a socket until the next rebind: a network change or the next trigger, not earlier than in 90 s. With `retry`
+the next repetition tries again in 5 s, so the line in the log is debug, not an error.
 
 **Who it is enabled for.** All WG/AWG endpoints of the core. Tailscale has its own transport in
 `sing-tailscale` and does not pass through this link; on the 1.14 line the mechanism had to be
 off for it by a separate switch, because its magicsock did not survive a rebind
 ([#66](https://github.com/Leadaxe/sing-box-lx/issues/66)).
 
-The contract (invariants of all three triggers):
+The contract (invariants of the whole mechanism; the window of item 4 is of the three triggers only):
 
 1. **The outgoing port changes.** If `listen_port` is not set by the user,
    the recreated socket gets a new ephemeral port (a new 5-tuple).
@@ -122,28 +139,28 @@ The contract (invariants of all three triggers):
    in that case, which is documented.
 2. **Passivity.** In the healthy, sleeping and closed states the mechanism has
    no cost: no new goroutines, no timers, no traffic, no allocations.
-   `early` and `late` are checked when an initiation is about to leave; the nudge
+   `retry`, `early` and `late` are checked when an initiation is about to leave; the nudge
    fires only on an external call and does not block the caller (the work is
    in one goroutine per call, the gomobile thread is released at once).
 3. **Both paths.** A direct node and a node with `detour` recover by the same
    mechanism; on the detour path a new socket means a new dial through the detour chain.
-4. **Flapping is excluded, the window is shared.** No more than one socket recreation per
+4. **Flapping is excluded, the window is shared.** `retry` changes the port no more than once per repetition and does not take the window. For the triggers — no more than one socket recreation per
    endpoint per 90 s — a shared debounce for all three
    triggers: an early rebind at about the 15th second suppresses the late one
    of the same series; a storm of broadcasts on the native side gives no
    more than one rebind per window. A repeat firing requires a new proven failure.
 5. **Compatibility with sleep ([ENERGY](../../FEATURES/008-ENERGY/FEATURE.md)).**
    No trigger wakes sleeping nodes or interferes with falling asleep: for a sleeping node
-   the timers are stopped (`early` and `late` are unreachable), the nudge skips
+   the timers are stopped (`retry`, `early` and `late` are unreachable), the nudge skips
    idle-asleep/torn-down/non-started endpoints; a closed or suspended
    link is not reopened.
 6. **Observability.** A firing leaves a debug line of the endpoint in the core log:
-   `rebound socket for self-heal (trigger=early|late|nudge, fresh port=true|false)`; a failure is an
-   error: `rebind for self-heal (trigger=…): …`. The end of a cycle is a line of the module:
+   `rebound socket for self-heal (trigger=retry|early|late|nudge, fresh port=true|false)`, one per repetition with `retry`; a failure is an
+   error, debug with `retry`: `rebind for self-heal (trigger=…): …`. The end of a cycle is a line of the module:
    the warning `handshake timed out after N attempts, queued packets dropped: M` when packets were waiting,
    the debug line `handshake timed out after N attempts` when none were. The mark
    `trigger=giveup, no traffic` is of the 1.14 line and of 1.15 up to rc.11.
-7. **The config is not extended.** `early` and `late` are always on;
+7. **The config is not extended.** `retry`, `early` and `late` are always on;
    the only new surface is the libbox API method for the nudge
    (not a config knob; an uncalled method does not change behaviour).
 
@@ -164,8 +181,17 @@ The contract (invariants of all three triggers):
 The 1.15 line, tests of [`link_lx_test.go`](../../../transport/wireguard/link_lx_test.go) and
 [`endpoint_rebind_lx_test.go`](../../../protocol/wireguard/endpoint_rebind_lx_test.go):
 
-- [x] three initiations unanswered on a dead path: the fourth leaves from another port, once per
-      window, the initiation is not doubled on the old socket (`TestSelfHealFreshPort`)
+- [x] the server is silent to the first port of the node — the handshake is made with the second initiation, to two
+      ports — with the third, all ports differ; plain WireGuard and AWG (`TestRetryFromFreshPort`)
+- [x] a server that is off: as many initiations as before, each from its own port, one line in the log per repetition,
+      then silence (`TestRetryFromFreshPortEnds`)
+- [x] two peers without an answer change the port together (`TestRetryFromFreshPortShared`); an initiation waiting for the
+      name of the server keeps its socket (`TestRetryKeepsLookup`)
+- [x] a `detour`, a configured port, a live session of another peer: the socket is reopened ahead of the fourth initiation,
+      once per window, the initiation is not doubled (`TestSelfHealAfterThree`)
+- [x] repetitions during a sleep, a wake, a network change and the close, under `-race` (`TestRetryFromFreshPortRaces`)
+- [x] with `profile` of WARP the count of the initiations with the tag goes on over the changes of the port
+      (`TestWARPProfileFreshPorts`)
 - [x] the nudge heals a dead session at once, leaves a live one and a suspended link alone
       (`TestRebindIfSessionStale`); a self-heal that meets a link just suspended sends and logs
       nothing (`TestSelfHealSuspended`)
@@ -228,7 +254,7 @@ The 1.14 line, tests of the fork `wireguard-go`:
 
 ## Removal condition (a HOTFIXES duty)
 
-`early` and `late`: remove when `sing-wireguard` itself reopens the socket after a failed
+`retry`, `early` and `late`: remove when `sing-wireguard` itself reopens the socket after a failed
 handshake cycle (watch the `giveUp` branch of `tick` in `timers.go` on submodule bumps). The
 nudge: remove when upstream provides its own wake API of equivalent power (a rebind of stale
 sessions on an external event).

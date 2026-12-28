@@ -373,8 +373,9 @@ is repeated while the stack is alive. The reason is the lex router, 2026-12-01: 
 During sleep the per-flow state on the path (NAT mapping and/or DPI classification) dies, and WireGuard, after
 the handshake cycle fails, keeps retrying forever into the same socket — the same source port, the same
 dead 5-tuple. A manual reconnect "cured" it exactly by changing the ephemeral port. The fix is passive self-recovery:
-the third unanswered request of a cycle reopens the socket once — with a fresh port if `listen_port` is not
-pinned — and goes out on the new one, with the decoy `i1` ahead of it. While the old session is still valid, the
+every repetition of an unanswered request goes out from a new port, with the decoy `i1` ahead of it. With a pinned
+`listen_port`, a `detour` or a live session of another peer the socket is reopened ahead of the fourth request, no more than
+once per 90 s. While the old session is still valid, the
 core waits until the end of the cycle. Without traffic the node stays silent: no trigger starts a handshake for a peer
 nobody sends to. In a healthy, sleeping and closed state the cost is zero: no timers, no goroutines; a sleeping
 endpoint is left alone ([SPEC 020](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)).

@@ -224,6 +224,8 @@ same: it takes the tag by itself, there is nothing to write. If the server answe
   in another country or through a VPN, the node makes a new handshake and the exit address changes. After a long loss of the
   link the address may change inside one data centre too: two handshakes in a row without an answer are taken for a sign that
   the old machine of WARP is gone.
+- **WARP through WARP**, a WARP node with another WARP node in `detour`: set the key on both. In some cities such a chain does not
+  open at all without it, and opens with it: 11 times out of 11 against 0 out of 33, measured in Los Angeles.
 - **The key taken out** for a registration that worked with it: for a time WARP answers it now in one format, now in the
   other, and connecting may take 5 seconds longer, seldom 10. A new registration has none of this.
 
