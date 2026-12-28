@@ -396,6 +396,7 @@ Build-tag: `with_lx_impair`.
 - [198 команды `tools` через туннельный endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.ru.md) — `tools fetch -o <туннельный endpoint>` падал с «not ready yet»; теперь команда поднимает этот endpoint и его цепочку `detour` и ждёт туннель. Проверено тестами и на плате с живым WARP.
 - [200 outbound SOCKS4 и UDP](../TASKS/200-SOCKS4_UDP_NETWORK/SPEC.ru.md) — узел `socks` версии 4 или 4a сообщал, что несёт UDP, и UDP на него падал при каждом соединении; теперь узел версии 4 только TCP, а узел 4a только TCP, пока не включён `udp_over_tcp`. Проверено на стенде с живым SOCKS4-сервером.
 - [202 скорость после перезапуска ядра](../TASKS/202-STATUS_TRAFFIC_AFTER_RESTART/SPEC.ru.md) — после перезапуска или перезагрузки конфига приложение могло на миг показать отрицательную скорость; теперь она считается от нуля нового ядра.
+- [212 сначала IPv4 в цепочке WG](../TASKS/212-WG_CHAIN_IPV4_FIRST/SPEC.ru.md) — узел WireGuard или AmneziaWG поверх другого мог выйти на свой сервер по IPv6, и HTTPS через цепочку не открывался; теперь его рукопожатия начинаются с IPv4. Проверено тестами, на живом WARP — нет.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.ru.md)
 

@@ -402,6 +402,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [198 `tools` commands through a tunnel endpoint](../TASKS/198-TOOLS_ENDPOINT_START/SPEC.md) — `tools fetch -o <tunnel endpoint>` failed with "not ready yet"; the command now brings that endpoint and its `detour` chain up and waits for the tunnel. Checked by tests and on the board against a live WARP.
 - [200 SOCKS4 outbound and UDP](../TASKS/200-SOCKS4_UDP_NETWORK/SPEC.md) — a `socks` node of version 4 or 4a said it carried UDP, so UDP sent to it failed at every dial; now a version 4 node is TCP only, and a 4a one is TCP only unless `udp_over_tcp` is on. Checked on a stand with a live SOCKS4 server.
 - [202 speed after a restart of the core](../TASKS/202-STATUS_TRAFFIC_AFTER_RESTART/SPEC.md) — after a restart or a config reload an app could show a negative speed for a moment; now the speed is counted from zero of the new core.
+- [212 IPv4 first in a WG chain](../TASKS/212-WG_CHAIN_IPV4_FIRST/SPEC.md) — a WireGuard or AmneziaWG node over another one could reach its server over IPv6, and HTTPS through the chain did not open; its handshakes now start with IPv4. Checked by tests; not on a live WARP.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)
 
