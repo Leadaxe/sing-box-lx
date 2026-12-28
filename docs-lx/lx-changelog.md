@@ -21,7 +21,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 #### v1.14.12-lx.63
 
-Релиз 2026-12-28, апстрим v1.14.12.
+Релиз 2026-12-29, апстрим v1.14.12.
 
 - 🐛 **Цепочка из двух узлов WireGuard или AmneziaWG больше не теряет HTTPS** ([сначала IPv4 в цепочке](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/212-WG_CHAIN_IPV4_FIRST/SPEC.ru.md)). Для узла с `detour` на другой такой узел, если сервер задан именем, например `engage.cloudflareclient.com`.
   - Было: узел мог выйти на свой сервер по IPv6, сразу или через несколько минут работы. Тогда обычный HTTP открывался, а HTTPS нет.
