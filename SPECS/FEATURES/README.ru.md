@@ -171,6 +171,7 @@ outbound `masque` удалён, задачи о нём ниже остаются
 - [197 закачки по IPv6 через WARP на узком пути](../TASKS/197-MASQUE_PATH_PROBE/SPEC.ru.md) — по HTTP/3 узел просит у серверов меньшие сегменты TCP, пока не узнает, что путь широкий.
 - [199 HTTP/3 после смены сети](../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.ru.md) — смена сети забывает прошлый отказ HTTP/3 до переподключения; см. HOTFIXES.
 - [204 открытие туннеля WARP через другой узел](../TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md) — с `handshake_detour` страна выхода — страна другого узла, а трафик идёт напрямую; только линия 1.15, не выпущено.
+- [211 формат официального клиента WARP](../TASKS/211-WARP_PROFILE/SPEC.ru.md) — `profile: cloudflare` у endpoint'а `wireguard`: открытые соединения через WARP переживают смену сети в пределах одного дата-центра; только линия 1.15, не выпущено.
 
 ### [012 VLESS_ENCRYPTION](012-VLESS_ENCRYPTION/FEATURE.ru.md)
 
