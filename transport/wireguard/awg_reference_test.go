@@ -394,6 +394,12 @@ func (r *udpRelay) address() M.Socksaddr {
 	return M.SocksaddrFromNet(r.socket.LocalAddr())
 }
 
+func (r *udpRelay) set(change func()) {
+	r.access.Lock()
+	defer r.access.Unlock()
+	change()
+}
+
 func (r *udpRelay) sent() (up, down [][]byte) {
 	r.access.Lock()
 	defer r.access.Unlock()

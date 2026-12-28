@@ -127,7 +127,7 @@ func TestRetryFromFreshPort(t *testing.T) {
 				own, other := newKeyPair(t), newKeyPair(t)
 				reference := newReferencePeer(t, other, own.public, option.AmneziaWGOptions{S1: awg.S1})
 				relay := newUDPRelay(t, reference.port)
-				relay.deafTo = silent
+				relay.set(func() { relay.deafTo = silent })
 				node := newLinkNode(t, own, other.public, nodeOptions{awg: awg, server: relay.address()})
 				packet := ip6Packet(testLocalIP, testRemoteIP, 1)
 				node.write(t, packet)
@@ -156,7 +156,9 @@ func TestRetryWithCookie(t *testing.T) {
 			own, other := newKeyPair(t), newKeyPair(t)
 			reference := newReferencePeer(t, other, own.public, test.awg)
 			relay := newUDPRelay(t, reference.port)
-			relay.load = newServerUnderLoad(other.public, int(test.awg.S1), int(test.awg.S3), test.wireType)
+			relay.set(func() {
+				relay.load = newServerUnderLoad(other.public, int(test.awg.S1), int(test.awg.S3), test.wireType)
+			})
 			awg := test.awg
 			awg.RekeyTimeout = "1"
 			node := newLinkNode(t, own, other.public, nodeOptions{awg: awg, server: relay.address()})
