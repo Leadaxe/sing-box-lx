@@ -255,9 +255,23 @@ if request.Timeout > 0 { testCtx, cancel = context.WithTimeout(testCtx, …); de
 - **WireGuard и AWG** в это удержание не входят: их будит само соединение замера, через бюджет сборки, и засыпают они по своим правилам ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)). Ожидание перед ним ничего не будит и не собирает и часы простоя не двигает.
 - **Узел Tailscale без `on_demand`** готов, как только получил карту сети: без сервера управления он работает.
 
-Группа участника не ждёт никогда: её пробы здесь не проходят ([ALGORITHM 019](../019-URLTEST/ALGORITHM.ru.md#47-член-который-не-готов), K2). Не ждут и внешние IP, тест качества сети и тест STUN.
+Вызовы через один названный узел:
 
-Код — `daemon/probe_ready_lx.go`; ожидание каждого endpoint'а — `adapter.EndpointUpWaiter`, в `probe_ready_lx.go` его пакета, или `adapter.EndpointReadyWaiter`. Тесты: `daemon/probe_ready_lx_test.go`, `daemon/probe_ready_live_lx_test.go` (запущенное ядро), `route/reference_hold_lx_test.go`, `protocol/{masque,wireguard}/probe_ready_lx_test.go`.
+| Вызов | Будит и ждёт |
+|---|---|
+| `URLTestOutbound`, `GetURLViaOutbound` | да |
+| `URLTest` с тегом узла | да, в фоне, не дольше 15 с; запись пишется и стирается как раньше |
+| Clash API `GET /proxies/{name}/delay` | да, в пределах своего `timeout`. Ответы и запись — апстримные; причина узла добавлена в `message` после слов апстрима: `Timeout: endpoint is not ready yet: …`. Клиент, который ушёл во время ожидания, его кончает, и запись остаётся; сам замер идёт дальше, как раньше ([SPEC 194](../194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.ru.md)) |
+| `StartNetworkQualityTest`, `StartSTUNTest` с тегом | да, до начала теста, не дольше 15 с |
+| `StartConnectionTest` с тегом | узел только не спит: ждёт туннель само соединение, и это видно в этапах — ради них тест и нужен |
+| команды `tools` | да, сами ([SPEC 198](../198-TOOLS_ENDPOINT_START/SPEC.ru.md)) |
+| любой из них с группой; `URLTest` группы; Clash API `GET /group/{name}/delay` | нет |
+| тесты через роутер (пустой тег), `MatchRoute` | нет: узел не назван, решают правила |
+| пинг Tailscale и NetBird, Taildrop, SSH, сертификаты | нет: это действия внутри сети endpoint'а, а не замер через него |
+
+Группа участника не ждёт никогда: её пробы здесь не проходят ([ALGORITHM 019](../019-URLTEST/ALGORITHM.ru.md#47-член-который-не-готов), K2).
+
+Код — одна функция на всех, `lxprobe.Core.Prepare` (`common/lxprobe`); ожидание каждого endpoint'а — `adapter.EndpointUpWaiter`, в `probe_ready_lx.go` его пакета, или `adapter.EndpointReadyWaiter`. Тесты: `daemon/probe_ready_lx_test.go`, `daemon/probe_inputs_lx_test.go`, `daemon/probe_ready_live_lx_test.go` и `daemon/clash_delay_live_lx_test.go` (запущенное ядро), `route/reference_hold_lx_test.go`, `protocol/{masque,wireguard}/probe_ready_lx_test.go`.
 
 ---
 

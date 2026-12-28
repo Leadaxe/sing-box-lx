@@ -255,9 +255,23 @@ A difference from upstream for any client: one that did not set an interval gets
 - **WireGuard and AWG** are left out of the hold: they wake for the connection of the measurement itself, through the build budget, and fall asleep by their own rules ([SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)). The wait before it wakes and builds nothing and does not move the idle clock.
 - **A Tailscale node without `on_demand`** is ready as soon as it has its network map: it works without the control server.
 
-A group never waits for a member: its probes do not go through here ([ALGORITHM 019](../019-URLTEST/ALGORITHM.md#47-a-member-that-is-not-ready), K2). Neither do the exit addresses, the network quality test and the STUN test.
+The calls through one named node:
 
-The code is `daemon/probe_ready_lx.go`; the wait of each endpoint is `adapter.EndpointUpWaiter`, in `probe_ready_lx.go` of its package, or `adapter.EndpointReadyWaiter`. Tests: `daemon/probe_ready_lx_test.go`, `daemon/probe_ready_live_lx_test.go` (a started core), `route/reference_hold_lx_test.go`, `protocol/{masque,wireguard}/probe_ready_lx_test.go`.
+| Call | Wakes and waits |
+|---|---|
+| `URLTestOutbound`, `GetURLViaOutbound` | yes |
+| `URLTest` with the tag of a node | yes, in the background, 15 s at most; the record is written and erased as before |
+| Clash API `GET /proxies/{name}/delay` | yes, within its `timeout`. The answers and the record are upstream's; the reason of the node is added to `message` after upstream's words: `Timeout: endpoint is not ready yet: …`. A client that leaves during the wait ends it, and the record stays; the measurement itself runs on, as before ([SPEC 194](../194-CLASH_API_DELAY_CORE_CONTEXT/SPEC.md)) |
+| `StartNetworkQualityTest`, `StartSTUNTest` with a tag | yes, before the test starts, 15 s at most |
+| `StartConnectionTest` with a tag | the node is only kept awake: the wait for its tunnel is the connection's own and shows in the stages, which is what the test is for |
+| the `tools` commands | yes, by themselves ([SPEC 198](../198-TOOLS_ENDPOINT_START/SPEC.md)) |
+| any of them with a group; `URLTest` of a group; Clash API `GET /group/{name}/delay` | no |
+| the tests through the router (an empty tag), `MatchRoute` | no: no node is named, the rules decide |
+| Tailscale and NetBird ping, Taildrop, SSH, certificates | no: these are actions inside the network of the endpoint, not a measurement through it |
+
+A group never waits for a member: its probes do not go through here ([ALGORITHM 019](../019-URLTEST/ALGORITHM.md#47-a-member-that-is-not-ready), K2).
+
+The code is one function for all of them, `lxprobe.Core.Prepare` (`common/lxprobe`); the wait of each endpoint is `adapter.EndpointUpWaiter`, in `probe_ready_lx.go` of its package, or `adapter.EndpointReadyWaiter`. Tests: `daemon/probe_ready_lx_test.go`, `daemon/probe_inputs_lx_test.go`, `daemon/probe_ready_live_lx_test.go` and `daemon/clash_delay_live_lx_test.go` (a started core), `route/reference_hold_lx_test.go`, `protocol/{masque,wireguard}/probe_ready_lx_test.go`.
 
 ---
 

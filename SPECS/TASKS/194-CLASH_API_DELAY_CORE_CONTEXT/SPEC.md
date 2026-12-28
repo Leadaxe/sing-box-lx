@@ -46,6 +46,8 @@ in `lx-ci`. Both lines, `lx` and `lx-1.15`.
 1. With a trusted root in `certificate`, all three routes return a delay.
 2. With a foreign root and without the section, all three are refused as before.
 3. The single test is stopped by its timeout and by the core, not by the client leaving.
+   On 1.15 a client that leaves before the measurement has begun, while the node's tunnel is waited for, ends
+   the wait; the history is not touched ([SPEC 015 §3.8](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md#38-a-measurement-of-one-node-waits-for-its-tunnel)).
 
 ## Next to it
 
