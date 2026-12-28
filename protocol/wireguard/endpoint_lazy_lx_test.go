@@ -92,10 +92,20 @@ func (d *fakeDevice) ListenPacket(ctx context.Context, destination M.Socksaddr) 
 // countDeviceBuilds. Closed at cleanup.
 func newLazyTestEndpoint(t *testing.T, tag string, budget *BuildBudget) *Endpoint {
 	t.Helper()
+	w := makeLazyTestEndpoint(t, tag, budget, nil)
+	t.Cleanup(func() { _ = w.Close() })
+	return w
+}
+
+// makeLazyTestEndpoint is the same with the dialer of a detour, not closed.
+func makeLazyTestEndpoint(t *testing.T, tag string, budget *BuildBudget, detour N.Dialer) *Endpoint {
+	t.Helper()
 	w := newTunnelTestEndpoint(tag, "10.0.0.2/32", "0.0.0.0/0")
 	w.lazy = true
 	w.budget = budget
-	t.Cleanup(func() { _ = w.Close() })
+	if detour != nil {
+		w.outboundDialer = detour
+	}
 	return w
 }
 

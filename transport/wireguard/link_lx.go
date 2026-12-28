@@ -89,8 +89,8 @@ type LinkOptions struct {
 	Port      uint16
 	// Detour carries the datagrams instead of a socket of our own.
 	Detour N.Dialer
-	// Dials is above zero while a socket is being dialed through Detour (SPEC 210).
-	Dials *atomic.Int32
+	// Dials is the gate of the dials through Detour (SPEC 210).
+	Dials *adapter.SocketDialGate
 }
 
 // Link is udp.Link with the layer in between.

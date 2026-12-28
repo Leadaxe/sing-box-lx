@@ -57,24 +57,40 @@ func TestNodeSocket_notABudgetVictim(t *testing.T) {
 	}
 }
 
-// A node that is dialing its own socket is refused without its lock: whoever holds
-// the lock may be waiting for that very dial.
+// A node that is dialing its own socket is spared, and the asker does not wait for
+// its lock: whoever holds the lock may be waiting for that very dial.
 func TestNodeSocket_dialingNodeIsNoVictim(t *testing.T) {
 	w := builtEndpoint(newTestBudget(t, 1, nil), "upper", time.Hour, true)
-	w.socketDials.Add(1)
+	if err := w.socketDials.Enter(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.TeardownForBudget(); got != evictionRefused {
+		t.Fatal("torn down in the middle of its dial: ", got)
+	}
 	w.resumeMu.Lock()
 	verdict := make(chan evictionVerdict, 1)
 	go func() { verdict <- w.TeardownForBudget() }()
 	select {
 	case got := <-verdict:
-		if got != evictionRefused {
-			t.Error("torn down in the middle of its dial: ", got)
+		if got == evictionDone {
+			t.Error("torn down under the lock of another")
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("waits for the lock of a dialing node")
 	}
 	w.resumeMu.Unlock()
-	w.socketDials.Add(-1)
+	w.socketDials.Leave()
+
+	// Spared for a dial of an application: its own dials go on.
+	dial := w.enterDial()
+	if got := w.TeardownForBudget(); got != evictionRefused {
+		t.Fatal("torn down under a dial: ", got)
+	}
+	w.leaveDial(dial)
+	if err := w.socketDials.Enter(context.Background()); err != nil {
+		t.Fatal("the gate stayed shut: ", err)
+	}
+	w.socketDials.Leave()
 	if got := w.TeardownForBudget(); got != evictionDone {
 		t.Fatal("not a victim after the dial: ", got)
 	}
