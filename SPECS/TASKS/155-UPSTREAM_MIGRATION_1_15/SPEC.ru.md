@@ -522,8 +522,10 @@
   ветка снова перезалита, база явная), в ветке `lx-sync-beta7` от `2155ef322`.
   - Апстрим забрал назад часть прошлого среза, и мы идём за ним, своих копий не держим: ключ `congestion_control` у
     туннелей (TCP внутри них всегда на BBR), способ `wrong-ttl` с `spoof_ttl` и `tls_spoof_ttl`, проверки posture у
-    NetBird, клиентские ключи в PKCS#11 и TPM, уведомление о входе Tailscale. `congestion_control` у `tuic` и
+    NetBird, клиентские ключи в PKCS#11 и TPM. `congestion_control` у `tuic` и
     `quic_congestion_control` у `naive` и `trusttunnel` — другие ключи, они остаются.
+  - Апстрим убрал и уведомление о входе Tailscale; у нас оно остаётся, его шлёт наш файл
+    ([149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.ru.md), §3).
   - Новое: BBR на QUIC-соединениях транспорта `quic`, DNS-серверов `quic` и `h3`, клиентов HTTP/3. XHTTP по HTTP/3
     остаётся на Cubic ([104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.ru.md), §10).
   - Форки: `sing-tailscale` на `612e413d9fa9`, наша дельта до и после одна и та же; пины остальных не сдвинулись.

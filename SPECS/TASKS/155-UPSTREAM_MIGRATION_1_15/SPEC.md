@@ -523,8 +523,10 @@ The build after resolving the conflicts will not pass without the work of §4: `
   refilled again, explicit base), in the branch `lx-sync-beta7` from `2155ef322`.
   - Upstream took back a part of the previous slice, and we follow it with no copies of our own: the
     `congestion_control` key of the tunnels (TCP inside them is always on BBR), the `wrong-ttl` method with `spoof_ttl`
-    and `tls_spoof_ttl`, the NetBird posture checks, client keys in PKCS#11 and TPM, the notification about a Tailscale
-    login. `congestion_control` of `tuic` and `quic_congestion_control` of `naive` and `trusttunnel` are other keys and stay.
+    and `tls_spoof_ttl`, the NetBird posture checks, client keys in PKCS#11 and TPM. `congestion_control` of
+    `tuic` and `quic_congestion_control` of `naive` and `trusttunnel` are other keys and stay.
+  - Upstream also removed the notification about a Tailscale login; it stays with us, sent by a file of our own
+    ([149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md), §3).
   - New: BBR on the QUIC connections of the `quic` transport, the DNS servers `quic` and `h3`, the HTTP/3 clients.
     XHTTP over HTTP/3 stays on Cubic ([104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.md), §10).
   - Forks: `sing-tailscale` on `612e413d9fa9`, our delta is the same before and after; the pins of the others did not move.

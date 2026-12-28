@@ -58,7 +58,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 - 🐛 **Два узла Tailscale с одним `state_directory` — ошибка загрузки.** Если каталог ещё держит другое ядро, не запустится только этот узел, а его состояние останется целым.
 - ✨ **Новое в DNS-правилах:** `ip_match_ptr` сопоставляет адрес из обратного запроса (PTR).
 
-**Для приложений поверх ядра:** в libbox `TailscaleHostname` переименован в `DeviceHostname`. Ссылки для входа в VPN теперь приходят в `links`: в libbox это вместо `openURL`, `localURL` и `deviceCode`; в gRPC поле `openURL` устарело, `localURL`, `supportsDeviceCode` и `deviceCode` убраны. Уведомление о том, что Tailscale ждёт входа, ядро больше не шлёт: ссылка для входа, как и раньше, в статусе узла и в логе.
+**Для приложений поверх ядра:** в libbox `TailscaleHostname` переименован в `DeviceHostname`. Ссылки для входа в VPN теперь приходят в `links`: в libbox это вместо `openURL`, `localURL` и `deviceCode`; в gRPC поле `openURL` устарело, `localURL`, `supportsDeviceCode` и `deviceCode` убраны. Уведомление о том, что Tailscale ждёт входа, остаётся, хотя апстрим его убрал. Теперь у каждого узла оно своё: `identifier` — `tailscale-authentication/<тег>`, `typeID` у всех 10. Когда узел вошёл, заснул, выключен или закрыт, ядро снимает уведомление через `CancelNotification` с теми же значениями.
 
 Подробности переноса — в [записи о переносах апстрима](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ).
 

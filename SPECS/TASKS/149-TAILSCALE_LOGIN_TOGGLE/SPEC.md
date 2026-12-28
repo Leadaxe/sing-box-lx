@@ -53,7 +53,7 @@ Reuses `adapter.EndpointToggle` and the `SetEndpointEnabled` RPC from [SPEC 106]
 - The `tailscale` DNS transport: MagicDNS answers from the last network map are given, a dial to the obtained address is rejected. Queries to the resolvers of the tailnet go on the 1.15 line past `DialContext` of the endpoint, straight into its network stack (`Resolver.route` in `submodules/sing-tailscale/dns.go`), so they end by their own timeout, not by a refusal at once. On the 1.14 line they are rejected by the same check.
 - Established streams are not cut: they stand and either come alive after turning on (the same addresses, TCP retransmits) or die by their own timeouts. Incoming traffic (peers to us, exit node, Taildrop receiving) does not work on a turned-off node.
 - `IdleState()`: `disabled` for a turned-off node, `up` for a running turned-on one, `down` for a not running one, `failed` for one that failed to start ([SPEC 175](../175-TAILSCALE_STATE_RECOVERY/SPEC.md)). The backend state (`NeedsLogin`, `Running`, `Stopped`) is in `GetTailscaleStatus` ([SPEC 115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.md)).
-- A node that waits for an interactive login (after `Logout` or a login with an empty key) goes on waiting while turned off: `NeedsLogin` and the AuthURL stay in the status. The person logs in, and the node becomes `Stopped`.
+- Turning off ends the wait for an interactive login: the state is `Stopped`, the AuthURL leaves the status. Turned on, the node starts the login anew and gets a new URL.
 - **Not persisted.** The refusal flag lives only in memory and nothing about the switch is written into the state. A reload and a service restart bring the node up turned on, as in [SPEC 106](../106-WG_ENDPOINT_TOGGLE/SPEC.md).
 - For groups a turned-off node = a dead node, as in [SPEC 106](../106-WG_ENDPOINT_TOGGLE/SPEC.md) §5.
 
@@ -77,6 +77,22 @@ Reuses `adapter.EndpointToggle` and the `SetEndpointEnabled` RPC from [SPEC 106]
 - The key is not written to the log and is not returned in any response. `KeyAuth` of the status ([SPEC 115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.md)) reflects only the config.
 - `Logout` tells the control server that the node key has expired, erases the profile of the node from the state and starts the interactive login at once. If the server does not answer, it returns an error and the node stays logged in.
 - The upstream `Logout` and `TailscaleReauthenticate` of a turned-off node are rejected with the same error as a dial: the login it starts would bring the node up past the flag. `TailscaleReauthenticate` holds the switch until the login has started, as `TailscaleLogin` does.
+
+### Login notification
+
+While a node waits for an interactive login, the core sends a platform notification, so that the person learns of it outside the application: a tap opens the login page. Upstream removed it in `1914b7044e` (v1.15.0-beta.7), we keep it.
+
+| Field | Value |
+|---|---|
+| `Identifier` | `tailscale-authentication/<tag>` — nodes differ by it |
+| `TypeID`, `TypeName` | `10` for every node, `Tailscale Authentication Notifications` |
+| `Title`, `Body` | `Tailscale Authentication`, `Tailscale outbound[<tag>] is waiting for authentication.` |
+| `OpenURL` | the AuthURL |
+
+- One notification per URL: a status that repeats the URL sends nothing, a new URL is sent under the same `Identifier`.
+- It is canceled, with the same `Identifier` and `TypeID`, when the node no longer waits: it has logged in, a login started anew, the node fell asleep or was turned off, the endpoint closes. A node that is asleep or turned off sends none.
+- The URL comes from the client's snapshots, as the status does; the client has had no callback for it since `1914b7044e`. Other pages the control server asks to open (`PopBrowserURL`) are not announced: the client does not read them any more.
+- Nothing is sent where the platform takes no notifications (`UsePlatformNotification() == false`).
 
 ## 4. Taildrop
 
@@ -144,6 +160,7 @@ libbox for LxBox: `CommandClient.TailscaleLogin(endpointTag, authKey string) err
 | `adapter/tailscale_login_lx.go` | `TailscaleLoginProvider`, the errors `ErrTailscaleDisabled`, `ErrTailscaleLoggedIn` |
 | `protocol/tailscale/toggle_lx.go` | `SetEnabled`, `Enabled`, `IdleState`, `TailscaleLogin`, `checkEnabled` |
 | `protocol/tailscale/endpoint.go`, `port.go` | `// lx:` fields `disabled`, `toggleAccess`; the check in `DialContext`, `ListenPacketWithDestination` and `WritePackets`; the check in `Logout` and `SetKeepIdleConnections` |
+| `protocol/tailscale/login_notification_lx.go` | the login notification (§3); the `// lx:` call in `start` of `endpoint.go` |
 | `submodules/sing-tailscale` | `lx.go` `Client.Login`; `internal/controlclient/login_lx.go` `SetAuthKey` |
 | `daemon/started_service.proto` + regeneration of `*.pb.go` | the RPC and message in the `lx_command` block |
 | `daemon/started_service_tailscale_lx.go` / `_stub.go` | the `TailscaleLogin` handler and the `Unimplemented` twin |
@@ -166,7 +183,7 @@ libbox for LxBox: `CommandClient.TailscaleLogin(endpointTag, authKey string) err
 ## 8. What to watch on merge
 
 - `protocol/tailscale/endpoint.go`: the checks in `DialContext` (right after `started`) and at the start of `ListenPacketWithDestination`; `SetKeepIdleConnections` — an order must not wake a turned-off node. A new upstream call that starts a login or wakes the client needs the check too, under the switch's lock (`holdSwitchLx`), as `Reauthenticate` has it.
-- `submodules/sing-tailscale`: `Client.change` and `node.login` — `Client.Login` stands on them; `Session.Login` — it must take the key from the session every time; `node.suspend` — §2 stands on it.
+- `submodules/sing-tailscale`: `Client.change` and `node.login` — `Client.Login` stands on them; `Session.Login` — it must take the key from the session every time; `node.suspend` — §2 stands on it. `Snapshot.AuthURL` is set only while the node waits for a login, and a change of it closes `Changed`: the notification stands on this.
 - `daemon/started_service.proto`: the `lx_command` block is carried over by hand, `*.pb.go` — only by regeneration.
 - `TaildropFile` in the proto is an upstream message: if upstream takes number 5, our `senderID` moves to the next free one, the clients are rebuilt.
 - `protocol/tailscale/taildrop.go`: `handleEvent` — the ID of the sender is taken from `EventReceiveFinished` with `SavedName`.
@@ -174,6 +191,7 @@ libbox for LxBox: `CommandClient.TailscaleLogin(endpointTag, authKey string) err
 ## 9. Tests
 
 - `protocol/tailscale/toggle_lx_test.go`: a refusal of dial and listen for a turned-off node before domain resolution; `IdleState` by the three states; `SetEnabled` and `TailscaleLogin` on a not running node → `os.ErrClosed`; login on a turned-off node → `ErrTailscaleDisabled`; `Logout` and `Reauthenticate` of a turned-off node are rejected.
+- `protocol/tailscale/login_notification_lx_test.go`: one notification per URL, a new URL, canceling on login, sleep, turning off and close; of two waiting nodes only the one that logged in loses its notification; nothing without platform notifications.
 - `daemon/started_service_tailscale_lx_test.go`: the `TailscaleLogin` codes — `FailedPrecondition` (the service is not running, `ErrTailscaleDisabled`, `ErrTailscaleLoggedIn`, `os.ErrClosed`), `NotFound`, `InvalidArgument`, `Unavailable`; the key reaches the endpoint; `_stub_lx_test.go`: `Unimplemented`.
 - `experimental/libbox`: a request through a replaced `StartedServiceClient`, the gRPC code reaches the caller.
 - `protocol/tailscale/taildrop_lx_test.go`: with `disable_taildrop` a refusal of `SendTaildropFile` and of the inbox and `canShareFiles = false` on a running and a not running node, no receiver is registered and the folder is not created; the ID of the sender — only after the end of the receive, none for a failed one, gone with the file.

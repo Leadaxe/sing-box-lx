@@ -420,6 +420,7 @@ func (t *Endpoint) start(scope *adapter.Scope) error {
 		return err
 	}
 	scope.Add(t.client.Close)
+	t.startLoginNotificationLx(scope, t.client.Snapshot) // lx: SPEC 149
 	t.taildrop.start(t.client)
 	scope.Add(t.taildrop.close)
 	t.started.Store(true)
