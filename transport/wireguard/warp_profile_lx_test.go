@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -36,10 +37,12 @@ type warpStandIn struct {
 
 	access   sync.Mutex
 	tag      [4]byte
-	usual    bool // answers the next handshakes in the usual format
-	refuses  bool // the data, as another machine does
-	mute     int  // so many answers to a handshake are lost
-	hold     bool // keeps the data to the client in down only
+	usual    bool    // answers the next handshakes in the usual format
+	refuses  bool    // the data, as another machine does
+	mute     int     // so many answers to a handshake are lost
+	deaf     int     // so many initiations are lost
+	other    [4]byte // the machine an initiation without a tag comes to; zero: the same
+	hold     bool    // keeps the data to the client in down only
 	form     map[uint32]string
 	from     []netip.AddrPort // of up
 	up, down [][]byte
@@ -115,6 +118,13 @@ func (s *warpStandIn) toServer(p []byte) (packet, refusal []byte) {
 	}
 	switch p[0] {
 	case 0xc1, 0xc4:
+		if p[0] == 0xc1 && s.deaf > 0 {
+			s.deaf--
+			return nil, nil
+		}
+		if p[0] == 0xc1 && [4]byte(p[1:5]) == [4]byte{} && s.other != [4]byte{} {
+			s.tag = s.other
+		}
 		index := binary.LittleEndian.Uint32([]byte{p[7], p[5], p[6], 0})
 		if p[0] == 0xc4 && (s.refuses || s.form[index] != hex.EncodeToString(p[1:5])) {
 			return nil, append([]byte{0xcf, 0, 0, 0, 0, p[5], p[6], p[7]}, p[8:16]...)
@@ -311,8 +321,40 @@ func TestWARPProfileUsualAnswer(t *testing.T) {
 	require.Contains(t, data, "c4046b0003")
 }
 
-// An answer is lost: the handshake is repeated without the tag. A new socket in
-// between, and the tag is tried again.
+// One initiation of a rekey is lost after a change of the port: the repetition has
+// the tag, the machine and the session of the server stay. Two are lost: the
+// third asks for any machine.
+func TestWARPProfileLostInitiation(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		lost        int
+		initiations []string
+		tag         warpTag
+	}{
+		{1, []string{"c1046b0003", "c1046b0003"}, warpTag{4, 0x6b, 0, 3}},
+		{2, []string{"c1046b0003", "c1046b0003", "c100000000"}, warpTag{3, 0xb6, 0, 7}},
+	} {
+		t.Run(strconv.Itoa(test.lost), func(t *testing.T) {
+			t.Parallel()
+			p := newWARPPair(t, nodeOptions{warp: true, awg: fastRekey})
+			p.exchange(t, 5*time.Second)
+			require.NoError(t, p.link.RebindFresh())
+			p.exchange(t, 5*time.Second)
+			require.Greater(t, len(p.warp.ports()), 1, "the socket kept its port")
+			p.warp.set(func() { p.warp.up, p.warp.deaf, p.warp.other = nil, test.lost, [4]byte{3, 0xb6, 0, 7} })
+			before := p.link.peers[0].handshake.Load()
+			require.True(t, p.device.Peer(p.remote).RequestHandshake())
+			require.Eventually(t, func() bool { return p.link.peers[0].handshake.Load() != before }, 10*time.Second, time.Millisecond)
+			initiations, _ := p.warp.seen()
+			require.Equal(t, test.initiations, initiations)
+			require.Equal(t, test.tag, p.link.peers[0].format.session.Load().tag)
+			p.exchange(t, 5*time.Second)
+		})
+	}
+}
+
+// An answer is lost: the handshake is repeated with the tag once, then without. A
+// new socket in between, and the count starts again.
 func TestWARPProfileLostAnswer(t *testing.T) {
 	t.Parallel()
 	p := newWARPPair(t, nodeOptions{warp: true, awg: fastRekey})
@@ -329,8 +371,8 @@ func TestWARPProfileLostAnswer(t *testing.T) {
 		initiations, _ = p.warp.seen()
 		return
 	}
-	require.Equal(t, []string{"c1046b0003", "c100000000", "c100000000"}, lose(2, nil))
-	require.Equal(t, []string{"c1046b0003", "c1046b0003"}, lose(1, func() { require.NoError(t, p.link.Rebind()) }))
+	require.Equal(t, []string{"c1046b0003", "c1046b0003", "c100000000"}, lose(2, nil))
+	require.Equal(t, []string{"c1046b0003", "c1046b0003", "c1046b0003"}, lose(2, func() { require.NoError(t, p.link.Rebind()) }))
 	p.exchange(t, 5*time.Second)
 }
 

@@ -242,7 +242,7 @@ func (l *Link) rebindWith(rebind func() error) error {
 // WARP the tag names (SPEC 211).
 func (l *Link) newSocket() {
 	for _, p := range l.peers {
-		p.format.newSocket()
+		p.format.restart()
 	}
 }
 
@@ -418,14 +418,15 @@ func (p *linkPeer) send(kind uint32, packets []*buf.Buffer, send func([]*buf.Buf
 		}
 		paddingSources.Put(source)
 	}
+	var count uint32
 	if p.format != nil {
-		p.format.outgoing(kind, packets, p.reserved)
+		count = p.format.outgoing(kind, packets, p.reserved)
 	}
 	size := uint64(buf.LenMulti(packets))
 	err := send(packets)
 	if err != nil {
-		if kind == kindInitiation {
-			p.format.newSocket() // it has not left
+		if p.format != nil && kind == kindInitiation {
+			p.format.notSent(count)
 		}
 		p.link.sendFailed()
 		return err

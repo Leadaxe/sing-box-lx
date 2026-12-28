@@ -74,8 +74,9 @@ func TestWARPFormatCaptures(t *testing.T) {
 			require.Nil(t, warpIncoming(arrived))
 			require.Equal(t, test.arrivedUsual, hex.EncodeToString(arrived[:12]))
 			require.Equal(t, test.againOnTheWire, sentHead(format, kindInitiation, message(t, test.again, initiationSize), [3]byte{}))
-			require.Equal(t, test.repeatedWire, sentHead(format, kindInitiation, message(t, test.repeated, initiationSize), [3]byte{}), "no answer: a zero tag")
-			format.newSocket()
+			require.Equal(t, test.againOnTheWire, sentHead(format, kindInitiation, message(t, test.again, initiationSize), [3]byte{}), "no answer: the tag once more")
+			require.Equal(t, test.repeatedWire, sentHead(format, kindInitiation, message(t, test.repeated, initiationSize), [3]byte{}), "no answer again: a zero tag")
+			format.restart()
 			require.Equal(t, test.againOnTheWire, sentHead(format, kindInitiation, message(t, test.again, initiationSize), [3]byte{}), "a new socket: the tag again")
 		})
 	}
@@ -119,6 +120,37 @@ func TestWARPIncomingLeavesAlone(t *testing.T) {
 	cookie := message(t, "c3046b00034671fb00000000", cookieReplySize)
 	require.Nil(t, warpIncoming(cookie))
 	require.Equal(t, "03000000fb46710000000000", hex.EncodeToString(cookie[:12]))
+}
+
+// An initiation that has not left gives back its own attempt, not the whole
+// count, and nothing once the count is over (S3).
+func TestWARPInitiationNotSent(t *testing.T) {
+	t.Parallel()
+	format := new(warpFormat)
+	format.learn(&warpSession{index: 7, tagged: true, tag: warpTag{1, 2, 3, 4}})
+	send := func() (tagged bool, count uint32) {
+		packet := make([]byte, initiationSize)
+		packet[0] = kindInitiation
+		count = format.outgoing(kindInitiation, []*buf.Buffer{buf.As(packet)}, [3]byte{})
+		return warpTag(packet[1:5]) != warpTag{}, count
+	}
+	expect := func(want bool) (count uint32) {
+		t.Helper()
+		tagged, count := send()
+		require.Equal(t, want, tagged)
+		return count
+	}
+	expect(true)
+	format.notSent(expect(true))
+	expect(true)
+	format.notSent(expect(false))
+	expect(false)
+	stale := expect(false)
+	format.restart()
+	expect(true)
+	format.notSent(stale)
+	expect(true)
+	expect(false)
 }
 
 // Nothing is taken from memory per packet.

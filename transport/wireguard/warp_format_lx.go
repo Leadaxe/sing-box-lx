@@ -18,6 +18,7 @@ package wireguard
 import (
 	"encoding/binary"
 	"encoding/hex"
+	"sync"
 	"sync/atomic"
 
 	"github.com/sagernet/sing-box/option"
@@ -27,6 +28,11 @@ import (
 )
 
 const warpTypeBits = 0xc0
+
+// taggedInitiations is how many initiations in a row carry the tag, S1 and S2. One
+// lost datagram does not mean that the machine is gone, and another machine
+// breaks every connection. The self-heal opens another socket ahead of the fourth.
+const taggedInitiations = 2
 
 // WARPFormat reads `profile` of the endpoint.
 func WARPFormat(profile string) (bool, error) {
@@ -61,17 +67,43 @@ var firstWARPSession = &warpSession{tagged: true}
 // warpFormat is the state of one peer; nil without the profile.
 type warpFormat struct {
 	session atomic.Pointer[warpSession]
-	tried   atomic.Bool // an initiation has left since the last answer or the last new socket
+
+	access sync.Mutex
+	count  uint32 // M4: which count it is
+	sent   int    // M4: the initiations of this count
 }
 
-func (f *warpFormat) newSocket() {
-	if f != nil {
-		f.tried.Store(false) // S4
+// restart begins the count of the initiations anew: an answer or a new socket.
+func (f *warpFormat) restart() {
+	if f == nil {
+		return
+	}
+	f.access.Lock()
+	defer f.access.Unlock()
+	f.count++
+	f.sent = 0
+}
+
+// next counts an initiation about to leave and returns how many went before it.
+func (f *warpFormat) next() (before int, count uint32) {
+	f.access.Lock()
+	defer f.access.Unlock()
+	f.sent++
+	return f.sent - 1, f.count
+}
+
+// notSent takes back an initiation that has not left, S3, unless its count is over.
+func (f *warpFormat) notSent(count uint32) {
+	f.access.Lock()
+	defer f.access.Unlock()
+	if f.count == count {
+		f.sent--
 	}
 }
 
-// outgoing puts the messages of one send into the form of their session.
-func (f *warpFormat) outgoing(kind uint32, packets []*buf.Buffer, reserved [3]byte) {
+// outgoing puts the messages of one send into the form of their session. count is
+// for notSent, of an initiation.
+func (f *warpFormat) outgoing(kind uint32, packets []*buf.Buffer, reserved [3]byte) (count uint32) {
 	session := f.session.Load()
 	if session == nil {
 		session = firstWARPSession
@@ -79,7 +111,9 @@ func (f *warpFormat) outgoing(kind uint32, packets []*buf.Buffer, reserved [3]by
 	tag, tagged := session.tag, session.tagged
 	switch kind {
 	case kindInitiation:
-		if f.tried.Swap(true) {
+		var before int
+		before, count = f.next()
+		if before >= taggedInitiations {
 			tag = warpTag{} // S2
 		}
 		tagged = true // S1
@@ -100,6 +134,7 @@ func (f *warpFormat) outgoing(kind uint32, packets []*buf.Buffer, reserved [3]by
 		message[7] = message[4]
 		copy(message[1:5], tag[:])
 	}
+	return
 }
 
 // learn takes the form of an answer the module has accepted, R1–R3. It runs
@@ -109,7 +144,7 @@ func (f *warpFormat) learn(answer *warpSession) {
 		answer.previous = &warpSession{index: last.index, tagged: last.tagged, tag: last.tag}
 	}
 	f.session.Store(answer)
-	f.tried.Store(false)
+	f.restart()
 }
 
 func (s *warpSession) String() string {
