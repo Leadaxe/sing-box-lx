@@ -272,7 +272,11 @@ func (c *ClientBind) send(bufs [][]byte, ep conn.Endpoint, offset int, stampRese
 		}
 		_, err = udpConn.WriteTo(buf, M.SocksaddrFromNetIP(destination).UDPAddr())
 		if err != nil {
-			udpConn.Close()
+			// lx: SPEC 212 — an IPv6 address does not fit an IPv4 socket, and the
+			// answer to what has gone to IPv4 is on its way to this very one.
+			if !otherFamily(udpConn.PacketConn, destination) {
+				udpConn.Close()
+			}
 			return err
 		}
 	}

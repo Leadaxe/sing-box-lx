@@ -67,6 +67,7 @@ type Endpoint struct {
 	// on a device (endpoint_snapshot_lx.go).
 	deviceAccess sync.RWMutex
 	clientBind   atomic.Pointer[ClientBind] // lx: SPEC 210 — nil without a detour; client_bind_stop_lx.go
+	ipv4First    *ipv4First                 // lx: SPEC 212 — nil without a detour; ipv4_first_lx.go
 	configErr    error                      // lx: SPEC 207 — a lazy endpoint the device would refuse; endpoint_check_lx.go
 }
 
@@ -335,6 +336,7 @@ func (e *Endpoint) Start(postStart bool) error {
 			}
 			return endpoints, nil
 		})
+		e.chooseIPv4First(wgDevice) // lx: SPEC 212
 	}
 	var ipcConf strings.Builder
 	ipcConf.WriteString(e.ipcConf)
@@ -405,7 +407,8 @@ func (e *Endpoint) BindUpdate() error {
 	if wgDevice == nil || e.pause != nil && e.pause.IsNetworkPaused() {
 		return nil
 	}
-	e.stopDetourDial() // lx: SPEC 210 — it reopens the bind
+	e.stopDetourDial()    // lx: SPEC 210 — it reopens the bind
+	e.ipv4First.restart() // lx: SPEC 212
 	return wgDevice.BindUpdate()
 }
 

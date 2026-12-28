@@ -66,6 +66,16 @@ func startChainBox(t *testing.T, content string) *box.Box {
 }
 
 func newWGChain(t *testing.T, detour string) *wgChain {
+	return newWGChainTo(t, detour, "10.90.0.1")
+}
+
+// newNamedWGChain gives the server of `inner` by a name with an address of each
+// family (SPEC 212).
+func newNamedWGChain(t *testing.T, detour string) *wgChain {
+	return newWGChainTo(t, detour, "server.test")
+}
+
+func newWGChainTo(t *testing.T, detour string, server string) *wgChain {
 	echo, err := net.Listen("tcp4", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { echo.Close() })
@@ -91,22 +101,23 @@ func newWGChain(t *testing.T, detour string) *wgChain {
 	startChainBox(t, fmt.Sprintf(`{
 	"log":{"disabled":true},
 	"endpoints":[
-	 {"type":"wireguard","tag":"outer-server","mtu":1360,"address":["10.90.0.1/24"],"private_key":%q,"listen_port":%d,%s"peers":[{"public_key":%q,"allowed_ips":["10.90.0.2/32"]}]},
+	 {"type":"wireguard","tag":"outer-server","mtu":1360,"address":["10.90.0.1/24","fd90::1/64"],"private_key":%q,"listen_port":%d,%s"peers":[{"public_key":%q,"allowed_ips":["10.90.0.2/32","fd90::2/128"]}]},
 	 {"type":"wireguard","tag":"inner-server","mtu":1280,"address":["10.91.0.1/24"],"private_key":%q,"listen_port":%d,"peers":[{"public_key":%q,"allowed_ips":["10.91.0.2/32"]}]}],
 	"outbounds":[{"type":"direct","tag":"direct"}],
 	"route":{"rules":[{"action":"route-options","override_address":"127.0.0.1"},{"action":"route","outbound":"direct"}]}}`,
 		outerServerKey, outerPort, awg, outerPublic, innerServerKey, innerPort, innerPublic))
 	client := startChainBox(t, fmt.Sprintf(`{
 	"log":{"disabled":true},
+	"dns":{"servers":[{"type":"hosts","tag":"hosts","predefined":{"server.test":["10.90.0.1","fd90::1"]}}]},
 	"endpoints":[
-	 {"type":"wireguard","tag":"outer","mtu":1360,"address":["10.90.0.2/24"],"private_key":%q,%s"peers":[{"address":"127.0.0.1","port":%d,"public_key":%q,"allowed_ips":["10.90.0.1/32"]}]},
-	 {"type":"wireguard","tag":"inner","mtu":1280,"detour":%q,"address":["10.91.0.2/24"],"private_key":%q,"peers":[{"address":"10.90.0.1","port":%d,"public_key":%q,"allowed_ips":["10.91.0.1/32"]}]}],
+	 {"type":"wireguard","tag":"outer","mtu":1360,"address":["10.90.0.2/24","fd90::2/64"],"private_key":%q,%s"peers":[{"address":"127.0.0.1","port":%d,"public_key":%q,"allowed_ips":["10.90.0.1/32","fd90::1/128"]}]},
+	 {"type":"wireguard","tag":"inner","mtu":1280,"detour":%q,"address":["10.91.0.2/24"],"private_key":%q,"peers":[{"address":%q,"port":%d,"public_key":%q,"allowed_ips":["10.91.0.1/32"]}]}],
 	"outbounds":[
 	 {"type":"direct","tag":"direct"},
 	 {"type":"selector","tag":"select","outbounds":["outer"]},
 	 {"type":"urltest","tag":"auto","outbounds":["outer"],"url":"http://10.90.0.1:1/","interval":"10m"}],
-	"route":{"final":"inner"}}`,
-		outerKey, awg, outerPort, outerServerPublic, detour, innerKey, innerPort, innerServerPublic))
+	"route":{"final":"inner","default_domain_resolver":"hosts"}}`,
+		outerKey, awg, outerPort, outerServerPublic, detour, innerKey, server, innerPort, innerServerPublic))
 
 	endpoint := func(tag string) chainEndpoint {
 		found, loaded := client.Endpoint().Get(tag)

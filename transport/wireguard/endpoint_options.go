@@ -50,6 +50,9 @@ type EndpointOptions struct {
 	LazyDevice bool
 	// SocketDials is the gate of the bind's dials through a detour (SPEC 210).
 	SocketDials *adapter.SocketDialGate
+	// IPv4First, if set, is asked ahead of every handshake with a server given by
+	// name whether it starts with the IPv4 addresses (SPEC 212).
+	IPv4First func() bool
 	// lx:end lazy-build
 }
 
