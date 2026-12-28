@@ -31,7 +31,8 @@ const warpTypeBits = 0xc0
 
 // taggedInitiations is how many initiations in a row carry the tag, S1 and S2. One
 // lost datagram does not mean that the machine is gone, and another machine
-// breaks every connection. The self-heal opens another socket ahead of the fourth.
+// breaks every connection. Another port for a repetition (SPEC 041) does not begin
+// the count anew.
 const taggedInitiations = 2
 
 // WARPFormat reads `profile` of the endpoint.

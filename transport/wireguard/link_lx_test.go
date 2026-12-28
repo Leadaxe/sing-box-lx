@@ -113,31 +113,192 @@ func TestDetourDialTimeout(t *testing.T) {
 	require.Less(t, time.Since(started), 5*time.Second)
 }
 
-// SPEC 041 — three initiations unanswered on a dead path: the fourth leaves from
-// another port, and the junk of the profile goes with it.
-func TestSelfHealFreshPort(t *testing.T) {
+// SPEC 041 — the server is silent to the first ports of the node: every repetition
+// leaves from another one, and the handshake is made on the first that is heard.
+func TestRetryFromFreshPort(t *testing.T) {
 	t.Parallel()
-	own, other := newKeyPair(t), newKeyPair(t)
+	for _, silent := range []int{1, 2} {
+		for name, awg := range map[string]option.AmneziaWGOptions{
+			"wireguard": {RekeyTimeout: "1"},
+			"amneziawg": {RekeyTimeout: "1", S1: 3},
+		} {
+			t.Run(fmt.Sprint(name, ", silent ports: ", silent), func(t *testing.T) {
+				t.Parallel()
+				own, other := newKeyPair(t), newKeyPair(t)
+				reference := newReferencePeer(t, other, own.public, option.AmneziaWGOptions{S1: awg.S1})
+				relay := newUDPRelay(t, reference.port)
+				relay.deafTo = silent
+				node := newLinkNode(t, own, other.public, nodeOptions{awg: awg, server: relay.address()})
+				packet := ip6Packet(testLocalIP, testRemoteIP, 1)
+				node.write(t, packet)
+				requirePacket(t, reference.received, packet, 10*time.Second)
+				ports := relay.initiationPorts(awg.S1)
+				require.Len(t, ports, silent+1, "the handshake was not made with the first port that is heard")
+				requireAllDifferent(t, ports)
+			})
+		}
+	}
+}
+
+func (r *udpRelay) initiationPorts(padding int) (ports []uint16) {
+	r.access.Lock()
+	defer r.access.Unlock()
+	for i, datagram := range r.up {
+		if len(datagram) == padding+initiationSize {
+			ports = append(ports, r.from[i])
+		}
+	}
+	return
+}
+
+func requireAllDifferent(t *testing.T, ports []uint16) {
+	t.Helper()
+	require.Len(t, slices.Compact(slices.Sorted(slices.Values(ports))), len(ports), "%v", ports)
+}
+
+// deafSocket returns a server that never answers and what reads the ports the
+// next initiations come from.
+func deafSocket(t *testing.T) (M.Socksaddr, func(count int) []uint16) {
+	t.Helper()
 	socket, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(loopback4, 0)))
 	require.NoError(t, err)
-	defer socket.Close()
-	node := newLinkNode(t, own, other.public, nodeOptions{
-		awg: option.AmneziaWGOptions{S1: 3, RekeyTimeout: "1"}, server: M.SocksaddrFromNet(socket.LocalAddr()),
+	t.Cleanup(func() { socket.Close() })
+	return M.SocksaddrFromNet(socket.LocalAddr()), func(count int) (ports []uint16) {
+		buffer := make([]byte, 2048)
+		for len(ports) < count {
+			socket.SetReadDeadline(time.Now().Add(15 * time.Second))
+			size, source, err := socket.ReadFromUDPAddrPort(buffer)
+			require.NoError(t, err)
+			require.Equal(t, initiationSize, size)
+			ports = append(ports, source.Port())
+		}
+		return
+	}
+}
+
+// A dead server gets as many initiations as before, each from a port of its own
+// and with one line in the log, and then nothing.
+func TestRetryFromFreshPortEnds(t *testing.T) {
+	t.Parallel()
+	server, next := deafSocket(t)
+	recorder := &debugRecorder{ContextLogger: log.NewNOPFactory().Logger()}
+	node := newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{
+		awg: option.AmneziaWGOptions{RekeyTimeout: "1", MaxHandshakeAttempts: "2"}, server: server, logger: recorder,
 	})
 	node.write(t, ip6Packet(testLocalIP, testRemoteIP, 1))
-	var ports []uint16
-	buffer := make([]byte, 2048)
-	for len(ports) < 5 {
-		socket.SetReadDeadline(time.Now().Add(15 * time.Second))
-		count, source, err := socket.ReadFromUDPAddrPort(buffer)
-		require.NoError(t, err)
-		require.Equal(t, 3+initiationSize, count)
-		ports = append(ports, source.Port())
+	requireAllDifferent(t, next(4))
+	time.Sleep(4 * time.Second)
+	cycle := &node.link.peers[0].cycle
+	cycle.access.Lock()
+	attempts := cycle.attempts
+	cycle.access.Unlock()
+	require.Equal(t, 4, attempts, "an initiation after the end of the handshake")
+	lines := strings.Join(recorder.lines(), "\n")
+	require.Equal(t, 3, strings.Count(lines, "rebound socket for self-heal"))
+	require.Equal(t, 3, strings.Count(lines, "trigger=retry"))
+}
+
+// Two peers without an answer share a change of the port: one of its own for
+// each would lose the answer to the other.
+func TestRetryFromFreshPortShared(t *testing.T) {
+	t.Parallel()
+	first, nextFirst := deafSocket(t)
+	second, nextSecond := deafSocket(t)
+	other, neighbour := newKeyPair(t).public, newKeyPair(t).public
+	recorder := &debugRecorder{ContextLogger: log.NewNOPFactory().Logger()}
+	node := newLinkNode(t, newKeyPair(t), other, nodeOptions{
+		awg: fastRekey, server: first, second: &secondPeer{neighbour, second}, logger: recorder,
+	})
+	require.True(t, node.device.Peer(other).RequestHandshake())
+	require.True(t, node.device.Peer(neighbour).RequestHandshake())
+	ports := nextFirst(3)
+	requireAllDifferent(t, ports)
+	require.Equal(t, ports, nextSecond(3))
+}
+
+// Where the port of every repetition may not change, three initiations go
+// unanswered first, and the fourth is sent on a new socket, once per window: on
+// a detour, with a live session of another peer, with a port from the config.
+func TestSelfHealAfterThree(t *testing.T) {
+	t.Parallel()
+	run := func(t *testing.T, options nodeOptions, own keyPair, prepare func(node *linkNode)) []uint16 {
+		server, next := deafSocket(t)
+		recorder := &debugRecorder{ContextLogger: log.NewNOPFactory().Logger()}
+		options.awg, options.server, options.logger = fastRekey, server, recorder
+		node := newLinkNode(t, own, newKeyPair(t).public, options)
+		if prepare != nil {
+			prepare(node)
+		}
+		node.write(t, ip6Packet(testLocalIP, testRemoteIP, 1))
+		ports := next(5)
+		lines := strings.Join(recorder.lines(), "\n")
+		require.Equal(t, 1, strings.Count(lines, "rebound socket for self-heal"), "one rebind per window")
+		require.Contains(t, lines, "trigger=early")
+		return ports
 	}
-	require.Equal(t, ports[0], ports[1])
-	require.Equal(t, ports[0], ports[2])
-	require.NotEqual(t, ports[0], ports[3], "the socket was not reopened")
-	require.Equal(t, ports[3], ports[4], "one rebind per window")
+	requireFourth := func(t *testing.T, ports []uint16) {
+		require.Equal(t, ports[0], ports[1])
+		require.Equal(t, ports[0], ports[2])
+		require.NotEqual(t, ports[0], ports[3], "the socket was not reopened")
+		require.Equal(t, ports[3], ports[4], "one rebind per window")
+	}
+	t.Run("detour", func(t *testing.T) {
+		t.Parallel()
+		detour := new(loopbackDetour)
+		requireFourth(t, run(t, nodeOptions{detour: detour}, newKeyPair(t), nil))
+		require.EqualValues(t, 2, detour.dials.Load())
+	})
+	t.Run("live session of another peer", func(t *testing.T) {
+		t.Parallel()
+		own, other := newKeyPair(t), newKeyPair(t)
+		reference := newReferencePeer(t, other, own.public, option.AmneziaWGOptions{})
+		requireFourth(t, run(t, nodeOptions{second: &secondPeer{other.public, M.SocksaddrFrom(loopback4, reference.port)}}, own, func(node *linkNode) {
+			peer := node.device.Peer(other.public)
+			require.True(t, peer.RequestHandshake())
+			require.Eventually(t, peer.Active, 5*time.Second, 5*time.Millisecond)
+		}))
+	})
+	t.Run("configured port", func(t *testing.T) {
+		t.Parallel()
+		port := freeUDPPort(t)
+		require.Equal(t, []uint16{port, port, port, port, port}, run(t, nodeOptions{port: port}, newKeyPair(t), nil))
+	})
+}
+
+// An initiation that waits for the name of the server keeps its socket: a new one
+// would begin the lookup anew every five seconds.
+func TestRetryKeepsLookup(t *testing.T) {
+	t.Parallel()
+	node := newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{server: M.ParseSocksaddr("127.0.0.1:9")})
+	p := node.link.peers[0]
+	p.cycle.attempts, p.cycle.began, p.cycle.latest = 1, time.Now(), time.Now()
+	node.link.heal.sending.Add(1)
+	require.False(t, p.healBeforeInitiation(buf.As(make([]byte, initiationSize))))
+	node.link.heal.sending.Add(-1)
+	require.True(t, p.healBeforeInitiation(buf.As(make([]byte, initiationSize))))
+}
+
+// Repetitions that meet a suspend, a wake, a change of the network and the close.
+func TestRetryFromFreshPortRaces(t *testing.T) {
+	t.Parallel()
+	var group sync.WaitGroup
+	t.Cleanup(group.Wait) // after the close of the link
+	node := newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{server: M.ParseSocksaddr("127.0.0.1:9")})
+	p := node.link.peers[0]
+	for range 4 {
+		group.Go(func() {
+			for range 100 {
+				packet := buf.NewSize(initiationSize)
+				packet.Extend(initiationSize)
+				p.SendInitiation(packet)
+			}
+		})
+	}
+	for range 25 {
+		node.link.Suspend()
+		require.NoError(t, node.link.Start())
+		require.NoError(t, node.link.Rebind())
+	}
 }
 
 // The nudge heals a dead session at once and leaves a live one alone.
@@ -463,6 +624,15 @@ func TestSelfHealSuspended(t *testing.T) {
 	require.True(t, p.healBeforeInitiation(buf.As(make([]byte, initiationSize))))
 	time.Sleep(300 * time.Millisecond)
 	require.Zero(t, detour.dials.Load())
+	require.NotContains(t, strings.Join(recorder.lines(), "\n"), "self-heal")
+
+	recorder = &debugRecorder{ContextLogger: log.NewNOPFactory().Logger()}
+	node = newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{server: M.ParseSocksaddr("127.0.0.1:9"), logger: recorder})
+	node.link.Suspend()
+	p = node.link.peers[0]
+	p.cycle.attempts, p.cycle.began, p.cycle.latest = 1, time.Now(), time.Now()
+	require.True(t, p.healBeforeInitiation(buf.As(make([]byte, initiationSize))))
+	time.Sleep(300 * time.Millisecond)
 	require.NotContains(t, strings.Join(recorder.lines(), "\n"), "self-heal")
 }
 

@@ -330,6 +330,7 @@ type linkPeer struct {
 	window               atomic.Int64 // the longest datagram seen on the path
 	sent                 sentSession
 	cycle                handshakeCycle
+	port                 atomic.Uint64 // healState.ports at the last initiation
 	refusal              refusalState
 	format               *warpFormat // nil without `profile` (SPEC 211)
 }
@@ -371,6 +372,9 @@ func (p *linkPeer) SendInitiation(packet *buf.Buffer) error {
 }
 
 func (p *linkPeer) sendInitiation(packet *buf.Buffer) error {
+	p.port.Store(p.link.heal.ports.Load())
+	p.link.heal.sending.Add(1)
+	defer p.link.heal.sending.Add(-1)
 	var burst [][]byte
 	if p.link.awg != nil {
 		burst = p.link.awg.burst()

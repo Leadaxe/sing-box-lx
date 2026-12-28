@@ -353,6 +353,20 @@ func TestWARPProfileLostInitiation(t *testing.T) {
 	}
 }
 
+// Without a session every repetition leaves from another port, and the count of
+// the initiations with the tag goes on over them.
+func TestWARPProfileFreshPorts(t *testing.T) {
+	t.Parallel()
+	p := newWARPPair(t, nodeOptions{warp: true, awg: fastRekey})
+	p.exchange(t, 5*time.Second)
+	p.link.DropSessions()
+	p.warp.set(func() { p.warp.up, p.warp.from, p.warp.deaf, p.warp.other = nil, nil, 2, [4]byte{3, 0xb6, 0, 7} })
+	p.exchange(t, 10*time.Second)
+	initiations, _ := p.warp.seen()
+	require.Equal(t, []string{"c1046b0003", "c1046b0003", "c100000000"}, initiations)
+	require.Len(t, p.warp.ports(), 3)
+}
+
 // An answer is lost: the handshake is repeated with the tag once, then without. A
 // new socket in between, and the count starts again.
 func TestWARPProfileLostAnswer(t *testing.T) {

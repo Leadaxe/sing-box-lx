@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -188,8 +189,15 @@ type nodeOptions struct {
 	warpNeighbour bool
 	// neighbour adds a peer without them, at 192.0.2.3:2408.
 	neighbour bool
-	logger    log.ContextLogger
-	warp      bool // profile: cloudflare
+	// second is one more peer, at a server of its own.
+	second *secondPeer
+	logger log.ContextLogger
+	warp   bool // profile: cloudflare
+}
+
+type secondPeer struct {
+	publicKey [32]byte
+	server    M.Socksaddr
 }
 
 func newLinkNode(t *testing.T, own keyPair, remote [32]byte, o nodeOptions) *linkNode {
@@ -247,6 +255,13 @@ func newLinkNode(t *testing.T, own keyPair, remote [32]byte, o nodeOptions) *lin
 			Endpoint:  n.link.Endpoint(neighbour, M.ParseSocksaddr("192.0.2.3:2408"), [3]byte{}),
 		})
 	}
+	if o.second != nil {
+		peers = append(peers, wg.PeerOptions{
+			PublicKey: o.second.publicKey,
+			Endpoint:  n.link.Endpoint(o.second.publicKey, o.second.server, [3]byte{}),
+			OnSession: n.link.OnSession(o.second.publicKey),
+		})
+	}
 	require.NoError(t, n.device.SetPeers(peers, nil))
 	require.NoError(t, n.link.Start())
 	return n
@@ -274,6 +289,10 @@ type udpRelay struct {
 	client netip.AddrPort
 	up     [][]byte
 	down   [][]byte
+	// from are the ports up came from; whatever comes from the first deafTo of
+	// them is lost.
+	from   []uint16
+	deafTo int
 	// reserved are put into the answers, as WARP does.
 	reserved atomic.Pointer[[3]byte]
 	// answers, if set, is the socket the answers leave from.
@@ -311,6 +330,11 @@ func newUDPRelay(t *testing.T, serverPort uint16) *udpRelay {
 				r.up = append(r.up, bytes.Clone(packet))
 				if r.reserved.Load() != nil && packet[0] <= kindTransport {
 					clear(packet[1:4])
+				}
+				r.from = append(r.from, source.Port())
+				if distinct := slices.Compact(slices.Clone(r.from)); len(distinct) <= r.deafTo {
+					r.access.Unlock()
+					continue
 				}
 				r.client = source
 			}
