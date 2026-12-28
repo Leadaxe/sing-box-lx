@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -43,6 +44,8 @@ type familyDetour struct {
 	access  sync.Mutex
 	order   string
 	silent4 bool // IPv4 datagrams are lost
+	silent6 bool
+	delay6  time.Duration // of the answers
 	bound4  bool // the socket is an IPv4 one, as that of a gVisor node is
 	noName  bool
 	only6   bool
@@ -109,6 +112,10 @@ func (c *familyConn) read(index int) {
 		datagram := familyDatagram{append([]byte(nil), buffer[:n]...), familyServer6}
 		if index == 0 {
 			datagram.server = familyServer4
+		} else {
+			var delay time.Duration
+			c.detour.set(func() { delay = c.detour.delay6 })
+			time.Sleep(delay)
 		}
 		select {
 		case c.received <- datagram:
@@ -134,7 +141,7 @@ func (c *familyConn) WriteTo(packet []byte, address net.Addr) (int, error) {
 		if len(packet) == familyInitiationSize && !refused {
 			c.detour.order += [2]string{"4", "6"}[index]
 		}
-		lost = c.detour.silent4 && index == 0
+		lost = c.detour.silent4 && index == 0 || c.detour.silent6 && index == 1
 	})
 	if refused {
 		return 0, errors.New("invalid endpoint state")
@@ -297,7 +304,7 @@ func TestIPv4First(t *testing.T) {
 
 // Where the rule does not hold, both families are asked at every handshake and
 // the faster one wins: so it was for every node, and so it stays without a
-// WireGuard node below or with a strategy in the config.
+// WireGuard node below or with a strategy for IPv6 in the config.
 func TestIPv4FirstNotApplied(t *testing.T) {
 	t.Parallel()
 	for name, applies := range map[string]func() bool{"no rule": nil, "not over WireGuard": func() bool { return false }} {
@@ -340,6 +347,34 @@ func TestIPv4FirstSilent(t *testing.T) {
 	node.detour.set(func() { node.detour.silent4 = false })
 	require.Equal(t, "4", node.rekey(t))
 	node.requireFamily(t, familyServer4)
+}
+
+// The answer over IPv6 to an earlier initiation comes after the one over IPv4 to
+// a later: it does not take the session.
+func TestIPv4FirstLateIPv6Answer(t *testing.T) {
+	t.Parallel()
+	node := newFamilyNode(t, option.AmneziaWGOptions{}, always, nil)
+	node.up(t)
+	node.requireFamily(t, familyServer4)
+	node.detour.set(func() { node.detour.silent4, node.detour.delay6 = true, 2500*time.Millisecond })
+	before := node.request(t)
+	require.Eventually(t, func() bool {
+		var third bool
+		node.detour.set(func() {
+			third = strings.Contains(node.detour.order, "6")
+			if third { // the server has it now; the next one reaches it over IPv4 alone
+				node.detour.silent4, node.detour.silent6 = false, true
+			}
+		})
+		return third
+	}, 10*time.Second, time.Millisecond)
+	node.awaitHandshake(t, before)
+	node.requireFamily(t, familyServer4)
+	handshake := node.lastHandshake()
+	time.Sleep(3 * time.Second) // past the late answer
+	require.Equal(t, handshake, node.lastHandshake())
+	node.requireFamily(t, familyServer4)
+	require.Equal(t, "4", node.rekey(t))
 }
 
 // Another network and a wake begin with IPv4 again.

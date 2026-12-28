@@ -32,7 +32,7 @@ func TestIPv4First_config(t *testing.T) {
 		return fmt.Sprintf(`{
 	"log":{"disabled":true},
 	"dns":{%s"servers":[{"type":"hosts","tag":"hosts","predefined":{"server.test":["127.0.0.1","::1"]}},{"type":"local","tag":"local"}]},
-	"endpoints":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s],
+	"endpoints":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s],
 	"outbounds":[
 	 {"type":"direct","tag":"direct"},
 	 {"type":"selector","tag":"to-low","outbounds":["low","socks"]},
@@ -50,7 +50,8 @@ func TestIPv4First_config(t *testing.T) {
 			node("over-hop", `"detour":"socks-over-low",`),
 			node("over-socks", `"detour":"socks",`),
 			node("over-selected-socks", `"detour":"to-socks",`),
-			node("own-strategy", `"detour":"low","domain_resolver":{"server":"hosts","strategy":"prefer_ipv6"},`),
+			node("own-prefer-ipv6", `"detour":"low","domain_resolver":{"server":"hosts","strategy":"prefer_ipv6"},`),
+			node("own-prefer-ipv4", `"detour":"low","domain_resolver":{"server":"hosts","strategy":"prefer_ipv4"},`),
 			node("own-resolver", `"detour":"low","domain_resolver":"hosts",`),
 			resolver)
 	}
@@ -60,7 +61,7 @@ func TestIPv4First_config(t *testing.T) {
 	for _, tag := range over {
 		require.True(t, startsWithIPv4(t, instance, tag), tag)
 	}
-	for _, tag := range []string{"low", "over-socks", "over-selected-socks", "own-strategy"} {
+	for _, tag := range []string{"low", "over-socks", "over-selected-socks", "own-prefer-ipv6"} {
 		require.False(t, startsWithIPv4(t, instance, tag), tag)
 	}
 	// A group counts by its choice at the moment.
@@ -69,17 +70,33 @@ func TestIPv4First_config(t *testing.T) {
 	require.False(t, startsWithIPv4(t, instance, "over-selector"))
 	require.False(t, startsWithIPv4(t, instance, "over-nested"))
 
-	for name, content := range map[string]string{
-		"dns.strategy":            config(`"strategy":"prefer_ipv4",`, `"hosts"`),
-		"default_domain_resolver": config("", `{"server":"hosts","strategy":"prefer_ipv6"}`),
+	require.True(t, startsWithIPv4(t, instance, "own-prefer-ipv4"))
+
+	const preferIPv4, preferIPv6 = `"strategy":"prefer_ipv4",`, `"strategy":"prefer_ipv6",`
+	for _, test := range []struct {
+		name, dns, resolver string
+		common, ownResolver bool // the nodes without a word of their own; the one with a resolver but no strategy
+	}{
+		{"dns prefer_ipv4", preferIPv4, `"hosts"`, true, true},
+		{"dns ipv4_only", `"strategy":"ipv4_only",`, `"hosts"`, true, true},
+		{"dns prefer_ipv6", preferIPv6, `"hosts"`, false, false},
+		{"dns ipv6_only", `"strategy":"ipv6_only",`, `"hosts"`, false, false},
+		{"default resolver prefer_ipv4", "", `{"server":"hosts","strategy":"prefer_ipv4"}`, true, true},
+		{"default resolver prefer_ipv6", "", `{"server":"hosts","strategy":"prefer_ipv6"}`, false, true},
+		{"default resolver over dns", preferIPv4, `{"server":"hosts","strategy":"prefer_ipv6"}`, false, true},
+		{"default resolver over dns, IPv4", preferIPv6, `{"server":"hosts","strategy":"prefer_ipv4"}`, true, false},
 	} {
-		instance = startChainBox(t, content)
+		instance = startChainBox(t, config(test.dns, test.resolver))
 		for _, tag := range over {
-			if name == "default_domain_resolver" && tag == "own-resolver" {
-				continue // has a resolver of its own, without a strategy
+			want := test.common
+			if tag == "own-resolver" {
+				want = test.ownResolver
 			}
-			require.False(t, startsWithIPv4(t, instance, tag), "%s: %s", name, tag)
+			require.Equal(t, want, startsWithIPv4(t, instance, tag), "%s: %s", test.name, tag)
 		}
+		// The word of the node itself comes first.
+		require.False(t, startsWithIPv4(t, instance, "own-prefer-ipv6"), test.name)
+		require.True(t, startsWithIPv4(t, instance, "own-prefer-ipv4"), test.name)
 	}
 }
 

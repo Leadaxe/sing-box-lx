@@ -66,8 +66,8 @@ func (f *ipv4First) choose(peer device.NoisePublicKey, attempt uint32, current c
 	sent := f.sent[peer]
 	f.access.Unlock()
 	is4 := func(endpoint conn.Endpoint) bool { return endpoint.DstIP().Unmap().Is4() }
-	// Without a strategy IPv4 stands first. IPv6 there is a strategy the config
-	// sets where it is not seen from here, in a DNS rule.
+	// IPv4 stands first unless a strategy prefers IPv6. One seen only here is set
+	// by a DNS rule.
 	if sent > ipv4FirstInitiations || !is4(candidates[0]) {
 		return nil
 	}
