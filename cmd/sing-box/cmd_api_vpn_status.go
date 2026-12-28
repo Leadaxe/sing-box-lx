@@ -11,9 +11,6 @@ import (
 func (v *vpnCommand) writeStatus(endpoint *daemon.VPNEndpointStatus) {
 	var block blockWriter
 	block.addLine("Endpoint", endpoint.EndpointTag)
-	if v.endpointType == "" {
-		block.addLine("Protocol", endpoint.ProtocolName)
-	}
 	block.addLine("State", endpoint.State)
 	addDetail := func(label string, value string) {
 		if value != "" {
@@ -27,9 +24,22 @@ func (v *vpnCommand) writeStatus(endpoint *daemon.VPNEndpointStatus) {
 		switch request := challenge.Challenge.(type) {
 		case *daemon.VPNAuthChallenge_Form:
 			block.addLine("Challenge", F.ToString("form (", len(request.Form.Fields), " fields)"))
-		case *daemon.VPNAuthChallenge_OpenURL:
-			block.addLine("Challenge", "open-url")
-			block.addLine("URL", request.OpenURL)
+		case *daemon.VPNAuthChallenge_Links:
+			block.addLine("Challenge", "links")
+			for _, link := range activeAuthURLs(request.Links) {
+				if link.Local {
+					block.addLine("Local URL", link.Url)
+				} else {
+					block.addLine("URL", link.Url)
+				}
+				addDetail("Code", link.Code)
+				if link.Deadline != 0 {
+					block.addLine("URL expires", "in "+formatAuthDeadline(link.Deadline))
+				}
+			}
+			if request.Links.CanRequestDeviceCode {
+				block.addLine("Device code", "available")
+			}
 		case *daemon.VPNAuthChallenge_Browser:
 			switch request.Browser.Mode.(type) {
 			case *daemon.VPNBrowserRequest_Callback:
@@ -42,14 +52,8 @@ func (v *vpnCommand) writeStatus(endpoint *daemon.VPNEndpointStatus) {
 				block.addLine("Challenge", "browser")
 			}
 		default:
-			if challenge.SupportsDeviceCode {
-				block.addLine("Challenge", "device code (not requested)")
-			} else {
-				block.addLine("Challenge", "message")
-			}
+			block.addLine("Challenge", "message")
 		}
-		addDetail("Code", challenge.GetDeviceCode().GetUserCode())
-		addDetail("Local URL", challenge.LocalURL)
 		addDetail("Message", challenge.Message)
 		if challenge.Deadline != 0 {
 			block.addLine("Deadline", "in "+formatAuthDeadline(challenge.Deadline))
@@ -80,9 +84,9 @@ func (v *vpnCommand) writeStatus(endpoint *daemon.VPNEndpointStatus) {
 		addDetail("Last error", endpoint.LastError)
 	}
 	block.flush()
-	if challenge != nil {
+	if challenge != nil && v.authCommand != "" {
 		writeStderrLine("")
-		writeStderrLine(`run "sing-box api ` + v.domain + ` auth" to continue`)
+		writeStderrLine(`run "sing-box api ` + v.authCommand + `" to continue`)
 	}
 }
 

@@ -20,6 +20,15 @@ func TestAddressIPv6(t *testing.T) {
 	require.True(t, addr.IPv6())
 }
 
+func TestAddressSetImpostor(t *testing.T) {
+	t.Parallel()
+	var addr Address
+	addr.SetImpostor(true)
+	require.Equal(t, uint32(1<<addrBitImpostor), addr.bits)
+	addr.SetImpostor(false)
+	require.Equal(t, uint32(0), addr.bits)
+}
+
 func TestAddressSetIPChecksum(t *testing.T) {
 	t.Parallel()
 	var addr Address
@@ -41,12 +50,19 @@ func TestAddressSetTCPChecksum(t *testing.T) {
 func TestAddressFlagBitsIndependent(t *testing.T) {
 	t.Parallel()
 	var addr Address
+	addr.SetImpostor(true)
 	addr.SetIPChecksum(true)
 	addr.SetTCPChecksum(true)
 	addr.bits |= 1 << addrBitIPv6
 
 	addr.SetIPChecksum(false)
 	require.False(t, addr.bits&(1<<addrBitIPChecksum) != 0)
+	require.True(t, addr.bits&(1<<addrBitImpostor) != 0)
+	require.True(t, addr.bits&(1<<addrBitTCPChecksum) != 0)
+	require.True(t, addr.bits&(1<<addrBitIPv6) != 0)
+
+	addr.SetImpostor(false)
+	require.False(t, addr.bits&(1<<addrBitImpostor) != 0)
 	require.True(t, addr.bits&(1<<addrBitTCPChecksum) != 0)
 	require.True(t, addr.bits&(1<<addrBitIPv6) != 0)
 }

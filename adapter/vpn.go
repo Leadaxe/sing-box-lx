@@ -25,14 +25,13 @@ type VPNEndpoint interface {
 	StatusUpdated() <-chan struct{}
 }
 
-type VPNAuthEndpoint interface {
+type VPNAuthResponder interface {
 	VPNEndpoint
 	CompleteAuthChallenge(challengeID string, response VPNAuthResponse) error
-	CancelAuthChallenge(challengeID string) error
 }
 
-type VPNDeviceAuthEndpoint interface {
-	VPNAuthEndpoint
+type VPNDeviceCodeRequester interface {
+	VPNEndpoint
 	RequestDeviceCode(ctx context.Context, challengeID string) error
 }
 
@@ -47,14 +46,14 @@ type VPNStatus struct {
 
 func (s VPNStatus) State() string {
 	switch {
+	case s.Suspended:
+		return VPNStateSuspended
 	case s.AuthChallenge != nil:
 		return VPNStateAuthPending
 	case s.Error != "":
 		return VPNStateError
 	case s.TunnelInfo != nil:
 		return VPNStateConnected
-	case s.Suspended:
-		return VPNStateSuspended
 	default:
 		return VPNStateConnecting
 	}
@@ -86,23 +85,26 @@ func (i *VPNTunnelInfo) SetAddresses(addresses []netip.Prefix) {
 }
 
 type VPNAuthChallenge struct {
-	ID                 string
-	Banner             string
-	Message            string
-	Error              string
-	Username           string
-	Deadline           time.Time
-	Form               *VPNAuthForm
-	OpenURL            string
-	Browser            *VPNBrowserRequest
-	LocalURL           string
-	SupportsDeviceCode bool
-	DeviceCode         *VPNDeviceCode
+	ID       string
+	Banner   string
+	Message  string
+	Error    string
+	Username string
+	Deadline time.Time
+	Form     *VPNAuthForm
+	Browser  *VPNBrowserRequest
+	Links    *VPNAuthLinks
 }
 
-type VPNDeviceCode struct {
+type VPNAuthLinks struct {
+	URLs                 []VPNAuthURL
+	CanRequestDeviceCode bool
+}
+
+type VPNAuthURL struct {
 	URL      string
-	UserCode string
+	Local    bool
+	Code     string
 	Deadline time.Time
 }
 

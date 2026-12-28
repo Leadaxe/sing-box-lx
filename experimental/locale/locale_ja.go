@@ -24,7 +24,5 @@ var localeJA = &Locale{
 	VPNUsername:             "ユーザ名",
 	VPNPassword:             "パスワード",
 	VPNResponse:             "応答",
-	VPNDeviceCodeMessage:    "ログインページでコード %s を入力してください。",
-	VPNLocalLoginMessage:    "sing-box を実行しているデバイスでログインページを開いてください。",
 	Unknown:                 "不明",
 }

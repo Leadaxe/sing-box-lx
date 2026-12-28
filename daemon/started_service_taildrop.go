@@ -222,6 +222,9 @@ func (s *StartedService) SendTaildropFiles(
 	}
 	for index, file := range start.Files {
 		fileIndex := int32(index)
+		if err = streamCtx.Err(); err != nil {
+			return err
+		}
 		chunkSource.beginFile()
 		var lastProgress time.Time
 		err = provider.SendTaildropFile(streamCtx, start.PeerStableID, file.Name, file.Size, chunkSource, func(sentBytes int64) {
@@ -327,7 +330,8 @@ func (s *StartedService) DownloadTaildropFile(
 	request *DownloadTaildropFileRequest,
 	server grpc.ServerStreamingServer[DownloadTaildropFileChunk],
 ) error {
-	err := s.waitForStarted(server.Context())
+	ctx := server.Context()
+	err := s.waitForStarted(ctx)
 	if err != nil {
 		return err
 	}
@@ -350,6 +354,9 @@ func (s *StartedService) DownloadTaildropFile(
 	}
 	buffer := make([]byte, TaildropChunkSize)
 	for {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
 		n, readErr := file.Read(buffer)
 		if n > 0 {
 			err = server.Send(&DownloadTaildropFileChunk{Data: buffer[:n]})

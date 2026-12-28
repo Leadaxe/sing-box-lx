@@ -24,7 +24,5 @@ var localeHE = &Locale{
 	VPNUsername:             "שם משתמש",
 	VPNPassword:             "סיסמה",
 	VPNResponse:             "תגובה",
-	VPNDeviceCodeMessage:    "יש להזין את הקוד %s בדף ההתחברות.",
-	VPNLocalLoginMessage:    "יש לפתוח את דף ההתחברות במכשיר שבו פועל sing-box.",
 	Unknown:                 "לא ידוע",
 }

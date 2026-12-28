@@ -226,7 +226,7 @@ func init() {
 	if runtime.GOOS == "windows" {
 		serviceUsage = "install (Windows service sing-box-lxd; elevated) | copy (protected copy only, no service; elevated) | uninstall (elevated) | status (no elevation; exit 0 OK, 2 reinstall needed, 3 not installed, 4 copy only, 5 not running)"
 		allowUnsafeUsage = "debug only: let the Windows service start from a binary that is not a protected copy (logs a WARN instead of refusing)"
-		execDirUsage = `with --service=install|copy|uninstall|status: directory for the protected copy sing-box-lxd.exe (with libcronet.dll when it lies beside this binary) and its sidecar (default <ProgramFiles>\sing-box-lxd, created if missing); every component from the volume root must have an administrative owner and not be replaceable by other accounts`
+		execDirUsage = `with --service=install|copy|uninstall|status: directory for the protected copy sing-box-lxd.exe (with libcronet.dll and wintun.dll when they lie beside this binary) and its sidecar (default <ProgramFiles>\sing-box-lxd, created if missing); every component from the volume root must have an administrative owner and not be replaceable by other accounts`
 	}
 	commandLxd.Flags().StringVar(&lxdService, "service", "", serviceUsage)
 	commandLxd.Flags().BoolVar(&lxdPurge, "purge", false, "with --service=uninstall: also delete the state directory (clients, last-good, keys)")

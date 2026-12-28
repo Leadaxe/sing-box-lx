@@ -17,12 +17,12 @@ var _ adapter.EndpointReadyWaiter = (*ClientEndpoint)(nil)
 // asleep by lx.masque.idle_timeout (SPEC 110) is woken, an on_demand one is
 // resumed. The deadline is the caller's.
 func (c *ClientEndpoint) WaitEndpointReady(ctx context.Context) error {
+	if c.onDemand {
+		c.SetKeepIdleConnections(true)
+	}
 	handled, err := c.idleLx.dial(ctx)
 	if handled {
 		return err
-	}
-	if c.onDemand {
-		c.client.Resume()
 	}
 	return c.client.WaitReady(ctx)
 }

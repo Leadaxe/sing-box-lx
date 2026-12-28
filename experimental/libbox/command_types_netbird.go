@@ -15,6 +15,7 @@ const (
 
 type NetBirdEndpointStatus struct {
 	Status       VPNEndpointStatus
+	Registered   bool
 	HasLocalPeer bool
 	LocalPeer    NetBirdPeer
 	Peers        []NetBirdPeer
@@ -87,8 +88,9 @@ type NetBirdStatusSubscription struct {
 func netbirdEndpointStatusFromGRPC(status *daemon.NetBirdEndpointStatus) NetBirdEndpointStatus {
 	exitNode := status.GetExitNode()
 	result := NetBirdEndpointStatus{
-		Status: vpnEndpointStatusFromGRPC(status.Status),
-		Peers:  common.Map(status.Peers, netbirdPeerFromGRPC),
+		Status:     vpnEndpointStatusFromGRPC(status.Status),
+		Registered: status.Registered,
+		Peers:      common.Map(status.Peers, netbirdPeerFromGRPC),
 		ExitNode: NetBirdExitNodeStatus{
 			Selection: NetBirdExitNodeSelection{
 				Mode:      exitNode.GetSelection().GetMode(),

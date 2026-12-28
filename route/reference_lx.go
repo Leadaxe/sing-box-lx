@@ -44,6 +44,50 @@ func (m *ReferenceManager) selfSuspendingLx(endpoint adapter.Endpoint) bool {
 	return suspendable && m.lxWGManagesEndpoints()
 }
 
+// probedMembersLx returns the members of the urltest groups in the active tree,
+// with what they go through. An on_demand endpoint among them has to stay awake: it
+// starts suspended and refuses a connection then, so a probe would leave the group
+// on a dead member. These tags do not count as referenced: an idle WG/AWG endpoint
+// sleeps on, and it wakes for a dial by itself, on_demand or not.
+func probedMembersLx(referenced map[string]bool, resolve func(tag string) (adapter.Outbound, bool)) map[string]bool {
+	var queue []string
+	addMembers := func(outbound adapter.Outbound) {
+		if group, isGroup := outbound.(adapter.OutboundGroup); isGroup && outbound.Type() == C.TypeURLTest {
+			queue = append(queue, group.All()...)
+		}
+	}
+	for tag := range referenced {
+		if outbound, loaded := resolve(tag); loaded {
+			addMembers(outbound)
+		}
+	}
+	probed := make(map[string]bool)
+	seen := make(map[string]bool)
+	for len(queue) > 0 {
+		tag := queue[0]
+		queue = queue[1:]
+		if tag == "" || referenced[tag] || seen[tag] {
+			continue
+		}
+		seen[tag] = true
+		outbound, loaded := resolve(tag)
+		if !loaded {
+			continue
+		}
+		if _, wakesItself := outbound.(adapter.IdleSuspendable); !wakesItself {
+			probed[tag] = true
+		}
+		addMembers(outbound)
+		if referrer, isReferrer := outbound.(adapter.Referrer); isReferrer {
+			references, _ := referrer.References()
+			queue = append(queue, references...)
+		} else {
+			queue = append(queue, outbound.Dependencies()...)
+		}
+	}
+	return probed
+}
+
 // publishLx hands the finished walk to the router. manualSeeds are the tags
 // the walk started from on the routing side (rule targets, the default
 // outbound, static detours); referenced is the full reachable set.

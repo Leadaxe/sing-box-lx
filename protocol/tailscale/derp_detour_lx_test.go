@@ -69,12 +69,12 @@ type trapNetwork struct{ adapter.NetworkManager }
 func (trapNetwork) InterfaceFinder() control.InterfaceFinder {
 	return control.NewDefaultInterfaceFinder()
 }
-func (trapNetwork) AutoDetectInterface() bool                { return false }
-func (trapNetwork) AutoDetectInterfaceFunc() control.Func    { return nil }
-func (trapNetwork) ProtectFunc() control.Func                { return nil }
-func (trapNetwork) AutoRedirectOutputMark() uint32           { return 0 }
-func (trapNetwork) AutoRedirectOutputMarkFunc() control.Func { return nil }
-func (trapNetwork) DefaultOptions() adapter.NetworkOptions   { return adapter.NetworkOptions{} }
+func (trapNetwork) AutoDetectInterface() bool                                { return false }
+func (trapNetwork) AutoDetectInterfaceFunc(**control.Interface) control.Func { return nil }
+func (trapNetwork) ProtectFunc() control.Func                                { return nil }
+func (trapNetwork) AutoRedirectOutputMark() uint32                           { return 0 }
+func (trapNetwork) AutoRedirectOutputMarkFunc() control.Func                 { return nil }
+func (trapNetwork) DefaultOptions() adapter.NetworkOptions                   { return adapter.NetworkOptions{} }
 
 type trapTransports struct{ adapter.DNSTransportManager }
 

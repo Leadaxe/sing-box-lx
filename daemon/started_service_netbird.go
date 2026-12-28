@@ -56,7 +56,6 @@ func (s *StartedService) SubscribeNetBirdStatus(request *NetBirdStatusRequest, s
 		return err
 	}
 	selectedLocale := locale.FromContext(server.Context())
-	remote := isRemoteClient(server.Context())
 	return s.followInstance(server.Context(), func(ctx context.Context, instance *Instance) error {
 		if instance == nil {
 			<-ctx.Done()
@@ -67,15 +66,20 @@ func (s *StartedService) SubscribeNetBirdStatus(request *NetBirdStatusRequest, s
 			return err
 		}
 		return provider.SubscribeNetBirdStatus(ctx, func(current *adapter.NetBirdStatus) error {
-			return server.Send(netbirdStatusToProto(tag, current, selectedLocale, remote))
+			return server.Send(netbirdStatusToProto(tag, current, selectedLocale))
 		})
 	})
 }
 
-func netbirdStatusToProto(tag string, current *adapter.NetBirdStatus, selectedLocale *locale.Locale, remote bool) *NetBirdEndpointStatus {
+func netbirdStatusToProto(tag string, current *adapter.NetBirdStatus, selectedLocale *locale.Locale) *NetBirdEndpointStatus {
+	if current.VPN.Suspended {
+		vpn := adapter.VPNStatus{ProtocolName: current.VPN.ProtocolName, Suspended: true}
+		return &NetBirdEndpointStatus{Status: vpnEndpointStatusToProto(tag, C.TypeNetBird, vpn, selectedLocale)}
+	}
 	result := &NetBirdEndpointStatus{
-		Status: vpnEndpointStatusToProto(tag, C.TypeNetBird, current.VPN, selectedLocale, remote),
-		Peers:  common.Map(current.Peers, netbirdPeerToProto),
+		Status:     vpnEndpointStatusToProto(tag, C.TypeNetBird, current.VPN, selectedLocale),
+		Registered: current.Registered,
+		Peers:      common.Map(current.Peers, netbirdPeerToProto),
 		ExitNode: &NetBirdExitNodeStatus{
 			Selection: &NetBirdExitNodeSelection{
 				Mode:      current.ExitNode.Selection.Mode,
@@ -143,8 +147,8 @@ func (s *StartedService) StartNetBirdPing(
 	if err != nil {
 		return err
 	}
-	return provider.StartNetBirdPing(server.Context(), request.PublicKey, func(result *adapter.NetBirdPingResult) {
-		_ = server.Send(&NetBirdPingResponse{
+	return provider.StartNetBirdPing(server.Context(), request.PublicKey, func(result *adapter.NetBirdPingResult) error {
+		return server.Send(&NetBirdPingResponse{
 			LatencyMs:   result.LatencyMs,
 			IsDirect:    result.IsDirect,
 			Endpoint:    result.Endpoint,

@@ -234,7 +234,7 @@ func (env *windowsServiceEnv) canonicalCopy() string {
 }
 
 func (env *windowsServiceEnv) callerSet() ([]setMember, error) {
-	members, err := sourceSet(env.source, []string{cronetLibraryName})
+	members, err := sourceSet(env.source, setLibraries)
 	if err != nil {
 		return nil, E.Cause(err, "hash the calling binary set")
 	}

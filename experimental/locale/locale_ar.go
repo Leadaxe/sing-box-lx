@@ -24,7 +24,5 @@ var localeAR = &Locale{
 	VPNUsername:             "اسم المستخدم",
 	VPNPassword:             "كلمة السر",
 	VPNResponse:             "الاستجابة",
-	VPNDeviceCodeMessage:    "أدخل الرمز %s في صفحة تسجيل الدخول.",
-	VPNLocalLoginMessage:    "افتح صفحة تسجيل الدخول على الجهاز الذي يعمل عليه sing-box.",
 	Unknown:                 "غير معروف",
 }

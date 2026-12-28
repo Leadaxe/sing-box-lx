@@ -126,6 +126,13 @@ func (w *Endpoint) beginStartLx(stage adapter.StartStage, scope *adapter.Scope) 
 	if stage == adapter.StartStateInitialize {
 		scope.Add(w.Close)
 	}
+	if stage == adapter.StartStateStart { // the network namespaces are up
+		err = w.watchBindUpdates(scope)
+		if err != nil {
+			w.resumeMu.Unlock()
+			return nil, true, err
+		}
+	}
 	if w.lazy {
 		defer w.resumeMu.Unlock()
 		return nil, true, w.startLazy(stage)

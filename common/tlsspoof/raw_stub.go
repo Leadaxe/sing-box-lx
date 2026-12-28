@@ -10,6 +10,6 @@ import (
 
 const PlatformSupported = false
 
-func newRawSpoofer(conn net.Conn, method Method) (rawSpoofer, error) {
+func newPrefixWriter(conn net.Conn, options Options) (prefixWriter, error) {
 	return nil, E.New("tls_spoof: unsupported platform")
 }

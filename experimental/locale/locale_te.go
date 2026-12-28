@@ -24,7 +24,5 @@ var localeTE = &Locale{
 	VPNUsername:             "యూజర్\u200cనేమ్",
 	VPNPassword:             "పాస్\u200cవర్డ్",
 	VPNResponse:             "ప్రతిస్పందన",
-	VPNDeviceCodeMessage:    "లాగిన్ పేజీలో %s కోడ్\u200cను నమోదు చేయండి.",
-	VPNLocalLoginMessage:    "sing-box నడుస్తున్న పరికరంలో లాగిన్ పేజీని తెరవండి.",
 	Unknown:                 "తెలియదు",
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/daemon"
 	"github.com/sagernet/sing-box/daemon/vpnclient"
 	"github.com/sagernet/sing/common"
@@ -17,7 +18,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 var (
@@ -27,25 +27,28 @@ var (
 	errAuthNotInteractive     = E.New("authentication requires an interactive terminal")
 )
 
+type vpnAuthStatus struct {
+	*daemon.VPNEndpointStatus
+	netBirdRegistered bool
+}
+
+func newVPNAuthStatus(endpoint *daemon.VPNEndpointStatus, netBirdRegistered bool) (vpnAuthStatus, error) {
+	if endpoint.State == adapter.VPNStateSuspended {
+		return vpnAuthStatus{}, E.New("endpoint ", endpoint.EndpointTag, " is suspended")
+	}
+	return vpnAuthStatus{VPNEndpointStatus: endpoint, netBirdRegistered: netBirdRegistered}, nil
+}
+
 type vpnStatusWatcher struct {
 	access   sync.Mutex
-	endpoint *daemon.VPNEndpointStatus
+	endpoint vpnAuthStatus
 	updated  chan struct{}
 	err      error
 }
 
-func (w *vpnStatusWatcher) run(stream vpnclient.Stream, endpoint *daemon.VPNEndpointStatus) {
+func (w *vpnStatusWatcher) run(receive func() (vpnAuthStatus, error)) {
 	for {
-		endpoints, err := recvVPNStatus(stream)
-		var current *daemon.VPNEndpointStatus
-		if err == nil {
-			current = common.Find(endpoints, func(candidate *daemon.VPNEndpointStatus) bool {
-				return candidate.EndpointTag == endpoint.EndpointTag && candidate.EndpointType == endpoint.EndpointType
-			})
-			if current == nil {
-				err = E.New("endpoint not found: ", endpoint.EndpointTag)
-			}
-		}
+		current, err := receive()
 		w.access.Lock()
 		w.endpoint = current
 		w.err = err
@@ -58,26 +61,13 @@ func (w *vpnStatusWatcher) run(stream vpnclient.Stream, endpoint *daemon.VPNEndp
 	}
 }
 
-func (w *vpnStatusWatcher) current() (*daemon.VPNEndpointStatus, <-chan struct{}, error) {
+func (w *vpnStatusWatcher) current() (vpnAuthStatus, <-chan struct{}, error) {
 	w.access.Lock()
 	defer w.access.Unlock()
 	return w.endpoint, w.updated, w.err
 }
 
-func (v *vpnCommand) displayedChallenge(challenge *daemon.VPNAuthChallenge) *daemon.VPNAuthChallenge {
-	if challenge == nil || !challenge.SupportsDeviceCode || v.useDeviceCode(challenge) {
-		return challenge
-	}
-	displayed := proto.Clone(challenge).(*daemon.VPNAuthChallenge)
-	displayed.SupportsDeviceCode = false
-	return displayed
-}
-
-func (v *vpnCommand) useDeviceCode(challenge *daemon.VPNAuthChallenge) bool {
-	return v.device || challenge.LocalURL == ""
-}
-
-func (v *vpnCommand) watchChallenge(ctx context.Context, w *vpnStatusWatcher, rendered *daemon.VPNAuthChallenge, cancel context.CancelCauseFunc) {
+func (w *vpnStatusWatcher) watchChallenge(ctx context.Context, rendered *daemon.VPNAuthChallenge, cancel context.CancelCauseFunc) {
 	for {
 		endpoint, updated, err := w.current()
 		if err != nil {
@@ -89,7 +79,7 @@ func (v *vpnCommand) watchChallenge(ctx context.Context, w *vpnStatusWatcher, re
 			cancel(errAuthChallengeWithdrawn)
 			return
 		}
-		if !proto.Equal(v.displayedChallenge(challenge), rendered) {
+		if !proto.Equal(challenge, rendered) {
 			cancel(errAuthChallengeUpdated)
 			return
 		}
@@ -108,13 +98,7 @@ func (v *vpnCommand) watchChallenge(ctx context.Context, w *vpnStatusWatcher, re
 	}
 }
 
-func (v *vpnCommand) authenticate(ctx context.Context, vpn vpnclient.Client, stream vpnclient.Stream, endpoint *daemon.VPNEndpointStatus) error {
-	switch endpoint.State {
-	case adapter.VPNStateConnected:
-		return E.New("endpoint ", endpoint.EndpointTag, " is already connected")
-	case adapter.VPNStateError:
-		return E.New("endpoint ", endpoint.EndpointTag, " failed: ", endpoint.Error)
-	}
+func (v *vpnCommand) authenticate(ctx context.Context, vpn vpnclient.Client, endpoint vpnAuthStatus, receive func() (vpnAuthStatus, error)) error {
 	if authInputIsTerminal {
 		fd := int(os.Stdin.Fd())
 		state, err := term.GetState(fd)
@@ -127,41 +111,51 @@ func (v *vpnCommand) authenticate(ctx context.Context, vpn vpnclient.Client, str
 	defer close(input)
 	go readInteractiveInput(input)
 	watcher := &vpnStatusWatcher{endpoint: endpoint, updated: make(chan struct{})}
-	go watcher.run(stream, endpoint)
+	go watcher.run(receive)
 	var rendered *daemon.VPNAuthChallenge
-	var waitingPrinted bool
+	var prompter authPrompter
+	var waiting bool
 	for {
 		current, updated, err := watcher.current()
 		if err != nil {
 			return err
 		}
-		challenge := v.displayedChallenge(current.AuthChallenge)
+		challenge := current.AuthChallenge
+		v.challengePending = challenge != nil
 		switch {
 		case current.State == adapter.VPNStateConnected:
 			os.Stdout.WriteString(endpoint.EndpointTag + ": connected\n")
 			return nil
 		case current.State == adapter.VPNStateError:
 			return E.New("endpoint ", endpoint.EndpointTag, " failed: ", current.Error)
+		case current.netBirdRegistered:
+			os.Stdout.WriteString(endpoint.EndpointTag + ": authenticated\n")
+			return nil
 		case challenge != nil && !proto.Equal(challenge, rendered):
+			if rendered.GetLinks() == nil || challenge.GetLinks() == nil || rendered.Id != challenge.Id {
+				prompter = authPrompter{input: input}
+			}
 			rendered = challenge
-			waitingPrinted = false
+			waiting = false
 			promptCtx, cancel := context.WithCancelCause(ctx)
-			go v.watchChallenge(promptCtx, watcher, challenge, cancel)
-			err = v.handleChallenge(ctx, vpn, &authPrompter{ctx: promptCtx, input: input}, current)
+			go watcher.watchChallenge(promptCtx, challenge, cancel)
+			prompter.ctx = promptCtx
+			err = v.handleChallenge(ctx, vpn, &prompter, current.VPNEndpointStatus)
 			cancel(nil)
 			switch {
 			case errors.Is(err, errAuthChallengeUpdated):
 			case errors.Is(err, errAuthChallengeWithdrawn):
 				writeAuthLine(err.Error())
 			case errors.Is(err, errAuthDeadlineExpired):
-				writeAuthError(v.domain, err.Error())
+				writeAuthError(v.authCommand, err.Error())
 			case err != nil:
 				return err
 			}
 			continue
-		case challenge == nil && !waitingPrinted:
-			waitingPrinted = true
-			writeAuthLine("waiting for an authentication challenge on " + endpoint.EndpointTag + "...")
+		case challenge == nil && !waiting:
+			rendered = nil
+			waiting = true
+			writeAuthLine("waiting for " + current.EndpointTag + " to connect...")
 		}
 		select {
 		case <-updated:
@@ -178,9 +172,7 @@ func (v *vpnCommand) handleChallenge(ctx context.Context, vpn vpnclient.Client, 
 	case *daemon.VPNAuthChallenge_Browser:
 		title = "browser authentication"
 	case nil:
-		if !challenge.SupportsDeviceCode {
-			title = "notice"
-		}
+		title = "notice"
 	}
 	writeAuthHeader(endpoint.EndpointTag, title)
 	if challenge.Banner != "" {
@@ -192,40 +184,14 @@ func (v *vpnCommand) handleChallenge(ctx context.Context, vpn vpnclient.Client, 
 	if challenge.Username != "" {
 		writeAuthLine("user: " + challenge.Username)
 	}
-	if challenge.Message != "" && challenge.DeviceCode == nil && !(challenge.SupportsDeviceCode && v.useDeviceCode(challenge)) {
-		writeAuthLine(challenge.Message + remainingSuffix(challenge))
-	}
-	if challenge.DeviceCode != nil {
-		v.codeIssued = true
-	} else if challenge.SupportsDeviceCode && v.useDeviceCode(challenge) {
-		if v.codeIssued {
-			if !authInputIsTerminal {
-				return E.New("the device code is no longer valid, run this command again to request a new one")
-			}
-			confirmed, err := prompter.promptConfirm("The device code is no longer valid. Request a new one? [Y/n] ")
-			if err != nil {
-				return err
-			}
-			if !confirmed {
-				return E.New("the device code is no longer valid")
-			}
-		}
-		writeAuthLine("requesting a device code...")
-		err := vpn.Submit(ctx, endpoint.EndpointType, &daemon.VPNAuthResponseSubmission{
-			EndpointTag: endpoint.EndpointTag,
-			ChallengeID: challenge.Id,
-			Response:    &daemon.VPNAuthResponseSubmission_DeviceCode{DeviceCode: &emptypb.Empty{}},
-		})
-		if status.Code(err) == codes.FailedPrecondition {
-			return errAuthChallengeWithdrawn
-		}
-		return err
+	if challenge.Message != "" {
+		writeAuthLine(challenge.Message + remainingSuffix(challenge.Deadline))
 	}
 	switch challenge.Challenge.(type) {
 	case nil:
 		return nil
-	case *daemon.VPNAuthChallenge_OpenURL:
-		return v.promptOpenURL(prompter, challenge)
+	case *daemon.VPNAuthChallenge_Links:
+		return v.promptLinks(ctx, vpn, prompter, endpoint)
 	}
 	if !authInputIsTerminal {
 		return errAuthNotInteractive
@@ -270,23 +236,105 @@ func (v *vpnCommand) handleChallenge(ctx context.Context, vpn vpnclient.Client, 
 		case codes.FailedPrecondition:
 			return errAuthChallengeWithdrawn
 		}
-		writeAuthError(v.domain, "submit rejected: "+grpcStatus.Message())
+		writeAuthError(v.authCommand, "submit rejected: "+grpcStatus.Message())
 	}
 }
 
-func remainingSuffix(challenge *daemon.VPNAuthChallenge) string {
-	if challenge.Deadline == 0 {
+func activeAuthURLs(links *daemon.VPNAuthLinks) []*daemon.VPNAuthURL {
+	now := time.Now().Unix()
+	return common.Filter(links.Urls, func(link *daemon.VPNAuthURL) bool {
+		return link.Deadline == 0 || link.Deadline > now
+	})
+}
+
+func (v *vpnCommand) promptLinks(ctx context.Context, vpn vpnclient.Client, prompter *authPrompter, endpoint *daemon.VPNEndpointStatus) error {
+	challenge := endpoint.AuthChallenge
+	links := challenge.GetLinks()
+	urls := activeAuthURLs(links)
+	var localURL, anyDeviceURL *daemon.VPNAuthURL
+	for _, link := range urls {
+		title := "Complete authentication in your browser"
+		if link.Local {
+			title = "You must open this link on the device running sing-box"
+			if localURL == nil {
+				localURL = link
+			}
+		} else {
+			if len(urls) > 1 || link.Code != "" || links.CanRequestDeviceCode {
+				title = "Sign in on any device"
+			}
+			if anyDeviceURL == nil {
+				anyDeviceURL = link
+			}
+		}
+		writeAuthLine(title + remainingSuffix(link.Deadline) + ":")
+		writeAuthLine("")
+		writeAuthLine("  " + link.Url)
+		if link.Code != "" {
+			writeAuthLine("  code: " + link.Code)
+		}
+		writeAuthLine("")
+	}
+	if v.endpointType == C.TypeNetBird && links.CanRequestDeviceCode {
+		if v.device || len(urls) == 0 {
+			return prompter.requestDeviceCode(ctx, vpn, endpoint)
+		}
+		writeAuthLine("Run this command with --device to sign in on another device.")
+	}
+	target, prompt := anyDeviceURL, "Open it now? [Y/n] "
+	if localURL != nil && (!v.device || anyDeviceURL == nil) {
+		target, prompt = localURL, "Open the local login link now? [Y/n] "
+	} else if len(urls) > 1 {
+		prompt = "Open the link for any device now? [Y/n] "
+	}
+	if target != nil && (prompter.pending != nil || !proto.Equal(prompter.link, target)) {
+		prompter.link = target
+		if err := promptOpenURL(prompter, target, prompt); err != nil {
+			return err
+		}
+	}
+	writeAuthLine("waiting for the server" + remainingSuffix(challenge.Deadline))
+	return nil
+}
+
+func (p *authPrompter) requestDeviceCode(ctx context.Context, vpn vpnclient.Client, endpoint *daemon.VPNEndpointStatus) error {
+	if p.link != nil && !p.link.Local {
+		if !authInputIsTerminal {
+			return E.New("the device code is no longer valid, run this command again to request a new one")
+		}
+		confirmed, err := p.promptConfirm("The device code is no longer valid. Request a new one? [Y/n] ")
+		if err != nil {
+			return err
+		}
+		if !confirmed {
+			return E.New("the device code is no longer valid")
+		}
+	}
+	p.link = nil
+	writeAuthLine("requesting a device code...")
+	err := vpn.RequestDeviceCode(ctx, &daemon.VPNAuthTarget{
+		EndpointTag: endpoint.EndpointTag,
+		ChallengeID: endpoint.AuthChallenge.Id,
+	})
+	if status.Code(err) == codes.FailedPrecondition {
+		return errAuthChallengeWithdrawn
+	}
+	return err
+}
+
+func remainingSuffix(deadline int64) string {
+	if deadline == 0 {
 		return ""
 	}
-	return " (" + formatAuthDeadline(challenge.Deadline) + " remaining)"
+	return " (" + formatAuthDeadline(deadline) + " remaining)"
 }
 
-func wrapAuthError(domain string, err error) error {
+func wrapAuthError(command string, err error) error {
 	if err == nil {
 		return nil
 	}
 	if _, isStatus := status.FromError(err); isStatus {
 		return err
 	}
-	return E.Cause(err, domain+" auth")
+	return E.Cause(err, command)
 }

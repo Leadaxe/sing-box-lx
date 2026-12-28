@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -39,6 +40,7 @@ type ClientEndpoint struct {
 	client        *sstp.Client
 	server        string
 	onDemand      bool
+	suspended     atomic.Bool
 	deviceStarted bool
 	configuration common.TypedValue[tunnelConfiguration]
 }
@@ -125,7 +127,7 @@ func (c *ClientEndpoint) Start(stage adapter.StartStage, scope *adapter.Scope) e
 		return c.initializeDevice(scope, c.writePacketBuffers)
 	case adapter.StartStatePostStart:
 		if c.onDemand {
-			c.client.Suspend()
+			c.SetKeepIdleConnections(false)
 		}
 		err := c.client.Start()
 		if err != nil {
@@ -192,6 +194,7 @@ func (c *ClientEndpoint) OnDemand() bool {
 }
 
 func (c *ClientEndpoint) SetKeepIdleConnections(keep bool) {
+	c.suspended.Store(!keep)
 	if keep {
 		c.client.Resume()
 	} else {
@@ -203,11 +206,13 @@ func (c *ClientEndpoint) waitForTunnel(ctx context.Context) error {
 	if err := c.waitUpLx(ctx); err != nil { // lx: SPEC 110 — a connection waits within the bring-up window of the tunnel
 		return err
 	}
+	if c.suspended.Load() {
+		return endpoint.ErrSuspended
+	}
 	if c.client.Ready() {
 		return nil
 	}
 	if c.onDemand {
-		c.client.Resume()
 		waitCtx, cancel := context.WithTimeout(ctx, C.TCPTimeout)
 		defer cancel()
 		return c.client.WaitReady(waitCtx)
@@ -219,7 +224,7 @@ func (c *ClientEndpoint) waitForTunnel(ctx context.Context) error {
 	if status.LastError != nil {
 		return E.Cause(status.LastError, "endpoint is not ready yet")
 	}
-	return E.New("endpoint is not ready yet")
+	return endpoint.ErrNotReady
 }
 
 func (c *ClientEndpoint) inboundContext(source netip.Addr) adapter.InboundContext {
@@ -257,12 +262,6 @@ func (d clientDialer) ListenPacket(ctx context.Context, destination M.Socksaddr)
 }
 
 func (c *ClientEndpoint) PreMatchFlow(network string, destination netip.Addr) adapter.PreMatchAction {
-	if c.onDemand && !c.client.Ready() {
-		c.client.Resume()
-		if network != N.NetworkICMP {
-			return adapter.PreMatchContinue
-		}
-	}
 	if network != N.NetworkICMP {
 		current := c.configuration.Load()
 		if destination.Is4() && current.ipv4Pending || destination.Is6() && current.ipv6Pending {
@@ -273,8 +272,8 @@ func (c *ClientEndpoint) PreMatchFlow(network string, destination netip.Addr) ad
 }
 
 func (c *ClientEndpoint) WritePackets(packets [][]byte) error {
-	if !c.client.Ready() {
-		c.client.Resume()
+	if c.suspended.Load() {
+		return endpoint.ErrSuspended
 	}
 	rejected, err := c.client.WriteDataPackets(packets)
 	c.writeRejectedPackets(rejected)
@@ -282,8 +281,9 @@ func (c *ClientEndpoint) WritePackets(packets [][]byte) error {
 }
 
 func (c *ClientEndpoint) writePacketBuffers(buffers []*buf.Buffer) error {
-	if c.system && !c.client.Ready() {
-		c.client.Resume()
+	if c.suspended.Load() {
+		buf.ReleaseMulti(buffers)
+		return nil
 	}
 	rejected, err := c.client.WriteDataPacketBuffers(buffers)
 	c.writeRejectedPackets(rejected)

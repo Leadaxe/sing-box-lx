@@ -11,6 +11,9 @@ import (
 // change has ended.
 var errNetworkChangedLx = E.New("network changed")
 
+// errSuspendedLx is the cause of the context of an opening a pause has ended.
+var errSuspendedLx = E.New("suspended")
+
 // lx: SPEC 199 — after a network change the reconnect loop waits until the
 // connections of the old network are closed and the HTTP client has forgotten
 // the failures it met there. The wait is outside Client.access: closing a QUIC

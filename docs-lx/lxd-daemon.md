@@ -914,7 +914,7 @@ only the usual value):
 |---|---|---|
 | copy directory | `<ProgramFiles>\sing-box-lxd\` | Administrators; `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;AU)` |
 | binary | `…\sing-box-lxd\sing-box-lxd.exe` | Administrators; `D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;AU)` |
-| library | `…\sing-box-lxd\libcronet.dll` — only if it lies beside the source binary | as the binary |
+| libraries | `…\sing-box-lxd\wintun.dll`, `…\sing-box-lxd\libcronet.dll` — those that lie beside the source binary | as the binary |
 | sidecar | `…\sing-box-lxd\sing-box-lxd.install.json` | as the binary |
 | data directory | `<ProgramData>\sing-box-lxd\` | Administrators; `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)` |
 | state | `<ProgramData>\sing-box-lxd\state\` — daemon.json, TLS pair, clients, `resources`, `tailscale` | SYSTEM or Administrators, SYSTEM and Administrators only |
@@ -922,8 +922,8 @@ only the usual value):
 
 Authenticated Users may read and execute the copy but not write it: the launcher hashes
 it and reads the sidecar without elevation. The data directory is closed to everyone
-except SYSTEM and Administrators. `wintun.dll` is not part of the copy: `sing-tun` embeds
-it and loads it from memory.
+except SYSTEM and Administrators. Without `wintun.dll` the service runs, but a config with a
+TUN does not start: install from the unpacked release archive, not from a lone exe.
 
 What `--service=install` does, in order:
 

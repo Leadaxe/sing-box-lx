@@ -1,33 +1,45 @@
 package main
 
 import (
-	"github.com/sagernet/sing-box/daemon"
+	"context"
 
-	"github.com/spf13/cobra"
+	"github.com/sagernet/sing-box/daemon"
+	"github.com/sagernet/sing-box/daemon/vpnclient"
 )
 
-var commandAPINetBirdLogin = &cobra.Command{
-	Use:   "login",
-	Short: "Retry a failed or canceled NetBird login",
-	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runAPINetBirdLogin()
-	},
-}
-
-func init() {
-	commandAPINetBirdLogin.Flags().StringVar(&commandAPINetBirdFlagEndpoint, "endpoint", "", commandAPINetBirdEndpointUsage)
-	commandAPINetBird.AddCommand(commandAPINetBirdLogin)
-}
-
-func runAPINetBirdLogin() error {
-	clientConn, client, err := createAPIClient()
+func (v *vpnCommand) loginNetBird(ctx context.Context, client daemon.StartedServiceClient, vpn vpnclient.Client) error {
+	statusCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream, err := client.SubscribeNetBirdStatus(statusCtx, &daemon.NetBirdStatusRequest{EndpointTag: v.endpointTag})
 	if err != nil {
 		return err
 	}
-	defer clientConn.Close()
-	_, err = client.NetBirdLogin(globalCtx, &daemon.NetBirdLoginRequest{
-		EndpointTag: commandAPINetBirdFlagEndpoint,
-	})
-	return err
+	receive := func() (vpnAuthStatus, error) {
+		endpoint, err := stream.Recv()
+		if err != nil {
+			return vpnAuthStatus{}, err
+		}
+		return newVPNAuthStatus(endpoint.Status, endpoint.Registered)
+	}
+	endpoint, err := receive()
+	if err != nil {
+		return err
+	}
+	if !endpoint.netBirdRegistered && endpoint.AuthChallenge == nil {
+		cancel()
+		_, err = client.NetBirdLogin(ctx, &daemon.NetBirdLoginRequest{EndpointTag: endpoint.EndpointTag})
+		if err != nil {
+			return err
+		}
+		// Read a fresh snapshot so a retry cannot report the previous login error.
+		stream, err = client.SubscribeNetBirdStatus(ctx, &daemon.NetBirdStatusRequest{EndpointTag: endpoint.EndpointTag})
+		if err != nil {
+			return err
+		}
+		endpoint, err = receive()
+		if err != nil {
+			return err
+		}
+	}
+	return v.authenticate(ctx, vpn, endpoint, receive)
 }

@@ -69,7 +69,7 @@ func platformSelfCheckEnv(daemon bool) selfCheckEnv {
 
 // checkProtectedExecutable applies the invariant to a running binary: the
 // chain from the volume root to its directory, the directory, the binary and
-// the library of its set lying beside it.
+// the libraries of its set lying beside it.
 func checkProtectedExecutable(executable string) error {
 	dir := filepath.Dir(executable)
 	if err := checkProtectedAncestors(dir); err != nil {
@@ -81,9 +81,13 @@ func checkProtectedExecutable(executable string) error {
 	if err := checkProtectedPath(executable, false); err != nil {
 		return err
 	}
-	library := filepath.Join(dir, cronetLibraryName)
-	if _, err := os.Lstat(library); err == nil {
-		return checkProtectedPath(library, false)
+	for _, name := range setLibraries {
+		library := filepath.Join(dir, name)
+		if _, err := os.Lstat(library); err == nil {
+			if err = checkProtectedPath(library, false); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

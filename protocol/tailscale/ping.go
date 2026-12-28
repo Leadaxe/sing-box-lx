@@ -8,10 +8,11 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/endpoint"
 	"github.com/sagernet/sing-tailscale"
 )
 
-func (t *Endpoint) StartTailscalePing(ctx context.Context, peerIP string, fn func(*adapter.TailscalePingResult)) error {
+func (t *Endpoint) StartTailscalePing(ctx context.Context, peerIP string, send func(*adapter.TailscalePingResult) error) error {
 	// lx:begin SPEC 175
 	if failure := t.startFailure.Load(); failure != nil {
 		return failure.err
@@ -21,26 +22,13 @@ func (t *Endpoint) StartTailscalePing(ctx context.Context, peerIP string, fn fun
 	if err != nil {
 		return err
 	}
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
+	return endpoint.StreamPing(ctx, func() *adapter.TailscalePingResult {
 		result, pingErr := t.client.Ping(ctx, ip)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
 		if pingErr != nil {
-			fn(&adapter.TailscalePingResult{
-				Error: pingErr.Error(),
-			})
-		} else {
-			fn(convertPingResult(result))
+			return &adapter.TailscalePingResult{Error: pingErr.Error()}
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-		}
-	}
+		return convertPingResult(result)
+	}, send)
 }
 
 func convertPingResult(result tailscale.PingResult) *adapter.TailscalePingResult {

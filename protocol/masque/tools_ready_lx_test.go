@@ -61,7 +61,7 @@ func runToolsReadyStage(t *testing.T, onDemand bool, delay time.Duration, starte
 			Handler:    endpoint,
 		})
 		require.NoError(t, err)
-		endpoint.idleLx = newIdleLx(ctx, endpoint.logger, endpoint.client, onDemand)
+		endpoint.idleLx = newIdleLx(ctx, endpoint.logger, endpoint.client)
 		scope := adapter.NewScope(ctx, endpoint.logger)
 		scope.Add(endpoint.client.Close)
 		if started {

@@ -24,7 +24,5 @@ var localePA = &Locale{
 	VPNUsername:             "ਵਰਤੋਂਕਾਰ ਨਾਮ",
 	VPNPassword:             "ਪਾਸਵਰਡ",
 	VPNResponse:             "ਜਵਾਬ",
-	VPNDeviceCodeMessage:    "ਲੌਗ ਇਨ ਪੰਨੇ ’ਤੇ ਕੋਡ %s ਦਾਖਲ ਕਰੋ।",
-	VPNLocalLoginMessage:    "ਜਿਸ ਡਿਵਾਈਸ ’ਤੇ sing-box ਚੱਲ ਰਿਹਾ ਹੈ, ਉਸ ’ਤੇ ਲੌਗ ਇਨ ਪੰਨਾ ਖੋਲ੍ਹੋ।",
 	Unknown:                 "ਅਗਿਆਤ",
 }

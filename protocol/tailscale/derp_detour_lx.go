@@ -3,6 +3,7 @@
 package tailscale
 
 import (
+	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-tailscale"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -15,5 +16,5 @@ var startClientLx = (*tailscale.Client).Start
 // unless derp_dialer is set: a node put behind a `detour` would show its address
 // to every relay, with not a word in the log. derp_dialer, when set, wins.
 func (t *Endpoint) defaultDERPDialerLx() N.Dialer {
-	return &loggingDialer{Dialer: t.controlDialer, logger: t.logger}
+	return &dialer.LoggingDialer{Dialer: t.controlDialer, Logger: t.logger}
 }

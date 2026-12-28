@@ -75,7 +75,7 @@ func dirNames(t *testing.T, dir string) []string {
 
 func mustSourceSet(t *testing.T, source string) []setMember {
 	t.Helper()
-	members, err := sourceSet(source, []string{cronetLibraryName})
+	members, err := sourceSet(source, setLibraries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,6 +167,10 @@ func TestSetSourceMembers(t *testing.T) {
 	}
 	if describeSet(setFiles(mustSourceSet(t, source))) != "sha256 "+sumOf("core")+", libcronet.dll "+sumOf("cronet") {
 		t.Fatal(describeSet(setFiles(mustSourceSet(t, source))))
+	}
+	writeFile(t, filepath.Join(filepath.Dir(source), wintunLibraryName), "wintun")
+	if members = mustSourceSet(t, source); len(members) != 3 || members[2].Name != wintunLibraryName || members[2].SHA256 != sumOf("wintun") {
+		t.Fatalf("wintun.dll beside the binary belongs to the set: %+v", members)
 	}
 }
 

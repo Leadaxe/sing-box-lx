@@ -223,7 +223,7 @@ func runIdle(t *testing.T, window time.Duration, onDemand bool, test func(t *tes
 			Handler:    s.ClientEndpoint,
 		})
 		require.NoError(t, err)
-		s.idleLx = newIdleLx(ctx, s.logger, s.client, onDemand)
+		s.idleLx = newIdleLx(ctx, s.logger, s.client)
 		scope := adapter.NewScope(ctx, s.logger)
 		scope.Add(s.client.Close)
 		require.NoError(t, s.Start(adapter.StartStatePostStart, scope))
@@ -648,12 +648,13 @@ func TestIdleOrders(t *testing.T) {
 			s.SetKeepIdleConnections(false)
 			synctest.Wait()
 			require.False(t, s.client.Ready())
-			s.sleepNow(t)
+			time.Sleep(3 * idleTestWindow)
+			s.idleLx.access.Lock()
+			require.False(t, s.idleLx.asleep, "the sleep is the order's, not ours")
+			s.idleLx.access.Unlock()
 			s.SetKeepIdleConnections(true)
-			s.requireAsleep(t)
-			s.forward(t, 1)
 			s.requireAwake(t)
-			require.Equal(t, []uint16{1}, s.server.ids())
+			s.sleepNow(t)
 		})
 	})
 	t.Run("held and resumed before the sleep", func(t *testing.T) {
@@ -675,13 +676,34 @@ func TestIdleOrders(t *testing.T) {
 		runIdle(t, idleTestWindow, true, func(t *testing.T, s *idleStand) {
 			s.sleepNow(t)
 			s.SetKeepIdleConnections(false)
+			s.emit(t, 1)
+			start := time.Now()
+			require.Error(t, s.waitReadyTracedLx(t.Context()))
+			require.Zero(t, time.Since(start), "the refusal does not wait")
+			s.requireNoQueue(t)
+			s.requireAsleep(t)
+			s.SetKeepIdleConnections(true)
+			s.requireAsleep(t)
+			s.emit(t, 2)
+			time.Sleep(time.Second)
+			s.requireAwake(t)
+			require.Equal(t, []uint16{2}, s.server.ids())
+		})
+	})
+	t.Run("held during the wake", func(t *testing.T) {
+		t.Parallel()
+		runIdle(t, idleTestWindow, true, func(t *testing.T, s *idleStand) {
+			s.sleepNow(t)
 			s.server.set(time.Second, false)
 			s.emit(t, 1)
-			s.SetKeepIdleConnections(false) // the next pass of the reference manager
-			s.emit(t, 2)
+			s.SetKeepIdleConnections(false)
+			s.requireNoQueue(t)
+			synctest.Wait()
+			require.False(t, s.client.Ready())
+			s.SetKeepIdleConnections(true)
 			time.Sleep(2 * time.Second)
 			s.requireAwake(t)
-			require.Equal(t, []uint16{1, 2}, s.server.ids())
+			require.Empty(t, s.server.ids())
 		})
 	})
 }
@@ -724,7 +746,7 @@ func TestIdleClose(t *testing.T) {
 // of the reference manager go straight to the tunnel.
 func TestIdleOff(t *testing.T) {
 	t.Parallel()
-	require.Nil(t, newIdleLx(context.Background(), nil, nil, false))
+	require.Nil(t, newIdleLx(context.Background(), nil, nil))
 	runIdle(t, 0, false, func(t *testing.T, s *idleStand) {
 		require.Nil(t, s.idleLx)
 		time.Sleep(24 * time.Hour)

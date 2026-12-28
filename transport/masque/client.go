@@ -58,14 +58,15 @@ type Client struct {
 	advertiseRoutes      []AddressRange
 	handler              ClientHandler
 	access               sync.Mutex
+	cancelAttempt        context.CancelCauseFunc
 	current              *clientSession
 	suspended            bool
-	restarting           bool
 	lastError            error
 	stateUpdated         chan struct{}
 	loopDone             chan struct{}
 	lx                   ClientLXOptions   // lx: SPEC 060
 	lxTunnel             tunnelStateLx     // lx: SPEC 139
+	restarting           bool              // lx: SPEC 199, 204 — the attempt is cut, not failed; upstream asks the context alone
 	lxReset              connectionResetLx // lx: SPEC 199
 	lxFailures           failuresLx        // lx: SPEC 203
 }
@@ -132,17 +133,12 @@ func (c *Client) loop() {
 	defer close(c.loopDone)
 	backoff := reconnectBackoffInitial
 	for {
-		if !c.lockAfterResetLx() { // lx: SPEC 199
+		if !c.lockAfterResetLx() { // lx: SPEC 199 — upstream: c.access.Lock()
 			return
 		}
-		suspended := c.suspended
-		stateUpdated := c.stateUpdated
-		c.restarting = false
-		if !suspended {
-			c.lastError = nil
-		}
-		c.access.Unlock()
-		if suspended {
+		if c.suspended {
+			stateUpdated := c.stateUpdated
+			c.access.Unlock()
 			select {
 			case <-stateUpdated:
 				continue
@@ -150,18 +146,26 @@ func (c *Client) loop() {
 				return
 			}
 		}
-		established, err := c.connectLx() // lx: SPEC 110
+		ctx, cancel := context.WithCancelCause(c.ctx)
+		c.cancelAttempt = cancel
+		c.restarting = false // lx: SPEC 199
+		c.lastError = nil
+		c.access.Unlock()
+		established, err := c.connectLx(ctx) // lx: SPEC 110
+		c.access.Lock()
+		interrupted := ctx.Err() != nil || c.restarting // lx: SPEC 199, 204 — the mark
+		cancel(nil)
+		c.cancelAttempt = nil
 		if c.ctx.Err() != nil {
+			c.access.Unlock()
 			return
 		}
-		c.access.Lock()
-		interrupted := c.suspended || c.restarting
 		if !interrupted {
 			c.lastError = err
 			c.attemptEndedLx(established, err) // lx: SPEC 203, 110
 		}
 		c.notifyStateLocked()
-		stateUpdated = c.stateUpdated
+		stateUpdated := c.stateUpdated
 		c.access.Unlock()
 		if interrupted {
 			backoff = reconnectBackoffInitial
@@ -186,8 +190,8 @@ func (c *Client) loop() {
 	}
 }
 
-func (c *Client) connect() (bool, error) {
-	dialCtx, cancelDial := context.WithTimeout(c.ctx, C.TCPTimeout)
+func (c *Client) connect(ctx context.Context) (bool, error) {
+	dialCtx, cancelDial := context.WithTimeout(ctx, C.TCPTimeout)
 	stream, err := c.openTunnelLx(dialCtx) // lx: SPEC 060
 	cancelDial()
 	if err != nil {
@@ -195,12 +199,12 @@ func (c *Client) connect() (bool, error) {
 	}
 	current := &clientSession{client: c}
 	c.access.Lock()
-	if c.suspended || c.restarting {
+	if ctx.Err() != nil || c.restarting { // lx: SPEC 199
 		c.access.Unlock()
 		stream.Close()
 		return false, nil
 	}
-	current.session = newSession(c.ctx, stream, current, c.handler.FrontHeadroom)
+	current.session = newSession(ctx, stream, current, c.handler.FrontHeadroom)
 	current.omitCapsuleContextID = c.omitCapsuleContextID
 	c.current = current
 	c.access.Unlock()
@@ -234,6 +238,9 @@ func (c *Client) connect() (bool, error) {
 func (c *Client) activeSession() *clientSession {
 	c.access.Lock()
 	defer c.access.Unlock()
+	if c.current != nil && c.current.ctx.Err() != nil {
+		return nil
+	}
 	return c.current
 }
 
@@ -250,18 +257,17 @@ func (c *Client) Ready() bool {
 func (c *Client) WaitReady(ctx context.Context) error {
 	for {
 		c.access.Lock()
-		current := c.current
+		suspended := c.suspended
 		lastError := c.lastError
 		stateUpdated := c.stateUpdated
 		c.access.Unlock()
-		if current != nil {
-			current.access.Lock()
-			ready := current.ready
-			current.access.Unlock()
-			if ready {
-				return nil
-			}
-		} else if lastError != nil {
+		if suspended {
+			return E.Cause(context.Canceled, "client suspended")
+		}
+		if c.Ready() {
+			return nil
+		}
+		if lastError != nil {
 			return lastError
 		}
 		select {
@@ -282,8 +288,8 @@ func (c *Client) Suspend() {
 	}
 	c.suspended = true
 	c.pausedLx() // lx: SPEC 204
-	if c.current != nil {
-		c.current.cancel(E.New("suspended"))
+	if c.cancelAttempt != nil {
+		c.cancelAttempt(E.New("suspended"))
 	}
 	c.notifyStateLocked()
 	c.access.Unlock()
@@ -305,9 +311,8 @@ func (c *Client) Resume() {
 func (c *Client) RestartSession() {
 	defer c.holdReconnectLx()() // lx: SPEC 199
 	c.access.Lock()
-	c.restarting = true
-	if c.current != nil {
-		c.current.cancel(E.New("network changed"))
+	if c.cancelAttempt != nil {
+		c.cancelAttempt(E.New("network changed"))
 	}
 	c.lastError = nil
 	c.notifyStateLocked()
@@ -415,26 +420,28 @@ func (s *clientSession) handleRouteAdvertisement(routes []AddressRange) error {
 }
 
 func (s *clientSession) updateConfiguration(configuration Configuration) error {
-	if len(configuration.Address) == 0 {
-		s.access.Lock()
-		s.ready = false
-		s.access.Unlock()
-		s.client.access.Lock()
-		s.client.notifyStateLocked()
-		s.client.access.Unlock()
-		return nil
+	ready := len(configuration.Address) > 0
+	if ready {
+		if err := s.ctx.Err(); err != nil {
+			return err
+		}
+		err := s.client.handler.UpdateConfiguration(configuration)
+		if err != nil {
+			return E.Cause(err, "update configuration")
+		}
 	}
-	err := s.client.handler.UpdateConfiguration(configuration)
-	if err != nil {
-		return E.Cause(err, "update configuration")
+	s.client.access.Lock()
+	defer s.client.access.Unlock()
+	if err := s.ctx.Err(); err != nil {
+		return err
 	}
 	s.access.Lock()
-	s.ready = true
+	s.ready = ready
 	s.access.Unlock()
-	s.client.access.Lock()
-	s.client.lastError = nil
+	if ready {
+		s.client.lastError = nil
+	}
 	s.client.notifyStateLocked()
-	s.client.access.Unlock()
 	return nil
 }
 

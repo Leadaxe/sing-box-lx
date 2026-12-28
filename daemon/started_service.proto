@@ -54,13 +54,14 @@ service StartedService {
   rpc SubscribeUSBIPServerStatus(google.protobuf.Empty) returns (stream USBIPServerStatusUpdate) {}
   rpc SubscribeOpenConnectStatus(google.protobuf.Empty) returns (stream OpenConnectStatusUpdate) {}
   rpc SubmitOpenConnectAuthResponse(VPNAuthResponseSubmission) returns (google.protobuf.Empty) {}
-  rpc CancelOpenConnectAuthChallenge(VPNAuthChallengeCancel) returns (google.protobuf.Empty) {}
+  rpc CancelOpenConnectAuthChallenge(VPNAuthTarget) returns (google.protobuf.Empty) {}
   rpc SubscribeOpenVPNStatus(google.protobuf.Empty) returns (stream OpenVPNStatusUpdate) {}
   rpc SubmitOpenVPNChallengeResponse(OpenVPNChallengeSubmission) returns (google.protobuf.Empty) {}
-  rpc CancelOpenVPNChallenge(VPNAuthChallengeCancel) returns (google.protobuf.Empty) {}
+  rpc CancelOpenVPNChallenge(VPNAuthTarget) returns (google.protobuf.Empty) {}
   rpc SubscribeVPNStatus(google.protobuf.Empty) returns (stream VPNStatusUpdate) {}
   rpc SubmitVPNAuthResponse(VPNAuthResponseSubmission) returns (google.protobuf.Empty) {}
-  rpc CancelVPNAuthChallenge(VPNAuthChallengeCancel) returns (google.protobuf.Empty) {}
+  rpc RequestVPNDeviceCode(VPNAuthTarget) returns (google.protobuf.Empty) {}
+  rpc CancelVPNAuthChallenge(VPNAuthTarget) returns (google.protobuf.Empty) {}
   rpc SubscribeNotifications(google.protobuf.Empty) returns (stream NotificationEvent) {}
 
   // lx:begin lx_command
@@ -957,19 +958,24 @@ message VPNAuthChallenge {
   oneof challenge {
     VPNAuthForm form = 5;
     VPNBrowserRequest browser = 6;
-    string openURL = 7;
+    VPNAuthLinks links = 13;
   }
+  string openURL = 7 [deprecated = true];
   int64 deadline = 8;
   string username = 9;
-  string localURL = 10;
-  bool supportsDeviceCode = 11;
-  VPNDeviceCode deviceCode = 12;
+  reserved 10 to 12;
 }
 
-message VPNDeviceCode {
+message VPNAuthLinks {
+  repeated VPNAuthURL urls = 1;
+  bool canRequestDeviceCode = 2;
+}
+
+message VPNAuthURL {
   string url = 1;
-  string userCode = 2;
-  int64 deadline = 3;
+  bool local = 2;
+  string code = 3;
+  int64 deadline = 4;
 }
 
 message VPNAuthForm {
@@ -1041,11 +1047,11 @@ message VPNAuthResponseSubmission {
   oneof response {
     VPNAuthFormResponse form = 3;
     VPNBrowserResult browser = 4;
-    google.protobuf.Empty deviceCode = 5;
   }
+  reserved 5;
 }
 
-message VPNAuthChallengeCancel {
+message VPNAuthTarget {
   string endpointTag = 1;
   string challengeID = 2;
 }
@@ -1624,6 +1630,7 @@ message NetBirdEndpointStatus {
   NetBirdExitNodeStatus exitNode = 4;
   repeated NetBirdNetwork exitNodes = 5;
   repeated NetBirdNetwork networks = 6;
+  bool registered = 7;
 }
 
 message NetBirdPeer {

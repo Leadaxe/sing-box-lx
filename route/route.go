@@ -758,9 +758,8 @@ match:
 				metadata.TLSFragment = routeOptions.TLSFragment
 				metadata.TLSFragmentFallbackDelay = routeOptions.TLSFragmentFallbackDelay
 			}
-			if routeOptions.TLSSpoof != "" {
+			if routeOptions.TLSSpoof.ServerName != "" {
 				metadata.TLSSpoof = routeOptions.TLSSpoof
-				metadata.TLSSpoofMethod = routeOptions.TLSSpoofMethod
 			}
 		}
 		switch action := currentRule.Action().(type) {

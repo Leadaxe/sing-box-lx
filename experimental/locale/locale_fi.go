@@ -24,7 +24,5 @@ var localeFI = &Locale{
 	VPNUsername:             "Käyttäjänimi",
 	VPNPassword:             "Salasana",
 	VPNResponse:             "Vastaus",
-	VPNDeviceCodeMessage:    "Syötä koodi %s kirjautumissivulla.",
-	VPNLocalLoginMessage:    "Avaa kirjautumissivu laitteella, jossa sing-box on käynnissä.",
 	Unknown:                 "Tuntematon",
 }

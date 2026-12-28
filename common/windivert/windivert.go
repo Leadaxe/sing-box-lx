@@ -46,6 +46,7 @@ var _ [80]byte = [unsafe.Sizeof(Address{})]byte{}
 
 const (
 	addrBitOutbound    = 17
+	addrBitImpostor    = 19
 	addrBitIPv6        = 20
 	addrBitIPChecksum  = 21
 	addrBitTCPChecksum = 22
@@ -68,6 +69,10 @@ func (a *Address) SetIPv6(v bool) {
 
 func (a *Address) SetOutbound(v bool) {
 	a.bits = setFlagBit(a.bits, addrBitOutbound, v)
+}
+
+func (a *Address) SetImpostor(v bool) {
+	a.bits = setFlagBit(a.bits, addrBitImpostor, v)
 }
 
 func (a *Address) SetIPChecksum(v bool) {

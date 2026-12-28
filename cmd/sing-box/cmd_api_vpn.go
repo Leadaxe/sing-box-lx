@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/daemon"
 	"github.com/sagernet/sing-box/daemon/vpnclient"
@@ -21,19 +22,21 @@ import (
 
 func init() {
 	commandAPIRoot.AddCommand(
-		newVPNCommand("VPN", ""),
 		newVPNCommand(C.VPNOpenConnect, C.TypeOpenConnect),
 		newVPNCommand(C.VPNOpenVPN, C.TypeOpenVPNClient),
+		newVPNCommand(C.VPNIKEv2, C.TypeIKEv2Client),
+		newVPNCommand(C.VPNSSTP, C.TypeSSTPClient),
 	)
 }
 
 type vpnCommand struct {
-	domain       string
-	endpointType string
-	endpointTag  string
-	callbackPort uint16
-	device       bool
-	codeIssued   bool
+	authCommand      string
+	domain           string
+	endpointType     string
+	endpointTag      string
+	callbackPort     uint16
+	device           bool
+	challengePending bool
 }
 
 func newVPNCommand(name string, endpointType string) *cobra.Command {
@@ -43,45 +46,49 @@ func newVPNCommand(name string, endpointType string) *cobra.Command {
 		Short: "Manage " + name + " endpoints",
 	}
 	command.PersistentFlags().StringVarP(&v.endpointTag, "endpoint", "e", "", name+" endpoint tag")
-	command.AddCommand(&cobra.Command{
-		Use:   "status",
-		Short: "Print " + name + " endpoint status",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return v.run(globalCtx, "status")
-		},
-	})
+	command.AddCommand(v.statusCommand(name))
+	if endpointType != C.TypeOpenConnect && endpointType != C.TypeOpenVPNClient {
+		return command
+	}
+	v.authCommand = v.domain + " auth"
 	auth := &cobra.Command{
 		Use:   "auth",
 		Short: "Answer " + name + " authentication challenges",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, cancel := signal.NotifyContext(globalCtx, os.Interrupt, syscall.SIGTERM)
-			defer cancel()
-			err := v.run(ctx, "auth")
-			if err != nil && ctx.Err() != nil {
-				writeAuthLine(`interrupted; the challenge is still pending — run "sing-box api ` + v.domain + ` auth" again, or "sing-box api ` + v.domain + ` cancel" to cancel it`)
-				os.Exit(130)
-			}
-			return wrapAuthError(v.domain, err)
-		},
+		RunE:  v.runAuth,
 	}
-	auth.Flags().Uint16Var(&v.callbackPort, "callback-port", 8020, "Local port for the browser single sign-on callback listener")
-	if endpointType == "" {
-		auth.Flags().BoolVar(&v.device, "device", false, "Log in with a device code on another device when supported")
+	if endpointType == C.TypeOpenConnect {
+		auth.Flags().Uint16Var(&v.callbackPort, "callback-port", 8020, "Local port for the browser single sign-on callback listener")
 	}
-	command.AddCommand(auth, &cobra.Command{
-		Use:   "cancel",
-		Short: "Cancel the pending " + name + " authentication challenge",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return v.run(globalCtx, "cancel")
-		},
-	})
+	command.AddCommand(auth)
 	return command
 }
 
-func (v *vpnCommand) run(ctx context.Context, action string) error {
+func (v *vpnCommand) statusCommand(name string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "Print " + name + " endpoint status",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return v.run(globalCtx, false)
+		},
+	}
+}
+
+func (v *vpnCommand) runAuth(cmd *cobra.Command, args []string) error {
+	ctx, cancel := signal.NotifyContext(globalCtx, os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	err := v.run(ctx, true)
+	if err != nil && ctx.Err() != nil {
+		if v.challengePending {
+			writeAuthLine("authentication is still pending — run this command again to continue")
+		}
+		os.Exit(130)
+	}
+	return wrapAuthError(v.authCommand, err)
+}
+
+func (v *vpnCommand) run(ctx context.Context, authenticate bool) error {
 	clientConn, client, err := createAPIClient()
 	if err != nil {
 		return err
@@ -94,6 +101,9 @@ func (v *vpnCommand) run(ctx context.Context, action string) error {
 		return err
 	}
 	vpn := vpnclient.New(client, version.ApiVersion)
+	if authenticate && v.endpointType == C.TypeNetBird {
+		return v.loginNetBird(ctx, client, vpn)
+	}
 	stream, err := vpn.Subscribe(ctx)
 	if err != nil {
 		return err
@@ -103,20 +113,19 @@ func (v *vpnCommand) run(ctx context.Context, action string) error {
 		return err
 	}
 	endpoints = common.Filter(endpoints, func(endpoint *daemon.VPNEndpointStatus) bool {
-		return (v.endpointType == "" || endpoint.EndpointType == v.endpointType) &&
-			(v.endpointTag == "" || endpoint.EndpointTag == v.endpointTag)
+		return endpoint.EndpointType == v.endpointType && (v.endpointTag == "" || endpoint.EndpointTag == v.endpointTag)
 	})
 	if len(endpoints) == 0 {
 		if v.endpointTag != "" {
 			return E.New("endpoint not found: ", v.endpointTag)
 		}
-		if action != "status" {
+		if authenticate {
 			return E.New("no ", v.domain, " endpoint is configured")
 		}
 		writeStderrLine("no " + v.domain + " endpoint is configured")
 		return nil
 	}
-	if action == "status" {
+	if !authenticate {
 		for index, endpoint := range endpoints {
 			if index > 0 {
 				os.Stdout.WriteString("\n")
@@ -130,22 +139,29 @@ func (v *vpnCommand) run(ctx context.Context, action string) error {
 			return endpoint.EndpointTag
 		}), ", "))
 	}
-	endpoint := endpoints[0]
-	if action == "auth" {
-		return v.authenticate(ctx, vpn, stream, endpoint)
-	}
-	if endpoint.AuthChallenge == nil {
-		return E.New("no pending authentication challenge on ", endpoint.EndpointTag)
-	}
-	err = vpn.Cancel(ctx, endpoint.EndpointType, &daemon.VPNAuthChallengeCancel{
-		EndpointTag: endpoint.EndpointTag,
-		ChallengeID: endpoint.AuthChallenge.Id,
-	})
+	endpoint, err := newVPNAuthStatus(endpoints[0], false)
 	if err != nil {
 		return err
 	}
-	os.Stdout.WriteString(endpoint.EndpointTag + ": authentication challenge canceled\n")
-	return nil
+	switch endpoint.State {
+	case adapter.VPNStateConnected:
+		return E.New("endpoint ", endpoint.EndpointTag, " is already connected")
+	case adapter.VPNStateError:
+		return E.New("endpoint ", endpoint.EndpointTag, " failed: ", endpoint.Error)
+	}
+	return v.authenticate(ctx, vpn, endpoint, func() (vpnAuthStatus, error) {
+		endpoints, err := recvVPNStatus(stream)
+		if err != nil {
+			return vpnAuthStatus{}, err
+		}
+		current := common.Find(endpoints, func(candidate *daemon.VPNEndpointStatus) bool {
+			return candidate.EndpointTag == endpoint.EndpointTag && candidate.EndpointType == endpoint.EndpointType
+		})
+		if current == nil {
+			return vpnAuthStatus{}, E.New("endpoint not found: ", endpoint.EndpointTag)
+		}
+		return newVPNAuthStatus(current, false)
+	})
 }
 
 func recvVPNStatus(stream vpnclient.Stream) ([]*daemon.VPNEndpointStatus, error) {

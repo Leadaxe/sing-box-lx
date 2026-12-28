@@ -24,7 +24,5 @@ var localeHU = &Locale{
 	VPNUsername:             "Felhasználónév",
 	VPNPassword:             "Jelszó",
 	VPNResponse:             "Válasz",
-	VPNDeviceCodeMessage:    "Adja meg a következő kódot a bejelentkezési oldalon: %s.",
-	VPNLocalLoginMessage:    "Nyissa meg a bejelentkezési oldalt azon az eszközön, amelyen a sing-box fut.",
 	Unknown:                 "Ismeretlen",
 }

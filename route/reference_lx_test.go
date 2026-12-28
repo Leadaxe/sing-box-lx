@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -267,5 +268,68 @@ func TestCountSelectionRefs_everyEdge(t *testing.T) {
 	}
 	if _, counted := refs["gone"]; counted {
 		t.Error("an edge into an unreferenced tag must not be counted")
+	}
+}
+
+// refOnDemand is an on_demand endpoint that does not wake for a dial.
+type refOnDemand struct {
+	refEndpoint
+	orders []bool
+}
+
+func (e *refOnDemand) Type() string                     { return C.TypeOpenVPN }
+func (e *refOnDemand) OnDemand() bool                   { return true }
+func (e *refOnDemand) SetKeepIdleConnections(keep bool) { e.orders = append(e.orders, keep) }
+
+// refURLTest is a urltest group with members it has not selected.
+type refURLTest struct {
+	adapter.OutboundGroup
+	tag      string
+	selected []string
+	members  []string
+}
+
+func (g *refURLTest) Tag() string                      { return g.tag }
+func (g *refURLTest) Type() string                     { return C.TypeURLTest }
+func (g *refURLTest) All() []string                    { return g.members }
+func (g *refURLTest) Dependencies() []string           { return g.members }
+func (g *refURLTest) References() ([]string, []string) { return g.selected, nil }
+
+// refDetoured is an endpoint that names another node in handshake_detour: the node
+// is a reference and no dependency.
+type refDetoured struct {
+	refEndpoint
+	helper string
+}
+
+func (e *refDetoured) References() ([]string, []string) { return []string{e.helper}, nil }
+
+// An on_demand endpoint refuses connections while it is suspended, so the first
+// pass has to wake every one the tree can use: the members a urltest probes, the
+// selected one dead or not, what they go through, and the node of handshake_detour.
+func TestReferenceLx_onDemandAwake(t *testing.T) {
+	endpoint := func(tag string, deps ...string) *refOnDemand {
+		return &refOnDemand{refEndpoint: refEndpoint{tag: tag, deps: deps}}
+	}
+	dead, alive, below, helper, idle := endpoint("dead"), endpoint("alive", "below"), endpoint("below"), endpoint("helper"), endpoint("idle")
+	managers := &refManagers{
+		defaultOutbond: "auto",
+		outbounds: []adapter.Outbound{
+			&refURLTest{tag: "auto", selected: []string{"dead"}, members: []string{"dead", "alive"}},
+			&refURLTest{tag: "unused", members: []string{"idle"}},
+		},
+		endpoints: []adapter.Endpoint{dead, alive, below, helper, idle, &refDetoured{refEndpoint{tag: "masque"}, "helper"}},
+	}
+	router := runReferenceUpdate(t, managers, option.LXWGResolved{})
+	for _, awake := range []*refOnDemand{dead, alive, below, helper} {
+		if !slices.Equal(awake.orders, []bool{true}) {
+			t.Errorf("%s: orders %v, want one to stay awake", awake.tag, awake.orders)
+		}
+	}
+	if !slices.Equal(idle.orders, []bool{false}) {
+		t.Errorf("idle: orders %v, want one to sleep", idle.orders)
+	}
+	if router.referenceLx.Load().referenced["alive"] {
+		t.Error("a probed member counts as referenced")
 	}
 }

@@ -69,19 +69,20 @@ func newEndpointBase(ctx context.Context, router adapter.Router, logger log.Cont
 		system:    options.System,
 	}
 	e.deviceOptions = &device.Options{
-		Context:             ctx,
-		Logger:              logger,
-		System:              options.System,
-		Handler:             e,
-		UDPTimeout:          udpTimeout,
-		ICMPTimeout:         C.ICMPTimeout,
-		UDPMapping:          tun.NATMapping(options.UDPMapping),
-		UDPFiltering:        tun.NATFiltering(options.UDPFiltering),
-		UDPNATMax:           options.UDPNATMax,
-		InterfaceFinder:     e.network.InterfaceFinder(),
-		Name:                options.Name,
-		NamePrefix:          "sstp",
-		PacketFrontHeadroom: sstp.PacketHeadroom,
+		Context:              ctx,
+		Logger:               logger,
+		System:               options.System,
+		Handler:              e,
+		TCPCongestionControl: options.CongestionControl,
+		UDPTimeout:           udpTimeout,
+		ICMPTimeout:          C.ICMPTimeout,
+		UDPMapping:           tun.NATMapping(options.UDPMapping),
+		UDPFiltering:         tun.NATFiltering(options.UDPFiltering),
+		UDPNATMax:            options.UDPNATMax,
+		InterfaceFinder:      e.network.InterfaceFinder(),
+		Name:                 options.Name,
+		NamePrefix:           "sstp",
+		PacketFrontHeadroom:  sstp.PacketHeadroom,
 	}
 	return e
 }

@@ -369,7 +369,7 @@ func (t tunnelOpsLx) Suspend() {
 	w := t.endpoint
 	w.stateAccess.Lock()
 	defer w.stateAccess.Unlock()
-	if !w.idle.Swap(true) && w.active {
+	if !w.suspended.Swap(true) && w.active {
 		w.link.Suspend()
 	}
 }
@@ -391,7 +391,7 @@ func (t tunnelOpsLx) Resume() error {
 			return err
 		}
 	}
-	w.idle.Store(false)
+	w.suspended.Store(false)
 	return nil
 }
 
@@ -424,6 +424,9 @@ func (w *Endpoint) updateFollowsOpenLx() bool {
 // twice, 1.5 seconds apart, and the second time the interface is the same. Under
 // stateAccess.
 func (w *Endpoint) rebindLx() error {
+	if w.watchBind { // the default interface is not the one of this socket
+		return w.link.Rebind()
+	}
 	previous := w.openedOn
 	w.openedOn = w.defaultInterfaceLx()
 	if w.openedOn != nil && w.openedOn == previous {
@@ -460,7 +463,7 @@ func (w *Endpoint) awaitLinkLx() {
 // linkOverdueLx: an awake endpoint has not acted on a loss of the network yet,
 // and there is a network. Under stateAccess.
 func (w *Endpoint) linkOverdueLx() bool {
-	return w.active && !w.idle.Load() && !(w.pause != nil && w.pause.IsNetworkPaused()) && w.networkLosses.Load() != w.lossesSeen.Load()
+	return w.active && !w.suspended.Load() && !(w.pause != nil && w.pause.IsNetworkPaused()) && w.networkLosses.Load() != w.lossesSeen.Load()
 }
 
 // sleeperNetworkChangedLx: the interface has changed under a sleeping endpoint.
@@ -483,7 +486,7 @@ func (w *Endpoint) sleeperNetworkChangedLx() {
 
 // Suspended reports whether the tunnel is held down.
 func (t tunnelOpsLx) Suspended() bool {
-	return t.endpoint.idle.Load()
+	return t.endpoint.suspended.Load()
 }
 
 // Teardown releases everything the endpoint holds, the device with its peers
@@ -495,7 +498,7 @@ func (t tunnelOpsLx) Teardown() {
 
 func (t tunnelOpsLx) release() error {
 	w := t.endpoint
-	w.idle.Store(true)
+	w.suspended.Store(true)
 	state := t.holder.load()
 	if state == nil {
 		return nil
@@ -515,7 +518,7 @@ func (t tunnelOpsLx) Rebuild() error {
 	if err != nil {
 		return err
 	}
-	w.idle.Store(false)
+	w.suspended.Store(false)
 	return w.start()
 }
 
@@ -552,7 +555,7 @@ func (t tunnelOpsLx) RebindIfSessionStale() bool {
 	w.stateAccess.Lock()
 	defer w.stateAccess.Unlock()
 	state := t.holder.load()
-	if state == nil || w.idle.Load() || w.pause != nil && w.pause.IsNetworkPaused() {
+	if state == nil || w.suspended.Load() || w.pause != nil && w.pause.IsNetworkPaused() {
 		return false
 	}
 	return state.link.RebindIfSessionStale()

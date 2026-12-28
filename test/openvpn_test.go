@@ -626,7 +626,7 @@ func TestOpenVPNInteractiveAuth(t *testing.T) {
 	clientOptions.StaticChallenge = openVPNStaticChallengeText
 	clientOptions.StaticChallengeEcho = true
 	clientInstance := startInstance(t, openVPNClientInstanceOptions(clientOptions, proxyPort))
-	clientEndpoint := requireVPNEndpoint[adapter.VPNAuthEndpoint](t, clientInstance, "openvpn-client")
+	clientEndpoint := requireVPNEndpoint[adapter.VPNAuthResponder](t, clientInstance, "openvpn-client")
 
 	challengeStatus := waitForVPNState(t, clientEndpoint, adapter.VPNStateAuthPending, 30*time.Second)
 	challenge := challengeStatus.AuthChallenge

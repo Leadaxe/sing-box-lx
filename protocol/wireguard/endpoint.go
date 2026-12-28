@@ -28,6 +28,7 @@ import (
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
+	"github.com/sagernet/sing/common/control"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
@@ -60,9 +61,12 @@ type Endpoint struct {
 	logger         logger.ContextLogger
 	localAddresses []netip.Prefix
 	system         bool
+	onDemand       bool
+	suspended      atomic.Bool
 	network        adapter.NetworkManager
 	outboundDialer N.Dialer
 	udpDialer      *dialer.DefaultDialer
+	watchBind      bool
 	privateKey     [32]byte
 	listenPort     uint16
 	workers        int
@@ -85,8 +89,6 @@ type Endpoint struct {
 	pauseCallback *list.Element[pause.Callback]
 	stateAccess   sync.Mutex
 	active        bool
-	idle          atomic.Bool
-	onDemand      bool
 	bindAccess    sync.Mutex
 	started       atomic.Bool
 }
@@ -127,7 +129,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		Context: ctx,
 		Options: options.DialerOptions,
 		RemoteIsDomain: common.Any(options.Peers, func(it option.WireGuardPeer) bool {
-			return !M.ParseAddr(it.Address).IsValid()
+			return it.Address != "" && !M.ParseAddr(it.Address).IsValid()
 		}),
 		ResolverOnDetour: true,
 	})
@@ -140,6 +142,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		if err != nil {
 			return nil, err
 		}
+		ep.watchBind = options.NetNs != "" || ep.udpDialer.BindInterface() != ""
 	}
 	if options.PrivateKey == "" {
 		return nil, E.New("missing private key")
@@ -245,19 +248,20 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 	networkManager := service.FromContext[adapter.NetworkManager](ctx)
 	ep.network = networkManager
 	ep.deviceOptions = device.Options{
-		Context:         ctx,
-		Logger:          logger,
-		System:          options.System,
-		Handler:         ep.flows.wrapHandler(ep), // lx: SPEC 020 — count the flows a peer opens; upstream: ep
-		UDPTimeout:      udpTimeout,
-		ICMPTimeout:     C.ICMPTimeout,
-		UDPMapping:      tun.NATMapping(options.UDPMapping),
-		UDPFiltering:    tun.NATFiltering(options.UDPFiltering),
-		UDPNATMax:       options.UDPNATMax,
-		InterfaceFinder: networkManager.InterfaceFinder(),
-		Name:            options.Name,
-		NamePrefix:      "wg",
-		MTU:             mtu,
+		Context:              ctx,
+		Logger:               logger,
+		System:               options.System,
+		Handler:              ep.flows.wrapHandler(ep), // lx: SPEC 020 — count the flows a peer opens; upstream: ep
+		TCPCongestionControl: options.CongestionControl,
+		UDPTimeout:           udpTimeout,
+		ICMPTimeout:          C.ICMPTimeout,
+		UDPMapping:           tun.NATMapping(options.UDPMapping),
+		UDPFiltering:         tun.NATFiltering(options.UDPFiltering),
+		UDPNATMax:            options.UDPNATMax,
+		InterfaceFinder:      networkManager.InterfaceFinder(),
+		Name:                 options.Name,
+		NamePrefix:           "wg",
+		MTU:                  mtu,
 		Configuration: device.Configuration{
 			MTU:     mtu,
 			Address: options.Address,
@@ -334,9 +338,9 @@ func (w *Endpoint) newLink(wgDevice *wireguard.Device[struct{}]) *lxwireguard.Li
 		},
 	}
 	if w.udpDialer == nil {
-		return w.newLinkLx(wgDevice, options, w.outboundDialer) // lx: upstream: udp.NewDetourLink
+		return w.newLinkLx(wgDevice, options, w.outboundDialer) // lx: upstream: options.UDPDetour and udp.NewLink
 	}
-	options.Listener = w.udpDialer
+	options.UDPListener = w.udpDialer
 	powerManager := service.FromContext[*powerreport.Manager](w.ctx)
 	if powerManager != nil {
 		recorder := powerManager.Recorder()
@@ -398,7 +402,47 @@ func (w *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	return nil
 }
 
+// watchBindUpdates is the first half of upstream's start. lx: a rebuild (SPEC 020)
+// starts the tunnel again and must not register twice, and a lazy endpoint (SPEC
+// 097) is not started here at all.
+func (w *Endpoint) watchBindUpdates(scope *adapter.Scope) error {
+	if w.watchBind {
+		ctx := scope.Context()
+		finder, monitor, err := w.udpDialer.InterfaceFinder(ctx)
+		if err != nil {
+			return err
+		}
+		if name := w.udpDialer.BindInterface(); name != "" {
+			bound := func(interfaces []control.Interface) control.Interface {
+				return common.Find(interfaces, func(it control.Interface) bool { return it.Name == name })
+			}
+			var previous common.TypedValue[control.Interface]
+			previous.Store(bound(finder.Interfaces()))
+			element := finder.RegisterInterfaceUpdateCallback(func(interfaces []control.Interface) {
+				current := bound(interfaces)
+				if !previous.Swap(current).Equals(current) {
+					go w.updateBind(ctx)
+				}
+			})
+			scope.Add(func() error {
+				finder.UnregisterInterfaceUpdateCallback(element)
+				return nil
+			})
+		} else {
+			element := monitor.RegisterCallback(func(*control.Interface, int) { go w.updateBind(ctx) })
+			scope.Add(func() error {
+				monitor.UnregisterCallback(element)
+				return nil
+			})
+		}
+	}
+	return nil
+}
+
 func (w *Endpoint) start() error {
+	// lx: SPEC 020 — upstream starts an on_demand endpoint suspended; ours starts and
+	// setOnDemandKeepLx puts it to sleep
+	w.suspended.Store(false)
 	err := w.device.Start()
 	if err != nil {
 		return err
@@ -410,7 +454,7 @@ func (w *Endpoint) start() error {
 	if w.pause != nil {
 		w.pauseCallback = w.pause.RegisterCallback(w.onPauseUpdated)
 	}
-	if w.pause == nil || !w.pause.IsNetworkPaused() {
+	if !w.suspended.Load() && (w.pause == nil || !w.pause.IsNetworkPaused()) {
 		err = w.link.Start()
 		if err != nil {
 			return err
@@ -442,6 +486,9 @@ func (w *Endpoint) MultiplexEnabled() bool {
 }
 
 func (w *Endpoint) InterfaceUpdated(ctx context.Context) {
+	if w.watchBind {
+		return
+	}
 	if !w.started.Load() {
 		w.sleeperNetworkChangedLx() // lx: SPEC 020
 		return
@@ -454,44 +501,7 @@ func (w *Endpoint) OnDemand() bool {
 }
 
 func (w *Endpoint) SetKeepIdleConnections(keep bool) {
-	w.setOnDemandKeepLx(keep) // lx: SPEC 020 — through the endpoint's sleep state; upstream: w.setIdle(!keep)
-}
-
-func (w *Endpoint) setIdle(idle bool) {
-	w.stateAccess.Lock()
-	defer w.stateAccess.Unlock()
-	if !w.active {
-		return
-	}
-	if idle {
-		if !w.idle.Swap(true) {
-			w.link.Suspend()
-		}
-	} else {
-		w.resumeLocked()
-	}
-}
-
-func (w *Endpoint) resume() {
-	if !w.idle.Load() {
-		return
-	}
-	w.stateAccess.Lock()
-	defer w.stateAccess.Unlock()
-	if !w.active {
-		return
-	}
-	w.resumeLocked()
-}
-
-func (w *Endpoint) resumeLocked() {
-	if !w.idle.Load() {
-		return
-	}
-	if w.pause == nil || !w.pause.IsNetworkPaused() {
-		w.startLink()
-	}
-	w.idle.Store(false)
+	w.setOnDemandKeepLx(keep) // lx: SPEC 020 — through the endpoint's sleep state; upstream suspends and starts the link here
 }
 
 func (w *Endpoint) startLink() {
@@ -516,11 +526,11 @@ func (w *Endpoint) updateBind(ctx context.Context) {
 	if !w.active {
 		return
 	}
-	if w.idle.Load() { // lx: the same, a moment later
+	if w.suspended.Load() { // lx: the same, a moment later
 		w.networkLosses.Add(1)
 		return
 	}
-	if w.updateFollowsOpenLx() { // lx: SPEC 020 — the socket is as new as this event
+	if !w.watchBind && w.updateFollowsOpenLx() { // lx: SPEC 020 — the socket is as new as this event
 		return
 	}
 	err := w.rebindLx() // lx: upstream: w.link.Rebind()
@@ -547,12 +557,16 @@ func (w *Endpoint) updateNetworkPause(paused bool) {
 	}
 	if paused {
 		w.link.Suspend()
-	} else if !w.idle.Load() {
+	} else if !w.suspended.Load() {
 		w.startLink()
 	}
 }
 
 func (w *Endpoint) writePacketBuffers(packetBuffers []*buf.Buffer) error {
+	if w.suspended.Load() {
+		buf.ReleaseMulti(packetBuffers)
+		return nil
+	}
 	unmatched := w.wgDevice.WriteBuffers(packetBuffers)
 	if len(unmatched) > 0 {
 		w.writeUnmatched(unmatched)

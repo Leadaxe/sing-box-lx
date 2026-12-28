@@ -24,7 +24,5 @@ var localeTA = &Locale{
 	VPNUsername:             "பயனர்பெயர்",
 	VPNPassword:             "கடவுச்சொல்",
 	VPNResponse:             "பதில்",
-	VPNDeviceCodeMessage:    "உள்நுழைவுப் பக்கத்தில் %s என்ற குறியீட்டை உள்ளிடவும்.",
-	VPNLocalLoginMessage:    "sing-box இயங்கும் சாதனத்தில் உள்நுழைவுப் பக்கத்தைத் திறக்கவும்.",
 	Unknown:                 "தெரியவில்லை",
 }

@@ -17,7 +17,7 @@ import (
 )
 
 type legacyClient struct {
-	client daemon.StartedServiceClient
+	unifiedClient
 }
 
 type legacyStream struct {
@@ -109,23 +109,6 @@ func (c *legacyClient) Submit(ctx context.Context, endpointType string, request 
 	default:
 		return E.New("unsupported VPN endpoint type: ", endpointType)
 	}
-	return legacyAuthError(err)
-}
-
-func (c *legacyClient) Cancel(ctx context.Context, endpointType string, request *daemon.VPNAuthChallengeCancel) error {
-	var err error
-	switch endpointType {
-	case C.TypeOpenConnect:
-		_, err = c.client.CancelOpenConnectAuthChallenge(ctx, request)
-	case C.TypeOpenVPNClient:
-		_, err = c.client.CancelOpenVPNChallenge(ctx, request)
-	default:
-		return E.New("unsupported VPN endpoint type: ", endpointType)
-	}
-	return legacyAuthError(err)
-}
-
-func legacyAuthError(err error) error {
 	if status.Code(err) == codes.Unknown {
 		// API 4 returned the library's error text without a gRPC status code.
 		message := status.Convert(err).Message()
@@ -221,7 +204,7 @@ func fromOpenVPN(endpoint *daemon.OpenVPNEndpointStatus, selectedLocale *locale.
 			}
 			challenge.Challenge = &daemon.VPNAuthChallenge_Form{Form: form}
 		case "open-url":
-			challenge.Challenge = &daemon.VPNAuthChallenge_OpenURL{OpenURL: pending.Url}
+			challenge.Challenge = legacyOpenURL(pending.Url)
 		}
 		result.AuthChallenge = challenge
 	}
@@ -232,4 +215,8 @@ func fromOpenVPN(endpoint *daemon.OpenVPNEndpointStatus, selectedLocale *locale.
 		}
 	}
 	return result
+}
+
+func legacyOpenURL(url string) *daemon.VPNAuthChallenge_Links {
+	return &daemon.VPNAuthChallenge_Links{Links: &daemon.VPNAuthLinks{Urls: []*daemon.VPNAuthURL{{Url: url}}}}
 }

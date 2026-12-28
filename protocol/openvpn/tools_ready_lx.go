@@ -9,7 +9,6 @@ import (
 	"context"
 
 	"github.com/sagernet/sing-box/adapter"
-	E "github.com/sagernet/sing/common/exceptions"
 )
 
 var _ adapter.EndpointReadyWaiter = (*ClientEndpoint)(nil)
@@ -27,20 +26,18 @@ func (c *ClientEndpoint) WaitEndpointReady(ctx context.Context) error {
 		return err
 	}
 	for {
-		c.statusAccess.Lock()
-		statusUpdated := c.statusUpdated
-		terminalError := c.terminalError
-		c.statusAccess.Unlock()
-		if terminalError != "" {
-			return E.New(terminalError)
+		updated := c.StatusUpdated()
+		status := c.client.Status()
+		if status.TerminalError != nil {
+			return status.TerminalError
 		}
-		if c.ready() {
+		if status.Ready && c.ready() {
 			return nil
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-statusUpdated:
+		case <-updated:
 		}
 	}
 }
@@ -55,8 +52,6 @@ func (c *ClientEndpoint) EndpointNotReady() bool {
 	if c.onDemand {
 		return false
 	}
-	c.statusAccess.Lock()
-	terminalError := c.terminalError
-	c.statusAccess.Unlock()
-	return terminalError == "" && (!c.ready() || !c.client.Ready())
+	status := c.client.Status()
+	return status.TerminalError == nil && (!c.ready() || !status.Ready)
 }

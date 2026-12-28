@@ -11,6 +11,8 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-tailscale"
+	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -108,5 +110,57 @@ func TestTailscaleIdleState_LX(t *testing.T) {
 	// Enabled and started: SetEnabled(true) is a no-op without a backend call.
 	if err := newToggleTestEndpoint(true, false).SetEnabled(true); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The reference manager tells an order once. One that comes while the node is
+// switched off, or while a login holds the switch, is carried out later.
+func TestTailscaleOrderOutlivesSwitch_LX(t *testing.T) {
+	endpoint := newToggleTestEndpoint(true, false)
+	endpoint.onDemand = true
+	endpoint.client = tailscale.NewClient(tailscale.Options{Logger: logger.NOP()})
+	enable := func(enabled bool) {
+		t.Helper()
+		if err := endpoint.SetEnabled(enabled); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertSuspended := func(want bool, when string) {
+		t.Helper()
+		if got := endpoint.suspended.Load(); got != want {
+			t.Fatalf("%s: suspended = %v", when, got)
+		}
+	}
+	enable(false)
+	assertSuspended(true, "off")
+	endpoint.SetKeepIdleConnections(false)
+	enable(true)
+	assertSuspended(true, "on, ordered to sleep meanwhile")
+	endpoint.SetKeepIdleConnections(true)
+	assertSuspended(false, "ordered awake")
+	enable(false)
+	enable(true)
+	assertSuspended(false, "on again, the last order was to be awake")
+
+	release := endpoint.holdSwitchLx()
+	endpoint.SetKeepIdleConnections(false) // does not wait
+	assertSuspended(false, "the switch is held")
+	release()
+	assertSuspended(true, "released")
+}
+
+// An on_demand node starts suspended; the wait of a `tools` command wakes it.
+func TestToolsWaitWakesOnDemand_LX(t *testing.T) {
+	endpoint := newToggleTestEndpoint(true, false)
+	endpoint.onDemand = true
+	endpoint.client = tailscale.NewClient(tailscale.Options{Logger: logger.NOP()})
+	endpoint.SetKeepIdleConnections(false)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if err := endpoint.WaitEndpointReady(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the wait of a node that is not online yet: %v", err)
+	}
+	if endpoint.suspended.Load() {
+		t.Fatal("the node is asleep")
 	}
 }

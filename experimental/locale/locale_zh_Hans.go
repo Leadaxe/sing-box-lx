@@ -26,7 +26,5 @@ var localeZHHans = &Locale{
 	VPNUsername:             "用户名",
 	VPNPassword:             "密码",
 	VPNResponse:             "响应",
-	VPNDeviceCodeMessage:    "请在登录页面输入代码 %s。",
-	VPNLocalLoginMessage:    "请在运行 sing-box 的设备上打开登录页面。",
 	Unknown:                 "未知",
 }

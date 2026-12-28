@@ -23,12 +23,7 @@ func init() {
 }
 
 func runAPINetBirdExitNodeList() error {
-	clientConn, client, err := createAPIClient()
-	if err != nil {
-		return err
-	}
-	defer clientConn.Close()
-	endpoint, err := fetchNetBirdStatus(client)
+	endpoint, err := readNetBirdStatus()
 	if err != nil {
 		return err
 	}
@@ -51,11 +46,13 @@ func runAPINetBirdExitNodeList() error {
 			if active := exitNode.GetIpv6(); active.GetNetworkID() == network.GetId() && active.GetPublicKey() == publicKey {
 				families = append(families, "IPv6")
 			}
+			entry := netbirdPeerEntry{peer: peer}
+			identity := entry.identity()
 			table.addRow(
 				network.GetId(),
-				netbirdPeerName(peer),
-				netbirdPeerAddress(peer),
-				formatNetBirdConnection(netbirdPeerEntry{peer: peer}),
+				identity.name(),
+				identity.address(),
+				formatNetBirdConnection(entry),
 				strings.Join(families, ", "),
 			)
 		}

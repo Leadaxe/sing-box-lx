@@ -24,7 +24,5 @@ var localeIT = &Locale{
 	VPNUsername:             "Nome utente",
 	VPNPassword:             "Password",
 	VPNResponse:             "Risposta",
-	VPNDeviceCodeMessage:    "Inserisci il codice %s nella pagina di accesso.",
-	VPNLocalLoginMessage:    "Apri la pagina di accesso sul dispositivo su cui è in esecuzione sing-box.",
 	Unknown:                 "Sconosciuto",
 }

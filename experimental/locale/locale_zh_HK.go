@@ -24,7 +24,5 @@ var localeZHHK = &Locale{
 	VPNUsername:             "用戶名稱",
 	VPNPassword:             "密碼",
 	VPNResponse:             "回應",
-	VPNDeviceCodeMessage:    "請在登入頁面輸入代碼 %s。",
-	VPNLocalLoginMessage:    "請在執行 sing-box 的裝置上開啟登入頁面。",
 	Unknown:                 "未知",
 }

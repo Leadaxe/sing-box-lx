@@ -24,7 +24,5 @@ var localeBG = &Locale{
 	VPNUsername:             "Потребителско име",
 	VPNPassword:             "Парола",
 	VPNResponse:             "Отговор",
-	VPNDeviceCodeMessage:    "Въведете кода %s на страницата за вход.",
-	VPNLocalLoginMessage:    "Отворете страницата за вход на устройството, на което работи sing-box.",
 	Unknown:                 "Неизвестно",
 }

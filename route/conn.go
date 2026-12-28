@@ -108,10 +108,13 @@ func (m *ConnectionManager) TrackPacketConn(conn net.PacketConn) net.PacketConn 
 
 func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	ctx = adapter.WithContext(ctx, &metadata)
-	var (
-		remoteConn net.Conn
-		err        error
-	)
+	err := metadata.TLSSpoof.CheckFragment(metadata.TLSFragment != "")
+	if err != nil {
+		N.CloseOnHandshakeFailure(conn, onClose, err)
+		m.logger.ErrorContext(ctx, err)
+		return
+	}
+	var remoteConn net.Conn
 	ctx, dialStage := beginDialLx(ctx, this, &metadata) // lx: SPEC 139
 	if parallelDialer, isParallel := this.(dialer.ParallelNetworkDialer); isParallel {
 		remoteConn, err = parallelDialer.DialParallelNetwork(ctx, N.NetworkTCP, metadata.Destination, metadata.DestinationAddresses, metadata.NetworkStrategy, metadata.FallbackDelay)
@@ -157,7 +160,7 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 		m.logger.ErrorContext(ctx, err)
 		return
 	}
-	if metadata.TLSFragment == "" && metadata.TLSSpoof == "" {
+	if metadata.TLSFragment == "" && metadata.TLSSpoof.ServerName == "" {
 		var spliced bool
 		spliced, err = m.spliceConnection(ctx, conn, remoteConn, onClose)
 		if err != nil {
@@ -170,8 +173,8 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 			return
 		}
 	}
-	if metadata.TLSSpoof != "" {
-		spoofConn, spoofErr := tlsspoof.NewConn(remoteConn, metadata.TLSSpoofMethod, metadata.TLSSpoof)
+	if metadata.TLSSpoof.ServerName != "" {
+		spoofConn, spoofErr := tlsspoof.NewConn(remoteConn, metadata.TLSSpoof)
 		if spoofErr != nil {
 			spoofErr = E.Cause(spoofErr, "tls_spoof setup")
 			remoteConn.Close()

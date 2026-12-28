@@ -14,7 +14,7 @@ import (
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
-var _ adapter.VPNDeviceAuthEndpoint = (*Endpoint)(nil)
+var _ adapter.VPNDeviceCodeRequester = (*Endpoint)(nil)
 
 func (e *Endpoint) VPNStatus() adapter.VPNStatus {
 	return e.vpnStatus(e.client.Snapshot())
@@ -23,30 +23,34 @@ func (e *Endpoint) VPNStatus() adapter.VPNStatus {
 func (e *Endpoint) vpnStatus(snapshot *netbird.Snapshot) adapter.VPNStatus {
 	status := adapter.VPNStatus{
 		ProtocolName: C.VPNNetBird,
-		Suspended:    snapshot.State == netbird.StateSuspended,
+		Suspended:    snapshot.Suspended,
 	}
-	if snapshot.Error != nil {
+	if snapshot.Suspended {
+		return status
+	}
+	if snapshot.Error != nil && !E.IsClosed(snapshot.Error) {
 		status.Error = snapshot.Error.Error()
 	}
 	if snapshot.LastError != nil {
 		status.LastError = snapshot.LastError.Error()
 	}
 	if challenge := snapshot.Challenge; challenge != nil {
-		status.AuthChallenge = &adapter.VPNAuthChallenge{
-			ID:                 challenge.ID,
-			Error:              challenge.Error,
-			LocalURL:           challenge.LocalURL,
-			SupportsDeviceCode: challenge.SupportsDeviceCode,
+		links := &adapter.VPNAuthLinks{
+			CanRequestDeviceCode: challenge.SupportsDeviceCode && challenge.DeviceCode == nil,
+		}
+		if challenge.LocalURL != "" {
+			links.URLs = append(links.URLs, adapter.VPNAuthURL{URL: challenge.LocalURL, Local: true})
 		}
 		if code := challenge.DeviceCode; code != nil {
-			status.AuthChallenge.DeviceCode = &adapter.VPNDeviceCode{
+			links.URLs = append(links.URLs, adapter.VPNAuthURL{
 				URL:      code.URL,
-				UserCode: code.UserCode,
+				Code:     code.UserCode,
 				Deadline: code.Deadline,
-			}
+			})
 		}
+		status.AuthChallenge = &adapter.VPNAuthChallenge{ID: challenge.ID, Error: challenge.Error, Links: links}
 	}
-	if snapshot.State == netbird.StateRunning {
+	if snapshot.Online {
 		status.TunnelInfo = &adapter.VPNTunnelInfo{
 			DNS: common.Uniq(common.Map(snapshot.DNS.DefaultResolvers, func(resolver *netbird.Resolver) netip.Addr {
 				return resolver.AddrPort().Addr()
@@ -63,20 +67,9 @@ func (e *Endpoint) StatusUpdated() <-chan struct{} {
 	return e.client.Snapshot().Changed
 }
 
-func (e *Endpoint) CompleteAuthChallenge(challengeID string, response adapter.VPNAuthResponse) error {
-	return E.New("challenge does not accept a response")
-}
-
 func (e *Endpoint) RequestDeviceCode(ctx context.Context, challengeID string) error {
-	return authChallengeError(e.client.RequestDeviceCode(ctx, challengeID))
-}
-
-func (e *Endpoint) CancelAuthChallenge(challengeID string) error {
-	return authChallengeError(e.client.CancelChallenge(challengeID))
-}
-
-func authChallengeError(err error) error {
-	if errors.Is(err, netbird.ErrNoPendingChallenge) || errors.Is(err, netbird.ErrNotReady) {
+	err := e.client.RequestDeviceCode(ctx, challengeID)
+	if errors.Is(err, netbird.ErrNoPendingChallenge) {
 		return adapter.ErrNoPendingVPNAuthChallenge
 	}
 	return err

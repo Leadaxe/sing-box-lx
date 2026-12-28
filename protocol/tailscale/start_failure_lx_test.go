@@ -233,8 +233,9 @@ func TestStartFailureFailsEndpointOnly_LX(t *testing.T) {
 	if status := streamed.Load(); status == nil || status.BackendState != backendStateFailedLx {
 		t.Fatalf("streamed %+v", status)
 	}
-	if err := endpoint.StartTailscalePing(context.Background(), "100.64.0.1", func(*adapter.TailscalePingResult) {
+	if err := endpoint.StartTailscalePing(context.Background(), "100.64.0.1", func(*adapter.TailscalePingResult) error {
 		t.Fatal("ping result")
+		return nil
 	}); err == nil {
 		t.Fatal("ping started")
 	}

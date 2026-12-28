@@ -24,7 +24,5 @@ var localeNB = &Locale{
 	VPNUsername:             "Brukernavn",
 	VPNPassword:             "Passord",
 	VPNResponse:             "Svar",
-	VPNDeviceCodeMessage:    "Skriv inn koden %s på påloggingssiden.",
-	VPNLocalLoginMessage:    "Åpne påloggingssiden på enheten som kjører sing-box.",
 	Unknown:                 "Ukjent",
 }

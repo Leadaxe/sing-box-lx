@@ -24,7 +24,5 @@ var localeTR = &Locale{
 	VPNUsername:             "Kullanıcı Adı",
 	VPNPassword:             "Parola",
 	VPNResponse:             "Yanıt",
-	VPNDeviceCodeMessage:    "Giriş sayfasında %s kodunu girin.",
-	VPNLocalLoginMessage:    "Giriş sayfasını sing-box’ın çalıştığı aygıtta açın.",
 	Unknown:                 "Bilinmiyor",
 }

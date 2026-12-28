@@ -3,7 +3,6 @@ package route
 import (
 	"context"
 	"slices"
-	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/urltest"
@@ -27,7 +26,6 @@ type ReferenceManager struct {
 	domainResolvers        map[string]string
 	subscriber             *observable.Subscriber[struct{}]
 	pauseManager           pause.Manager
-	devicePaused           atomic.Bool
 	keepIdle               map[any]bool
 	unreferencedTransports map[string]bool
 }
@@ -78,6 +76,7 @@ func NewReferenceManager(ctx context.Context, logger log.ContextLogger, options 
 		staticOutbounds:  staticOutbounds,
 		staticTransports: staticTransports,
 		domainResolvers:  domainResolvers,
+		subscriber:       observable.NewSubscriber[struct{}](1),
 		pauseManager:     service.FromContext[pause.Manager](ctx),
 	}
 }
@@ -97,7 +96,6 @@ func (m *ReferenceManager) Start(stage adapter.StartStage, scope *adapter.Scope)
 	if stage != adapter.StartStateStarted {
 		return nil
 	}
-	m.subscriber = observable.NewSubscriber[struct{}](1)
 	scope.Add(m.subscriber.Close)
 	history := service.PtrFromContext[urltest.HistoryStorage](m.ctx)
 	if history != nil {
@@ -108,7 +106,16 @@ func (m *ReferenceManager) Start(stage adapter.StartStage, scope *adapter.Scope)
 		clashMode.AddUpdateHook(m.subscriber)
 	}
 	if m.pauseManager != nil {
-		m.devicePaused.Store(m.pauseManager.IsDevicePaused())
+		pauseCallback := m.pauseManager.RegisterCallback(func(event int) {
+			switch event {
+			case pause.EventDevicePaused, pause.EventDeviceWake:
+				m.subscriber.Emit(struct{}{})
+			}
+		})
+		scope.Add(func() error {
+			m.pauseManager.UnregisterCallback(pauseCallback)
+			return nil
+		})
 	}
 	// lx: SPEC 136 — the first update() is taken off the start path: it ends up
 	// in SetKeepIdleConnections → sing-mux Client.CloseIdleConnections, whose
@@ -119,23 +126,6 @@ func (m *ReferenceManager) Start(stage adapter.StartStage, scope *adapter.Scope)
 		m.update()
 		m.loop()
 	}()
-	if m.pauseManager != nil {
-		pauseCallback := m.pauseManager.RegisterCallback(func(event int) {
-			switch event {
-			case pause.EventDevicePaused:
-				m.devicePaused.Store(true)
-			case pause.EventDeviceWake:
-				m.devicePaused.Store(false)
-			default:
-				return
-			}
-			m.subscriber.Emit(struct{}{})
-		})
-		scope.Add(func() error {
-			m.pauseManager.UnregisterCallback(pauseCallback)
-			return nil
-		})
-	}
 	return nil
 }
 
@@ -257,8 +247,23 @@ func (m *ReferenceManager) update() {
 		}
 	}
 
-	devicePaused := m.devicePaused.Load()
+	devicePaused := m.pauseManager != nil && m.pauseManager.IsDevicePaused()
 	keepIdle := make(map[any]bool)
+	probedLx := probedMembersLx(referencedOutbounds, outboundManager.Outbound) // lx: SPEC 020
+	// lx: SPEC 136 — ahead of the outbounds (upstream has it behind them): an on_demand
+	// endpoint starts suspended, and an outbound may block here on a remote handshake
+	for _, endpoint := range onDemandEndpoints {
+		m.applyKeepIdle(keepIdle, idleTarget{
+			value:        endpoint,
+			keeper:       endpoint,
+			kind:         "endpoint/",
+			action:       "suspending",
+			typeName:     endpoint.Type(),
+			tag:          endpoint.Tag(),
+			keep:         (referencedOutbounds[endpoint.Tag()] || probedLx[endpoint.Tag()]) && !devicePaused, // lx: probedLx
+			devicePaused: devicePaused,
+		})
+	}
 	for _, outbound := range outboundManager.Outbounds() {
 		keeper, isKeeper := outbound.(adapter.IdleConnectionKeeper)
 		if !isKeeper {
@@ -272,18 +277,6 @@ func (m *ReferenceManager) update() {
 			typeName: outbound.Type(),
 			tag:      outbound.Tag(),
 			keep:     referencedOutbounds[outbound.Tag()],
-		})
-	}
-	for _, endpoint := range onDemandEndpoints {
-		m.applyKeepIdle(keepIdle, idleTarget{
-			value:        endpoint,
-			keeper:       endpoint,
-			kind:         "endpoint/",
-			action:       "suspending",
-			typeName:     endpoint.Type(),
-			tag:          endpoint.Tag(),
-			keep:         referencedOutbounds[endpoint.Tag()] && !devicePaused,
-			devicePaused: devicePaused,
 		})
 	}
 	unreferencedTransports := make(map[string]bool)
@@ -336,10 +329,6 @@ func (m *ReferenceManager) applyKeepIdle(keepIdle map[any]bool, target idleTarge
 	keepIdle[target.value] = target.keep
 	previous, tracked := m.keepIdle[target.value]
 	if tracked && previous == target.keep {
-		_, isOnDemandEndpoint := target.value.(adapter.OnDemandEndpoint)
-		if !target.keep && isOnDemandEndpoint {
-			target.keeper.SetKeepIdleConnections(false)
-		}
 		return
 	}
 	if !target.keep {

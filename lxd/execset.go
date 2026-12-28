@@ -17,15 +17,20 @@ import (
 )
 
 // The Windows copy is a SET of files, not one binary (SPEC 103 §2.4): the
-// executable plus libcronet.dll when naive's library lies beside the source
-// (wintun.dll is embedded in the binary). This file is the platform-neutral
+// executable plus the libraries that lie beside the source: libcronet.dll of
+// naive and wintun.dll of the TUN. This file is the platform-neutral
 // half of it — the sidecar with files[], the placement by temp + verify +
 // rename, the uninstall and --keep-copy decisions and the status facts — so
 // its tests run on any CI host; service_windows.go adds the ACLs and the SCM.
 // The macOS copy keeps its own one-file sidecar (execcopy.go), untouched.
 
-// cronetLibraryName is the library that travels with the binary set.
-const cronetLibraryName = "libcronet.dll"
+const (
+	cronetLibraryName = "libcronet.dll"
+	wintunLibraryName = "wintun.dll" // sing-tun loads it from the directory of the executable only
+)
+
+// setLibraries are the libraries that travel with the binary set.
+var setLibraries = []string{cronetLibraryName, wintunLibraryName}
 
 // setMember is one file of a binary set: its name in the copy dir, the file
 // it comes from and that file's hash.
@@ -227,7 +232,7 @@ func classifyCopyDir(dir string, current, previous []string) (copyDirEntries, er
 		}
 		return entries, E.Cause(err, "list ", dir)
 	}
-	known := append(append([]string{execCopyName, cronetLibraryName, installMarkerName}, current...), previous...)
+	known := append(append([]string{execCopyName, cronetLibraryName, wintunLibraryName, installMarkerName}, current...), previous...)
 	contains := func(names []string, name string) bool {
 		return slices.ContainsFunc(names, func(other string) bool { return sameName(other, name) })
 	}

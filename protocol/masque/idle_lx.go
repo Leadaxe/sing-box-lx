@@ -29,10 +29,9 @@ const (
 // off: every method is a no-op that leaves the packet or the dial to
 // upstream's code (R1).
 type idleLx struct {
-	logger   log.ContextLogger
-	client   *masque.Client
-	onDemand bool
-	timeout  time.Duration
+	logger  log.ContextLogger
+	client  *masque.Client
+	timeout time.Duration
 
 	base     time.Time
 	activity atomic.Int64 // since base
@@ -66,17 +65,16 @@ type idlePacketLx struct {
 
 // newIdleLx returns the sleep of an endpoint, or nil when lx.masque.idle_timeout
 // is off.
-func newIdleLx(ctx context.Context, logger log.ContextLogger, client *masque.Client, onDemand bool) *idleLx {
+func newIdleLx(ctx context.Context, logger log.ContextLogger, client *masque.Client) *idleLx {
 	timeout := service.PtrFromContext[option.LXResolved](ctx).MASQUEOrZero().IdleTimeout
 	if timeout <= 0 {
 		return nil
 	}
 	return &idleLx{
-		logger:   logger,
-		client:   client,
-		onDemand: onDemand,
-		timeout:  timeout,
-		base:     time.Now(),
+		logger:  logger,
+		client:  client,
+		timeout: timeout,
+		base:    time.Now(),
 	}
 }
 
@@ -132,7 +130,7 @@ func (i *idleLx) expire() {
 		i.access.Unlock()
 		return
 	}
-	if i.waiters > 0 {
+	if i.held || i.waiters > 0 { // held: asleep already, and not by us
 		i.timer.Reset(i.timeout)
 		i.access.Unlock()
 		return
@@ -154,7 +152,7 @@ func (i *idleLx) expire() {
 }
 
 // useLocked wakes a sleeping tunnel (R4) and reports whether the caller has to
-// wait for it: in waking, woken now or before.
+// wait for it: in waking, woken now or before. Not called while held.
 func (i *idleLx) useLocked() (woken bool, waking bool) {
 	if i.asleep {
 		i.asleep = false
@@ -162,15 +160,8 @@ func (i *idleLx) useLocked() (woken bool, waking bool) {
 		i.publishLocked()
 		i.active()
 		i.timer.Reset(i.timeout)
-		if !i.held {
-			i.client.ResumeLx()
-		}
-		woken = true
-	}
-	if i.waking && i.onDemand {
-		// Upstream resumes an on_demand tunnel on every use, whatever its
-		// reference manager ordered; its line is not reached from here.
 		i.client.ResumeLx()
+		woken = true
 	}
 	return woken, i.waking
 }
@@ -186,6 +177,10 @@ func (i *idleLx) dial(ctx context.Context) (handled bool, err error) {
 		return false, nil
 	}
 	i.access.Lock()
+	if i.held { // the reference manager wants it asleep: upstream refuses the use
+		i.access.Unlock()
+		return false, nil
+	}
 	woken, waking := i.useLocked()
 	if !waking {
 		i.access.Unlock()
@@ -245,6 +240,10 @@ func (i *idleLx) hold(count int, forwarded bool, packetAt func(index int) *buf.B
 		return 0, false
 	}
 	i.access.Lock()
+	if i.held { // the reference manager wants it asleep: upstream refuses the use
+		i.access.Unlock()
+		return 0, false
+	}
 	woken, waking := i.useLocked()
 	if !waking {
 		i.access.Unlock()
@@ -326,6 +325,10 @@ func (i *idleLx) order(keep bool) (handled bool) {
 	defer i.access.Unlock()
 	i.held = !keep
 	if i.held {
+		// A wake under way is off, and its packets with it.
+		i.waking = false
+		i.publishLocked()
+		i.dropQueueLocked()
 		i.client.Suspend()
 	} else if !i.asleep {
 		i.client.ResumeLx()

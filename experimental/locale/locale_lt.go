@@ -24,7 +24,5 @@ var localeLT = &Locale{
 	VPNUsername:             "Naudotojo vardas",
 	VPNPassword:             "Slaptažodis",
 	VPNResponse:             "Atsakymas",
-	VPNDeviceCodeMessage:    "Prisijungimo puslapyje įveskite kodą %s.",
-	VPNLocalLoginMessage:    "Atidarykite prisijungimo puslapį įrenginyje, kuriame veikia sing-box.",
 	Unknown:                 "Nežinoma",
 }

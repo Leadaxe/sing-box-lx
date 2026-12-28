@@ -155,12 +155,12 @@ func NewLink(device *wg.Device[struct{}], mtu int, options LinkOptions) *Link {
 	if options.Detour != nil {
 		l.detour = &detourDialer{Dialer: options.Detour, ctx: options.Context, dials: options.Dials}
 		path = l.detour.path
-		l.Link = udp.NewDetourLink(options.Context, device, options.UDP, l.detour)
+		options.UDP.UDPDetour = l.detour
 	} else {
 		tuning := service.PtrFromContext[option.LXResolved](options.Context).WGOrZero()
 		options.UDP.Connected = tuning.ConnectedSocket // SPEC 160
-		l.Link = udp.NewLink(options.Context, device, options.UDP, options.Port)
 	}
+	l.Link = udp.NewLink(options.Context, device, options.UDP, options.Port)
 	l.heal.freshPort = options.Port == 0
 	if l.awg != nil {
 		l.guard = newHandshakeBurstFilter(lxsniffguard.FromContext(options.Context).Node(options.Tag), func() (lxsniffguard.Path, any, error) {

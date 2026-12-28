@@ -24,7 +24,5 @@ var localeKN = &Locale{
 	VPNUsername:             "ಬಳಕೆದಾರ ಹೆಸರು",
 	VPNPassword:             "ಪಾಸ್\u200cವರ್ಡ್",
 	VPNResponse:             "ಪ್ರತಿಕ್ರಿಯೆ",
-	VPNDeviceCodeMessage:    "ಲಾಗಿನ್ ಪುಟದಲ್ಲಿ %s ಕೋಡ್ ಅನ್ನು ನಮೂದಿಸಿ.",
-	VPNLocalLoginMessage:    "sing-box ಚಾಲನೆಯಲ್ಲಿರುವ ಸಾಧನದಲ್ಲಿ ಲಾಗಿನ್ ಪುಟವನ್ನು ತೆರೆಯಿರಿ.",
 	Unknown:                 "ಅಜ್ಞಾತ",
 }

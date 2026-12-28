@@ -24,7 +24,5 @@ var localeOR = &Locale{
 	VPNUsername:             "ୟୁଜର୍\u200cନେମ୍",
 	VPNPassword:             "ପାସ୍\u200cୱର୍ଡ",
 	VPNResponse:             "ଉତ୍ତର",
-	VPNDeviceCodeMessage:    "ଲଗଇନ ପୃଷ୍ଠାରେ %s କୋଡ୍ ଲେଖନ୍ତୁ।",
-	VPNLocalLoginMessage:    "ଯେଉଁ ଡିଭାଇସରେ sing-box ଚାଲୁଛି, ସେଥିରେ ଲଗଇନ ପୃଷ୍ଠା ଖୋଲନ୍ତୁ।",
 	Unknown:                 "ଅଜଣା",
 }

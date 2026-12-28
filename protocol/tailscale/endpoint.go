@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,6 +32,7 @@ import (
 	"github.com/sagernet/sing-tailscale/derp"
 	"github.com/sagernet/sing-tailscale/key"
 	"github.com/sagernet/sing-tun"
+	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -67,13 +69,15 @@ type Endpoint struct {
 	network           adapter.NetworkManager
 	platformInterface adapter.PlatformInterface
 	controlDetour     string
+	domainResolver    *option.DomainResolveOptions
 	controlDialer     N.Dialer
 	derpDialer        *option.DialerOptions
 	wireGuardDialer   *option.DialerOptions
 	stateDirectory    string
 	systemInterface   bool
-	keyAuth           bool
 	onDemand          bool
+	suspended         atomic.Bool
+	keyAuth           bool
 	sshOptions        *option.TailscaleSSHServerOptions
 	client            *tailscale.Client
 	deviceOptions     device.Options
@@ -87,12 +91,13 @@ type Endpoint struct {
 	resolvers         map[*tailscale.Resolver]*resolverTransport
 	viaPingAccess     sync.Mutex
 	viaPingPorts      map[tun.Port]*tailscale.ViaPingPort
-	suspended         atomic.Bool
 	started           atomic.Bool
 	// lx:begin tailscale-toggle
 	// SPEC 149: on/off switch and login; logic in toggle_lx.go.
 	disabled     atomic.Bool
 	toggleAccess sync.Mutex
+	onDemandHeld atomic.Bool // the last order of the reference manager was a sleep
+	orderPending atomic.Bool // it is not carried out yet, see carryOutOrderLx
 	// lx:end tailscale-toggle
 	// lx:begin SPEC 175
 	// A failed start fails this endpoint only; logic in start_failure_lx.go.
@@ -104,10 +109,15 @@ type Endpoint struct {
 func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.TailscaleEndpointOptions) (adapter.Endpoint, error) {
 	stateDirectory := filemanager.BasePath(ctx, os.ExpandEnv(cmp.Or(options.StateDirectory, "tailscale")))
 	stateDirectory, _ = filepath.Abs(stateDirectory)
+	for _, it := range service.FromContext[adapter.EndpointManager](ctx).Endpoints() {
+		if other, isTailscale := it.(*Endpoint); isTailscale && endpoint.SameStateDirectory(ctx, stateDirectory, other.stateDirectory) {
+			return nil, E.New("Tailscale `state_directory` is already used by endpoint[", other.Tag(), "]: ", stateDirectory)
+		}
+	}
 	platformInterface := service.FromContext[adapter.PlatformInterface](ctx)
 	hostname := options.Hostname
 	if hostname == "" && platformInterface != nil {
-		hostname = platformInterface.TailscaleHostname()
+		hostname = platformInterface.DeviceHostname()
 	}
 	if options.SSHServer != nil && options.SSHServer.Enabled {
 		err := adapter.CheckSecurityFeature(ctx, "Tailscale `ssh_server`")
@@ -154,6 +164,9 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 				return nil, err
 			}
 		}
+	}
+	if _, err := url.Parse(options.ControlURL); err != nil {
+		return nil, E.Cause(err, "parse control URL")
 	}
 	controlDialer, err := dialer.NewWithOptions(dialer.Options{
 		Context:          ctx,
@@ -217,13 +230,14 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		network:           networkManager,
 		platformInterface: platformInterface,
 		controlDetour:     options.Detour.Tag,
+		domainResolver:    options.DomainResolver,
 		controlDialer:     controlDialer,
 		derpDialer:        options.DERPDialer,
 		wireGuardDialer:   options.WireGuardDialer,
 		stateDirectory:    stateDirectory,
 		systemInterface:   options.SystemInterface,
-		keyAuth:           options.AuthKey != "",
 		onDemand:          options.OnDemand,
+		keyAuth:           options.AuthKey != "",
 		sshOptions:        options.SSHServer,
 		client:            client,
 		taildrop:          newTaildropManager(ctx, logger, tag, taildropDirectory, platformInterface),
@@ -238,40 +252,48 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		endpoint:               tailscaleEndpoint,
 	}
 	tailscaleEndpoint.deviceOptions = device.Options{
-		Context:             ctx,
-		Logger:              logger,
-		System:              options.SystemInterface,
-		Handler:             tailscaleEndpoint,
-		UDPTimeout:          cmp.Or(time.Duration(options.UDPTimeout), C.UDPTimeout),
-		ICMPTimeout:         C.ICMPTimeout,
-		InterfaceFinder:     networkManager.InterfaceFinder(),
-		Name:                options.SystemInterfaceName,
-		NamePrefix:          "tailscale",
-		MTU:                 mtu,
-		PacketFrontHeadroom: tailscale.PacketFrontHeadroom,
-		PacketRearHeadroom:  tailscale.PacketRearHeadroom,
-		RouteByDestination:  client.OutboundQueue,
-		StackFlow:           tailscaleEndpoint.isStackFlow,
-		InterfaceRoute:      true,
-		Configuration:       device.Configuration{MTU: mtu},
+		Context:              ctx,
+		Logger:               logger,
+		System:               options.SystemInterface,
+		Handler:              tailscaleEndpoint,
+		TCPCongestionControl: options.CongestionControl,
+		UDPTimeout:           cmp.Or(time.Duration(options.UDPTimeout), C.UDPTimeout),
+		ICMPTimeout:          C.ICMPTimeout,
+		InterfaceFinder:      networkManager.InterfaceFinder(),
+		Name:                 options.SystemInterfaceName,
+		NamePrefix:           "tailscale",
+		MTU:                  mtu,
+		PacketFrontHeadroom:  tailscale.PacketFrontHeadroom,
+		PacketRearHeadroom:   tailscale.PacketRearHeadroom,
+		RouteByDestination:   client.OutboundQueue,
+		StackFlow:            tailscaleEndpoint.isStackFlow,
+		InterfaceRoute:       true,
+		Configuration:        device.Configuration{MTU: mtu},
 	}
 	return tailscaleEndpoint, nil
 }
 
 func (t *Endpoint) References() ([]string, []string) {
-	var references []string
+	var outbounds []string
+	var dnsServers []string
 	if t.controlDetour != "" {
-		references = append(references, t.controlDetour)
+		outbounds = append(outbounds, t.controlDetour)
+	}
+	if t.domainResolver != nil && t.domainResolver.Server != "" {
+		dnsServers = append(dnsServers, t.domainResolver.Server)
 	}
 	for _, options := range []*option.DialerOptions{t.derpDialer, t.wireGuardDialer} {
-		if options != nil && options.Detour.Tag != "" {
-			references = append(references, options.Detour.Tag)
+		if options == nil {
+			continue
+		}
+		if options.Detour.Tag != "" {
+			outbounds = append(outbounds, options.Detour.Tag)
+		}
+		if options.DomainResolver != nil && options.DomainResolver.Server != "" {
+			dnsServers = append(dnsServers, options.DomainResolver.Server)
 		}
 	}
-	if t.derpDialer != nil && t.derpDialer.DomainResolver != nil && t.derpDialer.DomainResolver.Server != "" {
-		return references, []string{t.derpDialer.DomainResolver.Server}
-	}
-	return references, nil
+	return common.Uniq(outbounds), common.Uniq(dnsServers)
 }
 
 func (t *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
@@ -302,6 +324,10 @@ func (t *Endpoint) startStage(stage adapter.StartStage, scope *adapter.Scope) er
 		}
 		scope.Add(tunnelDevice.Close)
 		tunnelDevice.SetPacketWriter(func(packetBuffers []*buf.Buffer) error {
+			if t.suspended.Load() {
+				buf.ReleaseMulti(packetBuffers)
+				return nil
+			}
 			t.client.WriteBuffers(packetBuffers)
 			return nil
 		})
@@ -315,10 +341,13 @@ func (t *Endpoint) startStage(stage adapter.StartStage, scope *adapter.Scope) er
 }
 
 func (t *Endpoint) start(scope *adapter.Scope) error {
+	err := endpoint.LockStateDirectory(t.ctx, scope, "Tailscale", t.stateDirectory, "tailscaled.state.lock")
+	if err != nil {
+		return err
+	}
 	derpDialer := t.defaultDERPDialerLx() // lx: upstream: nil, a dialer without any options
 	queryOptions := t.controlDialer.(dialer.ResolveDialer).QueryOptions()
 	if t.derpDialer != nil {
-		var err error
 		derpDialer, err = dialer.NewWithOptions(dialer.Options{
 			Context: t.ctx,
 			Options: *t.derpDialer,
@@ -354,6 +383,7 @@ func (t *Endpoint) start(scope *adapter.Scope) error {
 			},
 		},
 	})
+	scope.Add(t.certificates.Close)
 	var sshHostKeys []string
 	if t.sshOptions != nil && t.sshOptions.Enabled {
 		degraded, fatal := tailssh.CheckServerSupport(t.platformInterface)
@@ -372,9 +402,12 @@ func (t *Endpoint) start(scope *adapter.Scope) error {
 			sshHostKeys = sshServer.HostKeys()
 		}
 	}
+	if t.onDemand {
+		t.SetKeepIdleConnections(false)
+	}
 	err = startClientLx(t.client, t.ctx, tailscale.StartOptions{ // lx: upstream: t.client.Start
 		Environment:      environment,
-		ControlDialer:    &loggingDialer{Dialer: t.controlDialer, logger: t.logger},
+		ControlDialer:    &dialer.LoggingDialer{Dialer: t.controlDialer, Logger: t.logger},
 		PeerDialer:       t.device,
 		InboundHeadroom:  tun.MaxReturnHeadroom,
 		SSHHostKeys:      sshHostKeys,
@@ -408,14 +441,16 @@ func (t *Endpoint) configure(config tailscale.InterfaceConfig) error {
 	})
 }
 
+const authenticationNotificationTypeID = 10
+
 func (t *Endpoint) notifyAuthentication(url string) {
-	if t.platformInterface == nil || !t.platformInterface.UsePlatformNotification() {
+	if t.suspended.Load() || t.platformInterface == nil || !t.platformInterface.UsePlatformNotification() {
 		return
 	}
 	err := t.platformInterface.SendNotification(&adapter.Notification{
-		Identifier: "tailscale-authentication",
+		Identifier: "tailscale-authentication/" + t.Tag(),
 		TypeName:   "Tailscale Authentication Notifications",
-		TypeID:     10,
+		TypeID:     authenticationNotificationTypeID,
 		Title:      "Tailscale Authentication",
 		Body:       F.ToString("Tailscale outbound[", t.Tag(), "] is waiting for authentication."),
 		OpenURL:    url,
@@ -486,20 +521,44 @@ func (t *Endpoint) OnDemand() bool {
 }
 
 func (t *Endpoint) SetKeepIdleConnections(keep bool) {
-	defer t.holdSwitchLx()() // lx: SPEC 149 — a switched-off node is not woken
-	if t.disabled.Load() {   // lx: SPEC 149
-		return
-	}
-	t.suspended.Store(!keep)
-	t.client.SetSuspended(!keep)
+	// lx:begin SPEC 149 — a switched-off node is not woken; the manager tells an
+	// order once and does not wait for a login that holds the switch
+	t.onDemandHeld.Store(!keep)
+	t.orderPending.Store(true)
+	t.carryOutOrderLx()
+	// lx:end SPEC 149
 }
 
-func (t *Endpoint) resume(ctx context.Context) error {
-	if !t.suspended.Swap(false) {
+// setKeepLx is the rest of SetKeepIdleConnections, the way of the switch as well. lx: SPEC 149
+func (t *Endpoint) setKeepLx(keep bool) {
+	if t.suspended.Swap(!keep) == !keep {
+		return
+	}
+	t.client.SetSuspended(!keep)
+	if keep || !t.started.Load() {
+		return
+	}
+	t.resetResolvers()
+	if t.platformInterface != nil && t.platformInterface.UsePlatformNotification() {
+		if err := t.platformInterface.CancelNotification("tailscale-authentication/"+t.Tag(), authenticationNotificationTypeID); err != nil {
+			t.logger.Error("cancel authentication notification: ", err)
+		}
+	}
+}
+
+func (t *Endpoint) prepareDial(ctx context.Context) error {
+	if !t.started.Load() {
+		return tailscale.ErrNotReady
+	}
+	if t.suspended.Load() {
+		return endpoint.ErrSuspended
+	}
+	if !t.onDemand || t.client.Snapshot().Online {
 		return nil
 	}
-	t.client.SetSuspended(false)
-	return t.client.WaitReady(ctx)
+	waitCtx, cancel := context.WithTimeout(ctx, C.TCPTimeout)
+	defer cancel()
+	return t.client.WaitReady(waitCtx)
 }
 
 func (t *Endpoint) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
@@ -517,7 +576,7 @@ func (t *Endpoint) DialContext(ctx context.Context, network string, destination 
 		return nil, err
 	}
 	// lx:end tailscale-toggle
-	err := t.resume(ctx)
+	err := t.prepareDial(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -526,12 +585,12 @@ func (t *Endpoint) DialContext(ctx context.Context, network string, destination 
 		if err != nil {
 			return nil, err
 		}
-		return N.DialSerial(ctx, t.device, network, destination, destinationAddresses)
+		return N.DialSerial(ctx, t.client.PeerDialer(), network, destination, destinationAddresses)
 	}
 	if tailscale.IsMagicDNS(destination.AddrPort()) {
 		return t.client.DialMagicDNS(network)
 	}
-	return t.device.DialContext(ctx, network, destination)
+	return t.client.PeerDialer().DialContext(ctx, network, destination)
 }
 
 func (t *Endpoint) ListenPacketWithDestination(ctx context.Context, destination M.Socksaddr) (net.PacketConn, netip.Addr, error) {
@@ -544,7 +603,7 @@ func (t *Endpoint) ListenPacketWithDestination(ctx context.Context, destination 
 		return nil, netip.Addr{}, err
 	}
 	// lx:end tailscale-toggle
-	err := t.resume(ctx)
+	err := t.prepareDial(ctx)
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
@@ -553,7 +612,7 @@ func (t *Endpoint) ListenPacketWithDestination(ctx context.Context, destination 
 		if err != nil {
 			return nil, netip.Addr{}, err
 		}
-		packetConn, destinationAddress, err := N.ListenSerial(ctx, t.device, destination, destinationAddresses)
+		packetConn, destinationAddress, err := N.ListenSerial(ctx, t.client.PeerDialer(), destination, destinationAddresses)
 		if err != nil {
 			return nil, netip.Addr{}, err
 		}
@@ -566,7 +625,7 @@ func (t *Endpoint) ListenPacketWithDestination(ctx context.Context, destination 
 		}
 		return bufio.NewUnbindPacketConnWithAddr(conn, destination), destination.Addr, nil
 	}
-	packetConn, err := t.device.ListenPacket(ctx, destination)
+	packetConn, err := t.client.PeerDialer().ListenPacket(ctx, destination)
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}

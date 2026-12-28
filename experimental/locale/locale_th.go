@@ -24,7 +24,5 @@ var localeTH = &Locale{
 	VPNUsername:             "ชื่อผู้ใช้",
 	VPNPassword:             "รหัสผ่าน",
 	VPNResponse:             "การตอบกลับ",
-	VPNDeviceCodeMessage:    "ป้อนรหัส %s ในหน้าเข้าสู่ระบบ",
-	VPNLocalLoginMessage:    "เปิดหน้าเข้าสู่ระบบบนอุปกรณ์ที่กำลังใช้งาน sing-box",
 	Unknown:                 "ไม่ทราบ",
 }

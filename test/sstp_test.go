@@ -11,9 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/endpoint"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/dns"
+	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-sstp"
 	"github.com/sagernet/sing/common"
@@ -21,6 +24,8 @@ import (
 	"github.com/sagernet/sing/common/json/badoption"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service"
+	"github.com/sagernet/sing/service/pause"
 
 	"github.com/stretchr/testify/require"
 )
@@ -356,7 +361,16 @@ func TestSSTPOnDemand(t *testing.T) {
 	client.OnDemand = true
 	client.MTU = 1360
 	startInstance(t, sstpServerInstanceOptions(server))
-	endpoint := startSSTPClient(t, sstpClientInstanceOptions(client, 0))
+	config := sstpClientInstanceOptions(client, 0)
+	config.Route = &option.RouteOptions{Final: option.OutboundReference{Tag: "sstp"}}
+	ctx := pause.WithDefaultManager(include.Context(t.Context()))
+	manager := service.FromContext[pause.Manager](ctx)
+	manager.DevicePause()
+	instance, err := box.New(box.Options{Context: ctx, Options: config})
+	require.NoError(t, err)
+	require.NoError(t, instance.Start())
+	t.Cleanup(func() { instance.Close() })
+	clientEndpoint := requireVPNEndpoint[adapter.VPNEndpoint](t, instance, "sstp")
 	echoPort := reserveEchoPort(t)
 	startHostEchoServers(t, echoPort)
 	for _, request := range []struct {
@@ -367,27 +381,33 @@ func TestSSTPOnDemand(t *testing.T) {
 		{N.NetworkUDP, server.Address[1].Addr(), writeAndReadPacketEcho},
 		{N.NetworkTCP, server.Address[0].Addr(), writeAndReadEcho},
 	} {
-		require.Nil(t, endpoint.VPNStatus().TunnelInfo)
+		destination := M.SocksaddrFrom(request.address, echoPort)
+		require.Equal(t, adapter.VPNStateSuspended, clientEndpoint.VPNStatus().State())
+		_, err := clientEndpoint.DialContext(t.Context(), request.network, destination)
+		require.ErrorIs(t, err, endpoint.ErrSuspended)
+		require.Equal(t, adapter.VPNStateSuspended, clientEndpoint.VPNStatus().State())
+
+		manager.DeviceWake()
+		waitForSSTPTunnel(t, clientEndpoint, func(info *adapter.VPNTunnelInfo) bool {
+			return info != nil && len(info.IPv4) > 0 && len(info.IPv6) > 0
+		})
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		conn, err := endpoint.DialContext(ctx, request.network, M.SocksaddrFrom(request.address, echoPort))
+		conn, err := clientEndpoint.DialContext(ctx, request.network, destination)
 		cancel()
 		require.NoError(t, err)
 		require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
 		require.NoError(t, request.echo(conn, bytes.Repeat([]byte("sstp"), 1024)))
 		require.NoError(t, conn.Close())
-		waitForSSTPTunnel(t, endpoint, func(info *adapter.VPNTunnelInfo) bool {
-			return info != nil && len(info.IPv4) > 0 && len(info.IPv6) > 0
-		})
-		require.Equal(t, adapter.VPNStateConnected, endpoint.VPNStatus().State())
-		endpoint.(adapter.OnDemandEndpoint).SetKeepIdleConnections(false)
-		waitForSSTPTunnel(t, endpoint, func(info *adapter.VPNTunnelInfo) bool { return info == nil })
+		require.Equal(t, adapter.VPNStateConnected, clientEndpoint.VPNStatus().State())
+		manager.DevicePause()
+		waitForSSTPTunnel(t, clientEndpoint, func(info *adapter.VPNTunnelInfo) bool { return info == nil })
 	}
 	client.Password = "incorrect"
-	invalid := startSSTPClient(t, sstpClientInstanceOptions(client, 0))
+	invalid := startSSTPClient(t, sstpClientInstanceOptions(client, reserveLoopbackTCPPort(t)))
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	_, err := invalid.DialContext(ctx, N.NetworkTCP, M.SocksaddrFrom(server.Address[0].Addr(), echoPort))
+	_, err = invalid.DialContext(ctx, N.NetworkTCP, M.SocksaddrFrom(server.Address[0].Addr(), echoPort))
 	require.ErrorIs(t, err, sstp.ErrAuthenticationFailed)
 	require.Equal(t, adapter.VPNStateError, invalid.VPNStatus().State())
-	require.Nil(t, endpoint.VPNStatus().TunnelInfo)
+	require.Nil(t, clientEndpoint.VPNStatus().TunnelInfo)
 }

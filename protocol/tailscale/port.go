@@ -82,8 +82,8 @@ func (t *Endpoint) WritePackets(packets [][]byte) error {
 	if err := t.checkEnabled(); err != nil { // lx: SPEC 149
 		return err
 	}
-	if t.suspended.Swap(false) {
-		t.client.SetSuspended(false)
+	if t.suspended.Load() {
+		return tailscale.ErrNotReady
 	}
 	t.client.WritePackets(packets)
 	return nil

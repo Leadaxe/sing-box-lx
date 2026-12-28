@@ -80,6 +80,15 @@ func (w *Endpoint) retryOnDemand() {
 	})
 }
 
+// retryWantedOnDemand: a dial has woken an endpoint on_demand wants asleep. The
+// reference manager tells a decision once, so the sleep after the dial is ours to
+// bring back.
+func (w *Endpoint) retryWantedOnDemand() {
+	if w.onDemandWanted.Load() {
+		w.retryOnDemand()
+	}
+}
+
 // transferMovedLocked reports live traffic past TCP: at least
 // idleSuspendTransferThreshold bytes since the previous decision, by the idle
 // tick or by on_demand. Caller holds resumeMu.

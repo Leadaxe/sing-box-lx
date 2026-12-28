@@ -24,7 +24,5 @@ var localeCS = &Locale{
 	VPNUsername:             "Uživatelské jméno",
 	VPNPassword:             "Heslo",
 	VPNResponse:             "Odpověď",
-	VPNDeviceCodeMessage:    "Na přihlašovací stránce zadejte kód %s.",
-	VPNLocalLoginMessage:    "Otevřete přihlašovací stránku na zařízení, na kterém běží sing-box.",
 	Unknown:                 "Neznámé",
 }

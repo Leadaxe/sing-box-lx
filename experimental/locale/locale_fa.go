@@ -24,7 +24,5 @@ var localeFA = &Locale{
 	VPNUsername:             "نام کاربری",
 	VPNPassword:             "گذرواژه",
 	VPNResponse:             "پاسخ",
-	VPNDeviceCodeMessage:    "کد %s را در صفحهٔ ورود وارد کنید.",
-	VPNLocalLoginMessage:    "صفحهٔ ورود را در دستگاهی که sing-box روی آن اجرا می\u200cشود باز کنید.",
 	Unknown:                 "ناشناخته",
 }

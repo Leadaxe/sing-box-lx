@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tf "github.com/sagernet/sing-box/common/tlsfragment"
+	"github.com/sagernet/sing-box/common/tlsspoof"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 )
@@ -20,8 +21,8 @@ func (o clientHelloOptions) wrapConnLx(ctx context.Context, conn net.Conn) (net.
 	if sniffGuardShapedLx(conn) {
 		o.fragment = ""
 	}
-	if skipSpoofLx(conn, o.spoof) {
-		o.spoof = ""
+	if skipSpoofLx(conn, o.spoof.ServerName) {
+		o.spoof = tlsspoof.Options{}
 	}
 	return o.wrapConn(ctx, conn)
 }

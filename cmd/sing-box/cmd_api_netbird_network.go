@@ -49,12 +49,7 @@ func init() {
 }
 
 func runAPINetBirdNetworkList() error {
-	clientConn, client, err := createAPIClient()
-	if err != nil {
-		return err
-	}
-	defer clientConn.Close()
-	endpoint, err := fetchNetBirdStatus(client)
+	endpoint, err := readNetBirdStatus()
 	if err != nil {
 		return err
 	}

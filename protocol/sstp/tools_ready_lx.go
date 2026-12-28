@@ -19,7 +19,7 @@ var _ adapter.EndpointReadyWaiter = (*ClientEndpoint)(nil)
 // the caller's.
 func (c *ClientEndpoint) WaitEndpointReady(ctx context.Context) error {
 	if c.onDemand {
-		c.client.Resume()
+		c.SetKeepIdleConnections(true)
 	}
 	return c.client.WaitReady(ctx)
 }

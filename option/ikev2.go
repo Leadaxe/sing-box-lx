@@ -7,12 +7,13 @@ import (
 )
 
 type IKEv2EndpointOptions struct {
-	System       bool           `json:"system,omitempty"`
-	Name         string         `json:"name,omitempty"`
-	MTU          uint32         `json:"mtu,omitempty"`
-	UDPMapping   UDPNATBehavior `json:"udp_mapping,omitempty"`
-	UDPFiltering UDPNATBehavior `json:"udp_filtering,omitempty"`
-	UDPNATMax    uint32         `json:"udp_nat_max,omitempty"`
+	System            bool           `json:"system,omitempty"`
+	Name              string         `json:"name,omitempty"`
+	MTU               uint32         `json:"mtu,omitempty"`
+	CongestionControl string         `json:"congestion_control,omitempty" enum:"bbr,cubic,reno"`
+	UDPMapping        UDPNATBehavior `json:"udp_mapping,omitempty"`
+	UDPFiltering      UDPNATBehavior `json:"udp_filtering,omitempty"`
+	UDPNATMax         uint32         `json:"udp_nat_max,omitempty"`
 }
 
 type IKEv2ProtocolOptions struct {

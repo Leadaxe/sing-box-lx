@@ -183,6 +183,22 @@ jobs:
           LIB_DIR="$(go mod download -json "${LIB_MOD}@$(go list -m -f '{{.Version}}' "$LIB_MOD")" | jq -r .Dir)"
           install -m 644 "$LIB_DIR/libcronet.dll" libcronet.dll
 
+      # Since 1.15.0-lx.1-rc.16 sing-tun has no wintun.dll inside: it loads the file
+      # next to the exe and refuses one with another digest. The DLL is the one of the
+      # sing-tun fork, checked here against the digest that very fork asks for.
+      - name: Extract wintun.dll
+        if: matrix.goos == 'windows'
+        run: |
+          set -xeuo pipefail
+          DIR=submodules/sing-tun/internal/wintun
+          ARCH="${{ matrix.goarch }}"
+          [ "$ARCH" = "386" ] && ARCH=x86
+          SHA="$(sed -nE 's/^[[:space:]]*"${{ matrix.goarch }}":[[:space:]]*"([0-9a-f]{64})",$/\1/p' "$DIR/dll_windows.go")"
+          [ -n "$SHA" ]
+          echo "$SHA  $DIR/$ARCH/wintun.dll" | sha256sum -c -
+          install -m 644 "$DIR/$ARCH/wintun.dll" wintun.dll
+          install -m 644 "$DIR/LICENSE.txt" wintun.txt
+
       - name: Package
         run: |
           NAME="sing-box-${{ steps.ver.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}"
@@ -196,6 +212,11 @@ jobs:
           cp "sing-box${{ matrix.ext }}" "stage/$NAME/"
           if [ -f libcronet.dll ]; then
             cp libcronet.dll "stage/$NAME/"
+          fi
+          if [ "${{ matrix.goos }}" = "windows" ]; then
+            mkdir -p "stage/$NAME/licenses"
+            cp wintun.dll "stage/$NAME/"
+            cp wintun.txt "stage/$NAME/licenses/"
           fi
           cp LICENSE LICENSING.md README.md "stage/$NAME/" 2>/dev/null || true
           if [ "${{ matrix.goos }}" = "windows" ]; then
@@ -811,7 +832,7 @@ jobs:
 
           Drop-in \`sing-box\` for **darwin / windows** × {amd64, arm64}, plus a **Windows 7 (32-bit)** legacy build (\`sing-box-${VERSION}-windows-386-legacy-windows-7.zip\` — built with a Win7-patched Go; without naive/cronet, which has no windows/386 target). For Intel Macs on **macOS 10.13–12**: \`sing-box-${VERSION}-darwin-amd64-legacy-macos-10.13.tar.gz\` — built with upstream's patched Go, without naive (the regular darwin archives need macOS 13).
 
-          Windows archives include \`libcronet.dll\` — keep it next to \`sing-box.exe\`, the \`naive\` outbound loads it from there. The darwin binaries are built with CGO on a macOS runner: \`libcronet.a\` is linked statically, so NaïveProxy works with nothing extra to install (tag set drops \`with_purego\` there).
+          Windows archives include \`wintun.dll\` — keep it next to \`sing-box.exe\`, TUN does not start without it — and \`libcronet.dll\` (not in the Windows 7 build), which the \`naive\` outbound loads from the same place. The darwin binaries are built with CGO on a macOS runner: \`libcronet.a\` is linked statically, so NaïveProxy works with nothing extra to install (tag set drops \`with_purego\` there).
 
           **Linux — static musl builds for routers** (AsusWRT Merlin, OpenWrt, Keenetic): \`linux-amd64\`, \`linux-arm64\`, \`linux-armv7\`, \`linux-mipsle-softfloat\`, \`linux-386\` (SSE2), \`linux-riscv64\`. These are statically linked (no \`libdl.so.2\`/glibc dependency) and **keep NaïveProxy** — they run on musl routers where the previous dynamic builds failed with \`libdl.so.2: cannot open shared object file\`. Details: [static musl builds](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/006-LINUX_MUSL_STATIC_ROUTER_BUILDS/SPEC.md).
 

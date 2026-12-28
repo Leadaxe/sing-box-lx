@@ -46,6 +46,13 @@ func (s *Box) startToolsEndpoint(tag string) error {
 		}
 	}
 	for _, endpoint := range endpoints {
+		// Starts suspended, and the reference manager that wakes it does not run here.
+		onDemandEndpoint, isOnDemandEndpoint := endpoint.(adapter.OnDemandEndpoint)
+		if isOnDemandEndpoint && onDemandEndpoint.OnDemand() {
+			onDemandEndpoint.SetKeepIdleConnections(true)
+		}
+	}
+	for _, endpoint := range endpoints {
 		waiter, isWaiter := endpoint.(adapter.EndpointReadyWaiter)
 		if !isWaiter {
 			continue

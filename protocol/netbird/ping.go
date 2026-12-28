@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/endpoint"
 	"github.com/sagernet/sing-netbird"
 	"github.com/sagernet/sing-netbird/key"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -14,41 +15,25 @@ import (
 
 const pingTimeout = 20 * time.Second
 
-func (e *Endpoint) StartNetBirdPing(ctx context.Context, publicKey string, fn func(*adapter.NetBirdPingResult)) error {
+func (e *Endpoint) StartNetBirdPing(ctx context.Context, publicKey string, send func(*adapter.NetBirdPingResult) error) error {
+	ctx, cancel, err := e.client.ActiveContext(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
 	peerKey, err := key.ParsePublic(publicKey)
 	if err != nil {
 		return E.Cause(err, "parse public key")
 	}
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		result, pingErr := e.ping(ctx, peerKey)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
+	return endpoint.StreamPing(ctx, func() *adapter.NetBirdPingResult {
+		pingCtx, cancel := context.WithTimeout(ctx, pingTimeout)
+		defer cancel()
+		result, pingErr := e.client.Ping(pingCtx, peerKey)
 		if pingErr != nil {
-			fn(&adapter.NetBirdPingResult{
-				Error: pingErr.Error(),
-			})
-		} else {
-			fn(convertPingResult(result))
+			return &adapter.NetBirdPingResult{Error: pingErr.Error()}
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-		}
-	}
-}
-
-func (e *Endpoint) ping(ctx context.Context, peerKey key.Public) (netbird.PingResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
-	defer cancel()
-	err := e.resume(ctx)
-	if err != nil {
-		return netbird.PingResult{}, err
-	}
-	return e.client.Ping(ctx, peerKey)
+		return convertPingResult(result)
+	}, send)
 }
 
 func convertPingResult(result netbird.PingResult) *adapter.NetBirdPingResult {

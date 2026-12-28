@@ -9,13 +9,20 @@ import (
 	ovpn "github.com/sagernet/sing-openvpn"
 )
 
-var _ adapter.VPNAuthEndpoint = (*ClientEndpoint)(nil)
+var _ adapter.VPNAuthResponder = (*ClientEndpoint)(nil)
 
 func (c *ClientEndpoint) VPNStatus() adapter.VPNStatus {
-	status := adapter.VPNStatus{ProtocolName: C.VPNOpenVPN}
-	c.statusAccess.Lock()
-	status.Error = c.terminalError
-	c.statusAccess.Unlock()
+	clientStatus := c.client.Status()
+	status := adapter.VPNStatus{
+		ProtocolName: C.VPNOpenVPN,
+		Suspended:    clientStatus.Suspended,
+	}
+	if clientStatus.TerminalError != nil && !errors.Is(clientStatus.TerminalError, ovpn.ErrClientClosed) {
+		status.Error = clientStatus.TerminalError.Error()
+	}
+	if clientStatus.LastError != nil {
+		status.LastError = clientStatus.LastError.Error()
+	}
 	challenge := c.client.PendingChallenge()
 	if challenge != nil {
 		status.AuthChallenge = &adapter.VPNAuthChallenge{
@@ -31,11 +38,11 @@ func (c *ClientEndpoint) VPNStatus() adapter.VPNStatus {
 				status.AuthChallenge.Username = challenge.Username
 			}
 		case ovpn.ChallengeOpenURL:
-			status.AuthChallenge.OpenURL = challenge.URL
+			status.AuthChallenge.Links = &adapter.VPNAuthLinks{URLs: []adapter.VPNAuthURL{{URL: challenge.URL}}}
 		}
 	}
 	state := c.state.Load()
-	if state.started && state.tunnelConfigured && c.client.Ready() {
+	if state.started && state.tunnelConfigured && clientStatus.Ready {
 		status.TunnelInfo = &state.tunnelInfo
 	}
 	return status
@@ -92,25 +99,15 @@ func authChallengeError(err error) error {
 
 func (c *ClientEndpoint) notifyStatusUpdated() {
 	c.statusAccess.Lock()
-	c.notifyStatusUpdatedLocked()
-	c.statusAccess.Unlock()
-}
-
-func (c *ClientEndpoint) notifyStatusUpdatedLocked() {
+	defer c.statusAccess.Unlock()
 	close(c.statusUpdated)
 	c.statusUpdated = make(chan struct{})
 }
 
-func (c *ClientEndpoint) setTerminalError(err error) {
-	c.statusAccess.Lock()
-	c.terminalError = err.Error()
-	c.notifyStatusUpdatedLocked()
-	c.statusAccess.Unlock()
-}
-
-func (c *ClientEndpoint) watchChallenges(ctx context.Context) {
+func (c *ClientEndpoint) watchClient(ctx context.Context) {
 	var loggedChallengeID string
 	for {
+		clientUpdated := c.client.StatusUpdated()
 		challengeUpdated := c.client.ChallengeUpdated()
 		challenge := c.client.PendingChallenge()
 		if challenge != nil && challenge.ID != loggedChallengeID {
@@ -121,6 +118,7 @@ func (c *ClientEndpoint) watchChallenges(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-clientUpdated:
 		case <-challengeUpdated:
 		}
 	}

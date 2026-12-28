@@ -23,16 +23,11 @@ func init() {
 }
 
 func runAPINetBirdPeerShow(selector string) error {
-	clientConn, client, err := createAPIClient()
+	endpoint, err := readNetBirdStatus()
 	if err != nil {
 		return err
 	}
-	defer clientConn.Close()
-	endpoint, err := fetchNetBirdStatus(client)
-	if err != nil {
-		return err
-	}
-	entry, err := resolveNetBirdPeer(netbirdPeerEntries(endpoint), selector)
+	entry, err := resolvePeer(netbirdPeerEntries(endpoint), selector)
 	if err != nil {
 		return err
 	}

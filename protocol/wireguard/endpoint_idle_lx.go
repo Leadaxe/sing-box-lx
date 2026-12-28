@@ -211,6 +211,7 @@ func (w *Endpoint) resumeOnDial(ctx context.Context) bool {
 		w.onDemandAsleep.Store(false)
 		w.neverBuilt.Store(false)
 		w.budgetRegister()
+		w.retryWantedOnDemand()
 		w.logger.Info("lx idle: rebuild ", w.Tag(), " by=dial")
 		return true
 	}
@@ -226,6 +227,7 @@ func (w *Endpoint) resumeOnDial(ctx context.Context) bool {
 	w.idleAsleep.Store(false)
 	w.sleepSince.Store(0)
 	w.onDemandAsleep.Store(false)
+	w.retryWantedOnDemand()
 	w.logger.Info("lx idle: wake ", w.Tag(), " by=dial")
 	return true
 }

@@ -37,6 +37,9 @@ func (t *Endpoint) SubscribeTailscaleStatus(ctx context.Context, fn func(*adapte
 }
 
 func (t *Endpoint) convertStatus(snapshot *tailscale.Snapshot) *adapter.TailscaleEndpointStatus {
+	if snapshot.State == tailscale.StateStopped {
+		return &adapter.TailscaleEndpointStatus{BackendState: snapshot.State}
+	}
 	result := &adapter.TailscaleEndpointStatus{
 		BackendState: snapshot.State,
 		AuthURL:      snapshot.AuthURL,

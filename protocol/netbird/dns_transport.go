@@ -26,6 +26,7 @@ import (
 var (
 	_ adapter.DNSTransportWithPreferredDomain = (*DNSTransport)(nil)
 	_ adapter.DNSTransportWithConfiguration   = (*DNSTransport)(nil)
+	_ adapter.DNSTransportWithEnvironment     = (*DNSTransport)(nil)
 )
 
 func RegisterTransport(registry *dns.TransportRegistry) {
@@ -101,6 +102,10 @@ func (t *DNSTransport) SearchDomains() []string {
 	return config.SearchDomains
 }
 
+func (t *DNSTransport) Environment() []string {
+	return t.endpoint.client.Snapshot().DNS.Environment()
+}
+
 func (t *DNSTransport) PreferredDomain(domain string) bool {
 	return t.endpoint.client.PreferredDomain(domain, t.acceptSearchDomain)
 }
@@ -114,20 +119,16 @@ func (t *DNSTransport) ExchangeAsync(ctx context.Context, message *mDNS.Msg, cal
 		callback(nil, os.ErrInvalid)
 		return
 	}
-	if !t.endpoint.started.Load() {
+	config := t.endpoint.client.Snapshot().DNS
+	if config == nil {
 		callback(nil, netbird.ErrNotReady)
 		return
 	}
+	if t.acceptSearchDomain && mDNS.CountLabel(message.Question[0].Name) == 1 {
+		t.exchangeWithSearchDomains(ctx, config, message, callback)
+		return
+	}
 	go func() {
-		err := t.endpoint.resume(ctx)
-		if err != nil {
-			callback(nil, err)
-			return
-		}
-		if t.acceptSearchDomain && mDNS.CountLabel(message.Question[0].Name) == 1 {
-			t.exchangeWithSearchDomains(ctx, t.endpoint.client.Snapshot().DNS, message, callback)
-			return
-		}
 		callback(t.endpoint.client.ExchangeDNS(ctx, message, t.acceptDefaultResolvers))
 	}()
 }

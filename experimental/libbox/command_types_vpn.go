@@ -7,8 +7,6 @@ import (
 	"github.com/sagernet/sing-box/daemon/vpnclient"
 	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
-
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type VPNStatusUpdate struct {
@@ -52,26 +50,29 @@ type VPNAuthTarget struct {
 }
 
 type VPNAuthChallenge struct {
-	Target             VPNAuthTarget
-	Username           string
-	Banner             string
-	Message            string
-	Error              string
-	Deadline           int64
-	HasForm            bool
-	Form               VPNAuthForm
-	OpenURL            string
-	HasBrowser         bool
-	Browser            VPNBrowserRequest
-	LocalURL           string
-	SupportsDeviceCode bool
-	HasDeviceCode      bool
-	DeviceCode         VPNDeviceCode
+	Target     VPNAuthTarget
+	Username   string
+	Banner     string
+	Message    string
+	Error      string
+	Deadline   int64
+	HasForm    bool
+	Form       VPNAuthForm
+	HasBrowser bool
+	Browser    VPNBrowserRequest
+	HasLinks   bool
+	Links      VPNAuthLinks
 }
 
-type VPNDeviceCode struct {
+type VPNAuthLinks struct {
+	URLs                 []VPNAuthURL
+	CanRequestDeviceCode bool
+}
+
+type VPNAuthURL struct {
 	URL      string
-	UserCode string
+	Local    bool
+	Code     string
 	Deadline int64
 }
 
@@ -207,27 +208,13 @@ func (c *CommandClient) SubmitVPNBrowserResponse(target VPNAuthTarget, result VP
 
 func (c *CommandClient) RequestVPNDeviceCode(target VPNAuthTarget) error {
 	err := c.callVPN(func(ctx context.Context, client vpnclient.Client) error {
-		return client.Submit(ctx, target.EndpointType, &daemon.VPNAuthResponseSubmission{
+		return client.RequestDeviceCode(ctx, &daemon.VPNAuthTarget{
 			EndpointTag: target.EndpointTag,
 			ChallengeID: target.ChallengeID,
-			Response:    &daemon.VPNAuthResponseSubmission_DeviceCode{DeviceCode: &emptypb.Empty{}},
 		})
 	})
 	if err != nil {
 		return E.Cause(err, "request vpn device code")
-	}
-	return nil
-}
-
-func (c *CommandClient) CancelVPNAuthChallenge(target VPNAuthTarget) error {
-	err := c.callVPN(func(ctx context.Context, client vpnclient.Client) error {
-		return client.Cancel(ctx, target.EndpointType, &daemon.VPNAuthChallengeCancel{
-			EndpointTag: target.EndpointTag,
-			ChallengeID: target.ChallengeID,
-		})
-	})
-	if err != nil {
-		return E.Cause(err, "cancel vpn authentication challenge")
 	}
 	return nil
 }
@@ -275,18 +262,11 @@ func vpnAuthChallengeFromGRPC(status *daemon.VPNEndpointStatus) VPNAuthChallenge
 			EndpointTag:  status.EndpointTag,
 			ChallengeID:  challenge.Id,
 		},
-		Username:           challenge.Username,
-		Banner:             challenge.Banner,
-		Message:            challenge.Message,
-		Error:              challenge.Error,
-		Deadline:           challenge.Deadline,
-		OpenURL:            challenge.GetOpenURL(),
-		LocalURL:           challenge.LocalURL,
-		SupportsDeviceCode: challenge.SupportsDeviceCode,
-	}
-	if code := challenge.DeviceCode; code != nil {
-		result.HasDeviceCode = true
-		result.DeviceCode = VPNDeviceCode{URL: code.Url, UserCode: code.UserCode, Deadline: code.Deadline}
+		Username: challenge.Username,
+		Banner:   challenge.Banner,
+		Message:  challenge.Message,
+		Error:    challenge.Error,
+		Deadline: challenge.Deadline,
 	}
 	if form := challenge.GetForm(); form != nil {
 		result.HasForm = true
@@ -323,6 +303,15 @@ func vpnAuthChallengeFromGRPC(status *daemon.VPNEndpointStatus) VPNAuthChallenge
 				Required:     mode.Headers.Required,
 				Alternatives: mode.Headers.Alternatives,
 			}
+		}
+	}
+	if links := challenge.GetLinks(); links != nil {
+		result.HasLinks = true
+		result.Links = VPNAuthLinks{
+			URLs: common.Map(links.Urls, func(link *daemon.VPNAuthURL) VPNAuthURL {
+				return VPNAuthURL{URL: link.Url, Local: link.Local, Code: link.Code, Deadline: link.Deadline}
+			}),
+			CanRequestDeviceCode: links.CanRequestDeviceCode,
 		}
 	}
 	return result

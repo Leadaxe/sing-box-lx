@@ -106,7 +106,7 @@ func (p *startStopPlatform) ClearDNSCache()                              {}
 func (p *startStopPlatform) RegisterMyInterface(name string)             {}
 func (p *startStopPlatform) UsePlatformShell() bool                      { return false }
 func (p *startStopPlatform) UsePlatformBridge() bool                     { return false }
-func (p *startStopPlatform) TailscaleHostname() string                   { return "" }
+func (p *startStopPlatform) DeviceHostname() string                      { return "" }
 func (p *startStopPlatform) SendNotification(Notification) error         { return nil }
 func (p *startStopPlatform) CancelNotification(string, int32) error      { return nil }
 

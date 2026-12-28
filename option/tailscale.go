@@ -37,6 +37,7 @@ type TailscaleEndpointOptions struct {
 	SystemInterface            bool                                  `json:"system_interface,omitempty"`
 	SystemInterfaceName        string                                `json:"system_interface_name,omitempty"`
 	SystemInterfaceMTU         uint32                                `json:"system_interface_mtu,omitempty"`
+	CongestionControl          string                                `json:"congestion_control,omitempty" enum:"bbr,cubic,reno"`
 	UDPTimeout                 UDPTimeoutCompat                      `json:"udp_timeout,omitempty"`
 	SSHServer                  *TailscaleSSHServerOptions            `json:"ssh_server,omitempty"`
 	TaildropDirectory          string                                `json:"taildrop_directory,omitempty"`

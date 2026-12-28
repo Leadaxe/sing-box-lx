@@ -50,9 +50,9 @@ type ClientLXOptions struct {
 
 // connectLx is connect with a refused registration named in the error, also when
 // it ends a tunnel that is open (lx: SPEC 110 §15, G13).
-func (c *Client) connectLx() (bool, error) {
+func (c *Client) connectLx(ctx context.Context) (bool, error) {
 	c.lxTunnel.around = false
-	established, err := c.connect()
+	established, err := c.connect(ctx)
 	return established, c.httpClient.RefusalLx(err)
 }
 
@@ -109,7 +109,7 @@ func (c *Client) guardLowerLx(ctx context.Context, open func(ctx context.Context
 }
 
 // withdrawAttemptLx drops the attempt of the guard that was cancelled by the
-// victory of HTTP/3 or by a network change, and the one WARP has answered with a
+// victory of HTTP/3, by a network change or by a pause, and the one WARP has answered with a
 // refusal of the registration (lx: SPEC 110 §15, G13): that is no outcome of the
 // path.
 func withdrawAttemptLx(ctx context.Context, err error) {
@@ -121,7 +121,7 @@ func withdrawAttemptLx(ctx context.Context, err error) {
 		return
 	}
 	switch context.Cause(ctx) {
-	case transportHTTP.ErrTunnelRaceLostLx, errNetworkChangedLx:
+	case transportHTTP.ErrTunnelRaceLostLx, errNetworkChangedLx, errSuspendedLx:
 		lxsniffguard.AttemptFromContext(ctx).Withdraw()
 	}
 }

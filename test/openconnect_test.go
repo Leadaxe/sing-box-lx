@@ -139,7 +139,7 @@ func TestOpenConnectDockerInterop(t *testing.T) {
 			"",
 			"",
 		))
-		endpoint := requireVPNEndpoint[adapter.VPNAuthEndpoint](subtest, instance, "openconnect-client")
+		endpoint := requireVPNEndpoint[adapter.VPNAuthResponder](subtest, instance, "openconnect-client")
 		driveOpenConnectInteractiveAuthentication(subtest, endpoint, 45*time.Second)
 		err := exchangeOpenConnectTCPEcho(endpoint, 64*1024, 30*time.Second)
 		require.NoError(subtest, err)
@@ -212,7 +212,7 @@ func openConnectInstanceOptions(server string, certificateAuthorityPath string, 
 	}
 }
 
-func driveOpenConnectInteractiveAuthentication(t *testing.T, endpoint adapter.VPNAuthEndpoint, timeout time.Duration) {
+func driveOpenConnectInteractiveAuthentication(t *testing.T, endpoint adapter.VPNAuthResponder, timeout time.Duration) {
 	t.Helper()
 	timeoutTimer := time.NewTimer(timeout)
 	defer timeoutTimer.Stop()

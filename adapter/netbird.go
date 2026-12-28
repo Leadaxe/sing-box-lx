@@ -11,7 +11,7 @@ const (
 
 type NetBirdEndpoint interface {
 	SubscribeNetBirdStatus(ctx context.Context, fn func(*NetBirdStatus) error) error
-	StartNetBirdPing(ctx context.Context, publicKey string, fn func(*NetBirdPingResult)) error
+	StartNetBirdPing(ctx context.Context, publicKey string, fn func(*NetBirdPingResult) error) error
 	SetNetBirdExitNode(ctx context.Context, selection NetBirdExitSelection) error
 	SetNetBirdNetworks(ctx context.Context, networkIDs []string, enabled bool) error
 	Login(ctx context.Context) error
@@ -27,12 +27,13 @@ type NetBirdPingResult struct {
 }
 
 type NetBirdStatus struct {
-	VPN       VPNStatus
-	Self      *NetBirdPeer
-	Peers     []*NetBirdPeer
-	ExitNode  NetBirdExitStatus
-	ExitNodes []*NetBirdNetwork
-	Networks  []*NetBirdNetwork
+	VPN        VPNStatus
+	Registered bool
+	Self       *NetBirdPeer
+	Peers      []*NetBirdPeer
+	ExitNode   NetBirdExitStatus
+	ExitNodes  []*NetBirdNetwork
+	Networks   []*NetBirdNetwork
 }
 
 type NetBirdPeer struct {

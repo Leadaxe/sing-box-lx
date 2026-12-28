@@ -1576,6 +1576,9 @@
                     }
                   ]
                 },
+                "ip_match_ptr": {
+                  "type": "boolean"
+                },
                 "ip_cidr": {
                   "anyOf": [
                     {
@@ -3628,6 +3631,14 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
+            },
             "udp_mapping": {
               "type": "string",
               "enum": [
@@ -3866,6 +3877,14 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 4294967295
+            },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
             },
             "udp_mapping": {
               "type": "string",
@@ -4195,6 +4214,14 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
+            },
             "udp_mapping": {
               "type": "string",
               "enum": [
@@ -4410,6 +4437,14 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 4294967295
+            },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
             },
             "udp_mapping": {
               "type": "string",
@@ -4656,6 +4691,14 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
+            },
             "udp_mapping": {
               "type": "string",
               "enum": [
@@ -4733,6 +4776,19 @@
             },
             "on_demand": {
               "type": "boolean"
+            },
+            "posture_certificates": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/NetBirdPostureCertificateOptions"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/NetBirdPostureCertificateOptions"
+                  }
+                }
+              ]
             }
           },
           "required": [
@@ -4852,6 +4908,14 @@
             },
             "name": {
               "type": "string"
+            },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
             },
             "udp_timeout": {
               "$ref": "#/$defs/Duration"
@@ -5144,6 +5208,14 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 4294967295
+            },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
             },
             "udp_mapping": {
               "type": "string",
@@ -5501,6 +5573,14 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
+            },
             "udp_mapping": {
               "type": "string",
               "enum": [
@@ -5807,6 +5887,14 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
+            },
             "udp_mapping": {
               "type": "string",
               "enum": [
@@ -5970,6 +6058,14 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 4294967295
+            },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
             },
             "udp_mapping": {
               "type": "string",
@@ -6370,6 +6466,14 @@
               "minimum": 0,
               "maximum": 4294967295
             },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
+            },
             "udp_timeout": {
               "$ref": "#/$defs/UDPTimeout"
             },
@@ -6456,6 +6560,14 @@
               "items": {
                 "$ref": "#/$defs/WireGuardPeer"
               }
+            },
+            "congestion_control": {
+              "type": "string",
+              "enum": [
+                "bbr",
+                "cubic",
+                "reno"
+              ]
             },
             "udp_timeout": {
               "$ref": "#/$defs/Duration"
@@ -11444,6 +11556,9 @@
                 }
               ]
             },
+            "ip_match_ptr": {
+              "type": "boolean"
+            },
             "ip_cidr": {
               "anyOf": [
                 {
@@ -12137,6 +12252,47 @@
           "additionalProperties": false
         }
       ]
+    },
+    "NetBirdPostureCertificateOptions": {
+      "type": "object",
+      "properties": {
+        "certificate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "certificate_path": {
+          "type": "string"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "key_path": {
+          "type": "string"
+        },
+        "pkcs11_uri": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
     },
     "NetworkNamespace": {
       "oneOf": [
@@ -16633,8 +16789,14 @@
             "wrong-checksum",
             "wrong-ack",
             "wrong-md5",
-            "wrong-timestamp"
+            "wrong-timestamp",
+            "wrong-ttl"
           ]
+        },
+        "spoof_ttl": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
         },
         "kernel_tx": {
           "type": "boolean"
@@ -17455,8 +17617,14 @@
                 "wrong-checksum",
                 "wrong-ack",
                 "wrong-md5",
-                "wrong-timestamp"
+                "wrong-timestamp",
+                "wrong-ttl"
               ]
+            },
+            "tls_spoof_ttl": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
             }
           }
         },
@@ -17516,8 +17684,14 @@
                 "wrong-checksum",
                 "wrong-ack",
                 "wrong-md5",
-                "wrong-timestamp"
+                "wrong-timestamp",
+                "wrong-ttl"
               ]
+            },
+            "tls_spoof_ttl": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
             }
           },
           "required": [
@@ -17583,8 +17757,14 @@
                 "wrong-checksum",
                 "wrong-ack",
                 "wrong-md5",
-                "wrong-timestamp"
+                "wrong-timestamp",
+                "wrong-ttl"
               ]
+            },
+            "tls_spoof_ttl": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
             }
           },
           "required": [

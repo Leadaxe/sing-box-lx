@@ -24,7 +24,5 @@ var localeGU = &Locale{
 	VPNUsername:             "વપરાશકર્તાનામ",
 	VPNPassword:             "પાસવર્ડ",
 	VPNResponse:             "પ્રતિસાદ",
-	VPNDeviceCodeMessage:    "લૉગ ઇન પેજ પર કોડ %s દાખલ કરો.",
-	VPNLocalLoginMessage:    "જે ડિવાઇસ પર sing-box ચાલી રહ્યું છે તેના પર લૉગ ઇન પેજ ખોલો.",
 	Unknown:                 "અજ્ઞાત",
 }

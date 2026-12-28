@@ -24,7 +24,5 @@ var localeID = &Locale{
 	VPNUsername:             "Nama Pengguna",
 	VPNPassword:             "Kata Sandi",
 	VPNResponse:             "Respons",
-	VPNDeviceCodeMessage:    "Masukkan kode %s di halaman masuk.",
-	VPNLocalLoginMessage:    "Buka halaman masuk di perangkat yang menjalankan sing-box.",
 	Unknown:                 "Tidak dikenal",
 }

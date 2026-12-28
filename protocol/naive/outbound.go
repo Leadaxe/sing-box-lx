@@ -87,6 +87,9 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	if options.TLS.Fragment != "" {
 		return nil, E.New("fragment is not supported on naive outbound")
 	}
+	if options.TLS.Spoof != "" || options.TLS.SpoofMethod != "" || options.TLS.SpoofTTL != 0 {
+		return nil, E.New("spoof is not supported on naive outbound")
+	}
 	if options.TLS.KernelTx || options.TLS.KernelRx {
 		return nil, E.New("kernel TLS is not supported on naive outbound")
 	}

@@ -212,3 +212,18 @@ func TestOnDemand_sleepOutlivesTheSwitch(t *testing.T) {
 	}
 	assertState(t, listening, adapter.EndpointStateUp)
 }
+
+// Off, ordered to sleep, on: asleep; the next order wakes it.
+func TestOnDemand_orderWhileDisabled(t *testing.T) {
+	w := newIdleTestEndpoint()
+	if err := w.SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	w.SetKeepIdleConnections(false)
+	if err := w.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	assertState(t, w, adapter.EndpointStateAsleep)
+	w.SetKeepIdleConnections(true)
+	assertState(t, w, adapter.EndpointStateUp)
+}

@@ -6,19 +6,18 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
-	"math"
 	"net"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/endpoint"
+	"github.com/sagernet/sing-box/common/clientcert"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/iponly"
 	C "github.com/sagernet/sing-box/constant"
@@ -74,6 +73,7 @@ type Endpoint struct {
 	systemInterface bool
 	onDemand        bool
 	exitNode        string
+	certificates    []clientcert.Source
 	client          *netbird.Client
 	deviceOptions   device.Options
 	device          device.Device
@@ -83,10 +83,15 @@ type Endpoint struct {
 func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.NetBirdEndpointOptions) (adapter.Endpoint, error) {
 	stateDirectory := filemanager.BasePath(ctx, os.ExpandEnv(cmp.Or(options.StateDirectory, "netbird")))
 	stateDirectory, _ = filepath.Abs(stateDirectory)
+	for _, it := range service.FromContext[adapter.EndpointManager](ctx).Endpoints() {
+		if other, isNetBird := it.(*Endpoint); isNetBird && endpoint.SameStateDirectory(ctx, stateDirectory, other.stateDirectory) {
+			return nil, E.New("NetBird `state_directory` is already used by endpoint[", other.Tag(), "]: ", stateDirectory)
+		}
+	}
 	platformInterface := service.FromContext[adapter.PlatformInterface](ctx)
 	hostname := options.Hostname
 	if hostname == "" && platformInterface != nil {
-		hostname = platformInterface.TailscaleHostname()
+		hostname = platformInterface.DeviceHostname()
 	}
 
 	if options.WireGuardDialer != nil && options.WireGuardDialer.Detour.Tag != "" && options.ListenPort != 0 {
@@ -125,6 +130,15 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		return nil, E.New("unknown post_quantum: ", options.PostQuantum)
 	}
 
+	if options.MTU > netbird.MaxMTU {
+		return nil, E.New("invalid mtu: ", options.MTU)
+	}
+	mtu := cmp.Or(options.MTU, uint32(netbird.DefaultMTU))
+	managementURL := cmp.Or(options.ManagementURL, netbird.DefaultManagementURL)
+	if _, err := url.Parse(managementURL); err != nil {
+		return nil, E.Cause(err, "parse management_url")
+	}
+	managementURL = netbird.NormalizeManagementURL(managementURL)
 	controlDialer, err := dialer.NewWithOptions(dialer.Options{
 		Context:          ctx,
 		Options:          options.DialerOptions,
@@ -136,23 +150,14 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		return nil, err
 	}
 
-	if options.MTU > math.MaxUint16 {
-		return nil, E.New("invalid mtu: ", options.MTU)
-	}
-	mtu := cmp.Or(options.MTU, uint32(netbird.DefaultMTU))
-	managementURL := cmp.Or(options.ManagementURL, netbird.DefaultManagementURL)
-	_, err = url.Parse(managementURL)
-	if err != nil {
-		return nil, E.Cause(err, "parse management_url")
-	}
-
 	deviceLogin := netbird.DeviceLoginOnDemand
 	if platformInterface == nil {
-		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" || os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" {
-			deviceLogin = netbird.DeviceLoginFallback
-		} else {
-			deviceLogin = netbird.DeviceLoginAutomatic
-		}
+		deviceLogin = netbird.DeviceLoginFallback
+	}
+
+	certificates, err := newPostureCertificates(ctx, options.PostureCertificates)
+	if err != nil {
+		return nil, err
 	}
 
 	client := netbird.NewClient(netbird.Options{
@@ -168,7 +173,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		PQMode:          pqMode,
 		ExitNode:        options.ExitNode,
 		ListenPort:      options.ListenPort,
-		MTU:             uint16(options.MTU),
+		MTU:             uint16(mtu),
 		DNSLabels:       options.ExtraDNSLabels,
 	})
 
@@ -189,28 +194,30 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		systemInterface: options.System,
 		onDemand:        options.OnDemand,
 		exitNode:        options.ExitNode,
+		certificates:    certificates,
 		client:          client,
 	}
 	netbirdEndpoint.deviceOptions = device.Options{
-		Context:             ctx,
-		Logger:              logger,
-		System:              options.System,
-		Handler:             netbirdEndpoint,
-		UDPTimeout:          cmp.Or(time.Duration(options.UDPTimeout), C.UDPTimeout),
-		ICMPTimeout:         C.ICMPTimeout,
-		UDPMapping:          tun.NATMapping(options.UDPMapping),
-		UDPFiltering:        tun.NATFiltering(options.UDPFiltering),
-		UDPNATMax:           options.UDPNATMax,
-		InterfaceFinder:     networkManager.InterfaceFinder(),
-		Name:                options.Name,
-		NamePrefix:          "netbird",
-		MTU:                 mtu,
-		PacketFrontHeadroom: netbird.PacketFrontHeadroom,
-		PacketRearHeadroom:  netbird.PacketRearHeadroom,
-		RouteByDestination:  client.OutboundQueue,
-		StackFlow:           netbirdEndpoint.isStackFlow,
-		InterfaceRoute:      true,
-		Configuration:       device.Configuration{MTU: mtu},
+		Context:              ctx,
+		Logger:               logger,
+		System:               options.System,
+		Handler:              netbirdEndpoint,
+		TCPCongestionControl: options.CongestionControl,
+		UDPTimeout:           cmp.Or(time.Duration(options.UDPTimeout), C.UDPTimeout),
+		ICMPTimeout:          C.ICMPTimeout,
+		UDPMapping:           tun.NATMapping(options.UDPMapping),
+		UDPFiltering:         tun.NATFiltering(options.UDPFiltering),
+		UDPNATMax:            options.UDPNATMax,
+		InterfaceFinder:      networkManager.InterfaceFinder(),
+		Name:                 options.Name,
+		NamePrefix:           "netbird",
+		MTU:                  mtu,
+		PacketFrontHeadroom:  netbird.PacketFrontHeadroom,
+		PacketRearHeadroom:   netbird.PacketRearHeadroom,
+		RouteByDestination:   client.OutboundQueue,
+		StackFlow:            netbirdEndpoint.isStackFlow,
+		InterfaceRoute:       true,
+		Configuration:        device.Configuration{MTU: mtu},
 	}
 	return netbirdEndpoint, nil
 }
@@ -266,36 +273,23 @@ func (e *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 }
 
 func (e *Endpoint) start(scope *adapter.Scope) error {
-	queryOptions := e.controlDialer.(dialer.ResolveDialer).QueryOptions()
-
-	var relayDialer N.Dialer
-	if e.relayDialer != nil {
-		relayOptions := *e.relayDialer
-		if relayOptions.DomainResolver == nil {
-			relayOptions.DomainResolver = e.domainResolver
-		}
-		var err error
-		relayDialer, err = dialer.NewWithOptions(dialer.Options{
-			Context:          e.ctx,
-			Options:          relayOptions,
-			RemoteIsDomain:   true,
-			ResolverOnDetour: true,
-			NewDialer:        true,
-		})
-		if err != nil {
-			return E.Cause(err, "create Relay dialer")
-		}
-	}
-
-	environment, err := newEnvironment(e.ctx, e.logger, e.controlDialer, relayDialer, queryOptions, e.wireGuardDialer)
+	err := endpoint.LockStateDirectory(e.ctx, scope, "NetBird", e.stateDirectory, "netbird.state.lock")
 	if err != nil {
 		return err
+	}
+	environment, err := e.newEnvironment()
+	if err != nil {
+		return err
+	}
+	if e.onDemand {
+		e.SetKeepIdleConnections(false)
 	}
 	err = e.client.Start(e.ctx, netbird.StartOptions{
 		Environment:      environment,
 		PeerDialer:       e.device,
 		InboundHeadroom:  tun.MaxReturnHeadroom,
 		ExchangeDNS:      e.exchangePeerDNS,
+		Lookup:           e.lookup,
 		Configure:        e.configure,
 		WriteInbound:     e.device.WriteInboundBuffers,
 		NewOutboundQueue: e.device.NewOutboundQueue,
@@ -314,22 +308,19 @@ func (e *Endpoint) start(scope *adapter.Scope) error {
 }
 
 func (e *Endpoint) configure(config netbird.InterfaceConfig) error {
-	mtu := uint32(config.MTU)
-	if mtu == 0 {
-		mtu = e.device.PortMTU()
-	}
 	return e.device.UpdateConfiguration(device.Configuration{
-		MTU:     mtu,
+		MTU:     e.deviceOptions.MTU,
 		Address: config.Addresses,
 		Routes:  config.Routes,
 	})
 }
 
 func (e *Endpoint) exchangePeerDNS(ctx context.Context, query *mDNS.Msg) (*mDNS.Msg, error) {
-	var metadata adapter.InboundContext
-	metadata.Inbound = e.Tag()
-	metadata.InboundType = e.Type()
-	return e.dnsRouter.Exchange(adapter.WithContext(ctx, &metadata), query, adapter.DNSQueryOptions{})
+	return e.dnsRouter.Exchange(ctx, query, adapter.DNSQueryOptions{})
+}
+
+func (e *Endpoint) lookup(ctx context.Context, domain string) ([]netip.Addr, error) {
+	return e.dnsRouter.Lookup(ctx, domain, adapter.DNSQueryOptions{})
 }
 
 func (e *Endpoint) MultiplexEnabled() bool {
@@ -351,11 +342,36 @@ func (e *Endpoint) SetKeepIdleConnections(keep bool) {
 	e.client.SetSuspended(!keep)
 }
 
-func (e *Endpoint) resume(ctx context.Context) error {
-	if !e.onDemand {
-		return nil
+func (e *Endpoint) prepareDial(ctx context.Context) error {
+	if !e.started.Load() {
+		return netbird.ErrNotReady
 	}
-	return e.client.Resume(ctx)
+	var timeout <-chan time.Time
+	for {
+		snapshot := e.client.Snapshot()
+		switch {
+		case snapshot.Suspended:
+			return endpoint.ErrSuspended
+		case snapshot.Online:
+			return nil
+		case snapshot.Error != nil:
+			return snapshot.Error
+		case snapshot.Challenge != nil:
+			return endpoint.ErrLoginRequired
+		case !e.onDemand:
+			return netbird.ErrNotReady
+		}
+		if timeout == nil {
+			timeout = time.After(C.TCPTimeout)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timeout:
+			return context.DeadlineExceeded
+		case <-snapshot.Changed:
+		}
+	}
 }
 
 func (e *Endpoint) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
@@ -365,15 +381,17 @@ func (e *Endpoint) DialContext(ctx context.Context, network string, destination 
 	case N.NetworkUDP:
 		e.logger.InfoContext(ctx, "outbound packet connection to ", destination)
 	}
-	if !e.started.Load() {
-		return nil, netbird.ErrNotReady
-	}
-	err := e.resume(ctx)
+	err := e.prepareDial(ctx)
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel, err := e.client.ActiveContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
 	if destination.IsDomain() {
-		destinationAddresses, err := e.dnsRouter.Lookup(ctx, destination.Fqdn, adapter.DNSQueryOptions{})
+		destinationAddresses, err := e.client.Lookup(ctx, destination.Fqdn)
 		if err != nil {
 			return nil, err
 		}
@@ -384,15 +402,17 @@ func (e *Endpoint) DialContext(ctx context.Context, network string, destination 
 
 func (e *Endpoint) ListenPacketWithDestination(ctx context.Context, destination M.Socksaddr) (net.PacketConn, netip.Addr, error) {
 	e.logger.InfoContext(ctx, "outbound packet connection to ", destination)
-	if !e.started.Load() {
-		return nil, netip.Addr{}, netbird.ErrNotReady
-	}
-	err := e.resume(ctx)
+	err := e.prepareDial(ctx)
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
+	ctx, cancel, err := e.client.ActiveContext(ctx)
+	if err != nil {
+		return nil, netip.Addr{}, err
+	}
+	defer cancel()
 	if destination.IsDomain() {
-		destinationAddresses, err := e.dnsRouter.Lookup(ctx, destination.Fqdn, adapter.DNSQueryOptions{})
+		destinationAddresses, err := e.client.Lookup(ctx, destination.Fqdn)
 		if err != nil {
 			return nil, netip.Addr{}, err
 		}
@@ -424,7 +444,9 @@ func (e *Endpoint) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 }
 
 func (e *Endpoint) PreferredDomain(metadata *adapter.InboundContext, domain string) bool {
-	return e.client.PreferredDomain(domain, !strings.Contains(domain, "."))
+	snapshot := e.client.Snapshot()
+	return snapshot.PreferredDomain(domain, !strings.Contains(domain, ".")) ||
+		metadata.Destination.IsDomain() && len(metadata.DestinationAddresses) == 0 && snapshot.RoutesDomain(metadata.Destination.Fqdn)
 }
 
 func (e *Endpoint) PreferredAddress(metadata *adapter.InboundContext, address netip.Addr) bool {
@@ -469,10 +491,9 @@ func (e *Endpoint) DetachReturn(returnPath tun.Return) error {
 }
 
 func (e *Endpoint) WritePackets(packets [][]byte) error {
-	if !e.started.Load() {
+	if !e.started.Load() || e.client.Snapshot().Suspended {
 		return netbird.ErrNotReady
 	}
-	e.client.SetSuspended(false)
 	e.client.WritePackets(packets)
 	return nil
 }
@@ -492,12 +513,8 @@ func (e *Endpoint) JudgeFlow(network uint8, source netip.AddrPort, destination n
 
 func (e *Endpoint) NewDNSPacket(payload []byte, source M.Socksaddr, destination M.Socksaddr, writer N.PacketWriter) {
 	ctx := log.ContextWithNewID(e.ctx)
-	var metadata adapter.InboundContext
-	metadata.Inbound = e.Tag()
-	metadata.InboundType = e.Type()
+	metadata := e.inboundMetadata(source, destination)
 	metadata.Network = N.NetworkUDP
-	metadata.Source = source
-	metadata.Destination = destination
 	metadata.Protocol = C.ProtocolDNS
 	e.logger.InfoContext(ctx, "inbound DNS packet from ", source)
 	e.router.HijackDNSPacket(ctx, payload, writer, metadata)
@@ -505,6 +522,7 @@ func (e *Endpoint) NewDNSPacket(payload []byte, source M.Socksaddr, destination 
 
 func (e *Endpoint) NewConnectionEx(_ context.Context, conn net.Conn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
 	ctx := log.ContextWithNewID(e.ctx)
+	metadata := e.inboundMetadata(source, destination)
 	if e.isDNSForwarder(destination.AddrPort()) {
 		err := N.ReportConnHandshakeSuccess(conn, conn)
 		if err != nil {
@@ -512,13 +530,14 @@ func (e *Endpoint) NewConnectionEx(_ context.Context, conn net.Conn, source M.So
 			return
 		}
 		e.logger.InfoContext(ctx, "inbound DNS connection from ", source)
-		e.client.ServeDNS(conn)
+		metadata.Network = N.NetworkTCP
+		metadata.Protocol = C.ProtocolDNS
+		e.client.ServeDNS(adapter.WithContext(ctx, &metadata), conn)
 		if onClose != nil {
 			onClose(nil)
 		}
 		return
 	}
-	metadata := e.inboundMetadata(source, destination)
 	metadata.Destination.Addr = e.client.InboundDestination(destination.Addr)
 	if metadata.Destination != destination {
 		metadata.OriginDestination = destination
@@ -530,11 +549,14 @@ func (e *Endpoint) NewConnectionEx(_ context.Context, conn net.Conn, source M.So
 
 func (e *Endpoint) NewPacketConnectionEx(_ context.Context, conn N.PacketConn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
 	ctx := log.ContextWithNewID(e.ctx)
+	metadata := e.inboundMetadata(source, destination)
 	if e.isDNSForwarder(destination.AddrPort()) {
 		e.logger.InfoContext(ctx, "inbound DNS packet connection from ", source)
 		err := N.ReportPacketConnHandshakeSuccess(conn, nil)
 		if err == nil {
-			e.client.ServeDNSPacket(conn)
+			metadata.Network = N.NetworkUDP
+			metadata.Protocol = C.ProtocolDNS
+			e.client.ServeDNSPacket(adapter.WithContext(ctx, &metadata), conn)
 		} else {
 			conn.Close()
 		}
@@ -543,7 +565,6 @@ func (e *Endpoint) NewPacketConnectionEx(_ context.Context, conn N.PacketConn, s
 		}
 		return
 	}
-	metadata := e.inboundMetadata(source, destination)
 	metadata.Destination.Addr = e.client.InboundDestination(destination.Addr)
 	if metadata.Destination != destination {
 		metadata.OriginDestination = destination

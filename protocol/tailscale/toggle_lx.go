@@ -9,7 +9,8 @@ package tailscale
 // upstream's on_demand does: the control connection and the peers go away, the
 // node identity and state stay. Enable resumes the client and clears the flag
 // after it, so dials are refused through the whole transition. The switch is
-// not persisted; on_demand does not wake a switched-off node.
+// not persisted; on_demand does not wake a switched-off node, and a node
+// on_demand wants asleep stays asleep when it is switched on.
 
 import (
 	"context"
@@ -26,8 +27,7 @@ var (
 )
 
 func (t *Endpoint) SetEnabled(enabled bool) error {
-	t.toggleAccess.Lock()
-	defer t.toggleAccess.Unlock()
+	defer t.holdSwitchLx()()
 	if !t.started.Load() {
 		return os.ErrClosed
 	}
@@ -37,8 +37,7 @@ func (t *Endpoint) SetEnabled(enabled bool) error {
 	if !enabled {
 		t.disabled.Store(true)
 	}
-	t.suspended.Store(!enabled)
-	t.client.SetSuspended(!enabled)
+	t.setKeepLx(enabled && !t.onDemandHeld.Load())
 	if enabled {
 		t.disabled.Store(false)
 	}
@@ -69,8 +68,7 @@ func (t *Endpoint) IdleState() adapter.IdleState {
 // logged in, so a logged-in node is refused instead of being logged out
 // implicitly.
 func (t *Endpoint) TailscaleLogin(ctx context.Context, authKey string) error {
-	t.toggleAccess.Lock()
-	defer t.toggleAccess.Unlock()
+	defer t.holdSwitchLx()()
 	if !t.started.Load() {
 		return os.ErrClosed
 	}
@@ -97,7 +95,23 @@ func loggedInLx(snapshot *tailscale.Snapshot) bool {
 // holdSwitchLx keeps the switch from moving until the returned func runs.
 func (t *Endpoint) holdSwitchLx() (release func()) {
 	t.toggleAccess.Lock()
-	return t.toggleAccess.Unlock
+	return func() {
+		t.toggleAccess.Unlock()
+		t.carryOutOrderLx()
+	}
+}
+
+// carryOutOrderLx carries out the last order of the reference manager, unless the
+// switch is held: then its holder does, on release. A switched-off node keeps the
+// order for the moment it is switched on.
+func (t *Endpoint) carryOutOrderLx() {
+	for t.orderPending.Load() && t.toggleAccess.TryLock() {
+		t.orderPending.Store(false)
+		if !t.disabled.Load() {
+			t.setKeepLx(!t.onDemandHeld.Load())
+		}
+		t.toggleAccess.Unlock()
+	}
 }
 
 func (t *Endpoint) checkEnabled() error {

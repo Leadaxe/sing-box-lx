@@ -24,7 +24,5 @@ var localeFRCA = &Locale{
 	VPNUsername:             "Nom d’utilisateur",
 	VPNPassword:             "Mot de passe",
 	VPNResponse:             "Réponse",
-	VPNDeviceCodeMessage:    "Entrez le code %s sur la page de connexion.",
-	VPNLocalLoginMessage:    "Ouvrez la page de connexion sur l’appareil qui exécute sing-box.",
 	Unknown:                 "Inconnu",
 }

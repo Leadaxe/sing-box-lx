@@ -24,7 +24,5 @@ var localeES = &Locale{
 	VPNUsername:             "Nombre de usuario",
 	VPNPassword:             "Contraseña",
 	VPNResponse:             "Respuesta",
-	VPNDeviceCodeMessage:    "Introduce el código %s en la página de inicio de sesión.",
-	VPNLocalLoginMessage:    "Abre la página de inicio de sesión en el dispositivo donde se ejecuta sing-box.",
 	Unknown:                 "Desconocido",
 }

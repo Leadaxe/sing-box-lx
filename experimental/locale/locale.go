@@ -51,8 +51,6 @@ type Locale struct {
 	VPNUsername             string
 	VPNPassword             string
 	VPNResponse             string
-	VPNDeviceCodeMessage    string
-	VPNLocalLoginMessage    string
 	Unknown                 string
 }
 
@@ -80,8 +78,6 @@ var defaultLocale = &Locale{
 	VPNUsername:             "Username",
 	VPNPassword:             "Password",
 	VPNResponse:             "Response",
-	VPNDeviceCodeMessage:    "Enter code %s on the login page.",
-	VPNLocalLoginMessage:    "Open the login page on the device running sing-box.",
 	Unknown:                 "Unknown",
 }
 
@@ -176,7 +172,7 @@ func (l *Locale) TailscaleStateText(state string) string {
 	case "NeedsMachineAuth":
 		return l.TailscaleNeedsApproval
 	case "Stopped":
-		return l.TailscaleStopped
+		return l.VPNSuspended
 	case "Starting":
 		return l.TailscaleStarting
 	case "Running":

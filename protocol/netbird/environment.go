@@ -5,7 +5,6 @@ package netbird
 import (
 	"context"
 	"crypto/tls"
-	"net"
 	"net/netip"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -13,97 +12,121 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-netbird"
 	E "github.com/sagernet/sing/common/exceptions"
-	"github.com/sagernet/sing/common/logger"
-	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/common/ntp"
 	"github.com/sagernet/sing/service"
 )
 
-func newEnvironment(ctx context.Context, logger logger.ContextLogger, controlDialer N.Dialer, relayDialer N.Dialer, queryOptions adapter.DNSQueryOptions, wireGuardOptions *option.DialerOptions) (netbird.Environment, error) {
-	networkManager := service.FromContext[adapter.NetworkManager](ctx)
-	platformInterface := service.FromContext[adapter.PlatformInterface](ctx)
-	if platformInterface != nil && platformInterface.UsePlatformNetworkInterfaces() {
-		err := networkManager.UpdateInterfaces()
+func (e *Endpoint) newEnvironment() (netbird.Environment, error) {
+	platformInterface := service.FromContext[adapter.PlatformInterface](e.ctx)
+	if e.network.InterfaceMonitor() == nil || platformInterface != nil && platformInterface.UsePlatformNetworkInterfaces() {
+		err := e.network.UpdateInterfaces()
 		if err != nil {
 			return netbird.Environment{}, err
 		}
 	}
-	directDialer, err := dialer.NewDefault(ctx, option.DialerOptions{})
+	hostDialer, err := dialer.NewDefault(e.ctx, option.DialerOptions{})
 	if err != nil {
 		return netbird.Environment{}, err
 	}
-	if relayDialer == nil {
-		relayDialer = dialer.NewResolveDialer(ctx, directDialer, true, "", queryOptions, 0)
-	}
-	dnsRouter := service.FromContext[adapter.DNSRouter](ctx)
-	udpDialer := directDialer
-	var udpDetour N.Dialer
-	if wireGuardOptions != nil {
-		if wireGuardOptions.Detour.Tag == "" {
-			udpDialer, err = dialer.NewDefault(ctx, *wireGuardOptions)
-		} else {
-			udpDetour, err = dialer.NewWithOptions(dialer.Options{
-				Context: ctx,
-				Options: *wireGuardOptions,
-			})
+	controlQueryOptions := e.controlDialer.(dialer.ResolveDialer).QueryOptions()
+	controlService := e.newService(&dialer.LoggingDialer{Dialer: e.controlDialer, Logger: e.logger}, controlQueryOptions, e.controlDetour)
+	var relayService netbird.Service
+	if e.relayDialer == nil {
+		relayDialer := dialer.NewResolveDialer(e.ctx, hostDialer, true, "", controlQueryOptions, 0)
+		relayService = e.newService(relayDialer, controlQueryOptions, "")
+	} else {
+		relayOptions := *e.relayDialer
+		if relayOptions.DomainResolver == nil || relayOptions.DomainResolver.Server == "" {
+			relayOptions.DomainResolver = e.domainResolver
 		}
+		relayDialer, err := dialer.NewWithOptions(dialer.Options{
+			Context:          e.ctx,
+			Options:          relayOptions,
+			RemoteIsDomain:   true,
+			ResolverOnDetour: true,
+			NewDialer:        true,
+		})
 		if err != nil {
-			return netbird.Environment{}, E.Cause(err, "create WireGuard dialer")
+			return netbird.Environment{}, E.Cause(err, "create relay dialer")
 		}
+		relayService = e.newService(relayDialer, relayDialer.(dialer.ResolveDialer).QueryOptions(), relayOptions.Detour.Tag)
 	}
-	var defaultGateway func() netip.Addr
-	if platformInterface != nil && platformInterface.UsePlatformNetworkInterfaces() {
-		defaultGateway = func() netip.Addr {
-			defaultInterface := networkManager.DefaultNetworkInterface()
-			if defaultInterface != nil {
-				for _, gateway := range defaultInterface.Gateways {
-					if gateway.Unmap().Is4() {
-						return gateway.Unmap()
-					}
-				}
-			}
-			return netip.Addr{}
-		}
+	peer, err := e.newPeerEnvironment(hostDialer, controlService.Lookup)
+	if err != nil {
+		return netbird.Environment{}, E.Cause(err, "create WireGuard dialer")
 	}
-	return netbird.Environment{
-		Logger:        logger,
-		ControlDialer: &loggingDialer{Dialer: controlDialer, logger: logger},
-		RelayDialer:   relayDialer,
-		DirectDialer:  directDialer,
-		Lookup: func(ctx context.Context, domain string) ([]netip.Addr, error) {
-			return dnsRouter.Lookup(ctx, domain, queryOptions)
+	environment := netbird.Environment{
+		Logger: e.logger,
+		Host: netbird.Host{
+			Dialer:           hostDialer,
+			Lookup:           controlService.Lookup,
+			InterfaceFinder:  e.network.InterfaceFinder(),
+			InterfaceMonitor: e.network.InterfaceMonitor(),
 		},
+		Control: controlService,
+		Relay:   relayService,
+		Peer:    peer,
+	}
+	e.setPosture(&environment.Host)
+	return environment, nil
+}
+
+func (e *Endpoint) newService(serviceDialer N.Dialer, queryOptions adapter.DNSQueryOptions, detour string) netbird.Service {
+	return netbird.Service{
+		Dialer: serviceDialer,
+		Lookup: e.newLookup(queryOptions),
 		TLSConfig: &tls.Config{
-			RootCAs: adapter.RootPoolFromContext(ctx),
-			Time:    ntp.TimeFuncFromContext(ctx),
+			RootCAs: adapter.RootPoolFromContext(e.ctx),
+			Time:    ntp.TimeFuncFromContext(e.ctx),
 		},
-		ListenPacket: func(ctx context.Context, network string, address netip.AddrPort) (net.PacketConn, error) {
-			return udpDialer.ListenUDP(ctx, logger, network, address)
-		},
-		UDPListener:     udpDialer,
-		UDPDetour:       udpDetour,
-		InterfaceFinder: networkManager.InterfaceFinder(),
-		DefaultGateway:  defaultGateway,
+		Direct: detour == "",
+	}
+}
+
+func (e *Endpoint) newPeerEnvironment(peerDialer *dialer.DefaultDialer, lookup func(ctx context.Context, domain string) ([]netip.Addr, error)) (netbird.PeerEnvironment, error) {
+	options := e.wireGuardDialer
+	if options != nil && options.DomainResolver != nil && options.DomainResolver.Server != "" {
+		queryOptions, err := dialer.NewDNSQueryOptions(e.ctx, options.DomainResolver, true)
+		if err != nil {
+			return netbird.PeerEnvironment{}, err
+		}
+		lookup = e.newLookup(queryOptions)
+	}
+	if options != nil && options.Detour.Tag != "" {
+		detour, err := dialer.NewWithOptions(dialer.Options{
+			Context: e.ctx,
+			Options: *options,
+		})
+		if err != nil {
+			return netbird.PeerEnvironment{}, err
+		}
+		return netbird.PeerEnvironment{UDPDetour: detour, Lookup: lookup}, nil
+	}
+	if options != nil {
+		var err error
+		peerDialer, err = dialer.NewDefault(e.ctx, *options)
+		if err != nil {
+			return netbird.PeerEnvironment{}, err
+		}
+	}
+	finder, monitor, err := peerDialer.InterfaceFinder(e.ctx)
+	if err != nil {
+		return netbird.PeerEnvironment{}, err
+	}
+	return netbird.PeerEnvironment{
+		UDPListener:      peerDialer,
+		InterfaceFinder:  finder,
+		InterfaceMonitor: monitor,
+		BindInterface:    peerDialer.BindInterface(),
+		GatewayAddresses: peerDialer.GatewayAddresses,
+		BindDialer:       peerDialer.Bind,
+		Lookup:           lookup,
 	}, nil
 }
 
-type loggingDialer struct {
-	N.Dialer
-	logger logger.ContextLogger
-}
-
-func (d *loggingDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
-	switch N.NetworkName(network) {
-	case N.NetworkTCP:
-		d.logger.InfoContext(ctx, "output connection to ", destination)
-	case N.NetworkUDP:
-		d.logger.InfoContext(ctx, "output packet connection to ", destination)
+func (e *Endpoint) newLookup(queryOptions adapter.DNSQueryOptions) func(ctx context.Context, domain string) ([]netip.Addr, error) {
+	return func(ctx context.Context, domain string) ([]netip.Addr, error) {
+		return e.dnsRouter.Lookup(ctx, domain, queryOptions)
 	}
-	return d.Dialer.DialContext(ctx, network, destination)
-}
-
-func (d *loggingDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
-	d.logger.InfoContext(ctx, "output packet connection")
-	return d.Dialer.ListenPacket(ctx, destination)
 }

@@ -24,7 +24,5 @@ var localeUR = &Locale{
 	VPNUsername:             "صارف نام",
 	VPNPassword:             "پاس ورڈ",
 	VPNResponse:             "جواب",
-	VPNDeviceCodeMessage:    "لاگ ان صفحے پر کوڈ %s درج کریں۔",
-	VPNLocalLoginMessage:    "جس ڈیوائس پر sing-box چل رہا ہے، اس پر لاگ ان صفحہ کھولیں۔",
 	Unknown:                 "نامعلوم",
 }

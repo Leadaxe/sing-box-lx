@@ -24,7 +24,5 @@ var localeKK = &Locale{
 	VPNUsername:             "Пайдаланушы аты",
 	VPNPassword:             "Құпиясөз",
 	VPNResponse:             "Жауап",
-	VPNDeviceCodeMessage:    "Кіру бетінде %s кодын енгізіңіз.",
-	VPNLocalLoginMessage:    "Кіру бетін sing-box жұмыс істеп тұрған құрылғыда ашыңыз.",
 	Unknown:                 "Белгісіз",
 }

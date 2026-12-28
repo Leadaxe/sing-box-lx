@@ -18,12 +18,7 @@ func init() {
 }
 
 func runAPINetBirdPeerList() error {
-	clientConn, client, err := createAPIClient()
-	if err != nil {
-		return err
-	}
-	defer clientConn.Close()
-	endpoint, err := fetchNetBirdStatus(client)
+	endpoint, err := readNetBirdStatus()
 	if err != nil {
 		return err
 	}
@@ -32,15 +27,16 @@ func runAPINetBirdPeerList() error {
 	if len(sortableEntries) > 0 && sortableEntries[0].self {
 		sortableEntries = sortableEntries[1:]
 	}
-	sortNetBirdPeerEntries(sortableEntries)
+	sortPeerEntries(sortableEntries)
 	table := tableWriter{
 		header:       []string{"DNS NAME", "IP", "CONNECTION"},
 		emptyMessage: "no peers",
 	}
 	for _, entry := range entries {
+		identity := entry.identity()
 		table.addRow(
-			netbirdPeerName(entry.peer),
-			netbirdPeerAddress(entry.peer),
+			identity.name(),
+			identity.address(),
 			formatNetBirdConnection(entry),
 		)
 	}

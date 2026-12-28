@@ -24,7 +24,5 @@ var localeHR = &Locale{
 	VPNUsername:             "Korisničko ime",
 	VPNPassword:             "Lozinka",
 	VPNResponse:             "Odgovor",
-	VPNDeviceCodeMessage:    "Unesite kod %s na stranici za prijavu.",
-	VPNLocalLoginMessage:    "Otvorite stranicu za prijavu na uređaju na kojem je pokrenut sing-box.",
 	Unknown:                 "Nepoznato",
 }

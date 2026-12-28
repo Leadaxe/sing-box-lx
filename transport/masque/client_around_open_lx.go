@@ -14,8 +14,8 @@ var ErrReopenLx = E.New("reopen the tunnel")
 // lx: SPEC 204 — an opening that takes several steps of its own
 // (handshake_detour of the masque-client endpoint). It holds a second tunnel and
 // has to end at once with a network change or a pause (ALGORITHM O10). openingLx
-// ends every opening with a network change; an opening cut by a pause upstream
-// lets run to its end and drops the result, so the pause is watched here.
+// ends every opening with a network change, pausedLx with a pause; a pause between
+// the start of the attempt and the opening is seen by the watch here.
 
 func (c *Client) openAroundLx(ctx context.Context) (io.ReadWriteCloser, error) {
 	ctx, cancel := context.WithCancel(ctx)
@@ -41,9 +41,15 @@ func (c *Client) openAroundLx(ctx context.Context) (io.ReadWriteCloser, error) {
 	return stream, nil
 }
 
-// pausedLx is Suspend as an opening sees it, under Client.access.
+// pausedLx is Suspend as an opening sees it, under Client.access. The opening ends
+// here, ahead of upstream's cancellation of the attempt, with a cause that says it
+// is no outcome of the path; the mark outlives a Resume that follows at once.
 func (c *Client) pausedLx() {
 	c.lxReset.pauses++
+	c.restarting = true
+	if c.lxReset.opening != nil {
+		c.lxReset.opening(errSuspendedLx)
+	}
 	if c.lx.Paused != nil {
 		c.lx.Paused()
 	}
