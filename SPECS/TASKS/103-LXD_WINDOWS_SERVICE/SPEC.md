@@ -84,7 +84,7 @@ The roots are taken through `windows.KnownFolderPath` (`FOLDERID_ProgramFiles`,
 |---|---|---|
 | copy directory | `<ProgramFiles>\sing-box-lxd\` | Administrators; `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;AU)` |
 | executable | `…\sing-box-lxd\sing-box-lxd.exe` | Administrators; `D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;AU)` |
-| library | `…\sing-box-lxd\libcronet.dll` — only if it lies next to the source | as for the exe |
+| libraries | `…\sing-box-lxd\libcronet.dll`, `…\sing-box-lxd\wintun.dll` (since 2026-12-28 `sing-tun` has no copy of it inside) — those that lie next to the source | as for the exe |
 | sidecar | `…\sing-box-lxd\sing-box-lxd.install.json` | as for the exe |
 | data directory | `<ProgramData>\sing-box-lxd\` | Administrators; `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)` (inheritable) |
 | state | `<ProgramData>\sing-box-lxd\state\` = `DefaultServiceStateDir(false)`: `daemon.json`, tls, clients, `resources`, `tailscale` | as the data directory |
@@ -96,8 +96,8 @@ not contradict invariant 2.2: a foreign SID is forbidden to write, reading is al
 
 `--exec-dir <dir>` overrides the copy directory, as on macOS. Unlike
 `/Library/PrivilegedHelperTools`, the default directory is ours: install and copy create it.
-`wintun.dll` is not part of the set: `sing-tun` carries it through `go:embed`
-(`internal/wintun/dll_windows_*.go`) and loads it from memory (`memmod`), not from disk.
+`sing-tun` loads `wintun.dll` from the directory of the exe only and checks its SHA-256
+(`internal/wintun/dll_windows.go`). Without the file a TUN does not start.
 
 The SCM service name is `sing-box-lxd` (it matches the base name of the copy; the launchd label
 `com.leadaxe.sing-box-lxd` is not used on Windows). In `lxd/execcopy.go` the base name
@@ -171,7 +171,7 @@ delete such things.
 ### 2.4 Placing the set (shared by install and copy)
 
 1. The source is `EvalSymlinks(os.Executable())`, a regular file of at most 512 MiB; the source's
-   set = it plus `libcronet.dll` from the same directory, if the file exists.
+   set = it plus `libcronet.dll` and `wintun.dll` from the same directory, if the files exist.
 2. The copy directory: the ancestors pass invariant 2.2 (a violation is a refusal before any changes);
    the directory itself is created with the DACL of 2.1, an existing one is brought to the norm (owner, DACL) with
    output lines; a reparse point in its place is a refusal.
@@ -454,7 +454,7 @@ Checked against the code:
   `cronet-go/internal/cronet/loader_windows.go` goes through the exe directory, then the `PATH`
   directories; it does not look at the current directory. `SetDefaultDllDirectories` does not affect loading
   by full path, but it controls the search for the library's own dependencies.
-- `wintun.dll` is loaded from memory (`memmod`), its imports are system DLLs.
+- `wintun.dll` is loaded by its full path in the exe directory, after the check of its SHA-256; its imports are system DLLs.
 
 `SetDefaultDllDirectories` does not cover one case: the set has no `libcronet.dll` (the source had
 none), while the config has a naive outbound. The library is then searched through `PATH` under SYSTEM,

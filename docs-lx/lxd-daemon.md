@@ -1003,7 +1003,7 @@ The last line is the verdict:
 | Verdict | Meaning | Exit |
 |---|---|---|
 | `OK` | the service runs the canonical copy, the service DACL and the invariant hold, the sidecar is bound to `sing-box-lxd`, files = sidecar = the calling binary's set, no extra files, state `RUNNING` | 0 |
-| `MISMATCH` | the invariant holds, but: another set than the caller's (including `libcronet.dll` present on one side only); no sidecar or a foreign one; a file differs from the sidecar; a sidecar names a missing file; the sidecar is bound to a service that does not exist; an extra file in the copy directory | 2 |
+| `MISMATCH` | the invariant holds, but: another set than the caller's (including a library present on one side only); no sidecar or a foreign one; a file differs from the sidecar; a sidecar names a missing file; the sidecar is bound to a service that does not exist; an extra file in the copy directory | 2 |
 | `UNSAFE` | the service configuration cannot be read (access denied included); `BinaryPathName` does not parse; argv[0] is not the canonical copy; an unquoted path with a space; the service DACL gives another account `SERVICE_CHANGE_CONFIG`, `WRITE_DAC`, `WRITE_OWNER`, `DELETE`, `GENERIC_WRITE` or `GENERIC_ALL`; the chain or the set fails the invariant | 2 |
 | `NOT INSTALLED` | no service, no copy, no sidecar | 3 |
 | `COPY ONLY` | no service; the copy passes the invariant, its sidecar has `service: ""`, files = sidecar = the caller's set | 4 |
@@ -1011,7 +1011,7 @@ The last line is the verdict:
 | error | the SCM does not open, the calling binary cannot be read | 1 |
 
 Unlike macOS, a service whose argv[0] is not the canonical copy is `UNSAFE`, not
-`MISMATCH`. The caller's set is its own `.exe` plus `libcronet.dll` beside it, if any; paths
+`MISMATCH`. The caller's set is its own `.exe` plus `libcronet.dll` and `wintun.dll` beside it, if any; paths
 compare case-insensitively.
 
 **Uninstall** stops and deletes the service (`lxd: uninstalled service sing-box-lxd`), then
@@ -1062,7 +1062,7 @@ Windows 7 builds (`windows-386-legacy-windows-7`) ship without `with_lxd`, so th
   non-administrative principal`, `<path>: is a reparse point, must be a real file or
   directory`, `<path>: not on a fixed NTFS volume`.
 - **The set.** The resolved `os.Executable()` (a regular file, at most 512 MiB) plus
-  `libcronet.dll` from the same directory, if present. The copy is always named
+  `libcronet.dll` and `wintun.dll` from the same directory, if present. The copy is always named
   `sing-box-lxd.exe`.
 - **How the set lands.** The ancestors are checked first (a violation refuses before any
   change); the copy directory is created with its DACL or brought back to it. Leftovers of

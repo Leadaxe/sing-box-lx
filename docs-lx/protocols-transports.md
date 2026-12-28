@@ -896,7 +896,7 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `tls` | object | — | the standard TLS block: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` and the rest |
 | `mtu` | uint32 | `1300` with `profile: cloudflare`, `1280` without the profile | userspace-stack MTU. Nodes above the endpoint (via `detour`, a group, or on a `chain` position) get a packet size that fits this `mtu` automatically: `mtu` on tunnels, `initial_packet_size` and PMTUD off on hysteria2/tuic/hysteria (at 1300: 1252 for an IPv6 server, 1272 for IPv4; hysteria2 imitating Chrome, its default, has 1230 and 1250; [lx-block.md](lx-block.md#lxdetourmtu_align--path-mtu--packet-size-alignment)). The outer QUIC to the server starts at `mtu + 51`. Over HTTP/3 the tunnel MTU is at most 1408, and so is the size counted for the nodes above unless `version` is `2` or `1` ([§3.7](#37-http-version)) |
 | `keep_alive_period` | duration | `10s` | keepalive period; the `cloudflare` profile sets `30s` |
-| `on_demand` | bool | `false` | pause the tunnel while nothing in routing refers to the endpoint; bring it up on use |
+| `on_demand` | bool | `false` | pause the tunnel while nothing in routing refers to the endpoint; a connection does not wake it |
 | `advertise_routes` | list of prefixes | — | routes the client announces to the server |
 | `udp_timeout` | duration | — | lifetime of a UDP session in the stack |
 | `system`, `name` | bool, string | `false`, — | a system interface instead of the userspace stack, and its name |
@@ -999,7 +999,7 @@ do not become smaller: on a narrow path they need `version: 2`.
 A network change ends the opening of the tunnel that is running and forgets the past h3 failure: a new attempt starts at once, with h3 again.
 
 `lx.masque.receive_queue` (0–1024, one for all `masque-client` endpoints) keeps bursts of packets received over
-h3; `512` is recommended. Without the key, or with `0`, receiving is as upstream. The gain, the cost in memory and the load errors:
+h3. Not needed since rc.16: there are 1024 places without it. The gain, the cost in memory and the load errors:
 [lx-block](lx-block.md#lxmasque--sleep-and-receive-queue-of-masque-client-endpoints).
 
 ## 3.8 Sleep and keepalive

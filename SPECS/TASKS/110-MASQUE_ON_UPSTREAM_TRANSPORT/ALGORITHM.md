@@ -99,8 +99,8 @@ ready).
   timer is set again for `T`, otherwise the sleep would fail that dial (I5).
 - **R4. Wake.** An outgoing IP packet on either path, a dial or a packet-connection open
   while `asleep`: `asleep = false`, `waking = true`, activity is set (R2), the timer is set,
-  and the tunnel is resumed unless `held`. With `on_demand: true` upstream resumes the tunnel
-  on use by itself, so there a use is stronger than `held`. The wake stands before upstream's
+  and the tunnel is resumed. While `held` a use wakes nothing and waits for nothing: it is upstream's, and upstream
+  refuses it (since the slice of 2026-12-28). The wake stands before upstream's
   readiness check of the forwarded path. One log line `tunnel resumed by <dial | packet>`.
 - **R5. A dial waits for the wake.** A dial or a packet-connection open that finds `waking`
   set waits for the tunnel to become ready, at most 15 s, and clears `waking` on success. On
@@ -116,7 +116,8 @@ ready).
   close (R9) drop the queue. The queue takes memory only for the packets in it, and the send
   and every drop free that memory at once. A packet that arrives while the queue is being sent may overtake
   it; IP allows that.
-- **R7. Upstream's orders.** A pause order: `held = true`, the tunnel is paused. A resume
+- **R7. Upstream's orders.** A pause order: `held = true`, `waking = false`, the wake queue is
+  dropped, the tunnel is paused; the timer does not put a held tunnel to sleep. A resume
   order: `held = false`; the tunnel is resumed only if not `asleep`. A resume order is not
   activity and does not wake a sleeping tunnel.
 - **R8. `lx.fast_fail` reads, never wakes.** Its reading of the endpoint's addresses is not
@@ -128,13 +129,11 @@ ready).
 
 ## 5. Invariants
 
-- I1. After any rule completes, the tunnel is paused exactly when `asleep` or `held`. The one
-  exception is a use of an `on_demand` endpoint while `held`: upstream resumes it (R4), and
-  its reference manager pauses it again on the next pass.
+- I1. After any rule completes, the tunnel is paused exactly when `asleep` or `held`.
 - I2. Between the last activity and the sleep at least `T` passes.
 - I3. A sleeping tunnel sends nothing to the network (A2).
 - I4. Sleep never closes the device and never resets a connection inside it (A4).
-- I5. A sleeping tunnel is not a failed one: no dial fails because the tunnel is asleep; it
+- I5. A tunnel asleep by our timer is not a failed one: no dial fails because the tunnel is asleep; it
   fails only if the wake fails.
 
 ## 6. Limits

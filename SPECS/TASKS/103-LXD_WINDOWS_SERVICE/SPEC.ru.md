@@ -84,7 +84,7 @@ DACL, `ProgramArguments[0]` → argv[0] из `BinaryPathName`, копия одн
 |---|---|---|
 | каталог копии | `<ProgramFiles>\sing-box-lxd\` | Administrators; `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;AU)` |
 | исполняемый файл | `…\sing-box-lxd\sing-box-lxd.exe` | Administrators; `D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;AU)` |
-| библиотека | `…\sing-box-lxd\libcronet.dll` — только если лежит рядом с источником | как у exe |
+| библиотеки | `…\sing-box-lxd\libcronet.dll`, `…\sing-box-lxd\wintun.dll` (с 28.12.2026 копии внутри `sing-tun` нет) — те, что лежат рядом с источником | как у exe |
 | сайдкар | `…\sing-box-lxd\sing-box-lxd.install.json` | как у exe |
 | каталог данных | `<ProgramData>\sing-box-lxd\` | Administrators; `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)` (наследуемый) |
 | state | `<ProgramData>\sing-box-lxd\state\` = `DefaultServiceStateDir(false)`: `daemon.json`, tls, клиенты, `resources`, `tailscale` | как у каталога данных |
@@ -96,8 +96,8 @@ DACL, `ProgramArguments[0]` → argv[0] из `BinaryPathName`, копия одн
 
 `--exec-dir <dir>` переопределяет каталог копии, как на macOS. В отличие от
 `/Library/PrivilegedHelperTools`, дефолтный каталог — наш: install и copy его создают.
-`wintun.dll` в набор не входит: `sing-tun` несёт его через `go:embed`
-(`internal/wintun/dll_windows_*.go`) и загружает из памяти (`memmod`), не с диска.
+`sing-tun` загружает `wintun.dll` только из каталога exe и сверяет её SHA-256
+(`internal/wintun/dll_windows.go`). Без файла TUN не поднимается.
 
 Имя службы SCM — `sing-box-lxd` (совпадает с базовым именем копии; ярлык launchd
 `com.leadaxe.sing-box-lxd` на Windows не используется). В `lxd/execcopy.go` базовое имя
@@ -171,7 +171,7 @@ reparse point внутри дерева (`<путь> is a reparse point; remove 
 ### 2.4 Размещение набора (общее для install и copy)
 
 1. Источник — `EvalSymlinks(os.Executable())`, обычный файл не больше 512 МиБ; набор
-   источника = он плюс `libcronet.dll` из того же каталога, если файл есть.
+   источника = он плюс `libcronet.dll` и `wintun.dll` из того же каталога, если файлы есть.
 2. Каталог копии: предки проходят инвариант 2.2 (нарушение — отказ до любых изменений);
    сам каталог создаётся с DACL 2.1, существующий приводится к норме (владелец, DACL) со
    строками вывода; reparse point на его месте — отказ.
@@ -455,7 +455,7 @@ classic-запуск из копии.
   `cronet-go/internal/cronet/loader_windows.go` перебирает каталог exe, затем каталоги
   `PATH`; текущий каталог не смотрит. `SetDefaultDllDirectories` на загрузку по полному
   пути не влияет, но управляет поиском зависимостей самой библиотеки.
-- `wintun.dll` загружается из памяти (`memmod`), его импорты — системные DLL.
+- `wintun.dll` загружается по полному пути из каталога exe после сверки SHA-256; её импорты — системные DLL.
 
 `SetDefaultDllDirectories` не закрывает один случай: в наборе нет `libcronet.dll` (её не было
 у источника), а в конфиге есть naive-outbound. Тогда библиотека ищется по `PATH` под SYSTEM, и

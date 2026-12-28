@@ -155,7 +155,8 @@ for the tunnel:
   `openvpn-client` and `openconnect` it is only in the log of the endpoint.
 - **A delay measurement does not wait**: the wait would end up in the measured number. A `urltest` group checks such a
   node again 5, 15 and 30 seconds later ([lx-urltest §5](lx-urltest.md#5-how-a-group-checks-its-nodes)).
-- **With `on_demand: true`** the connection brings the tunnel up itself and waits for it up to 15 s.
+- **With `on_demand: true`** the node sleeps while nothing in routing refers to it and refuses a connection at once then. While
+  something does, the tunnel is up or coming up, and the connection waits for it up to 15 s. A WireGuard node wakes for a connection in either case.
 - **In packet mode** nothing waits: packets that come before the tunnel is up are dropped, and the app sends them again.
 - The times are not configurable.
 

@@ -909,7 +909,7 @@ sing-box lxd client add --name office-pc        # новый инвайт на �
 |---|---|---|
 | каталог копии | `<ProgramFiles>\sing-box-lxd\` | Administrators; `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;AU)` |
 | бинарь | `…\sing-box-lxd\sing-box-lxd.exe` | Administrators; `D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;AU)` |
-| библиотека | `…\sing-box-lxd\libcronet.dll` — только если лежит рядом с исходным бинарём | как у бинаря |
+| библиотеки | `…\sing-box-lxd\wintun.dll`, `…\sing-box-lxd\libcronet.dll` — те, что лежат рядом с исходным бинарём | как у бинаря |
 | сайдкар | `…\sing-box-lxd\sing-box-lxd.install.json` | как у бинаря |
 | каталог данных | `<ProgramData>\sing-box-lxd\` | Administrators; `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)` |
 | state | `<ProgramData>\sing-box-lxd\state\` — daemon.json, TLS-пара, клиенты, `resources`, `tailscale` | SYSTEM или Administrators, доступ только SYSTEM и Administrators |
@@ -917,8 +917,8 @@ sing-box lxd client add --name office-pc        # новый инвайт на �
 
 Authenticated Users могут читать и исполнять копию, но не писать в неё: лаунчер без
 прав считает её хеш и читает сайдкар. Каталог данных закрыт для всех, кроме SYSTEM и
-Administrators. `wintun.dll` в копию не входит: `sing-tun` встраивает его и загружает из
-памяти.
+Administrators. Без `wintun.dll` служба работает, но конфиг с TUN не
+запустится: ставьте службу из распакованного архива релиза, а не из одного exe.
 
 Что делает `--service=install`, по шагам:
 
@@ -1005,7 +1005,7 @@ secret in daemon.json and re-pair clients if the host is shared` и кладёт
 | ошибка | SCM не открылся, вызывающий бинарь не читается | 1 |
 
 В отличие от macOS, служба, чей argv[0] — не каноническая копия, получает `UNSAFE`, а не
-`MISMATCH`. Набор вызывающего — его `.exe` и `libcronet.dll` рядом, если есть; пути
+`MISMATCH`. Набор вызывающего — его `.exe` и `libcronet.dll` с `wintun.dll` рядом, если есть; пути
 сравниваются без учёта регистра.
 
 **Uninstall** останавливает и удаляет службу (`lxd: uninstalled service sing-box-lxd`), затем
@@ -1054,7 +1054,7 @@ secret in daemon.json and re-pair clients if the host is shared` и кладёт
   principal`, `<путь>: is a reparse point, must be a real file or directory`,
   `<путь>: not on a fixed NTFS volume`.
 - **Набор.** `os.Executable()` с разрешёнными ссылками (обычный файл, не больше 512 МиБ)
-  плюс `libcronet.dll` из того же каталога, если он есть. Копия всегда называется
+  плюс `libcronet.dll` и `wintun.dll` из того же каталога, если они есть. Копия всегда называется
   `sing-box-lxd.exe`.
 - **Как встаёт набор.** Сначала проверяются предки (нарушение — отказ до любых изменений);
   каталог копии создаётся со своим DACL или приводится к нему. Остатки прошлого прогона

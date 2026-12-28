@@ -881,7 +881,8 @@ What is left: a live WARP run of the short form; the config generator in LxBox a
 Upstream's `loopDatagram` takes a datagram from quic-go and writes the packet to the device itself,
 with a `tun` inbound one system call per packet. A burst comes faster; quic-go keeps 32 datagrams per
 stream and drops the rest, and TCP inside the tunnel sends them again. The queue is ours, on the client
-side; quic-go is not forked. The journal with the measurements is [HISTORY.md](HISTORY.md).
+side; quic-go is not forked. Since the slice of 2026-12-28 quic-go itself keeps 1024 datagrams per stream, so the
+key adds little; the numbers below are of the queue of 32. The journal with the measurements is [HISTORY.md](HISTORY.md).
 
 The key is `lx.masque.receive_queue` in the root `lx` block
 ([098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md#22-lxmasque--masque-client-endpoints)): an integer from 0 to 1024,
@@ -890,7 +891,7 @@ device. `512` is recommended (the owner's decision 2026-12-22).
 
 Rules:
 
-1. No key, or `0`: no queue. `run` starts upstream's `loopDatagram` on the stream, one goroutine, 32
+1. No key, or `0`: no queue. `run` starts upstream's `loopDatagram` on the stream, one goroutine, 1024
    places inside quic-go.
 2. With 1–1024 one goroutine only moves datagrams from quic-go into the queue, the second runs the same
    `loopDatagram` over it: context ID, buffer, `handlePacket`. The order is kept.

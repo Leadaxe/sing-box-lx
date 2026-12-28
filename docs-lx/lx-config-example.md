@@ -51,7 +51,7 @@ semantics, errors and limits of each field.
     },
     "masque": {
       "idle_timeout": "5m",                     // default: off. Idle time after which the tunnels of all masque-client endpoints go to sleep
-      "receive_queue": 512                      // recommended. default: 0 = as upstream. 0–1024 packets kept on receive over HTTP/3; faster downloads, up to 0.7 MB per loaded tunnel
+      "receive_queue": 512                      // default: 0. 0–1024 packets kept on receive over HTTP/3; not needed since rc.16, 1024 are kept without it
     },
     "trusttunnel": {
       "idle_timeout": "5m"                      // default: 5m. Global idle window for trusttunnel nodes without their own key; only a node's "0" turns it off

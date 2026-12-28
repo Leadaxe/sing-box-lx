@@ -883,7 +883,7 @@ Endpoint `masque-client` переносит целые IP-пакеты пове�
 | `tls` | object | — | стандартный TLS-блок: `enabled`, `server_name`, `insecure`, `disable_sni`, `fragment`, `client_certificate`, `client_key`, `certificate_public_key_sha256` и остальные |
 | `mtu` | uint32 | с `profile: cloudflare` — `1300`, без профиля — `1280` | MTU userspace-стека. Узлы над endpoint'ом (через `detour`, группу или на позиции `chain`) получают размер пакета под этот `mtu` автоматически: у туннелей — `mtu`, у hysteria2/tuic/hysteria — `initial_packet_size` и выключенный PMTUD (при 1300: 1252 для IPv6-сервера, 1272 для IPv4; у hysteria2 с маскировкой под Chrome, она включена по умолчанию, — 1230 и 1250; [lx-block.ru.md](lx-block.ru.md#lxdetourmtu_align--выравнивание-mtu-и-размера-пакета-по-пути)). Внешний QUIC к серверу стартует с `mtu + 51`. По HTTP/3 MTU туннеля не больше 1408, и размер для узлов сверху считается не больше чем от 1408, если `version` не `2` и не `1` ([§3.7](#37-версия-http)) |
 | `keep_alive_period` | duration | `10s` | период keepalive; профиль `cloudflare` ставит `30s` |
-| `on_demand` | bool | `false` | ставить туннель на паузу, пока на endpoint ничего не ссылается в маршрутизации; поднимать при обращении |
+| `on_demand` | bool | `false` | ставить туннель на паузу, пока на endpoint ничего не ссылается в маршрутизации; соединение его не будит |
 | `advertise_routes` | список prefix | — | маршруты, которые клиент объявляет серверу |
 | `udp_timeout` | duration | — | срок жизни UDP-сессии в стеке |
 | `system`, `name` | bool, string | `false`, — | системный интерфейс вместо userspace-стека и его имя |
@@ -986,7 +986,7 @@ ClientHello на h2 защищают узловой `tls.fragment` и секци
 Смена сети прерывает идущее открытие туннеля и забывает прошлый отказ h3: новая попытка идёт сразу и снова начинает с h3.
 
 `lx.masque.receive_queue` (0–1024, один на все endpoint'ы `masque-client`) сохраняет пачки пакетов, принятых
-по h3; рекомендуется `512`. Без ключа и с `0` приём идёт как в апстриме. Выигрыш, цена в памяти и ошибки загрузки —
+по h3. С rc.16 он не нужен: 1024 места есть и без него. Выигрыш, цена в памяти и ошибки загрузки —
 в [lx-block](lx-block.ru.md#lxmasque--сон-и-очередь-приёма-endpointов-masque-client).
 
 ## 3.8 Сон и keepalive

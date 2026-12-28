@@ -304,9 +304,9 @@ Downloads over TCP need less room. Over IPv4 WARP makes their packets smaller to
 
 ### 4.7 A burst of received packets needs a queue
 
-Over HTTP/3 the tunnel's packets come from the network in bursts, and the core hands them to the device one by one: with a `tun` inbound every packet is a system call. While it is busy, the QUIC library keeps up to 32 packets and drops the rest. Nothing breaks: the TCP connections inside the tunnel send the lost packets again, and the download slows down. Over HTTP/2 the tunnel is a TCP stream, it waits for the reader and loses nothing.
+Over HTTP/3 the tunnel's packets come from the network in bursts, and the core hands them to the device one by one: with a `tun` inbound every packet is a system call. While it is busy, the packets wait in the QUIC library. Up to rc.15 it kept 32 and dropped the rest; the measurements below are of that library. Nothing breaks: the TCP connections inside the tunnel send the lost packets again, and the download slows down. Over HTTP/2 the tunnel is a TCP stream, it waits for the reader and loses nothing.
 
-`lx.masque.receive_queue` adds a queue of the core's own: one goroutine only takes packets from the library, another hands them to the device in the same order. When the queue is full, new packets are dropped, as before. **The recommended value is `512`.** Without the key, or with `0`, receiving is as upstream, with the 32 places of the library.
+`lx.masque.receive_queue` adds a queue of the core's own: one goroutine only takes packets from the library, another hands them to the device in the same order. When the queue is full, new packets are dropped, as before. Since `v1.15.0-lx.1-rc.16` the QUIC library itself keeps up to 1024 received packets, with the key or without it, so the key is no longer needed; it works as before.
 
 Measured on 2026-12-22 on a router board (NanoPi, 4 × Cortex-A55) with live WARP, over IPv4:
 
@@ -339,7 +339,7 @@ While the tunnel is not asleep, keepalive holds it: otherwise the server and the
 
 ### 5.3 `on_demand` pauses a node with no references
 
-The upstream key `on_demand: true` solves a different problem: "many nodes, one works". The tunnel of such an endpoint is paused while nothing in routing refers to it or while the device is paused, and comes up on the first use. The `cloudflare` profile does not enable it. The two mechanisms work side by side: sleep watches traffic, `on_demand` watches references. The exact rules are in the [sleep algorithm](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md).
+The upstream key `on_demand: true` solves a different problem: "many nodes, one works". The tunnel of such an endpoint is paused while nothing in routing refers to it or while the device is paused, and comes up when a reference appears. A connection does not wake it: it is refused at once. The members of a `urltest` group in use stay up. The `cloudflare` profile does not enable it. The two mechanisms work side by side: sleep watches traffic, `on_demand` watches references. The exact rules are in the [sleep algorithm](../SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md).
 
 ### 5.4 WARP cuts a download that stalls for about 55 s
 
@@ -397,7 +397,7 @@ The node is written in `endpoints`, not in `outbounds`. In routes, groups and `d
 
 The other connection fields (`bind_interface`, `routing_mark`, `connect_timeout`, `domain_resolver` and others) work as on any node. The full list of keys is in [protocols-transports §3](protocols-transports.md#3-masque-connect-ip--warp).
 
-Outside the node: `lx.masque.idle_timeout` is the sleep period for all `masque-client` endpoints (§5.1), `lx.masque.receive_queue` is the size of their receive queue, `512` is recommended (§4.7).
+Outside the node: `lx.masque.idle_timeout` is the sleep period for all `masque-client` endpoints (§5.1), `lx.masque.receive_queue` is the size of their receive queue, not needed since rc.16 (§4.7).
 
 ### 7.2 WARP with default settings
 
@@ -519,6 +519,6 @@ The `cloudflare` profile was checked on real WARP over HTTP/3 and over HTTP/2 on
 
 **QUIC over IPv6 through WARP does not come up, while TCP works.** The first QUIC packet is larger than `mtu`, and WARP drops split IPv6 packets. If the node has `mtu` 1280, remove it: the default is 1300, and the packet of Chrome passes. Programs built on quic-go need `mtu: 1360`. Check that the `mtu` of the `tun` inbound is not smaller (§4.6).
 
-**Downloads through `tun` over HTTP/3 are slower than over HTTP/2.** Set `"lx": { "masque": { "receive_queue": 512 } }` (§4.7).
+**Downloads through `tun` over HTTP/3 are slower than over HTTP/2.** Update to rc.16 or later, or set `"lx": { "masque": { "receive_queue": 512 } }` (§4.7).
 
 **The exit address changed after idle.** This is how WARP anycast works: a new connection means a new node of the network. The addresses inside the tunnel (`address`) are the same.

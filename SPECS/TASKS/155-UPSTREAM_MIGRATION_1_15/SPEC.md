@@ -9,7 +9,7 @@
 | Type | R (sync) — moving the fork base from the 1.14 line (`upstream/stable`) to the 1.15 line (`upstream/testing`) |
 | Status | I (implemented) — 2026-11-05: `lx-1.15` contains `upstream/testing` (alpha.13 + 2), from then on the branch is synced slice by slice (the current one — in the row below, the progress — §5a); build and tests are green, live run on the NanoPi, prereleases `v1.15.0-lx.1-rc.N`, the first one 2026-11-05; not merged into `lx` (§5); the tails of §5a and a run on Android remain |
 | Branch | `lx-1.15` from `lx` = `ec4b85566` (v1.14.4-lx.31), worktree `../sing-box-lx-1.15` with its own copies of the four fork submodules (no symlinks) |
-| Upstream slice | `upstream/testing` = `744473e94` (2026-12-24), the tenth sync, in the branch `lx-1.15-sync-20261224`; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
+| Upstream slice | `upstream/testing` = `c2884a85c` (2026-12-28), the eleventh sync, in the branch `lx-sync-rc16`; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
 | Related | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (MASQUE), [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) (gvisor patch), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) (is removed), [117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117) (scope is already ours); the 1.14 migration went in the `lx-1.14` branch |
 
 Owner's decision, 2026-11-05: "let's make a 1.15 branch and start preparing in it". At that moment upstream
@@ -493,6 +493,31 @@ The build after resolving the conflicts will not pass without the work of §4: `
     ([205](../205-GO_STACK_ZERO_WINDOW_PROBES/SPEC.md)).
   - Delta check: per-file numstat against `upstream/testing` before and after the merge — only the files named here and
     the records of the 1.14 line differ.
+
+- **2026-12-28, the eleventh sync with `testing`** (`744473e94` → `c2884a85c`, about 57 commits, 250 files; refilled again,
+  explicit base), in the branch `lx-sync-rc16` from `v1.15.0-lx.1-rc.15`.
+  - Forks: `sing-wireguard` on `f65efc98dbd8`, `sing-tailscale` on `b7f6094fbc98`, `sing-tun` on `a487cbded42e`, all
+    refilled too. `sing-wireguard`: the link has the states of upstream, and `RebindFresh` starts a link whose first
+    bind has failed instead of reporting a socket that is not there.
+  - `on_demand`. Upstream starts such an endpoint suspended and refuses a connection while it is; only the reference
+    manager wakes it, and it tells a decision once. WireGuard keeps our wake by a dial
+    ([020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)) and brings the sleep back by itself. For the others the members of a
+    `urltest` group in use count as in use (`probedMembersLx`), `tools` commands wake their endpoint, Tailscale keeps
+    the last order through its switch ([149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md)), a held `masque-client` is not
+    woken by a use ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/ALGORITHM.md), R4, R7).
+  - MASQUE: upstream cancels an attempt through its context; our mark stays next to it, and the causes are ours, so a
+    pause is no failure of the path.
+  - Tailscale: the state directory is locked; a broken state is set aside under the lock only
+    ([175](../175-TAILSCALE_STATE_RECOVERY/SPEC.md)).
+  - `urltest`: upstream restarts the ticker after a run; our freshness window stays, `failover` and `round_robin` do
+    not reach upstream's line.
+  - `wintun.dll` is no longer inside `sing-tun`: it goes into the Windows archives, checked against the digest
+    `sing-tun` asks for, and into the binary set of the service ([103](../103-LXD_WINDOWS_SERVICE/SPEC.md)).
+  - Delta check: for each of the 46 files both sides change the difference from upstream before and after is the same,
+    except `protocol/tailscale/{endpoint,port}.go`, `protocol/wireguard/{endpoint,peer}.go`, `route/reference.go`,
+    `transport/masque/client.go` and `common/tls` seams adapted to the new types.
+  - Checked: `lx-ci` on the branch.
+  - Not checked: a device, the AAR, live WARP, AWG and Tailscale, the cost per packet on a router.
 
 ## 6. Acceptance criteria
 

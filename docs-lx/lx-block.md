@@ -143,7 +143,7 @@ The key is off by default. macOS always connects the socket of such a tunnel.
 | Key | Type | Default | What it sets |
 |---|---|---|---|
 | `idle_timeout` | duration ≥ 0 | off | Idle window for every `masque-client` endpoint: after it the tunnel is closed, and the next connection or outgoing packet brings it up again |
-| `receive_queue` | integer 0–1024 | `0` — no queue, as upstream | How many packets received over HTTP/3 each tunnel may keep while the device takes them one by one. **`512` is recommended**: downloads through `tun` are faster |
+| `receive_queue` | integer 0–1024 | `0` — no queue, as upstream | How many packets received over HTTP/3 each tunnel may keep while the device takes them one by one. Not needed since rc.16: 1024 wait without it |
 
 ```json
 "lx": {
@@ -161,8 +161,9 @@ WARP resets the connections opened before the sleep
 [what it means in practice](masque-explained.md#5-idle-and-wake-up)).
 
 `receive_queue` is also one for every `masque-client` endpoint: memory is a property of the device, not of a
-node. Without the key, and with `0`, packets are received as upstream does: up to 32 wait inside the QUIC
-library, the rest of a burst is lost and TCP sends it again. With `512` a 20 MB download through `tun` over WARP
+node. Since `v1.15.0-lx.1-rc.16` the QUIC library itself keeps up to 1024 received packets, with the key or without it, so the key is no longer needed; it works as before.
+
+With the old queue of the library, 32 packets, the rest of a burst was lost and TCP sent it again. With `512` a 20 MB download through `tun` over WARP
 took 10.4 MB/s instead of 9.0 on a router board (4 × Cortex-A55), as fast as over HTTP/2, and four downloads
 at once took 9.0 MB/s instead of 6.9.
 
