@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: a WireGuard node over another WireGuard node takes the IPv6 address of its server, and HTTPS through it does not open |
-| Status | I (implemented) — on branches of `lx` and `lx-1.15`, not released; the cause is confirmed by a capture on a live WARP, the fix is checked by tests ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — on branches of `lx` and `lx-1.15`, not released; the cause is confirmed by a capture on a live WARP; the rule with two initiations is measured there, four on 1.15 are checked by tests ([HISTORY.md](HISTORY.md)) |
 | Build tag | none: the rule is a part of the `wireguard` endpoint |
 | Related | [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (the self-heal of a handshake), [210](../210-WG_CHAIN_LOWER_NODE_SLEEP/SPEC.md) (the sleep of the lower node) |
 
@@ -32,8 +32,8 @@ A second defect, on 1.14 only. The socket through a lower node without `system` 
 
 It holds for a node whose server is given by name, whose `detour` leads through a WireGuard or AmneziaWG node, unless the config asks for IPv6.
 
-1. The first two initiations of a handshake go to the IPv4 addresses alone.
-2. From the third on, left unanswered, they go to all addresses, as before: the lower node may have no way out over IPv4. That is about 10 s later.
+1. The first initiations of a handshake go to the IPv4 addresses alone: two on 1.14, four on 1.15.
+2. The ones after that, left unanswered, go to all addresses, as before: the lower node may have no way out over IPv4. That is about 10 s later on 1.14 and about 20 s on 1.15.
 3. A new session, a change of the network, a wake and a new handshake begin the count anew. The renewal of the keys is a handshake like any other.
 4. A session that came up over IPv6 is renewed by the same rule, so the first renewal brings it back to IPv4. Until the answer its data stays on the old address, so nothing waits for the attempt.
 5. A name without IPv4 addresses goes to IPv6 at once.
@@ -52,11 +52,13 @@ The strategy of the node (`domain_strategy`, or `strategy` in its `domain_resolv
 
 **The limit.** A server that has only IPv6, or is given by an IPv6 address in digits, still does not work through such a chain with an MTU of 1280. `mtu: 1200` on the upper node helps; the core takes the value as it is. IPv6 traffic inside the upper tunnel was not checked with it.
 
+**Why four on 1.15.** WARP may be silent to one port of the node. Over a `detour` the core changes the port ahead of the fourth initiation, when there is no live session ([SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md)). With two, IPv6 joined at the third, before IPv4 had been tried from another port, and in 3 starts of 48 it took the session. On 1.14 two were enough: 24 requests of 24.
+
 ## Price
 
 - **The exit address may change.** Renewing the keys at another address of the server does not break connections in WireGuard itself. WARP may put the session on another machine then, with another exit address, and open connections through it end. It happens once, when a session leaves IPv6.
-- **A lower node through which IPv4 is silent.** The first handshake is about 10 s longer, and so is every renewal; during a renewal the data goes on over IPv6. If the lower node has no IPv4 address at all, the 1.15 line sees that the initiation cannot leave and sends it to IPv6 at once. On 1.14 such a chain with a name did not work before and does not now: the socket through the lower node is an IPv4 one.
-- **Two lost packets.** If both initiations to IPv4 are lost by chance, the session may still come up over IPv6. It stays there until the next renewal, two minutes at most.
+- **A lower node through which IPv4 is silent.** The first handshake is about 10 s longer on 1.14 and 20 s on 1.15, and so is every renewal; during a renewal the data goes on over IPv6. If the lower node has no IPv4 address at all, the 1.15 line sees that the initiation cannot leave and sends it to IPv6 at once. On 1.14 such a chain with a name did not work before and does not now: the socket through the lower node is an IPv4 one.
+- **Lost packets.** If all the initiations to IPv4 are lost by chance, two on 1.14 or four on 1.15, the session may still come up over IPv6. It stays there until the next renewal, two minutes at most.
 
 ## Cases checked
 
@@ -80,11 +82,11 @@ The strategy of the node (`domain_strategy`, or `strategy` in its `domain_resolv
 ## Acceptance
 
 1. Both addresses answer, IPv6 sooner: the session is over IPv4, and stays there through five renewals in a row. Without the rule the same test ends on IPv6.
-2. IPv4 is silent: the third initiation goes to both, the session comes up over IPv6, its data goes on during a renewal, and it returns to IPv4 once that answers.
-3. Only IPv6; a change of the network; a sleep; an AmneziaWG node.
+2. IPv4 is silent: the third initiation on 1.14, the fifth on 1.15, goes to both, the session comes up over IPv6, its data goes on during a renewal, and it returns to IPv4 once that answers.
+3. 1.15: IPv4 is silent to the first port and answers the second, IPv6 answers all along: the session is over IPv4. Only IPv6; a change of the network; a sleep; an AmneziaWG node.
 4. A live config: the `detour` directly, behind a selector, behind `urltest`, behind a nested group and behind a proxy; every strategy and every place of it; a group that has picked another node.
 5. A live chain on loopback with a server given by name.
-6. By hand, not done: a chain of two WARP nodes with `engage.cloudflareclient.com`, HTTPS for longer than two renewals.
+6. A live WARP, a chain of two nodes with the server given by name. Done with two initiations on both lines, longer than two renewals; not done with four on 1.15.
 
 ## Upstream
 
