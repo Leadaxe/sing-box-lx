@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/endpoint"
 	"github.com/sagernet/sing-box/common/lxtailscale"
 	"github.com/sagernet/sing-box/log"
 	F "github.com/sagernet/sing/common/format"
@@ -147,8 +148,8 @@ func newStartTestEndpointLx(t *testing.T, stateDirectory string) *Endpoint {
 	}
 }
 
-// TestStartSetsAsideCorruptState_LX: the Initialize stage of the endpoint
-// moves the broken file before anything can start the client.
+// TestStartSetsAsideCorruptState_LX: the endpoint moves the broken file before it
+// starts the client.
 func TestStartSetsAsideCorruptState_LX(t *testing.T) {
 	stateDirectory := filepath.Join(t.TempDir(), "tailscale", "node")
 	if err := os.MkdirAll(stateDirectory, 0o700); err != nil {
@@ -166,6 +167,9 @@ func TestStartSetsAsideCorruptState_LX(t *testing.T) {
 	}
 	if endpoint.startFailure.Load() != nil {
 		t.Fatalf("failed: %v", endpoint.startFailure.Load().err)
+	}
+	if err := endpoint.openStateLx(scope); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(statePath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("state still there: %v", err)
@@ -277,5 +281,42 @@ func TestStateDirectoryCheckFailsEndpointOnly_LX(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(directory)); !os.IsNotExist(err) {
 		t.Fatal("the directory was created:", err)
+	}
+}
+
+// A core that still closes holds the state directory: the node of the new one fails
+// alone and leaves the state as it is.
+func TestStateDirectoryInUseFailsEndpointOnly_LX(t *testing.T) {
+	stateDirectory := t.TempDir()
+	statePath := filepath.Join(stateDirectory, stateFileNameLx)
+	const content = `{"_machinekey":`
+	if err := os.WriteFile(statePath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := newStartTestEndpointLx(t, stateDirectory)
+	oldScope := adapter.NewScope(context.Background(), old.logger)
+	if err := endpoint.LockStateDirectory(old.ctx, oldScope, "Tailscale", stateDirectory, "tailscaled.state.lock"); err != nil {
+		t.Fatal(err)
+	}
+	node := newStartTestEndpointLx(t, stateDirectory)
+	scope := adapter.NewScope(context.Background(), node.logger)
+	defer scope.Close()
+	if err := node.Start(adapter.StartStatePostStart, scope); err != nil {
+		t.Fatalf("the box fails with the node: %v", err)
+	}
+	if state := node.IdleState().State; state != adapter.EndpointStateFailed {
+		t.Fatalf("idle state %q", state)
+	}
+	if after, err := os.ReadFile(statePath); err != nil || string(after) != content {
+		t.Fatalf("the state of the other core is touched: %q %v", after, err)
+	}
+	if err := oldScope.Close(); err != nil {
+		t.Fatal(err)
+	}
+	next := newStartTestEndpointLx(t, stateDirectory)
+	nextScope := adapter.NewScope(context.Background(), next.logger)
+	defer nextScope.Close()
+	if err := next.openStateLx(nextScope); err != nil {
+		t.Fatalf("the directory is free again: %v", err)
 	}
 }

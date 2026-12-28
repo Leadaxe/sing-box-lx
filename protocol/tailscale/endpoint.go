@@ -341,7 +341,7 @@ func (t *Endpoint) startStage(stage adapter.StartStage, scope *adapter.Scope) er
 }
 
 func (t *Endpoint) start(scope *adapter.Scope) error {
-	err := endpoint.LockStateDirectory(t.ctx, scope, "Tailscale", t.stateDirectory, "tailscaled.state.lock")
+	err := t.openStateLx(scope) // lx: SPEC 175 — endpoint.LockStateDirectory and the check of the state
 	if err != nil {
 		return err
 	}

@@ -289,7 +289,7 @@ func (c *Client) Suspend() {
 	c.suspended = true
 	c.pausedLx() // lx: SPEC 204
 	if c.cancelAttempt != nil {
-		c.cancelAttempt(E.New("suspended"))
+		c.cancelAttempt(errSuspendedLx) // lx: SPEC 199 — a cause of ours, see withdrawAttemptLx
 	}
 	c.notifyStateLocked()
 	c.access.Unlock()
@@ -312,7 +312,7 @@ func (c *Client) RestartSession() {
 	defer c.holdReconnectLx()() // lx: SPEC 199
 	c.access.Lock()
 	if c.cancelAttempt != nil {
-		c.cancelAttempt(E.New("network changed"))
+		c.cancelAttempt(errNetworkChangedLx) // lx: SPEC 199
 	}
 	c.lastError = nil
 	c.notifyStateLocked()

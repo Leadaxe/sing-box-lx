@@ -105,3 +105,97 @@ func TestNetworkChangeForgetsOpeningHTTP3(t *testing.T) {
 	version, _ := httpClient.TunnelVersionLx(stream)
 	require.Equal(t, "h3", version)
 }
+
+// hungDialer is a server that does not answer: a dial ends only with its context.
+type hungDialer struct {
+	N.Dialer
+	dials chan context.Context
+}
+
+func (d hungDialer) DialContext(ctx context.Context, _ string, _ M.Socksaddr) (net.Conn, error) {
+	d.dials <- ctx
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// lx: SPEC 199, 204 — a pause ends the opening that hangs. That is no failure of
+// the path, and the next opening begins without the pause after a failed one.
+func TestSuspendDuringOpening(t *testing.T) {
+	t.Parallel()
+	dialer := hungDialer{dials: make(chan context.Context, 16)}
+	httpClient, err := transportHTTP.NewClient(transportHTTP.ClientOptions{Dialer: dialer, Server: M.ParseSocksaddr("127.0.0.1:1"), Version: 1})
+	require.NoError(t, err)
+	var broken atomic.Int32
+	client, err := NewClient(ClientOptions{
+		Context: t.Context(), Logger: logger.NOP(), HTTPClient: httpClient, Path: "/",
+		LX: ClientLXOptions{Broken: func() { broken.Add(1) }},
+	})
+	require.NoError(t, err)
+	client.Start()
+	defer client.Close()
+	opening := <-dialer.dials
+	for range 5 {
+		client.Suspend()
+		select {
+		case <-opening.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatal("the opening goes on under the pause")
+		}
+		client.Resume()
+		select {
+		case opening = <-dialer.dials:
+		case <-time.After(reconnectBackoffInitial / 2):
+			t.Fatal("the next opening waits for a pause after a failure")
+		}
+		status := client.StatusLx()
+		require.Empty(t, status.LastError)
+		require.Empty(t, status.HTTP3Error)
+	}
+	require.Zero(t, broken.Load())
+}
+
+type closeNotedStream struct {
+	io.ReadWriteCloser
+	closed chan struct{}
+}
+
+func (s closeNotedStream) Close() error {
+	close(s.closed)
+	return nil
+}
+
+// lx: SPEC 199 — a network change that comes when the tunnel is open and has no
+// session yet, before the attempt is cancelled: the tunnel is of the old network.
+func TestRestartBeforeSession(t *testing.T) {
+	t.Parallel()
+	httpClient, err := transportHTTP.NewClient(transportHTTP.ClientOptions{Server: M.ParseSocksaddr("127.0.0.1:1"), Version: 1})
+	require.NoError(t, err)
+	stream := closeNotedStream{closed: make(chan struct{})}
+	openings := make(chan struct{}, 16)
+	first := true
+	var client *Client
+	client, err = NewClient(ClientOptions{
+		Context: t.Context(), Logger: logger.NOP(), HTTPClient: httpClient,
+		LX: ClientLXOptions{AroundOpen: func(ctx context.Context, _ func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
+			openings <- struct{}{}
+			if first {
+				first = false
+				client.holdReconnectLx()()
+				return stream, nil
+			}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}},
+	})
+	require.NoError(t, err)
+	client.Start()
+	defer client.Close()
+	<-openings
+	select {
+	case <-openings:
+	case <-time.After(reconnectBackoffInitial / 2):
+		t.Fatal("the next opening waits for a pause after a failure")
+	}
+	<-stream.closed
+	require.Empty(t, client.StatusLx().LastError)
+}

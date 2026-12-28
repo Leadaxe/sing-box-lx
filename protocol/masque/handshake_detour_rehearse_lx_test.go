@@ -454,6 +454,24 @@ func TestHandshakeDetourRehearsalReopen(t *testing.T) {
 	require.Equal(t, 1, stand.journal.count("ERROR"))
 }
 
+// A pause that cuts the opening on the direct line is no attempt: the next one goes
+// as this one did.
+func TestHandshakeDetourRehearsalPaused(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{probe: true, prepare: blockedLine})
+	require.Eventually(t, func() bool { return stand.direct.count() == 1 }, 5*time.Second, time.Millisecond)
+	stand.endpoint.client.Suspend()
+	stand.direct.blocked.Store(false)
+	stand.endpoint.client.Resume()
+	stand.requireUp(t)
+	require.Zero(t, stand.journal.count("ERROR"))
+	detour := stand.endpoint.handshakeDetour
+	detour.access.Lock()
+	defer detour.access.Unlock()
+	require.Empty(t, detour.rehearsal.next)
+	require.Empty(t, detour.rehearsal.mode, "the handshake was left out")
+}
+
 // Which ends of an opening are an attempt.
 func TestLearnRehearsal(t *testing.T) {
 	t.Parallel()

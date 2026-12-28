@@ -8,8 +8,8 @@ package tailscale
 //
 // the Tailscale client reads tailscaled.state when it starts; a file that does not
 // decode is a start error, and upstream returns it from Start, which stops the
-// whole box. The file is checked here at the Initialize stage, before anything
-// starts the client: a file that does not decode the way the client decodes it
+// whole box. The file is checked under the lock of the state directory, right before
+// the client starts, so the file of a core that still runs is left alone: a file that does not decode the way the client decodes it
 // is renamed to tailscaled.state.corrupt-<unix>, and the node starts
 // unregistered.
 //
@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/endpoint"
 	"github.com/sagernet/sing-box/common/lxtailscale"
 	E "github.com/sagernet/sing/common/exceptions"
 )
@@ -62,9 +63,6 @@ func (t *Endpoint) startStageLx(stage adapter.StartStage, scope *adapter.Scope) 
 	}
 	if err == nil {
 		err = t.startStage(stage, scope)
-	}
-	if err == nil && stage == adapter.StartStateInitialize {
-		err = setAsideCorruptStateLx(t.stateDirectory, time.Now(), t.logger.Warn)
 	}
 	if err != nil {
 		t.failStartLx(stage, err)
@@ -109,6 +107,15 @@ func (t *Endpoint) subscribeFailedStatusLx(ctx context.Context, fn func(*adapter
 	fn(t.failedStatusLx(failure))
 	<-ctx.Done()
 	return ctx.Err()
+}
+
+// openStateLx takes the state directory for this endpoint and looks at the state.
+func (t *Endpoint) openStateLx(scope *adapter.Scope) error {
+	err := endpoint.LockStateDirectory(t.ctx, scope, "Tailscale", t.stateDirectory, "tailscaled.state.lock")
+	if err != nil {
+		return err
+	}
+	return setAsideCorruptStateLx(t.stateDirectory, time.Now(), t.logger.Warn)
 }
 
 // setAsideCorruptStateLx renames dir/tailscaled.state when the client would
