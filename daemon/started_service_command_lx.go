@@ -88,7 +88,8 @@ func (s *StartedService) URLTestOutbound(ctx context.Context, request *URLTestOu
 	}
 
 	// The node is woken and waited for before the clock of the measurement starts.
-	probe, err := boxService.prepareProbeLx(testCtx, tag)
+	deadline, _ := testCtx.Deadline()
+	probe, err := boxService.prepareProbeLx(testCtx, deadline, tag)
 	defer probe.Release()
 	if err != nil {
 		return &URLTestOutboundResponse{Error: err.Error()}, nil
@@ -262,7 +263,11 @@ func (s *StartedService) GetURLViaOutbound(ctx context.Context, request *GetURLV
 
 	// The node is woken and waited for before the clock of the exchange starts, as in
 	// URLTestOutbound; the wait ends with the core as well.
-	probe, err := boxService.prepareProbeLx(fetchCtx, tag)
+	var deadline time.Time
+	if request.Timeout > 0 {
+		deadline, _ = fetchCtx.Deadline()
+	}
+	probe, err := boxService.prepareProbeLx(ctx, deadline, tag)
 	defer probe.Release()
 	if err != nil {
 		return &GetURLViaOutboundResponse{Error: err.Error()}, nil

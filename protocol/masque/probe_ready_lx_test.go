@@ -6,7 +6,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	adapterEndpoint "github.com/sagernet/sing-box/adapter/endpoint"
 	"github.com/sagernet/sing-box/common/urltest"
+	C "github.com/sagernet/sing-box/constant"
 	M "github.com/sagernet/sing/common/metadata"
 
 	"github.com/stretchr/testify/require"
@@ -50,8 +52,11 @@ func TestProbeWaitDeadline(t *testing.T) {
 			endpoint.serverLx = M.ParseSocksaddr(server)
 			require.Equal(t, want, endpoint.EndpointProgress())
 		}
+		endpoint.serverLx = M.ParseSocksaddr("162.159.198.2:443")
+		endpoint.Adapter = adapterEndpoint.NewAdapter(C.TypeMASQUEClient, "warp", nil, []string{"nl"})
+		require.Equal(t, "no answer from 162.159.198.2:443 through nl", endpoint.EndpointProgress())
 		endpoint.handshakeDetour = &handshakeDetourLx{helper: "de"}
-		require.Equal(t, "waiting for the handshake through de", endpoint.EndpointProgress())
+		require.Equal(t, "waiting for the handshake with 162.159.198.2:443 through de", endpoint.EndpointProgress())
 		endpoint.handshakeDetour = nil
 	})
 }

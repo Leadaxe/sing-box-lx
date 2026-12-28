@@ -159,7 +159,8 @@ func TestProbeReady_deadline(t *testing.T) {
 	require.Zero(t, upper.waits.Load())
 }
 
-// Without a timeout of the caller the wait has one of its own.
+// Without a timeout of the caller the wait has one of its own, also under a deadline of
+// the gRPC call: that one takes the answer with the reason away.
 func TestProbeReady_defaultLimit(t *testing.T) {
 	var limit time.Duration
 	node := &waitedEndpoint{probeEndpoint: probeEndpoint{tag: "node"}, wait: func(ctx context.Context) error {
@@ -167,10 +168,22 @@ func TestProbeReady_defaultLimit(t *testing.T) {
 		limit = time.Until(deadline)
 		return nil
 	}}
-	response, err := newWaitService(&countingHolder{}, node).URLTestOutbound(t.Context(), &URLTestOutboundRequest{OutboundTag: "node", Link: probeTarget(t)})
-	require.NoError(t, err)
-	require.Empty(t, response.Error)
-	require.InDelta(t, C.TCPTimeout.Seconds(), limit.Seconds(), 1)
+	started := newWaitService(&countingHolder{}, node)
+	link := probeTarget(t)
+	call, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	for _, ctx := range []context.Context{t.Context(), call} {
+		limit = 0
+		response, err := started.URLTestOutbound(ctx, &URLTestOutboundRequest{OutboundTag: "node", Link: link})
+		require.NoError(t, err)
+		require.Empty(t, response.Error)
+		require.InDelta(t, C.TCPTimeout.Seconds(), limit.Seconds(), 1)
+		limit = 0
+		fetched, err := started.GetURLViaOutbound(ctx, &GetURLViaOutboundRequest{OutboundTag: "node", Link: link})
+		require.NoError(t, err)
+		require.Empty(t, fetched.Error)
+		require.InDelta(t, C.TCPTimeout.Seconds(), limit.Seconds(), 1)
+	}
 }
 
 // A switched-off node and a refusal for good answer at once, over a dead node below too.

@@ -27,18 +27,24 @@ func (c *ClientEndpoint) EndpointProgress() string {
 	if c.client.StatusLx().State != adapter.EndpointStateConnecting {
 		return ""
 	}
-	switch {
-	case c.client.SessionOpenLx():
+	if c.client.SessionOpenLx() {
 		return "waiting for the tunnel addresses"
-	case c.handshakeDetour != nil:
-		return "waiting for the handshake through " + c.handshakeDetour.helper
-	case !c.serverLx.IsValid():
-		return ""
-	case c.serverLx.IsDomain():
-		return "still connecting to " + c.serverLx.String()
-	default:
-		return "no answer from " + c.serverLx.String()
 	}
+	if !c.serverLx.IsValid() {
+		return ""
+	}
+	// Either end of the path may be the silent one: both are named.
+	server := c.serverLx.String()
+	if c.handshakeDetour != nil {
+		return "waiting for the handshake with " + server + " through " + c.handshakeDetour.helper
+	}
+	if detour := c.Dependencies(); len(detour) > 0 {
+		server += " through " + detour[0]
+	}
+	if c.serverLx.IsDomain() {
+		return "still connecting to " + server
+	}
+	return "no answer from " + server
 }
 
 // wake wakes a tunnel its own timer has put to sleep, unless the reference
