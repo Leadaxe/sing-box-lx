@@ -9,7 +9,7 @@
 | Type | R (sync) — moving the fork base from the 1.14 line (`upstream/stable`) to the 1.15 line (`upstream/testing`) |
 | Status | I (implemented) — 2026-11-05: `lx-1.15` contains `upstream/testing` (alpha.13 + 2), from then on the branch is synced slice by slice (the current one — in the row below, the progress — §5a); build and tests are green, live run on the NanoPi, prereleases `v1.15.0-lx.1-rc.N`, the first one 2026-11-05; not merged into `lx` (§5); the tails of §5a and a run on Android remain |
 | Branch | `lx-1.15` from `lx` = `ec4b85566` (v1.14.4-lx.31), worktree `../sing-box-lx-1.15` with its own copies of the four fork submodules (no symlinks) |
-| Upstream slice | `upstream/testing` = `c2884a85c` (2026-12-28), the eleventh sync, in the branch `lx-sync-rc16`; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
+| Upstream slice | `upstream/testing` = `1914b7044e` (`v1.15.0-beta.7`, 2026-12-28), the twelfth sync, in the branch `lx-sync-beta7`; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
 | Related | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (MASQUE), [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) (gvisor patch), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) (is removed), [117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117) (scope is already ours); the 1.14 migration went in the `lx-1.14` branch |
 
 Owner's decision, 2026-11-05: "let's make a 1.15 branch and start preparing in it". At that moment upstream
@@ -518,6 +518,22 @@ The build after resolving the conflicts will not pass without the work of §4: `
     `transport/masque/client.go` and `common/tls` seams adapted to the new types.
   - Checked: `lx-ci` on the branch.
   - Not checked: a device, the AAR, live WARP, AWG and Tailscale, the cost per packet on a router.
+
+- **2026-12-28, the twelfth sync with `testing`** (`c2884a85c` → `1914b7044e`, `v1.15.0-beta.7`; 70 files, +396/−3088;
+  refilled again, explicit base), in the branch `lx-sync-beta7` from `2155ef322`.
+  - Upstream took back a part of the previous slice, and we follow it with no copies of our own: the
+    `congestion_control` key of the tunnels (TCP inside them is always on BBR), the `wrong-ttl` method with `spoof_ttl`
+    and `tls_spoof_ttl`, the NetBird posture checks, client keys in PKCS#11 and TPM, the notification about a Tailscale
+    login. `congestion_control` of `tuic` and `quic_congestion_control` of `naive` and `trusttunnel` are other keys and stay.
+  - New: BBR on the QUIC connections of the `quic` transport, the DNS servers `quic` and `h3`, the HTTP/3 clients.
+    XHTTP over HTTP/3 stays on Cubic ([104](../104-XHTTP_HTTP_VERSION_PARITY/SPEC.md), §10).
+  - Forks: `sing-tailscale` on `612e413d9fa9`, our delta is the same before and after; the pins of the others did not move.
+  - Conflicts: `go.sum`, `option/wireguard.go`, `protocol/wireguard/endpoint.go`, `route/conn.go`. The seam
+    `common/tls/client_hello_lx.go` follows the type of `spoof`, a string again.
+  - Delta check: for each of the 19 files both sides change the difference from upstream before and after is the same,
+    except the `sing-tailscale` lines of `go.sum`, which we do not keep.
+  - Checked: `lx-ci` on the branch.
+  - Not checked: a device, the AAR, the release build, live servers, BBR on QUIC against cubic.
 
 ## 6. Acceptance criteria
 
