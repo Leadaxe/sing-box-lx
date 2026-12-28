@@ -263,7 +263,9 @@ func TestWARPProfile(t *testing.T) {
 			require.NoError(t, p.link.RebindFresh())
 			p.exchange(t, 5*time.Second)
 			require.Greater(t, len(p.warp.ports()), 1, "the socket kept its port")
-			// The handshake that goes along with the first data on a new socket.
+			// Another network: a handshake goes along with the first data (SPEC 195).
+			require.NoError(t, p.link.Rebind())
+			p.exchange(t, 5*time.Second)
 			require.Eventually(t, func() bool { initiations, _ := p.warp.seen(); return len(initiations) == 2 }, 5*time.Second, time.Millisecond)
 			time.Sleep(100 * time.Millisecond)
 
