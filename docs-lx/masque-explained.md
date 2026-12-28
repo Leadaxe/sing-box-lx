@@ -114,7 +114,9 @@ The node the tunnel is opened through is called the jump server. `handshake_deto
 3. The first connection moves to the same direct line. WARP knows it by a number inside the packets, not by the address, so it does not break and the country stays.
 4. From then on all traffic goes directly, and the jump server is needed only for the next opening.
 
-**Why step 2.** Some networks, mobile and wired, cut a flow they have not seen begin. Without this step the connection comes to your line already open, and in such a network the tunnel is up but sites do not open. The step adds about 0.1 s to an opening, 0.4 s at most. If the handshake fails, the connection moves to the direct line all the same. The step is on by itself; `"handshake_detour_warmup": false` in the same node turns it off.
+**Why step 2.** Some networks, mobile and wired, cut a flow they have not seen begin. Without this step the connection comes to your line already open, and in such a network the tunnel is up but sites do not open. The step adds about 0.1 s to an opening, 0.4 s at most. If the handshake fails, the connection moves to the direct line all the same.
+
+**When step 2 is in the way.** Other networks, on the contrary, do not let the beginning of such a connection through, and the tunnel does not open. The node sorts it out by itself: after an attempt that has not held the next one goes the other way, without step 2, then with it again, and so by turns. An attempt has held when the tunnel has worked for 30 seconds; the next opening begins the same way, until the core restarts. `"handshake_detour_warmup": false` in the same node turns step 2 off for good.
 
 **What the network sees.** The address of WARP and the name from `tls.server_name`, as with an ordinary WARP node. With `false` there is no name on the direct line: it went inside the connection to the jump server.
 
@@ -131,8 +133,8 @@ What to know:
 **If WARP with `handshake_detour` does not work,** go in this order:
 
 1. Remove `handshake_detour` and find a name in `tls.server_name` with which ordinary WARP opens in this network, for example `"tls": { "server_name": "2gis.com" }`. The default is `www.cloudflare.com`; if the network does not let it through, another one is needed.
-2. If you need another country, put `handshake_detour` back and keep the name. Step 2 turns on by itself.
-3. If the tunnel is silent with the jump server and works without it, set `"handshake_detour_warmup": false`.
+2. If you need another country, put `handshake_detour` back and keep the name. The node finds out by itself whether step 2 is needed.
+3. If the tunnel opens only at the second try after every start of the core, set `"handshake_detour_warmup": false`: the first try will not be lost.
 
 The opening step by step, the requirements for the server address and the error texts are in [protocols-transports §3.13](protocols-transports.md#313-opening-through-another-node--handshake_detour).
 
@@ -390,7 +392,7 @@ The node is written in `endpoints`, not in `outbounds`. In routes, groups and `d
 | `on_demand` | — | `false` | pause for a node nothing refers to (§5.3) |
 | `detour` | — | — | which node or group to use to reach the endpoint (§2.2) |
 | `handshake_detour` | — | — | which node or group opens the tunnel; the traffic then goes directly, the exit country is that node's. The tunnel then opens in about 1 s instead of 0.3 s, on a line that does not pass large packets in about 3 s, about 10 s at worst (§1.5, [protocols-transports §3.13](protocols-transports.md#313-opening-through-another-node--handshake_detour)) |
-| `handshake_detour_warmup` | — | — | a full handshake with WARP on your line before the connection moves there. On unless set to `false` (§1.5) |
+| `handshake_detour_warmup` | — | — | a full handshake with WARP on your line before the connection moves there. If it does not help, the node tries without it by itself; `false` turns it off for good (§1.5) |
 | `udp_fragment` | — | fragmentation allowed | `false` forbids fragmentation of outer datagrams (§4.4) |
 
 The other connection fields (`bind_interface`, `routing_mark`, `connect_timeout`, `domain_resolver` and others) work as on any node. The full list of keys is in [protocols-transports §3](protocols-transports.md#3-masque-connect-ip--warp).

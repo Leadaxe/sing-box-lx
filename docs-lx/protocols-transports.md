@@ -871,7 +871,7 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `private_key` | string (base64) | with a profile | — | the client EC private key, DER. The client certificate is issued from it at load time |
 | `public_key` | string (base64) | with a profile | — | the server PKIX public key, DER, ECDSA. The server is authenticated by it |
 | `handshake_detour` | string | — | none | the tag of the node through which the tunnel is opened; the traffic then goes directly, and the exit country is that node's ([§3.13](#313-opening-through-another-node--handshake_detour)). With `profile: cloudflare` only |
-| `handshake_detour_warmup` | bool | `true` | none | before the connection of `handshake_detour` moves to the direct line, the node makes a full handshake with the same server there; `false` turns it off ([§3.13](#313-opening-through-another-node--handshake_detour)). Without `handshake_detour` it does nothing |
+| `handshake_detour_warmup` | bool | `true` | none | before the connection of `handshake_detour` moves to the direct line, the node makes a full handshake with the same server there; after an attempt that has not held the next one goes the other way, without it or with it again; `false` turns it off ([§3.13](#313-opening-through-another-node--handshake_detour)). Without `handshake_detour` it does nothing |
 
 `private_key` or `public_key` without `profile: cloudflare` is a load error. Idle sleep and the receive queue are set outside the node:
 `lx.masque.idle_timeout` ([§3.8](#38-sleep-and-keepalive)) and `lx.masque.receive_queue` ([§3.7](#37-http-version)).
@@ -1188,8 +1188,13 @@ network now sees an ordinary beginning of a connection with the name from `tls.s
 WARP to an opening, usually 0.1 s, and 0.4 s at most. If the handshake fails, the connection moves all the same, on the same port. The
 log has the INFO line `handshake on the direct line before the move done in … ms` or `… failed after … ms, moving
 without it: …`. With ECH there is no such handshake.
-`handshake_detour_warmup`: `false` turns it off: the opening is then shorter by that round trip, and in a network of this kind the tunnel
-is silent.
+
+**A network that does not let this handshake through.** Other networks know the beginning of a QUIC connection and drop it or send it
+elsewhere by the name. There the handshake spoils the port, and the opening ends with `move to the direct line: no answer`. The node
+sorts it out by itself: after an attempt that has not held the next one goes the other way, without the handshake, then with it again, and so by turns. An attempt has held
+when the tunnel has worked for 30 seconds; the next opening begins the same way, until the core restarts. The log then has the
+INFO line `handshake on the direct line before the move skipped: …` with the reason.
+`handshake_detour_warmup`: `false` turns the handshake and the turns off: every opening goes without it.
 
 **If WARP with `handshake_detour` does not work,** go in this order:
 
@@ -1198,7 +1203,8 @@ is silent.
    if the network does not let it through, another one is needed.
 2. If you need another country, put `handshake_detour` back and keep the name. The handshake on the direct line turns
    on by itself; `done` in the line above means it got its answer, `failed` that it did not.
-3. If the tunnel is silent with the jump server and works without it, set `"handshake_detour_warmup": false`.
+3. If the tunnel opens with the jump server only at the second try after every start of the core, and the log has the line `… skipped: …`, set
+   `"handshake_detour_warmup": false`: the first try will not be lost.
 
 **A line with losses.** If the large packet of WARP is lost, the node takes an ordinary line for
 one that does not pass large packets and works without them for an hour.
