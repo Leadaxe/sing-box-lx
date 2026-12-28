@@ -26,7 +26,7 @@ The whole box is taken down in the same way by any other start error of the tail
 
 ### 2.1. A corrupt state file is set aside
 
-At the Initialize stage, right after creating the directory, the endpoint reads `tailscaled.state` and parses it the same way as the client: into a map of strings to bytes. The client itself starts at the PostStart stage, so the check is always before it. On the 1.14 line the client could be brought up already at the Start stage, by the `tailscale` certificate provider, and it remembered the first error; hence the stage.
+At the PostStart stage, right after taking the lock of the directory (`tailscaled.state.lock`, upstream's since the slice of 2026-12-28), the endpoint reads `tailscaled.state` and parses it the same way as the client: into a map of strings to bytes. The client starts after that, at the same stage. Without the lock the file may belong to a core that has not closed yet: then the endpoint fails (§2.2) and the file is left alone. On the 1.14 line the check stands at the Initialize stage, because the `tailscale` certificate provider could bring the client up already at the Start stage.
 
 | File | What the core does |
 |---|---|
@@ -88,7 +88,8 @@ Routes, the `tailscale` DNS server and groups that refer to the failed endpoint 
 - `TestSetAsideCorruptState_LX` — on ten samples (intact, `{}`, truncated, garbage, whitespace, an array, a number instead of a string, bad base64, `null`, sealed by TPM) the corrupt ones are moved with the same content and one `WARN` line; the intact and the fresh one are not touched.
 - `TestSetAsideCorruptStateLeavesMissingAndEmpty_LX` — a missing file is no error, an empty one is deleted without a `WARN`.
 - `TestSetAsideCorruptStateKeepsLastCopy_LX` — a taken name gives `-3`, earlier copies are deleted, other files and a directory with a similar name are intact.
-- `TestStartSetsAsideCorruptState_LX` — the Initialize stage of the real `Endpoint.Start` moves a corrupt file.
+- `TestStartSetsAsideCorruptState_LX` — the endpoint moves a corrupt file once the directory is its own;
+- `TestStateDirectoryInUseFailsEndpointOnly_LX` — a directory in use fails the endpoint alone, and the file is not touched.
 - `TestStartFailureFailsEndpointOnly_LX` — the state directory cannot be created: none of the four stages returns an error, the scope is closed, `IdleState` = `failed`, the status and the status stream give `Failed` without a panic, ping, a connection, UDP and the switch are refused.
 - `TestStateDirectoryCheckFailsEndpointOnly_LX` — the daemon's check of the state directory ([183](../183-LXD_FOREIGN_DIRS/SPEC.md) §4.3) fails the endpoint only, and the directory is not created.
 

@@ -130,7 +130,7 @@ func ApplyOptions(options *wg.Options[struct{}], layer *AmneziaWG, link func() *
 			}
 		}
 		options.PrepareKeepalive = pad
-		options.PrepareOutbound = func(peer *wg.Peer[struct{}], packet *buf.Buffer) wg.Verdict {
+		options.PrepareOutbound = func(peer *wg.Peer[struct{}], packet *buf.Buffer, _ bool) wg.Verdict {
 			pad(peer, packet)
 			return wg.Send
 		}
