@@ -7,6 +7,15 @@ package wireguard
 // not reached before the dial has run out, and each sender in the queue may dial
 // once more. So the dial is ended first.
 
+import (
+	"net"
+
+	E "github.com/sagernet/sing/common/exceptions"
+)
+
+// errDialRefused is a dial the build budget has refused: the device goes down.
+var errDialRefused = E.Cause(net.ErrClosed, "dial the detour")
+
 // stopDial ends the dial in progress and refuses new ones until the next Open.
 func (c *ClientBind) stopDial() {
 	c.stopped.Store(true)

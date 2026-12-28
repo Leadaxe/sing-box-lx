@@ -43,8 +43,8 @@ type ClientBind struct {
 	done                chan struct{}
 	destination         M.Socksaddr
 	reserved            [3]uint8
-	dials               *atomic.Int32 // lx: SPEC 210 — above zero while the socket is being dialed
-	stopped             atomic.Bool   // lx: SPEC 210 — stopDial until the next Open
+	dials               *adapter.SocketDialGate // lx: SPEC 210
+	stopped             atomic.Bool             // lx: SPEC 210 — stopDial until the next Open
 	dialCancel          atomic.Pointer[context.CancelFunc]
 }
 
@@ -95,10 +95,6 @@ func (c *ClientBind) connect() (*wireConn, error) {
 			return serverConn, nil
 		}
 	}
-	if c.dials != nil { // lx: SPEC 210
-		c.dials.Add(1)
-		defer c.dials.Add(-1)
-	}
 	// lx: SPEC 071/072 — bound the dial. It runs while holding connAccess, and a
 	// detour dial into a half-alive node can block forever (field dump: 54
 	// minutes inside an unread XHTTP upload pipe), starving every Send, the
@@ -123,6 +119,14 @@ func (c *ClientBind) connect() (*wireConn, error) {
 		dialCancel()
 		return nil, net.ErrClosed
 	}
+	if err := c.dials.Enter(dialCtx); err != nil {
+		dialCancel()
+		if err == net.ErrClosed {
+			err = errDialRefused
+		}
+		return nil, err
+	}
+	defer c.dials.Leave()
 	// lx:end SPEC 210
 	dialCtx, carrier := adapter.ContextWithCarrierRecord(dialCtx) // lx: SPEC 060 — which outbound carries the socket
 	dialCtx, nodeSocket := adapter.ContextWithNodeSocket(dialCtx) // lx: SPEC 210 — the endpoints below stay awake under it
@@ -173,7 +177,9 @@ func (c *ClientBind) receive(packets [][]byte, sizes []int, eps []conn.Endpoint)
 			return
 		default:
 		}
-		c.logger.Error(E.Cause(err, "connect to server"))
+		if !c.stopped.Load() && err != errDialRefused { // lx: SPEC 210 — ended by our own Down, no fault
+			c.logger.Error(E.Cause(err, "connect to server"))
+		}
 		err = nil
 		select {
 		case <-c.done:

@@ -102,6 +102,21 @@ func (d *fakeTunDevice) Inet6Address() netip.Addr        { return netip.Addr{} }
 // endpoint; its devices come from countDeviceBuilds. Closed at cleanup.
 func newLazyTestEndpoint(t *testing.T, tag string, budget *BuildBudget) *Endpoint {
 	t.Helper()
+	w := makeLazyTestEndpoint(t, tag, budget, nil)
+	t.Cleanup(func() { _ = w.Close() })
+	return w
+}
+
+// makeLazyTestEndpoint is the same with the dialer of a detour, not closed.
+func makeLazyTestEndpoint(t *testing.T, tag string, budget *BuildBudget, detour N.Dialer) *Endpoint {
+	t.Helper()
+	w := &Endpoint{
+		Adapter: endpoint.NewAdapter(C.TypeWireGuard, tag, []string{N.NetworkTCP}, nil),
+		ctx:     context.Background(),
+		logger:  logger.NOP(),
+		lazy:    true,
+		budget:  budget,
+	}
 	transport, err := wireguard.NewEndpoint(wireguard.EndpointOptions{
 		Context:    context.Background(),
 		Logger:     logger.NOP(),
@@ -114,20 +129,14 @@ func newLazyTestEndpoint(t *testing.T, tag string, budget *BuildBudget) *Endpoin
 			PublicKey:  "eBpqZlJmSVBGNW9BOEZ4S3lRZTNQd0RhbWFnZTBTNTA=",
 			AllowedIPs: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")},
 		}},
-		LazyDevice: true,
+		LazyDevice:  true,
+		Dialer:      detour,
+		SocketDials: &w.socketDials,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &Endpoint{
-		Adapter:  endpoint.NewAdapter(C.TypeWireGuard, tag, []string{N.NetworkTCP}, nil),
-		ctx:      context.Background(),
-		logger:   logger.NOP(),
-		endpoint: transport,
-		lazy:     true,
-		budget:   budget,
-	}
-	t.Cleanup(func() { _ = w.Close() })
+	w.endpoint = transport
 	return w
 }
 

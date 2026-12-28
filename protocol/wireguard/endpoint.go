@@ -104,9 +104,9 @@ type Endpoint struct {
 	// nodeSockets counts the sockets other WG/AWG endpoints keep open through this
 	// one (SPEC 210). It does not fall asleep under them.
 	nodeSockets atomic.Int32
-	// socketDials is above zero while this endpoint dials its own socket through a
-	// detour (SPEC 210), see TeardownForBudget.
-	socketDials atomic.Int32
+	// socketDials are the dials of this endpoint's own socket through a detour
+	// (SPEC 210), see TeardownForBudget.
+	socketDials adapter.SocketDialGate
 	// lx:end idle-suspend
 	// closing is set at the top of Close (before resumeMu) so an in-flight
 	// resumeOnDial wake aborts instead of starting a fresh device rebuild that

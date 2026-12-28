@@ -149,7 +149,8 @@ const (
 	evictionRefused
 	// evictionTraffic: refused only because the transfer counters moved past
 	// the threshold since the previous sample. A second sample shortly after
-	// tells a live UDP flow from the traffic of a finished probe.
+	// tells a live UDP flow from the traffic of a finished probe. Also an
+	// endpoint somebody else is putting to sleep or waking at this moment.
 	evictionTraffic
 )
 
@@ -179,6 +180,9 @@ func (w *Endpoint) LiveFlows() bool {
 	return w.liveFlowsLocked() != evictionDone
 }
 
+// evictionHook runs between the look at a victim and its sleep. Tests only.
+var evictionHook func(w *Endpoint)
+
 // TeardownForBudget is the forced teardown of a budget victim (SPEC 097). The
 // budget picked it without any lock of ours, so candidacy is re-checked here
 // under resumeMu: built, not closing, started or asleep, and no live flows. An
@@ -190,18 +194,19 @@ func (w *Endpoint) LiveFlows() bool {
 //
 // SPEC 210 — an endpoint that is dialing its own socket through a detour is no
 // victim, whoever asks: closing its link waits for that dial, and the dial may be
-// the very one that asks for the slot, or wait for the asker. It is looked at before
-// resumeMu as well, because the holder of the lock may be waiting for the same dial.
-// A dial that starts after the look finds the asker dialing and does not wait for it.
+// the very one that asks for the slot, or wait for the lock the asker holds. New
+// dials are held before the look and refused once the endpoint goes down, so none
+// is under way while it is suspended here; if it is spared, they go on. The lock of
+// the endpoint is not waited for either: its holder may wait for such a dial.
 func (w *Endpoint) TeardownForBudget() evictionVerdict {
-	if w.socketDials.Load() > 0 {
-		return evictionRefused
+	if !w.resumeMu.TryLock() {
+		return evictionTraffic // the tick or a wake is at it: look again shortly
 	}
-	w.resumeMu.Lock()
 	defer w.resumeMu.Unlock()
-	if w.closing.Load() || w.torndown.Load() || w.socketDials.Load() > 0 {
+	if w.closing.Load() || w.torndown.Load() || !w.socketDials.Hold() {
 		return evictionRefused
 	}
+	defer w.socketDials.Open()
 	awake := w.started.Load()
 	if !awake && !w.idleAsleep.Load() {
 		// Start has not finished, or the endpoint was stopped: not ours to touch.
@@ -210,9 +215,19 @@ func (w *Endpoint) TeardownForBudget() evictionVerdict {
 	if verdict := w.liveFlowsLocked(); verdict != evictionDone {
 		return verdict
 	}
-	if awake && !w.fallAsleepLocked(func() bool { return w.dialsInFlight.Load() > 0 }) {
+	if evictionHook != nil {
+		evictionHook(w)
+	}
+	if awake && !w.fallAsleepLocked(func() bool {
+		if w.dialsInFlight.Load() > 0 {
+			return true
+		}
+		w.socketDials.Refuse() // the last word: it falls asleep
+		return false
+	}) {
 		return evictionRefused
 	}
+	w.socketDials.Refuse() // it may have been asleep already
 	w.torndown.Store(true)
 	w.endpoint.Teardown()
 	w.logger.Info("lx idle: teardown ", w.Tag(), " by=budget")
