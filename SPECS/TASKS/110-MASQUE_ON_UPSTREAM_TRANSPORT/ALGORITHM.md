@@ -119,7 +119,8 @@ ready).
 - **R7. Upstream's orders.** A pause order: `held = true`, `waking = false`, the wake queue is
   dropped, the tunnel is paused; the timer does not put a held tunnel to sleep. A resume
   order: `held = false`; the tunnel is resumed only if not `asleep`. A resume order is not
-  activity and does not wake a sleeping tunnel.
+  activity and does not wake a sleeping tunnel. One exception: a tunnel held for longer than `T` counts its `T` from
+  the resume, otherwise it would sleep at once.
 - **R8. `lx.fast_fail` reads, never wakes.** Its reading of the endpoint's addresses is not
   activity and changes no flag. With `address` set in the config the addresses are known
   while asleep and the judgement is the same as awake; without it a sleeping tunnel is read

@@ -15,6 +15,7 @@ import (
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-tailscale"
+	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -75,6 +76,9 @@ func (trapNetwork) ProtectFunc() control.Func                                { r
 func (trapNetwork) AutoRedirectOutputMark() uint32                           { return 0 }
 func (trapNetwork) AutoRedirectOutputMarkFunc() control.Func                 { return nil }
 func (trapNetwork) DefaultOptions() adapter.NetworkOptions                   { return adapter.NetworkOptions{} }
+
+func (trapNetwork) InterfaceMonitor() tun.DefaultInterfaceMonitor { return nil }
+func (trapNetwork) UpdateInterfaces() error                         { return nil }
 
 type trapEndpoints struct{ adapter.EndpointManager }
 

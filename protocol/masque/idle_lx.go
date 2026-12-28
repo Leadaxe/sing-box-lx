@@ -331,6 +331,11 @@ func (i *idleLx) order(keep bool) (handled bool) {
 		i.dropQueueLocked()
 		i.client.Suspend()
 	} else if !i.asleep {
+		if !i.closed && i.timer != nil && time.Since(i.base)-time.Duration(i.activity.Load()) >= i.timeout {
+			// Held for longer than the window: it would sleep again at once.
+			i.active()
+			i.timer.Reset(i.timeout)
+		}
 		i.client.ResumeLx()
 	}
 	return true
