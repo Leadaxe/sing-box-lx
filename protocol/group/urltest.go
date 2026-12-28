@@ -450,6 +450,11 @@ func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint
 	result := g.testNodes(ctx, g.outbounds, force) // lx: SPEC 019, SPEC 054, SPEC 125 — the probe hook, the tick freshness
 	g.afterTestLx(force)                           // lx: SPEC 019 — round_robin rebuilds the pool; SPEC 116 — a forced run re-selects in failover
 	g.history.NotifyUpdated()
+	g.access.Lock()
+	if g.ticker != nil && !g.pause.IsPaused() {
+		g.ticker.Reset(g.interval)
+	}
+	g.access.Unlock()
 	return result, nil
 }
 

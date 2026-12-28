@@ -10,6 +10,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service/pause"
 )
 
 // shiftTime moves the previous tick run end and all history back by d, as if d
@@ -67,6 +68,47 @@ func testTick_failoverHeldProbedEveryTick(t *testing.T) {
 	runTick(t, g)
 	assertDials(t, a, 1)
 	assertDials(t, b, 0)
+}
+
+// The ticker itself, upstream's restart of it after a run included: whatever a
+// probe takes, no scheduled probe is skipped in any mode.
+func TestTick_noScheduledRunSkipped(t *testing.T) {
+	const runs = 10
+	for name, test := range map[string]struct {
+		setup  func(g *URLTestGroup)
+		second bool // the second node is probed on every tick too
+	}{
+		"fastest": {func(g *URLTestGroup) { g.policy = nil }, true},
+		"hold":    {func(g *URLTestGroup) {}, false},
+		"failover": {func(g *URLTestGroup) {
+			g.policy = &orderedPolicy{g: g, confirm: 30 * time.Millisecond, wait: time.Second, step: time.Second}
+		}, false},
+		"round_robin": {func(g *URLTestGroup) { g.policy, g.balancer = nil, &balancer{poolSize: 2} }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			onFakeClock(t, func(t *testing.T) {
+				a := newFailoverNode("a", time.Second)
+				b := newFailoverNode("b", 2*time.Second)
+				g := newFailoverTestGroup(t, a, b)
+				test.setup(g)
+				g.pause = pause.ManagerFromContext(pause.WithDefaultManager(context.Background()))
+				g.idleTimeout = time.Hour
+				g.close = make(chan struct{})
+				g.PostStart()
+				defer g.Close()
+				g.Touch()
+				time.Sleep(g.interval / 2) // the first run is over
+				resetDials(a, b)
+				time.Sleep(runs*(g.interval+3*time.Second) + g.interval/2)
+				if got := a.dials.Load(); got < runs {
+					t.Errorf("a: %d probes in %d intervals", got, runs)
+				}
+				if got := b.dials.Load(); test.second && got < runs {
+					t.Errorf("b: %d probes in %d intervals", got, runs)
+				}
+			})
+		})
+	}
 }
 
 // A probe after the previous tick run (manual URLTest) stays fresh for the next tick.

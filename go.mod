@@ -62,12 +62,12 @@ require (
 	github.com/sagernet/sing-mux v0.3.10-0.20261222105445-e0956bd0503b
 	github.com/sagernet/sing-openconnect v0.1.1-0.20261219010209-89c742e08215
 	github.com/sagernet/sing-openvpn v0.1.1-0.20261215040643-541f0c235023
-	github.com/sagernet/sing-quic v0.7.2-0.20261222105445-4e091c605615
+	github.com/sagernet/sing-quic v0.7.2-0.20261225235405-bde8d2c8158b
 	github.com/sagernet/sing-shadowsocks v0.2.9-0.20261222105445-c2a6315dad87
 	github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261222105445-5a07ac6276e6
 	github.com/sagernet/sing-shadowtls v0.2.2-0.20261130041900-48a23e99c5db
 	github.com/sagernet/sing-snell v0.0.0-20261130040758-408285b2f496
-	github.com/sagernet/sing-tun v0.9.7-0.20261215065133-72d5a0b1f096
+	github.com/sagernet/sing-tun v0.9.7-0.20261226025414-09853d2cb194
 	github.com/sagernet/sing-usbip v0.0.0-20261215065319-9b98aa2e5327
 	github.com/sagernet/sing-vmess v0.2.9-0.20261222105445-389585b06e6f
 	github.com/sagernet/smux v1.5.50-sing-box-mod.1
@@ -221,7 +221,7 @@ replace github.com/sagernet/wireguard-go => ./submodules/wireguard-go
 // lx:end awg
 
 // lx:begin singtun-selfheal (SPECS/TASKS/040)
-// Fork of sing-tun merged with upstream 72d5a0b1f096 (the go.mod revision, kept
+// Fork of sing-tun merged with upstream 09853d2cb194 (the go.mod revision, kept
 // current by merging the stable pin) plus the three post-base fixes cherry-picked from sagernet/main (2ce8e08, ac90f98,
 // a95f1ae), with a single-file patch: system-stack acceptLoop self-heal — on an
 // unexpected Accept error the listener is logged (errno names the killer) and
@@ -269,7 +269,7 @@ replace github.com/metacubex/utls => ./submodules/utls
 // lx:end utls-firefox148
 
 // lx:begin sing-quic-order (SPECS/TASKS/193)
-// Fork of sagernet/sing-quic merged with the pinned 4e091c605615 (the exact `require` above,
+// Fork of sagernet/sing-quic merged with the pinned bde8d2c8158b (the exact `require` above,
 // identical to upstream's pin) plus two commits: the hysteria2 client dispatches received
 // QUIC datagrams on the reader goroutine instead of a goroutine per datagram (Grey0808,
 // sing-box-lx#97, offered upstream as SagerNet/sing-quic#28), and the same for the tuic and
