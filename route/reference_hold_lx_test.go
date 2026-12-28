@@ -103,6 +103,7 @@ func TestHold_keepsOrders(t *testing.T) {
 	runHold(t, func(t *testing.T, s *holdStand) {
 		// The routing comes to need the node.
 		release := s.hold(t)
+		synctest.Wait() // the hold returns in the middle of the pass
 		s.managers.outbounds = []adapter.Outbound{&refOutbound{tag: "final", deps: []string{"node"}}}
 		s.managers.defaultOutbond = "final"
 		s.manager.subscriber.Emit(struct{}{})
