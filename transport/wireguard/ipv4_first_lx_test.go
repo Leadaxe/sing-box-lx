@@ -39,6 +39,7 @@ type familyDetour struct {
 	order   string
 	silent4 bool // IPv4 datagrams are lost
 	silent6 bool
+	mute4   int // the first sockets for IPv4 the server never answers
 	delay6  time.Duration // of the answers
 	no4     bool          // the node below has no IPv4
 	noName  bool
@@ -70,8 +71,14 @@ func (d *familyDetour) lookup(context.Context, string) ([]netip.Addr, error) {
 }
 
 func (d *familyDetour) ListenPacket(_ context.Context, destination M.Socksaddr) (net.PacketConn, error) {
-	var no4 bool
-	d.set(func() { no4 = d.no4 })
+	var no4, mute bool
+	d.set(func() {
+		no4 = d.no4
+		if destination.IsIPv4() && d.mute4 > 0 {
+			d.mute4--
+			mute = true
+		}
+	})
 	if no4 && destination.IsIPv4() {
 		return nil, errors.New("missing IPv4 local address")
 	}
@@ -79,13 +86,14 @@ func (d *familyDetour) ListenPacket(_ context.Context, destination M.Socksaddr) 
 	if err != nil {
 		return nil, err
 	}
-	return &familyConn{PacketConn: socket, detour: d, is6: destination.IsIPv6()}, nil
+	return &familyConn{PacketConn: socket, detour: d, is6: destination.IsIPv6(), mute: mute}, nil
 }
 
 type familyConn struct {
 	net.PacketConn
 	detour *familyDetour
 	is6    bool
+	mute   bool
 }
 
 func (c *familyConn) WriteTo(packet []byte, address net.Addr) (int, error) {
@@ -101,7 +109,7 @@ func (c *familyConn) WriteTo(packet []byte, address net.Addr) (int, error) {
 				c.detour.order += "4"
 			}
 		}
-		lost = c.detour.silent4 && !c.is6 || c.detour.silent6 && c.is6
+		lost = c.mute || c.detour.silent4 && !c.is6 || c.detour.silent6 && c.is6
 	})
 	if lost {
 		return len(packet), nil
@@ -231,7 +239,7 @@ func TestIPv4FirstOnlyIPv6(t *testing.T) {
 	require.Equal(t, "6", node.rekey(t))
 }
 
-// The third initiation goes to all. The session over IPv6 is renewed the same
+// The fifth initiation goes to all. The session over IPv6 is renewed the same
 // way, its data does not wait for that, and the first answer over IPv4 brings it
 // back.
 func TestIPv4FirstSilent(t *testing.T) {
@@ -239,7 +247,7 @@ func TestIPv4FirstSilent(t *testing.T) {
 	node := newFamilyNode(t, option.AmneziaWGOptions{}, always, func(d *familyDetour) { d.silent4 = true })
 	node.pass(t)
 	node.requireFamily(t, familyServer6)
-	require.Equal(t, "4446", node.detour.take())
+	require.Equal(t, "444446", node.detour.take())
 
 	before := node.link.PeerStatuses()[0].LastHandshake
 	require.True(t, node.device.Peer(node.remote).RequestHandshake())
@@ -252,7 +260,7 @@ func TestIPv4FirstSilent(t *testing.T) {
 	node.pass(t)
 	require.Equal(t, before, node.link.PeerStatuses()[0].LastHandshake, "the data waited for the handshake")
 	node.awaitHandshake(t, before)
-	require.Equal(t, "4446", node.detour.take())
+	require.Equal(t, "444446", node.detour.take())
 	node.pass(t)
 	node.requireFamily(t, familyServer6)
 
@@ -275,14 +283,14 @@ func TestIPv4FirstLateIPv6Answer(t *testing.T) {
 	before := node.link.PeerStatuses()[0].LastHandshake
 	require.True(t, node.device.Peer(node.remote).RequestHandshake())
 	require.Eventually(t, func() bool {
-		var third bool
+		var fifth bool
 		node.detour.set(func() {
-			third = strings.Contains(node.detour.order, "6")
-			if third { // the server has it now; the next one reaches it over IPv4 alone
+			fifth = strings.Contains(node.detour.order, "6")
+			if fifth { // the server has it now; the next one reaches it over IPv4 alone
 				node.detour.silent4, node.detour.silent6 = false, true
 			}
 		})
-		return third
+		return fifth
 	}, 10*time.Second, time.Millisecond)
 	node.awaitHandshake(t, before)
 	node.requireFamily(t, familyServer4)
@@ -291,6 +299,16 @@ func TestIPv4FirstLateIPv6Answer(t *testing.T) {
 	require.Equal(t, handshake, node.link.PeerStatuses()[0].LastHandshake)
 	node.requireFamily(t, familyServer4)
 	require.Equal(t, "4", node.rekey(t))
+}
+
+// The server is silent to the first port and answers the second, which the
+// fourth initiation leaves from. IPv6 answers all along and is not asked.
+func TestIPv4FirstSilentPort(t *testing.T) {
+	t.Parallel()
+	node := newFamilyNode(t, option.AmneziaWGOptions{}, always, func(d *familyDetour) { d.mute4 = 1 })
+	node.pass(t)
+	node.requireFamily(t, familyServer4)
+	require.Equal(t, "4444", node.detour.take())
 }
 
 // A node below without IPv4 costs no wait: the initiation cannot leave.
@@ -359,7 +377,7 @@ func TestIPv4FirstSameName(t *testing.T) {
 		require.NoError(t, err)
 		return len(result)
 	}
-	require.Equal(t, []int{1, 1, 2}, []int{addresses(first), addresses(first), addresses(first)})
+	require.Equal(t, []int{1, 1, 1, 1, 2}, []int{addresses(first), addresses(first), addresses(first), addresses(first), addresses(first)})
 	require.Equal(t, 1, addresses(second))
 	require.Equal(t, 2, addresses(first))
 	first.ipv4First.restart()
@@ -393,7 +411,7 @@ func TestIPv4FirstCycle(t *testing.T) {
 		}
 		rule.end(nil)
 	}
-	require.Equal(t, "44"+strings.Repeat("a", 16)+"44", narrow)
+	require.Equal(t, "4444"+strings.Repeat("a", 14)+"44", narrow)
 	rule.begin(start.Add(200*time.Second), 30*time.Second)
 	require.True(t, rule.isNarrow())
 	rule.end(errors.New("the name was not resolved"))

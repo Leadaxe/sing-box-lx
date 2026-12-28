@@ -6,8 +6,8 @@ package wireguard
 // The transport sends an initiation to every address of the server's name, and
 // the one that answers first carries the session. Over IPv6 the datagrams of a
 // node with the MTU 1280 are 80 bytes too long for a tunnel with the MTU 1280
-// below it. So here the first two initiations of a handshake go to the IPv4
-// addresses alone, those that renew the keys included; from the third on, as
+// below it. So here the first four initiations of a handshake go to the IPv4
+// addresses alone, those that renew the keys included; from the fifth on, as
 // before, to all. A session that did come up over IPv6 is asked for over IPv4 at
 // the next handshake, and its data stays where it is until the answer comes.
 
@@ -28,8 +28,10 @@ import (
 )
 
 const (
-	// ipv4FirstInitiations is how many initiations go to IPv4 alone.
-	ipv4FirstInitiations = 2
+	// ipv4FirstInitiations is how many initiations go to IPv4 alone. A server may
+	// be silent to one port of ours, and over a detour the port changes ahead of
+	// the fourth one (healMinAttempts): IPv4 gets a try from there as well.
+	ipv4FirstInitiations = healMinAttempts + 1
 	// ipv4FirstCycle is how long the module keeps repeating one handshake. The
 	// next one may follow at once, so the age is what tells it.
 	ipv4FirstCycle = 90 * time.Second
