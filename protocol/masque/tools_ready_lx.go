@@ -30,10 +30,11 @@ func (c *ClientEndpoint) WaitEndpointReady(ctx context.Context) error {
 var _ adapter.EndpointNotReadyReporter = (*ClientEndpoint)(nil)
 
 // EndpointNotReady reports a tunnel that is down or coming up (SPEC 019, K1):
-// without on_demand a delay measurement is refused at once then (SPEC 110
-// §15, G6), while a user connection waits for a tunnel that is coming up. A
-// tunnel asleep by lx.masque.idle_timeout is woken and waited for by every
-// dial, not refused.
+// a delay measurement is refused at once then (SPEC 110 §15, G6), while a user
+// connection without on_demand waits for a tunnel that is coming up. An
+// on_demand tunnel refuses until the reference manager has woken it. A tunnel
+// asleep by lx.masque.idle_timeout is woken and waited for by every dial, not
+// refused.
 func (c *ClientEndpoint) EndpointNotReady() bool {
-	return !c.onDemand && !c.idleLx.isPending() && !c.client.Ready()
+	return !c.idleLx.isPending() && !c.client.Ready()
 }

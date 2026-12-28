@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ adapter.EndpointUpWaiter     = (*Endpoint)(nil)
-	_ adapter.EndpointDownReporter = (*Endpoint)(nil)
+	_ adapter.EndpointUpWaiter         = (*Endpoint)(nil)
+	_ adapter.EndpointDownReporter     = (*Endpoint)(nil)
+	_ adapter.EndpointNotReadyReporter = (*Endpoint)(nil)
 )
 
 // keyRejectedLx is how Warnings starts the refusal of an auth key.
@@ -65,4 +66,11 @@ func (t *Endpoint) EndpointDownReason() string {
 		return "login required"
 	}
 	return "Tailscale is offline, state " + snapshot.State
+}
+
+// EndpointNotReady implements adapter.EndpointNotReadyReporter (SPEC 019, K1):
+// only an on_demand node refuses a dial at once, until the reference manager has
+// woken it.
+func (t *Endpoint) EndpointNotReady() bool {
+	return t.onDemand && t.started.Load() && !t.disabled.Load() && !t.client.Snapshot().Online
 }

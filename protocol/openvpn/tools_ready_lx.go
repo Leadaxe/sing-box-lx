@@ -45,13 +45,11 @@ func (c *ClientEndpoint) WaitEndpointReady(ctx context.Context) error {
 var _ adapter.EndpointNotReadyReporter = (*ClientEndpoint)(nil)
 
 // EndpointNotReady reports a tunnel that is down or coming up (SPEC 019, K1):
-// without on_demand a delay measurement is refused at once then, while a user
-// connection waits for it within the bring-up window (SPEC 110 §15). A terminal error, such
-// as rejected credentials, is not a tunnel that is coming up.
+// a delay measurement is refused at once then, while a user connection without
+// on_demand waits for it within the bring-up window (SPEC 110 §15). An on_demand
+// tunnel refuses until the reference manager has woken it. A terminal error,
+// such as rejected credentials, is not a tunnel that is coming up.
 func (c *ClientEndpoint) EndpointNotReady() bool {
-	if c.onDemand {
-		return false
-	}
 	status := c.client.Status()
 	return status.TerminalError == nil && (!c.ready() || !status.Ready)
 }

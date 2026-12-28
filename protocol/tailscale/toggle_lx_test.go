@@ -154,6 +154,9 @@ func TestToolsWaitWakesOnDemand_LX(t *testing.T) {
 	endpoint.onDemand = true
 	endpoint.client = tailscale.NewClient(tailscale.Options{})
 	endpoint.SetKeepIdleConnections(false)
+	if !endpoint.EndpointNotReady() {
+		t.Fatal("a node asleep by the order of the reference manager is not ready yet (SPEC 019, K1)")
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	if err := endpoint.WaitEndpointReady(ctx); !errors.Is(err, context.DeadlineExceeded) {

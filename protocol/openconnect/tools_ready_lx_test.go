@@ -146,7 +146,9 @@ func TestToolsWaitEndpointReadyOnDemand(t *testing.T) {
 	runToolsReady(t, true, 400*time.Millisecond, func(t *testing.T, endpoint *Endpoint) {
 		time.Sleep(time.Minute)
 		require.False(t, endpoint.client.Ready())
+		require.True(t, endpoint.EndpointNotReady(), "asleep by the order of the reference manager (SPEC 019, K1)")
 		require.NoError(t, endpoint.WaitEndpointReady(t.Context()))
+		require.False(t, endpoint.EndpointNotReady())
 		require.True(t, endpoint.ready())
 	})
 }

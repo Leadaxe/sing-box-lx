@@ -11,7 +11,8 @@ import (
 )
 
 var (
-	_ adapter.EndpointUpWaiter = (*Endpoint)(nil)
+	_ adapter.EndpointUpWaiter         = (*Endpoint)(nil)
+	_ adapter.EndpointNotReadyReporter = (*Endpoint)(nil)
 )
 
 // WaitEndpointUp implements adapter.EndpointUpWaiter (lx: SPEC 015): upstream's
@@ -38,4 +39,14 @@ func (e *Endpoint) WaitEndpointUp(ctx context.Context) error {
 		case <-snapshot.Changed:
 		}
 	}
+}
+
+// EndpointNotReady implements adapter.EndpointNotReadyReporter (lx: SPEC 019,
+// K1). A client that stopped with an error or waits for a login is not coming up.
+func (e *Endpoint) EndpointNotReady() bool {
+	if !e.started.Load() {
+		return false
+	}
+	snapshot := e.client.Snapshot()
+	return snapshot.Suspended || !snapshot.Online && snapshot.Error == nil && snapshot.Challenge == nil
 }
