@@ -93,6 +93,17 @@ func sourceSet(source string, libraries []string) ([]setMember, error) {
 	return members, nil
 }
 
+// missingWintunWarning is the line install prints when the set has no
+// wintun.dll, and "" when it has one. The service is installed anyway: a
+// config without a tun inbound runs without the library.
+func missingWintunWarning(members []setMember) string {
+	if slices.ContainsFunc(members, func(member setMember) bool { return sameName(member.Name, wintunLibraryName) }) {
+		return ""
+	}
+	return "WARN: no " + wintunLibraryName + " next to " + members[0].Source +
+		": TUN will not start; unpack the whole archive and install the service again"
+}
+
 func hashSetSource(path string) (string, error) {
 	info, err := os.Lstat(path)
 	if err != nil {

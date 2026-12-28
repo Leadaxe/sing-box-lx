@@ -174,6 +174,21 @@ func TestSetSourceMembers(t *testing.T) {
 	}
 }
 
+// Install warns when the TUN library does not lie beside the source.
+func TestSetMissingWintunWarning(t *testing.T) {
+	source, _ := setFixture(t, "core", "cronet")
+	warning := missingWintunWarning(mustSourceSet(t, source))
+	for _, part := range []string{"WARN: ", wintunLibraryName, source, "TUN will not start", "unpack the whole archive"} {
+		if !strings.Contains(warning, part) {
+			t.Fatalf("the warning lacks %q: %q", part, warning)
+		}
+	}
+	writeFile(t, filepath.Join(filepath.Dir(source), wintunLibraryName), "wintun")
+	if warning = missingWintunWarning(mustSourceSet(t, source)); warning != "" {
+		t.Fatalf("a warning with the library in place: %q", warning)
+	}
+}
+
 func TestSetPlacementAndIdempotency(t *testing.T) {
 	source, dir := setFixture(t, "core v1", "cronet v1")
 	var out bytes.Buffer

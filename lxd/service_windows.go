@@ -395,6 +395,9 @@ func (env *windowsServiceEnv) install(daemonArgs []string) error {
 	if err != nil {
 		return fail(err)
 	}
+	if warning := missingWintunWarning(members); warning != "" {
+		fmt.Fprintln(env.out, warning)
+	}
 	if err = env.writeSetMarker(placement, members, windowsServiceName, previous, found); err != nil {
 		return fail(err)
 	}
