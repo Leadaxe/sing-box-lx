@@ -26,11 +26,11 @@ The address was drawn more than once:
 
 So a chain could work for a few minutes and then stop.
 
-A second defect, on 1.14 only. The socket through a lower node without `system` is an IPv4 one. A write to the IPv6 address failed on it, and the core closed the socket right after the initiation to IPv4 had left through it: the answer had nowhere to come.
+A second defect, on 1.14 only. The socket through a lower node without `system` is an IPv4 one. A write to the IPv6 address failed on it, and the core closed the socket right after the initiation to IPv4 had left through it: the answer had nowhere to come. It happened at every attempt, so a chain with such a name did not come up at all: 0 requests of 24 on lx.62 against a live WARP.
 
 ## Rule
 
-It holds for a node whose server is given by name, whose `detour` leads through a WireGuard or AmneziaWG node, and for whose addresses the config sets no strategy.
+It holds for a node whose server is given by name, whose `detour` leads through a WireGuard or AmneziaWG node, unless the config asks for IPv6.
 
 1. The first two initiations of a handshake go to the IPv4 addresses alone.
 2. From the third on, left unanswered, they go to all addresses, as before: the lower node may have no way out over IPv4. That is about 10 s later.
@@ -38,7 +38,15 @@ It holds for a node whose server is given by name, whose `detour` leads through 
 4. A session that came up over IPv6 is renewed by the same rule, so the first renewal brings it back to IPv4. Until the answer its data stays on the old address, so nothing waits for the attempt.
 5. A name without IPv4 addresses goes to IPv6 at once.
 
-An address given by digits, a node without a `detour`, a node over another kind of tunnel and any strategy behave as before. A strategy is `domain_strategy` or the `strategy` of `domain_resolver` on the node, that of `route.default_domain_resolver`, and `dns.strategy`. One set by a DNS rule cannot be seen from the node; `prefer_ipv6` there is recognised by the order of the addresses.
+An address given by digits, a node without a `detour` and a node over another kind of tunnel behave as before. A strategy decides so:
+
+| Strategy | The rule |
+|----------|----------|
+| none, `prefer_ipv4` | holds |
+| `ipv4_only` | makes no difference: there are no IPv6 addresses |
+| `prefer_ipv6`, `ipv6_only` | does not hold, as before |
+
+The strategy of the node (`domain_strategy`, or `strategy` in its `domain_resolver`) counts first; without a `domain_resolver` on the node, that of `route.default_domain_resolver`; then `dns.strategy`. So `prefer_ipv6` on the node switches the rule off under `dns.strategy: prefer_ipv4`. A strategy set by a DNS rule cannot be seen from the node; `prefer_ipv6` there is recognised by the order of the addresses.
 
 **What the `detour` leads through.** The path is followed through the `detour` of every node on it, a proxy between the two included. A group counts by the member it has picked for UDP at the moment of the handshake.
 
@@ -56,6 +64,7 @@ An address given by digits, a node without a `detour`, a node over another kind 
 |------|--------|
 | The DNS server is out of reach at a renewal over IPv6 | 1.15: the initiation goes to the address of the session. 1.14: the addresses resolved last are used |
 | The name was not resolved | the attempt does not count |
+| The answer over IPv6 to an earlier initiation comes after the answer over IPv4 to a later one | it is dropped: its handshake is over. The session stays on IPv4 |
 | Two peers of one node at one name | each has a count of its own |
 | Traffic goes on for longer than a handshake is repeated (90 s) | the next handshake begins with IPv4 |
 | The masquerade burst of AmneziaWG | goes where the initiation goes |
@@ -73,7 +82,7 @@ An address given by digits, a node without a `detour`, a node over another kind 
 1. Both addresses answer, IPv6 sooner: the session is over IPv4, and stays there through five renewals in a row. Without the rule the same test ends on IPv6.
 2. IPv4 is silent: the third initiation goes to both, the session comes up over IPv6, its data goes on during a renewal, and it returns to IPv4 once that answers.
 3. Only IPv6; a change of the network; a sleep; an AmneziaWG node.
-4. A live config: the `detour` directly, behind a selector, behind `urltest`, behind a nested group and behind a proxy; every place of a strategy; a group that has picked another node.
+4. A live config: the `detour` directly, behind a selector, behind `urltest`, behind a nested group and behind a proxy; every strategy and every place of it; a group that has picked another node.
 5. A live chain on loopback with a server given by name.
 6. By hand, not done: a chain of two WARP nodes with `engage.cloudflareclient.com`, HTTPS for longer than two renewals.
 
