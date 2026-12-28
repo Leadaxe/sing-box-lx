@@ -147,6 +147,20 @@ func TestLxClashDelayDeadServer(t *testing.T) {
 	s.requireAsleep(t, "dead")
 }
 
+// A server that takes the connection and says nothing: the time is over before the first
+// attempt is, and the answer names the address.
+func TestLxClashDelaySilentServer(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+	address := listener.Addr().(*net.TCPAddr)
+	s := newClashStand(t, masqueNodes(t, "")+fmt.Sprintf(`,{"type":"masque-client","tag":"silent","server":"127.0.0.1","server_port":%d,"version":2,"tls":{"enabled":true,"server_name":"device.test","insecure":true}}`, address.Port))
+	status, body := s.delay(t.Context(), "/proxies/silent", 1500*time.Millisecond)
+	require.Equal(t, http.StatusGatewayTimeout, status, body)
+	require.Contains(t, body, fmt.Sprintf(`{"message":"Timeout: endpoint is not ready yet: no answer from %s for 1.`, address))
+	require.Contains(t, s.test(t.Context(), "silent", masqueTarget, time.Second), fmt.Sprint("endpoint is not ready yet: no answer from ", address, " for "))
+}
+
 // A group is not waited for: neither by its own route nor as the named proxy.
 func TestLxClashDelayGroup(t *testing.T) {
 	s := newClashStand(t, masqueNodes(t, `,"on_demand":true`))

@@ -123,3 +123,8 @@ func (c *Client) WaitRetriesLx(ctx context.Context) error {
 		}
 	}
 }
+
+// SessionOpenLx reports that the server has opened a session, ready or not.
+func (c *Client) SessionOpenLx() bool {
+	return c.activeSession() != nil
+}

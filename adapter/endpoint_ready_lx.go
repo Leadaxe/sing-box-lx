@@ -28,6 +28,13 @@ type EndpointDownReporter interface {
 	EndpointDownReason() string
 }
 
+// lx: SPEC 015 — EndpointProgressReporter names what an endpoint without an error yet
+// is waiting for, to be followed by "for <time>"; empty when it is not connecting or
+// does not know. The address is the one it is really connecting to.
+type EndpointProgressReporter interface {
+	EndpointProgress() string
+}
+
 // lx: SPEC 015 — EndpointHolder keeps on_demand endpoints awake for the time of a
 // call. It is the reference manager: the one owner of their sleep.
 type EndpointHolder interface {

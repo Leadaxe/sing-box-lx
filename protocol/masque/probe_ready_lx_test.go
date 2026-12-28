@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/common/urltest"
+	M "github.com/sagernet/sing/common/metadata"
 
 	"github.com/stretchr/testify/require"
 )
@@ -25,6 +26,7 @@ func TestProbeWaitOutlivesFailedAttempts(t *testing.T) {
 		time.AfterFunc(5*time.Second, func() { s.server.set(0, false) })
 		require.NoError(t, s.WaitEndpointUp(t.Context()))
 		require.True(t, s.client.UpLx())
+		require.Empty(t, s.EndpointProgress())
 		synctest.Wait()
 	})
 }
@@ -38,6 +40,19 @@ func TestProbeWaitDeadline(t *testing.T) {
 		start := time.Now()
 		require.ErrorIs(t, endpoint.WaitEndpointUp(ctx), context.DeadlineExceeded)
 		require.Equal(t, 3*time.Second, time.Since(start))
+
+		// The attempt still runs: no error of it, only what it waits for.
+		require.Empty(t, endpoint.MASQUEStatus().LastError)
+		for server, want := range map[string]string{
+			"162.159.198.2:443": "no answer from 162.159.198.2:443",
+			"warp.example:443":  "still connecting to warp.example:443",
+		} {
+			endpoint.serverLx = M.ParseSocksaddr(server)
+			require.Equal(t, want, endpoint.EndpointProgress())
+		}
+		endpoint.handshakeDetour = &handshakeDetourLx{helper: "de"}
+		require.Equal(t, "waiting for the handshake through de", endpoint.EndpointProgress())
+		endpoint.handshakeDetour = nil
 	})
 }
 

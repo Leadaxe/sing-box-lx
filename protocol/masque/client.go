@@ -62,6 +62,7 @@ type ClientEndpoint struct {
 	tunnelMTU     atomic.Uint32 // lx: SPEC 196
 
 	handshakeDetour *handshakeDetourLx // lx: SPEC 204 — nil without handshake_detour
+	serverLx        M.Socksaddr        // lx: SPEC 015
 }
 
 type clientState struct {
@@ -148,7 +149,8 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		mtu:       options.MTU,
 		onDemand:  options.OnDemand,
 
-		handshakeDetour: handshakeDetour, // lx: SPEC 204
+		handshakeDetour: handshakeDetour,               // lx: SPEC 204
+		serverLx:        options.ServerOptions.Build(), // lx: SPEC 015
 	}
 	clientEndpoint.state.Store(&clientState{})
 	clientEndpoint.deviceOptions = newDeviceOptions(ctx, logger, clientEndpoint, options.MASQUEEndpointOptions, time.Duration(options.UDPTimeout), nil)

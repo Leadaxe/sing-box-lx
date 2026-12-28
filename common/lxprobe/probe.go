@@ -139,7 +139,11 @@ func (p *Node) refusal(ctx context.Context, node adapter.Endpoint, err error) er
 		return ctx.Err()
 	}
 	if ctx.Err() != nil {
-		if reason := p.downReason(node); reason != "" {
+		reason := p.downReason(node)
+		if reason == "" {
+			reason = p.progress(node)
+		}
+		if reason != "" {
 			err = E.New("endpoint is not ready yet: ", reason)
 		} else {
 			err = E.New("endpoint is not ready yet")
@@ -149,6 +153,20 @@ func (p *Node) refusal(ctx context.Context, node adapter.Endpoint, err error) er
 		return E.Cause(err, "endpoint/", node.Type(), "[", node.Tag(), "]")
 	}
 	return err
+}
+
+// progress is what node has been waiting for since the measurement was asked for: its
+// attempt may last longer than the caller's time, and there is no error of it yet.
+func (p *Node) progress(node adapter.Endpoint) string {
+	reporter, isReporter := node.(adapter.EndpointProgressReporter)
+	if !isReporter {
+		return ""
+	}
+	progress := reporter.EndpointProgress()
+	if progress == "" {
+		return ""
+	}
+	return progress + " for " + time.Since(p.started).Round(100*time.Millisecond).String()
 }
 
 // Explain adds to a measurement that ran out of time what a node of the path says
