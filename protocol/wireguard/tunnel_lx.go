@@ -88,6 +88,7 @@ func (w *Endpoint) newLinkLx(wgDevice *wireguard.Device[struct{}], options udp.O
 		UDP:       options,
 		Port:      w.listenPort,
 		Detour:    detour,
+		WARP:      w.warp,
 	})
 }
 

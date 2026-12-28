@@ -78,6 +78,7 @@ type Endpoint struct {
 	wgDevice  wgDeviceLx
 	link      tunnelLinkLx
 	amneziaWG *lxwireguard.AmneziaWG
+	warp      bool // SPEC 211
 	lifecycleLx
 	// lx:end tunnel
 	pause         pause.Manager
@@ -155,6 +156,10 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		return nil, err
 	}
 	// lx:end awg
+	ep.warp, err = lxwireguard.WARPFormat(options.Profile) // lx: SPEC 211
+	if err != nil {
+		return nil, err
+	}
 	ep.legacyRouting = common.Any(options.Peers, func(peer option.WireGuardPeer) bool {
 		return peer.AllowedIPs != nil
 	})
@@ -278,6 +283,7 @@ func (w *Endpoint) initialize() error {
 		},
 	}
 	lxwireguard.ApplyOptions(&wgOptions, w.amneziaWG, func() *lxwireguard.Link { return link }) // lx: awg
+	lxwireguard.ApplyWARPFormat(&wgOptions, w.warp)                                             // lx: SPEC 211
 	wgDevice, err := wireguard.NewDevice(wgOptions)
 	if err != nil {
 		return E.Cause(err, "create WireGuard device")

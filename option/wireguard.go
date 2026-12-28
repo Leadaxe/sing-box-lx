@@ -31,6 +31,8 @@ type WireGuardEndpointOptions struct {
 	// is an explicit error (see device gating in transport/wireguard).
 	AmneziaWGOptions
 	// lx:end awg
+	// lx: SPEC 211 — the packets of the official WARP client
+	Profile string `json:"profile,omitempty" enum:"cloudflare"`
 	DialerOptions
 }
 
