@@ -1,8 +1,8 @@
 package wireguard
 
 // lx: SPEC 212 — which endpoints start their handshakes with IPv4: those that
-// reach their server through another WireGuard endpoint, with no strategy for
-// its addresses in the config. The rule itself is in transport/wireguard.
+// reach their server through another WireGuard endpoint, unless the config asks
+// for IPv6. The rule itself is in transport/wireguard.
 
 import (
 	"github.com/sagernet/sing-box/adapter"
@@ -21,7 +21,7 @@ func (w *Endpoint) startDetourLx() error {
 		return err
 	}
 	outbounds := service.FromContext[adapter.OutboundManager](w.ctx)
-	if outbounds == nil || len(w.Dependencies()) == 0 || w.hasStrategyLx() {
+	if outbounds == nil || len(w.Dependencies()) == 0 || w.prefersIPv6Lx() {
 		return nil
 	}
 	nodes := make(map[string]adapter.Outbound)
@@ -47,17 +47,24 @@ func (w *Endpoint) startDetourLx() error {
 	return nil
 }
 
-// hasStrategyLx reports whether the config orders the addresses of the server:
-// the endpoint, route.default_domain_resolver or dns.strategy.
-func (w *Endpoint) hasStrategyLx() bool {
+// prefersIPv6Lx reports whether the config asks for the IPv6 addresses of the
+// server. The strategy of the endpoint or of route.default_domain_resolver comes
+// before dns.strategy, as in the lookup itself.
+func (w *Endpoint) prefersIPv6Lx() bool {
+	strategy := C.DomainStrategyAsIS
 	if resolver, isResolver := w.outboundDialer.(dialer.ResolveDialer); isResolver {
 		options := resolver.QueryOptions()
-		if options.Strategy != C.DomainStrategyAsIS || options.LookupStrategy != C.DomainStrategyAsIS {
-			return true
+		strategy = options.LookupStrategy
+		if strategy == C.DomainStrategyAsIS {
+			strategy = options.Strategy
 		}
 	}
-	router, isRouter := w.dnsRouter.(interface{ DefaultStrategyLx() C.DomainStrategy })
-	return isRouter && router.DefaultStrategyLx() != C.DomainStrategyAsIS
+	if strategy == C.DomainStrategyAsIS {
+		if router, isRouter := w.dnsRouter.(interface{ DefaultStrategyLx() C.DomainStrategy }); isRouter {
+			strategy = router.DefaultStrategyLx()
+		}
+	}
+	return strategy == C.DomainStrategyPreferIPv6 || strategy == C.DomainStrategyIPv6Only
 }
 
 // ipv4FirstLx is LinkOptions.IPv4First, nil without a detour.

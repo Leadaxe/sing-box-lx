@@ -132,8 +132,8 @@ func (f *ipv4First) choose(addresses []netip.Addr) []netip.Addr {
 	f.access.Lock()
 	defer f.access.Unlock()
 	f.resolved = true
-	// Without a strategy IPv4 stands first. IPv6 there is a strategy the config
-	// sets where it is not seen from here, in a DNS rule.
+	// IPv4 stands first unless a strategy prefers IPv6. One seen only here is set
+	// by a DNS rule.
 	f.noChoice = len(inet4) == 0 || !is4(addresses[0])
 	if !f.narrow || f.noChoice {
 		return addresses
