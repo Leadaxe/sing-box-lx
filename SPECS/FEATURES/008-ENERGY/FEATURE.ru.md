@@ -150,6 +150,8 @@ WG/AWG-узел. Выключение усыпляет узел (установ�
   будится, пока выключен вручную. С ключами `lx.wg` сочетается.
 - **Выключенная фича не запускает ничего** — без порога периодический
   обход не начинается вовсе.
+- **Цепочка засыпает сверху**: WG/AWG-узел не засыпает и не освобождается, пока над ним не спит
+  другой WG/AWG-узел ([SPEC 210](../../TASKS/210-WG_CHAIN_LOWER_NODE_SLEEP/SPEC.ru.md)).
 - **Потолок не рвёт живые соединения**: узел с незавершённым обращением, установленным
   TCP-потоком или заметным трафиком с прошлой выборки не освобождается.
 - **Выключенный узел не просыпается от обращений**, но может быть освобождён
@@ -184,6 +186,7 @@ WG/AWG-узел. Выключение усыпляет узел (установ�
 | [098 — LX_ROOT_CONFIG_BLOCK](../../TASKS/098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md) | Корневой блок `lx` конфига: `lx.wg.idle` (ключи сна и ключи [SPEC 097](../../TASKS/097-LAZY_WG_DEVICE_BUILD/SPEC.ru.md)), `lx.wg.buffers` и `lx.wg.connected_socket` ([SPEC 158](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md), [SPEC 160](../../TASKS/160-WG_DIRECT_SEND_COST/SPEC.ru.md)), `lx.masque.idle_timeout` (глобальный дефолт), `lx.naive` (зарезервирован для [SPEC 096](../../TASKS/096-NAIVE_ENGINE_POOL/SPEC.ru.md)) | D |
 | [106 — WG_ENDPOINT_TOGGLE](../../TASKS/106-WG_ENDPOINT_TOGGLE/SPEC.ru.md) | Ручное включение и выключение WG/AWG-узла по gRPC `SetEndpointEnabled`, состояние `disabled` | D |
 | [158 — WG_QUEUED_PACKET_BUFFERS](../../TASKS/158-WG_QUEUED_PACKET_BUFFERS/SPEC.ru.md) | `lx.wg.buffers` на линии 1.14: сколько приёмных буферов по 64 КБ держит туннель; на 1.15 блок ничего не делает (общая с [HOTFIXES](../004-HOTFIXES/FEATURE.ru.md)) | I |
+| [210 — WG_CHAIN_LOWER_NODE_SLEEP](../../TASKS/210-WG_CHAIN_LOWER_NODE_SLEEP/SPEC.ru.md) | Нижний WG/AWG-узел цепочки не засыпает под живым верхним | I |
 
 В [SPEC 020](../../TASKS/020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) также замеры, опровергнутая первая гипотеза о том, что держит память, план испытаний
 и результаты.

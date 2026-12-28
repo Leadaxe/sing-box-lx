@@ -92,6 +92,8 @@ type LinkOptions struct {
 	Detour N.Dialer
 	// WARP: the packets of the official WARP client (SPEC 211).
 	WARP bool
+	// Dials is the gate of the dials through Detour (SPEC 210).
+	Dials *adapter.SocketDialGate
 }
 
 // Link is udp.Link with the layer in between.
@@ -151,7 +153,7 @@ func NewLink(device *wg.Device[struct{}], mtu int, options LinkOptions) *Link {
 	options.UDP.Device = (*linkDevice)(l)
 	path := func(M.Socksaddr) (lxsniffguard.Path, any, error) { return lxsniffguard.Path{Direct: true}, nil, nil }
 	if options.Detour != nil {
-		l.detour = &detourDialer{Dialer: options.Detour, ctx: options.Context}
+		l.detour = &detourDialer{Dialer: options.Detour, ctx: options.Context, dials: options.Dials}
 		path = l.detour.path
 		l.Link = udp.NewDetourLink(options.Context, device, options.UDP, l.detour)
 	} else {
