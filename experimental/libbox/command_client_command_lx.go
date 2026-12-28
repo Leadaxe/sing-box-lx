@@ -45,12 +45,13 @@ type DnsQuery struct {
 
 // DnsGroupAttempt is one resolved member probe of a DNS group (SPEC 035). Outcome is one
 // of: "answered" (valid response, NXDOMAIN/empty included), "timeout", "network_error",
-// "servfail". RTTMs is the probe duration in milliseconds.
+// "servfail". RttMs is the probe duration in milliseconds.
+// The spelling is what the Kotlin name depends on: sing-ffi reads RTTMs as a plural.
 type DnsGroupAttempt struct {
 	Server     string
 	ServerType string
 	Outcome    string
-	RTTMs      int32
+	RttMs      int32
 }
 
 // DnsAnswer is one resource record. Type is dns.Type; RData is the textual record (CNAME
@@ -109,7 +110,7 @@ func dnsQueryFromGRPC(event *daemon.DnsQueryEvent) DnsQuery {
 			Server:     attempt.Server,
 			ServerType: attempt.ServerType,
 			Outcome:    attempt.Outcome,
-			RTTMs:      int32(attempt.RttMs),
+			RttMs:      int32(attempt.RttMs),
 		})
 	}
 	if event.ProcessInfo != nil {

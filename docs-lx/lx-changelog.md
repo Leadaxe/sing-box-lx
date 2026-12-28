@@ -46,7 +46,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 - 🐛 **Два узла Tailscale с одним `state_directory` — ошибка загрузки.** Если каталог ещё держит другое ядро, не запустится только этот узел, а его состояние останется целым.
 - ✨ **Новое в правилах и TLS:** `ip_match_ptr` в DNS-правилах сопоставляет адрес из обратного запроса (PTR); у подмены ClientHello появился способ `wrong-ttl` с ключами `spoof_ttl` и `tls_spoof_ttl`.
 
-**Для приложений поверх ядра:** в libbox `TailscaleHostname` переименован в `DeviceHostname`. В gRPC у входа в VPN ссылки теперь в `links`: поле `openURL` устарело, `localURL`, `supportsDeviceCode` и `deviceCode` убраны.
+**Для приложений поверх ядра:** в libbox `TailscaleHostname` переименован в `DeviceHostname`; входу в VPN ссылки приходят в `links`, а отдельные `openURL`, `localURL` и `deviceCode` убраны. В gRPC у входа в VPN ссылки теперь в `links`: поле `openURL` устарело, `localURL`, `supportsDeviceCode` и `deviceCode` убраны.
 
 Подробности переноса — в [записи о переносах апстрима](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ).
 
