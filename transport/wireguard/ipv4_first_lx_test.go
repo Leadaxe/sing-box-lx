@@ -46,7 +46,7 @@ type familyDetour struct {
 	silent4 bool // IPv4 datagrams are lost
 	silent6 bool
 	delay6  time.Duration // of the answers
-	bound4  bool // the socket is an IPv4 one, as that of a gVisor node is
+	bound4  bool          // the socket is an IPv4 one, as that of a gVisor node is
 	noName  bool
 	only6   bool
 }
