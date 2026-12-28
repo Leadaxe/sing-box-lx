@@ -28,6 +28,8 @@ type ReferenceManager struct {
 	pauseManager           pause.Manager
 	keepIdle               map[any]bool
 	unreferencedTransports map[string]bool
+	holdsLx                referenceHoldsLx // lx: SPEC 015
+	sleepsLx               []func()         // lx: SPEC 136 — the closes of the pass, after its wakes
 }
 
 func NewReferenceManager(ctx context.Context, logger log.ContextLogger, options option.Options) *ReferenceManager {
@@ -250,6 +252,7 @@ func (m *ReferenceManager) update() {
 	devicePaused := m.pauseManager != nil && m.pauseManager.IsDevicePaused()
 	keepIdle := make(map[any]bool)
 	probedLx := probedMembersLx(referencedOutbounds, outboundManager.Outbound) // lx: SPEC 020
+	heldLx, wokenLx := m.holdsLx.take()                                        // lx: SPEC 015
 	// lx: SPEC 136 — ahead of the outbounds (upstream has it behind them): an on_demand
 	// endpoint starts suspended, and an outbound may block here on a remote handshake
 	for _, endpoint := range onDemandEndpoints {
@@ -260,10 +263,11 @@ func (m *ReferenceManager) update() {
 			action:       "suspending",
 			typeName:     endpoint.Type(),
 			tag:          endpoint.Tag(),
-			keep:         (referencedOutbounds[endpoint.Tag()] || probedLx[endpoint.Tag()]) && !devicePaused, // lx: probedLx
+			keep:         (referencedOutbounds[endpoint.Tag()] || probedLx[endpoint.Tag()]) && !devicePaused || heldLx[endpoint.Tag()], // lx: probedLx, heldLx
 			devicePaused: devicePaused,
 		})
 	}
+	releaseWaitingLx(wokenLx) // lx: SPEC 015
 	for _, outbound := range outboundManager.Outbounds() {
 		keeper, isKeeper := outbound.(adapter.IdleConnectionKeeper)
 		if !isKeeper {
@@ -301,10 +305,13 @@ func (m *ReferenceManager) update() {
 		}
 		unreferencedTransports[tag] = true
 		if m.unreferencedTransports != nil && !m.unreferencedTransports[tag] {
-			m.logger.Debug("dns/", transport.Type(), "[", tag, "] is unreferenced, resetting")
-			transport.Reset()
+			m.sleepsLx = append(m.sleepsLx, func() { // lx: SPEC 136
+				m.logger.Debug("dns/", transport.Type(), "[", tag, "] is unreferenced, resetting")
+				transport.Reset()
+			})
 		}
 	}
+	m.runSleepsLx() // lx: SPEC 136
 	m.keepIdle = keepIdle
 	m.unreferencedTransports = unreferencedTransports
 	m.publishLx(manualSeedsLx, referencedOutbounds) // lx: SPEC 020
@@ -332,11 +339,15 @@ func (m *ReferenceManager) applyKeepIdle(keepIdle map[any]bool, target idleTarge
 		return
 	}
 	if !target.keep {
-		if target.devicePaused {
-			m.logger.Debug(target.kind, target.typeName, "[", target.tag, "] device paused, ", target.action)
-		} else {
-			m.logger.Debug(target.kind, target.typeName, "[", target.tag, "] is unreferenced, ", target.action)
-		}
+		m.sleepsLx = append(m.sleepsLx, func() { // lx: SPEC 136 — after the wakes of the pass
+			if target.devicePaused {
+				m.logger.Debug(target.kind, target.typeName, "[", target.tag, "] device paused, ", target.action)
+			} else {
+				m.logger.Debug(target.kind, target.typeName, "[", target.tag, "] is unreferenced, ", target.action)
+			}
+			target.keeper.SetKeepIdleConnections(false)
+		})
+		return
 	}
 	target.keeper.SetKeepIdleConnections(target.keep)
 }

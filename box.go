@@ -294,6 +294,7 @@ func New(options Options) (*Box, error) {
 	}
 	referenceManager := route.NewReferenceManager(ctx, logFactory.NewLogger("reference"), options.Options)
 	internalServices = append(internalServices, referenceManager)
+	service.MustRegister[adapter.EndpointHolder](ctx, referenceManager) // lx: SPEC 015
 	ntpOptions := common.PtrValueOrDefault(options.NTP)
 	var timeService *tls.TimeServiceWrapper
 	if ntpOptions.Enabled {

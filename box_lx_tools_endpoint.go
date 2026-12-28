@@ -36,7 +36,7 @@ func (s *Box) startToolsEndpoint(tag string) error {
 	if tag == "" {
 		return nil
 	}
-	endpoints := s.toolsEndpointChain(tag)
+	endpoints := adapter.EndpointChain(s.outbound, s.endpoint, tag)
 	for _, stage := range []adapter.StartStage{adapter.StartStatePostStart, adapter.StartStateStarted} {
 		for _, endpoint := range endpoints {
 			err := s.endpoint.StartEndpointStage(endpoint, stage)
@@ -65,41 +65,4 @@ func (s *Box) startToolsEndpoint(tag string) error {
 		}
 	}
 	return nil
-}
-
-// toolsEndpointChain returns the endpoints tag leads to through detour, its own
-// one included, dependencies first. The walk goes through outbounds, which
-// PreStart has started already, and stops at a group: its members are not
-// brought up for a command. The outbound manager
-// rejects a dependency cycle at initialize, the visited set only guards the walk.
-func (s *Box) toolsEndpointChain(tag string) []adapter.Endpoint {
-	var (
-		chain   []adapter.Endpoint
-		visited = make(map[string]bool)
-		visit   func(tag string)
-	)
-	visit = func(tag string) {
-		if visited[tag] {
-			return
-		}
-		visited[tag] = true
-		outbound, loaded := s.outbound.Outbound(tag) // endpoints included
-		if !loaded {
-			return
-		}
-		if _, isGroup := outbound.(adapter.OutboundGroup); isGroup {
-			return
-		}
-		for _, dependency := range outbound.Dependencies() {
-			visit(dependency)
-		}
-		if detoured, isDetoured := outbound.(adapter.HandshakeDetourEndpoint); isDetoured { // lx: SPEC 204
-			visit(detoured.HandshakeDetour())
-		}
-		if endpoint, isEndpoint := s.endpoint.Get(tag); isEndpoint {
-			chain = append(chain, endpoint)
-		}
-	}
-	visit(tag)
-	return chain
 }

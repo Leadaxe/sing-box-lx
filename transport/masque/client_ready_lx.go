@@ -93,3 +93,33 @@ func (c *Client) WaitUpLx(ctx context.Context) (down bool, cause error, err erro
 		}
 	}
 }
+
+// WaitRetriesLx waits for a session that is ready and not being torn down,
+// through failed attempts and pauses between them (lx: SPEC 015). It ends early
+// only with a refusal of the registration, which no retry will change.
+func (c *Client) WaitRetriesLx(ctx context.Context) error {
+	for {
+		c.access.Lock()
+		current := c.current
+		lastError := c.lastError
+		stateUpdated := c.stateUpdated
+		c.access.Unlock()
+		if current != nil {
+			current.access.Lock()
+			ready := current.ready
+			current.access.Unlock()
+			if ready && current.session.ctx.Err() == nil {
+				return nil
+			}
+		} else if errors.Is(lastError, transportHTTP.ErrRegistrationRefusedLx) {
+			return lastError
+		}
+		select {
+		case <-stateUpdated:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-c.ctx.Done():
+			return c.ctx.Err()
+		}
+	}
+}

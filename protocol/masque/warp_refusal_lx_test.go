@@ -97,6 +97,7 @@ func TestWARPRefusedRegistration(t *testing.T) {
 	require.ErrorContains(t, err, "endpoint is not ready yet: "+warpRefusalTextLx)
 	require.ErrorContains(t, err, "registration-stale")
 	require.Contains(t, stand.journal.all(), "ERROR connection closed: "+warpRefusalTextLx)
+	require.ErrorContains(t, stand.endpoint.WaitEndpointUp(t.Context()), warpRefusalTextLx) // SPEC 015: no measurement waits it out
 	require.Empty(t, stand.endpoint.MASQUEStatus().HTTP3Error, "HTTP/3 has not given way to HTTP/2")
 	require.Zero(t, stand.server.accepts.Load(), "HTTP/2 is not tried")
 

@@ -132,3 +132,42 @@ func TestReferenceManagerStart_doesNotWaitForKeepIdle(t *testing.T) {
 	}
 	close(keeper.release)
 }
+
+// orderedKeeper records its orders and can block a sleep.
+type orderedKeeper struct {
+	blockingKeeper
+	orders chan bool
+}
+
+func (o *orderedKeeper) SetKeepIdleConnections(keep bool) { o.orders <- keep }
+
+// The closes of a pass come after its wakes: one that hangs holds up no wake,
+// whatever the order of the outbounds in the config.
+func TestReferenceManagerUpdate_wakesBeforeSleeps(t *testing.T) {
+	stuck := &blockingKeeper{tag: "stuck", entered: make(chan bool, 1), release: make(chan struct{})}
+	needed := &orderedKeeper{blockingKeeper: blockingKeeper{tag: "needed"}, orders: make(chan bool, 1)}
+	ctx := newReferenceTestContext(stuck, needed)
+	manager := NewReferenceManager(ctx, log.NewNOPFactory().NewLogger("test"), option.Options{
+		Route: &option.RouteOptions{Rules: []option.Rule{routeRule("needed")}},
+	})
+	done := make(chan struct{})
+	go func() {
+		manager.update()
+		close(done)
+	}()
+	select {
+	case <-stuck.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the unreferenced outbound got no order")
+	}
+	select {
+	case keep := <-needed.orders:
+		if !keep {
+			t.Fatal("the referenced outbound was told to close")
+		}
+	default:
+		t.Fatal("the close that hangs came before the wake")
+	}
+	close(stuck.release)
+	<-done
+}
