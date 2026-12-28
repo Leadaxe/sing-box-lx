@@ -7,7 +7,7 @@
 | Поле | Значение |
 |-------|-------|
 | Тип | F (фича) — `"profile": "cloudflare"` у endpoint'а `wireguard`: пакеты в формате официального клиента WARP |
-| Статус | S (специфицировано) — только линия 1.15 |
+| Статус | I (реализовано) — только линия 1.15, не выпущено. Проверено: тесты под `-race`; живой WARP на плате, с маскировкой. Не проверено: телефон в мобильной сети, WARP по IPv6, cookie-ответ в новом формате |
 | Источник | решение владельца от 2026-12-28 о виде ключа и границах; стенды на NanoPi против живого WARP, 2026-12-27 и 2026-12-28 ([HISTORY](HISTORY.md)) |
 | Правила | [ALGORITHM.ru.md](ALGORITHM.ru.md) |
 | Связанное | [195](../195-WG_WARP_SESSION_REFUSAL/SPEC.ru.md) (отказ сессии), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) (байты `reserved`), [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) (маскировка), [204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md) |
