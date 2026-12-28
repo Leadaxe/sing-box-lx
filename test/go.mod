@@ -20,7 +20,7 @@ require (
 	github.com/sagernet/sing-shadowsocks v0.2.9-0.20261222105445-c2a6315dad87
 	github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261222105445-5a07ac6276e6
 	github.com/sagernet/sing-sstp v0.0.0-20261228091910-f006d98ef71e
-	github.com/sagernet/sing-tailscale v0.0.0-20261228091536-b7f6094fbc98
+	github.com/sagernet/sing-tailscale v0.0.0-20261228112447-612e413d9fa9
 	github.com/sagernet/sing-tun v0.9.7-0.20261228091243-a487cbded42e
 	github.com/spyzhov/ajson v0.9.4
 	github.com/stretchr/testify v1.12.1
@@ -71,7 +71,6 @@ require (
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/certificate-transparency-go v1.3.2 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
-	github.com/google/go-tpm v0.9.8 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/hashicorp/yamux v0.1.2 // indirect
 	github.com/hdevalence/ed25519consensus v0.2.0 // indirect
@@ -142,7 +141,7 @@ require (
 	github.com/sagernet/sing-anytls v0.0.0-20261130041010-3d7db6ab4eb1 // indirect
 	github.com/sagernet/sing-cloudflared v0.1.4-0.20261222102955-90d26f53df6a // indirect
 	github.com/sagernet/sing-mux v0.3.10-0.20261223024355-29cb9368ad34 // indirect
-	github.com/sagernet/sing-netbird v0.0.0-20261228091636-cf0849ae9cdd // indirect
+	github.com/sagernet/sing-netbird v0.0.0-20261228130444-6569766d03f4 // indirect
 	github.com/sagernet/sing-openconnect v0.1.1-0.20261228091728-e3b3a9a14116 // indirect
 	github.com/sagernet/sing-shadowtls v0.2.2-0.20261130041900-48a23e99c5db // indirect
 	github.com/sagernet/sing-snell v0.0.0-20261222102955-6be4ed9421fb // indirect

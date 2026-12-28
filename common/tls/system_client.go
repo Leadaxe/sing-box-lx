@@ -49,7 +49,7 @@ func ValidateSystemTLSOptions(ctx context.Context, options option.OutboundTLSOpt
 	if options.KernelTx || options.KernelRx {
 		return SystemTLSValidated{}, E.New("ktls is unsupported in ", engineName)
 	}
-	if options.Spoof != "" || options.SpoofMethod != "" || options.SpoofTTL != 0 {
+	if options.Spoof != "" || options.SpoofMethod != "" {
 		return SystemTLSValidated{}, E.New("spoof is unsupported in ", engineName)
 	}
 	if (len(options.CertificateSHA256) > 0 || len(options.CertificatePublicKeySHA256) > 0) && (len(options.Certificate) > 0 || options.CertificatePath != "") {

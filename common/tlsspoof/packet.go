@@ -24,7 +24,6 @@ const (
 type spoofPacketInfo struct {
 	seqNum  uint32
 	ackNum  uint32
-	ttl     uint8
 	corrupt bool
 	options []byte
 }
@@ -50,7 +49,7 @@ func buildTCPSegment(
 		ip.Encode(&header.IPv4Fields{
 			TotalLength: uint16(len(frame)),
 			ID:          0,
-			TTL:         packetInfo.ttl,
+			TTL:         defaultTTL,
 			Protocol:    uint8(header.TCPProtocolNumber),
 			SrcAddr:     src.Addr(),
 			DstAddr:     dst.Addr(),
@@ -63,7 +62,7 @@ func buildTCPSegment(
 		ip.Encode(&header.IPv6Fields{
 			PayloadLength:     uint16(ipPayloadLen),
 			TransportProtocol: header.TCPProtocolNumber,
-			HopLimit:          packetInfo.ttl,
+			HopLimit:          defaultTTL,
 			SrcAddr:           src.Addr(),
 			DstAddr:           dst.Addr(),
 		})
@@ -89,16 +88,16 @@ func encodeTCP(frame []byte, ipHeaderLen int, src, dst netip.AddrPort, packetInf
 	applyTCPChecksum(tcp, src.Addr(), dst.Addr(), payload, packetInfo.corrupt)
 }
 
-func buildSpoofFrame(method Method, ttl uint8, src, dst netip.AddrPort, sendNext, receiveNext, timestamp uint32, tcpOptions, payload []byte) ([]byte, error) {
-	packetInfo, err := resolveSpoofPacketInfo(method, ttl, sendNext, receiveNext, timestamp, tcpOptions, payload)
+func buildSpoofFrame(method Method, src, dst netip.AddrPort, sendNext, receiveNext, timestamp uint32, tcpOptions, payload []byte) ([]byte, error) {
+	packetInfo, err := resolveSpoofPacketInfo(method, sendNext, receiveNext, timestamp, tcpOptions, payload)
 	if err != nil {
 		return nil, err
 	}
 	return buildTCPSegment(src, dst, packetInfo, payload), nil
 }
 
-func resolveSpoofPacketInfo(method Method, ttl uint8, sendNext, receiveNext, timestamp uint32, tcpOptions, payload []byte) (spoofPacketInfo, error) {
-	packetInfo := spoofPacketInfo{seqNum: sendNext, ackNum: receiveNext, ttl: defaultTTL}
+func resolveSpoofPacketInfo(method Method, sendNext, receiveNext, timestamp uint32, tcpOptions, payload []byte) (spoofPacketInfo, error) {
+	packetInfo := spoofPacketInfo{seqNum: sendNext, ackNum: receiveNext}
 	switch method {
 	case MethodWrongSequence:
 		packetInfo.seqNum = sendNext - uint32(len(payload))
@@ -110,12 +109,6 @@ func resolveSpoofPacketInfo(method Method, ttl uint8, sendNext, receiveNext, tim
 		packetInfo.options = buildMD5SignatureOptions()
 	case MethodWrongTimestamp:
 		packetInfo.options = buildWrongTimestampOptions(timestamp, tcpOptions)
-	case MethodWrongTTL:
-		if ttl == 0 {
-			ttl = defaultWrongTTL
-		}
-		packetInfo.ttl = ttl
-		packetInfo.options = tcpOptions
 	default:
 		return packetInfo, E.New("tls_spoof: unknown method ", method)
 	}

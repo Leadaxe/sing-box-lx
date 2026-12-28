@@ -6,7 +6,6 @@ type OpenConnectEndpointOptions struct {
 	DialerOptions
 	System                         bool                                 `json:"system,omitempty"`
 	Name                           string                               `json:"name,omitempty"`
-	CongestionControl              string                               `json:"congestion_control,omitempty" enum:"bbr,cubic,reno"`
 	UDPTimeout                     badoption.Duration                   `json:"udp_timeout,omitempty"`
 	UDPMapping                     UDPNATBehavior                       `json:"udp_mapping,omitempty"`
 	UDPFiltering                   UDPNATBehavior                       `json:"udp_filtering,omitempty"`

@@ -42,23 +42,20 @@ func resolveServerName(serverAddress string, options option.OutboundTLSOptions, 
 type clientHelloOptions struct {
 	fragment              option.TLSFragment
 	fragmentFallbackDelay time.Duration
-	spoof                 tlsspoof.Options
+	spoof                 string
+	spoofMethod           tlsspoof.Method
 }
 
 func parseClientHelloOptions(serverName string, options option.OutboundTLSOptions) (clientHelloOptions, error) {
-	spoof, err := tlsspoof.ParseOptions(options.Spoof, options.SpoofMethod, options.SpoofTTL)
+	spoof, method, err := tlsspoof.ParseOptions(options.Spoof, options.SpoofMethod)
 	if err != nil {
 		return clientHelloOptions{}, err
 	}
-	err = spoof.CheckFragment(options.Fragment != "")
-	if err != nil {
-		return clientHelloOptions{}, err
-	}
-	if spoof.ServerName != "" {
+	if spoof != "" {
 		if options.DisableSNI || serverName == "" || M.ParseAddr(serverName).IsValid() {
 			return clientHelloOptions{}, E.New("`spoof` requires TLS ClientHello with SNI")
 		}
-		if strings.EqualFold(spoof.ServerName, serverName) {
+		if strings.EqualFold(spoof, serverName) {
 			return clientHelloOptions{}, E.New("`spoof` must differ from `server_name`")
 		}
 	}
@@ -66,6 +63,7 @@ func parseClientHelloOptions(serverName string, options option.OutboundTLSOption
 		fragment:              options.Fragment,
 		fragmentFallbackDelay: time.Duration(options.FragmentFallbackDelay),
 		spoof:                 spoof,
+		spoofMethod:           method,
 	}, nil
 }
 
@@ -77,8 +75,8 @@ func (o clientHelloOptions) wrapConn(ctx context.Context, conn net.Conn) (net.Co
 		}
 		conn = fragmentConn
 	}
-	if o.spoof.ServerName != "" {
-		return tlsspoof.NewConn(conn, o.spoof)
+	if o.spoof != "" {
+		return tlsspoof.NewConn(conn, o.spoofMethod, o.spoof)
 	}
 	return conn, nil
 }
