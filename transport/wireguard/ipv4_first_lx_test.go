@@ -39,7 +39,7 @@ type familyDetour struct {
 	order   string
 	silent4 bool // IPv4 datagrams are lost
 	silent6 bool
-	mute4   int // the first sockets for IPv4 the server never answers
+	mute4   int           // the first sockets for IPv4 the server never answers
 	delay6  time.Duration // of the answers
 	no4     bool          // the node below has no IPv4
 	noName  bool
