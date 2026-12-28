@@ -8,7 +8,7 @@
 |------|----------|
 | Type | R (sync) — a permanent task: all merges of `upstream/stable` into `lx`. Each merge is an entry in [HISTORY.md](HISTORY.md) |
 | Status | O (open) — live; closed only together with the fork |
-| Base | `upstream/stable` = `404d5d746` (v1.14.11 + 7, 2026-12-24), merge `2d6273d73`, drift 0 at the time of the merge |
+| Base | `upstream/stable` = `68c269c0f` (v1.14.12, 2026-12-28), merge `842e1400d`, drift 0 at the time of the merge |
 | Related | [FEATURE 005](../../FEATURES/005-UPSTREAM_SYNC/FEATURE.md) (the watchlist DROP / REWORK / HOLD / CONSTRAINT), [runbook](../../../docs-lx/lx-release-runbook.md) (the ritual), [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md) (the hotfix register), [155](../155-UPSTREAM_MIGRATION_1_15/SPEC.md) (the move to the 1.15 line — separately) |
 
 Since 2026-12-08 syncs do not get their own numbers; all of them are kept here, under the number of the first sync task (the owner's decision). Before that a large merge was a separate task: 051, 095, 102, 109, 117, 140, 154, 166, 169, 171, 177. Their texts lie whole in [HISTORY.md](HISTORY.md): the own text of 051 (the merge of 235 commits of `upstream/testing`) is the entry [051](HISTORY.md#sync-051); the directories 095–171 no longer exist, their numbers are taken by Roadmap rows in [SPECS/README.md](../../README.md) (the owner's decision 2026-12-08); the number 177 went to another task. The directory was renamed from `051-UPSTREAM_MERGE_235` to `051-UPSTREAM_MERGES` (the owner, 2026-12-08).
@@ -25,38 +25,41 @@ Since 2026-12-08 syncs do not get their own numbers; all of them are kept here, 
 
 | | Value |
 |---|---|
-| `upstream/stable` in `lx` | `404d5d746` — v1.14.11 + 7, merge `2d6273d73` (2026-12-24). Measure drift with the runbook §2 before every tag |
-| `upstream.version` | `1.14.11` |
+| `upstream/stable` in `lx` | `68c269c0f` — v1.14.12, merge `842e1400d` (2026-12-28). Measure drift with the runbook §2 before every tag |
+| `upstream.version` | `1.14.12` |
 | Go | `go.version` = `go1.27.5`, the newest release (the owner's decision of 2026-12-12); upstream and the macOS 10.13 and Windows 7 legs are on `1.26.12`; `go` in `go.mod` is `1.26.0` |
 | `go.mod` | five `replace` on the fork submodules; `x/*`, `grpc`, `genproto`, `go-jose`, `klauspost/compress`, `pion/dtls`, `pion/transport` are newer than upstream, marked `lx:` |
 | `CRONET_GO_VERSION`, NDK, JDK, protoc | match upstream or are marked `lx:` (NDK r28c) |
 
-The fork submodules (the gitlinks on 2026-12-24):
+The fork submodules (the gitlinks on 2026-12-28):
 
 | Submodule | Gitlink | What we hold on top of upstream (among other things) |
 |---|---|---|
-| `sing-tun` | `26306a0` — a merge of the upstream pin `72d5a0b` plus our commit | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) accept loop self-heal, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) `rp_filter` restore |
-| `wireguard-go` | `b7b5490` — a merge of the upstream pin `e688bed` plus our commits | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md), [195](../195-WG_WARP_SESSION_REFUSAL/SPEC.md) |
+| `sing-tun` | `21d474b` — a merge of the upstream pin `09853d2` | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) accept loop self-heal, [173](../173-AUTO_REDIRECT_RP_FILTER_RESTORE/SPEC.md) `rp_filter` restore |
+| `wireguard-go` | `a68e647` — a merge of the upstream pin `e688bed` plus our commits | AWG, [025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md), [195](../195-WG_WARP_SESSION_REFUSAL/SPEC.md), [207](../207-AWG_CHECK_AT_BUILD/SPEC.md), [209](../209-AWG_COUNTER_TAG/SPEC.md) |
 | `gvisor` | `117243a` | [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) |
 | `utls` | `5b1d579` | [086](../086-UTLS_FORK/HISTORY.md#task-086), [087](../086-UTLS_FORK/HISTORY.md#task-087), [118](../086-UTLS_FORK/HISTORY.md#task-118), [122](../086-UTLS_FORK/HISTORY.md#task-122) |
-| `sing-quic` | `30e3acf` — a merge of the upstream pin `4e091c6`; upstream already carries the same fix, the fork adds only the tests | [193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md) |
+| `sing-quic` | `d1de760` — a merge of the upstream pin `bde8d2c`; upstream already carries the same fix, the fork adds only the tests | [193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md) |
 
 ## 3. The last sync and what is left from it
 
-v1.14.11 + 7 (28 commits, merge `2d6273d73`, 2026-12-24) — the entry [2026-12-24](HISTORY.md#sync-2026-12-24). The build under `LX_TAGS`, the tests of the touched packages and of the `sing-quic` fork, lx-ci.
+v1.14.12 (10 commits, merge `842e1400d`, 2026-12-28) — the entry [2026-12-28](HISTORY.md#sync-2026-12-28). Checked by an lx-ci run, without a device.
 
-The previous one: v1.14.10 (merge `f5bd99fde`, 2026-12-19) — the entry [2026-12-19](HISTORY.md#sync-2026-12-19).
+The previous one: v1.14.11 + 7 (merge `2d6273d73`, 2026-12-24) — the entry [2026-12-24](HISTORY.md#sync-2026-12-24).
 
 What is left:
 
-- after the merge into `lx`: move the `lx` branch of the `sing-quic` fork to `30e3acf` and disable the upstream workflow `update-packages.yml`;
+- after the merge into `lx`: move the `lx` branches of the forks `sing-tun` to `21d474b` and `sing-quic` to `d1de760`;
 - the dry run of the release matrix (dependency versions changed) and the device run of the runbook §1.4 — before the tag;
+- TUN on a live Windows: a download at high speed, a start and a restart, an IPv6 ping;
 - decide whether to drop the `sing-quic` fork on this line ([193](../193-QUIC_CLIENT_DATAGRAM_ORDER/SPEC.md)).
 
 ## 4. Upstream behavior changes in force
 
 We accepted these upstream changes without an edit of our own. Details and checks are in the history entries.
 
+- **Domain rules** compare the name without the trailing dot; **a DNS rule** with `rule_set_ip_cidr_match_source` and a set of addresses only is loaded; **TUN on Windows** with `auto_route` and without `route_address` and `route_exclude_address` also sets `/1` routes (1.14.12; [2026-12-28](HISTORY.md#sync-2026-12-28)).
+- **urltest:** a test that ran off the schedule (a manual one or the one at start) moves the next scheduled one by a full `interval` (1.14.12; [2026-12-28](HISTORY.md#sync-2026-12-28)).
 - **WireGuard** without `system` brings its device up at the last start stage, and a failure to bring it up shows there; the **WebSocket transport** without a `Host` header puts the TLS server name into it; **`process_name` and `process_path`** ignore case on Windows and macOS; **the API and the Clash API** refuse a WebSocket from an origin outside `access_control_allow_origin` (all are allowed by default) (1.14.11; [2026-12-24](HISTORY.md#sync-2026-12-24)).
 - **DNS:** FakeIP answers HTTPS and SVCB with an empty success; address hints of HTTPS records do not enter the reverse mapping; the name from an ECH ClientHello again replaces the domain found by the mapping (1.14.11; [2026-12-24](HISTORY.md#sync-2026-12-24)).
 - **TLS fragmentation** also cuts the second ClientHello after a HelloRetryRequest (1.14.8; [177 §5](HISTORY.md#sync-177)).
@@ -82,7 +85,7 @@ We accepted these upstream changes without an edit of our own. Details and check
 
 ## 5. FEATURE 004 hotfixes after the last sync
 
-A summary of outcomes for the hotfixes from the entries [166 §7](HISTORY.md#sync-166), [169 §7](HISTORY.md#sync-169), [171 §7](HISTORY.md#sync-171), [177 §7](HISTORY.md#sync-177), [2026-12-13](HISTORY.md#sync-2026-12-13), [2026-12-19](HISTORY.md#sync-2026-12-19) and [2026-12-24](HISTORY.md#sync-2026-12-24). The source of truth and the removal conditions are the register [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md).
+A summary of outcomes for the hotfixes from the entries [166 §7](HISTORY.md#sync-166), [169 §7](HISTORY.md#sync-169), [171 §7](HISTORY.md#sync-171), [177 §7](HISTORY.md#sync-177), [2026-12-13](HISTORY.md#sync-2026-12-13), [2026-12-19](HISTORY.md#sync-2026-12-19), [2026-12-24](HISTORY.md#sync-2026-12-24) and [2026-12-28](HISTORY.md#sync-2026-12-28). The source of truth and the removal conditions are the register [FEATURE 004](../../FEATURES/004-HOTFIXES/FEATURE.md).
 
 | Hotfix | State |
 |---|---|
