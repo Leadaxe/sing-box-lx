@@ -221,7 +221,9 @@ same: it takes the tag by itself, there is nothing to write. If the server answe
   `s1`–`s4` and `h1`–`h4`.
 - **`reserved`** is needed by a session in the usual format only; the new format does not use it.
 - **Connections survive a change of the network** inside one Cloudflare data centre. If the new network leads to another one,
-  in another country or through a VPN, the node makes a new handshake and the exit address changes.
+  in another country or through a VPN, the node makes a new handshake and the exit address changes. After a long loss of the
+  link the address may change inside one data centre too: two handshakes in a row without an answer are taken for a sign that
+  the old machine of WARP is gone.
 - **The key taken out** for a registration that worked with it: for a time WARP answers it now in one format, now in the
   other, and connecting may take 5 seconds longer, seldom 10. A new registration has none of this.
 

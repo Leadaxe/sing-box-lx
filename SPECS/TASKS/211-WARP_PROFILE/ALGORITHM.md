@@ -14,7 +14,7 @@ and what was not is in [HISTORY](HISTORY.md).
 - **M2.** A **tagged** packet is a WireGuard message in the new format, a **usual** one is a message as WireGuard makes it.
 - **M3.** For every peer of the node the core keeps the **current session**: the number the server gave it, its format
   and its tag, and the same of the session before it. Until the first answer there is none.
-- **M4.** For every peer it keeps the mark **tag tried**: an initiation has left since the last answer or since the last new socket.
+- **M4.** For every peer it keeps the **count**: how many initiations have left since the last answer or since the last new socket.
 
 ## 2. The packets
 
@@ -40,13 +40,18 @@ and what was not is in [HISTORY](HISTORY.md).
 ## 3. What is sent
 
 - **S1.** An initiation is always tagged, whatever the format of the current session. It carries the tag of the current
-  session, or zero when there is none, when that session is usual or when **tag tried** is set. Then the mark is set.
-- **S2.** So a repeated initiation carries zero, and the port chooses the machine, as at the first handshake. The machine
-  the tag names may be gone.
-- **S3.** An initiation the socket did not take does not count: the mark is taken off.
-- **S4.** A new socket takes the mark off: a change of the network, a wake, a nudge by the consumer. What was lost with the
+  session, or zero when there is none, when that session is usual or when two initiations of the count have left already.
+- **S2.** So the first initiation and its first repetition carry the tag, and zero goes with the third one, about 10 seconds
+  after the first: from there the port chooses the machine, as at the first handshake. One lost datagram does not mean that the
+  machine is gone, and another machine breaks every connection. Two in a row are taken for a sign that it is.
+- **S3.** An initiation the socket did not take gives its own attempt back. The others of the count stay, and nothing is given
+  back once the count has started anew.
+- **S4.** A new socket starts the count anew: a change of the network, a wake, a nudge by the consumer. What was lost with the
   old socket says nothing about the machine, and the tag is what keeps the connections. The self-heal
-  ([041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md)) reopens the socket after unanswered initiations and leaves the mark.
+  ([041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md)) reopens the socket after unanswered initiations and leaves the count. It
+  comes no sooner than ahead of the fourth initiation, so both attempts with the tag have left by then. The exception is
+  initiations the socket did not take: the self-heal counts them and S3 does not, so an attempt with the tag may be left, and it
+  goes on the new socket.
 - **S5.** Data and keepalives go in the format and with the tag of the session they are encrypted for: the current one or
   the one before it, by the number in the packet. A rekey that changes the format so does not spoil the packets already queued.
 - **S6.** A usual session gets `reserved` of the config in bytes 1–3, as a node without `profile`. A tagged one does not use it.
@@ -58,7 +63,7 @@ and what was not is in [HISTORY](HISTORY.md).
   answer: its MAC, the session number and the cipher. A forged `c2` changes nothing.
 - **R2.** The tag itself is covered by no key. Somebody on the path who rewrites it in a genuine answer cuts the session
   off; the same place lets him drop the answer.
-- **R3.** Every accepted answer replaces both the format and the tag, and takes **tag tried** off. A usual answer
+- **R3.** Every accepted answer replaces both the format and the tag, and starts the count anew. A usual answer
   leaves no tag.
 - **R4.** The tag in the server's data packets is not looked at.
 
@@ -71,7 +76,8 @@ and what was not is in [HISTORY](HISTORY.md).
 | The network leads to another data centre | stay until the answer | refusal, a handshake with the old tag; WARP answers it with a new tag (36 of 36 on the stand) |
 | Refusal `cf` | stay | a handshake at once with the current tag; the refusal is not signed, so it takes no tag away. The numbers in bytes 5–7 are compared as in 195 |
 | Rekey | current ones until the answer | S1, R3 |
-| The answer is lost or the machine is gone | stay for the data | after 5 seconds the initiation with a zero tag |
+| One initiation or its answer is lost | stay | after 5 seconds the initiation with the same tag: the same machine |
+| Two in a row are lost, or the machine is gone | stay for the data | about 10 seconds after the first initiation, one with a zero tag: another machine as a rule, and another exit address |
 | Sleep and wake | stay | as after a change of the network |
 | The node is taken apart and built again ([097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md)), a restart of the core or a reload of the config | lost | the first handshake with a zero tag. Taken apart is only a node without connections |
 | Another node behind `detour` | stay | as another network |

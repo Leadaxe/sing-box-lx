@@ -50,6 +50,8 @@ exit address stays. The handshake no longer begins with `01 00 00 00`. Speed, MT
   gives a new session and a new exit address.
 - The tag holds the node on its machine even when that machine misbehaves: pings go and new connections do not. Seen
   twice in 27 minutes and 75 seconds on 2026-12-27. The core has no way out of it; a restart of the node gives another machine.
+- Two initiations in a row without an answer count as a sign that the machine is gone: the next one asks for any machine. So a
+  longer loss of the link during a handshake may change the exit address and break the connections inside one data centre too.
 - Everybody on the path sees the tag, and it survives a change of the port, so the old flow can be tied to the new one.
   The bytes `reserved` of the usual format are seen the same way.
 - Two peers of a node both get the format. A server other than WARP does not answer it.
@@ -66,7 +68,7 @@ Out of scope, by the owner: a way out of a misbehaving machine, `handshake_detou
 2. A session goes on after the socket has moved to another port, with AmneziaWG and without, over a socket and over `detour`.
 3. A usual answer to the handshake turns the session to the usual format, with `reserved` of the config.
 4. A forged `c2` changes neither the tag nor the format.
-5. A lost answer: the handshake is repeated with a zero tag.
+5. One lost initiation or answer: the repetition has the tag, and the machine stays. Two in a row: the third initiation has a zero tag.
 6. A rekey keeps the tag; packets of the old session leave in its own format.
 7. WARP's refusal starts a handshake as in [195](../195-WG_WARP_SESSION_REFUSAL/SPEC.md).
 8. A node without `profile`: the wire is as before, and a packet costs no new work.
