@@ -72,11 +72,11 @@ For these nodes nothing changes. A pause of up to their timeout is possible afte
 
 With `build_max` full, the upper node built and the lower one not, the upper node used to hang for ever. The dial of its socket asks for a slot for the lower node, the ceiling picked the quiet upper node as the victim, and to put it to sleep its link waited for that same dial. The manual switch, the tick and the stop of the core then waited for the same locks. Two chains at once could pick each other.
 
-**A node that is dialing its own socket through a `detour` is not a victim, whoever asks for the slot.** The flag is looked at before the node's lock and once more under it. No ring of waits is left: an asker waits only for a dial that began after its look, and that dial finds the asker dialing and does not wait for it. The dial itself ends within 15 s.
+**A node that is dialing its own socket through a `detour` is not a victim, whoever asks for the slot.** The ceiling first holds new dials of the candidate and then looks whether one is under way. If one is, the candidate is spared and the held dials go on at once. If not, the candidate falls asleep and the held dials end with it. So the ceiling never waits for a dial, neither one of its own chain nor one through a lower node shared with the asker. It does not wait for the candidate's lock either: when the tick or a wake holds it, the ceiling looks again shortly. The switch and the tick may wait for a dial, and a dial ends within 15 s.
 
 | Nothing to tear down | What happens |
 |----------------------|--------------|
-| `build_overflow: "wait"` | the dial waits for a slot up to 15 s, then fails with `build budget exhausted` in the log and is tried again. A chain longer than `build_max` never comes up, connections through it end by their own timeout |
+| `build_overflow: "wait"` | the dial waits for a slot up to 15 s, then fails with `build budget exhausted` in the log and is tried again. A chain longer than `build_max` never comes up, connections through it end by their own timeout. With more live chains than slots the rest wait until some node falls asleep, from 30 s to 5 minutes with the settings of L×Box |
 | `build_overflow: "build"` | the lower node is built over the ceiling at once, with a warning in the log |
 
 The switch, the tick and the stop of the core wait no longer than the dial.
@@ -91,6 +91,7 @@ With `build_max` below the number of nodes in live chains a build now waits, or 
 
 - `adapter/node_socket_lx.go` (new) — the mark: `ContextWithNodeSocket`, `CarryNodeSocket`, `NodeSocket.Closed`.
 - `protocol/wireguard/endpoint_idle_lx.go`, `resumeOnDial` — the count; `endpoint_lazy_lx.go`, `fallAsleepLocked` — the refusal, one place for the tick, the ceiling and `on_demand`; `TeardownForBudget` — a dialing node is no victim.
+- `adapter/socket_dial_gate_lx.go` (new) — `SocketDialGate`: the count of the dials under way and the hold of new ones.
 - The owner of the socket: `transport/wireguard/client_bind.go` (`connect`, `wireConn.Close`).
 - `transport/wireguard/client_bind_stop_lx.go` (new) — the dial of the socket is ended before the device goes down: the device closes the socket under a lock the dialing sender holds.
 
@@ -100,4 +101,4 @@ With `build_max` below the number of nodes in live chains a build now waits, or 
 2. The same with a fresh session of the upper node and without `teardown`.
 3. Without connections both nodes are asleep after the silence, as before. Five runs per line.
 4. Guards under `-race`: `endpoint_chain_lx_test.go` (a live chain; the lower node directly, behind a selector, behind `urltest`; a network change; a UDP flow of an application) and `endpoint_node_socket_lx_test.go` (the ceiling, the switch, `on_demand`, a dial against the tick). The live chain is red on the old code.
-5. A ceiling the chain does not fit in, one chain and two, `endpoint_chain_budget_lx_test.go`: the switch, the tick and the stop of the core end within the deadline of the dial; with `build` both nodes come up. Red without the rule above.
+5. A ceiling the chain does not fit in, one chain and two, `endpoint_chain_budget_lx_test.go`: the switch, the tick and the stop of the core end within the deadline of the dial; with `build` both nodes come up. `build_budget_window_lx_test.go`: a dial of the victim that begins right after the look, through a lower node shared with the asker. Both are red without the rule above.
