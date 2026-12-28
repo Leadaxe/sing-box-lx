@@ -450,6 +450,26 @@ jobs:
           if ($again -match 'took ownership|rotate the admin secret') { throw 'the second install found foreign owners' }
           if ((Get-Service sing-box-lxd).Status -ne 'Running') { throw 'the service does not run' }
           if (-not (Test-Path "$root\logs\lxd.log")) { throw 'the service wrote no log' }
+          # SPEC 103 §2.9: no wintun.dll beside the core, then a file in its
+          # place, then a tun config whose core cannot start with that file.
+          function Check-Status($want) {
+            foreach ($attempt in 1..30) {
+              $status = Lxd '--service=status'
+              if ($status -match $want) { return }
+              Start-Sleep 2
+            }
+            throw "status never said: $want"
+          }
+          Check-Status 'verdict: WARNING .* no wintun\.dll'
+          $sidecar = Get-Content "$env:ProgramFiles\sing-box-lxd\sing-box-lxd.install.json" -Raw | ConvertFrom-Json
+          if ($sidecar.warnings.code -notcontains 'wintun_missing') { throw 'the sidecar does not name wintun.dll' }
+          Set-Content "$env:RUNNER_TEMP\core\wintun.dll" 'not a library'
+          Lxd '--service=install' | Out-Null
+          Check-Status 'verdict: OK'
+          Lxd '--service=uninstall' '--purge' | Out-Null
+          Set-Content "$env:RUNNER_TEMP\tun.json" '{"inbounds":[{"type":"tun","address":["172.19.0.1/30"]}]}'
+          Lxd '--service=install' '-c' "$env:RUNNER_TEMP\tun.json" | Out-Null
+          Check-Status 'verdict: WARNING .* the core did not start: '
           Lxd '--service=uninstall' '--purge' | Out-Null
       # SPEC 069: which errors of a listen mean "no IPv6 on the adapter".
       - name: go test (sing-wireguard fork, address families)

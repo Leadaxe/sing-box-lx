@@ -189,6 +189,25 @@ func TestSetMissingWintunWarning(t *testing.T) {
 	}
 }
 
+func TestServiceWarningVerdict(t *testing.T) {
+	full := []installSetFile{{Name: execCopyName}, {Name: "WinTun.dll", SHA256: "x"}}
+	for _, step := range []struct {
+		files     []installSetFile
+		coreError string
+		want      string
+	}{
+		{full, "", "OK"},
+		{full, "boom", "WARNING — the core did not start: boom"},
+		{full[:1], "", "WARNING — no wintun.dll in the service's set, a config with a tun inbound will not start; install the service again from the unpacked release archive"},
+		{full[:1], "boom", "WARNING — the core did not start: boom; no wintun.dll in the service's set, a config with a tun inbound will not start; install the service again from the unpacked release archive"},
+	} {
+		verdict, reason := serviceWarningVerdict(step.files, step.coreError)
+		if line := verdictLine(verdict, reason); line != step.want || verdict.ExitCode() != 0 {
+			t.Fatalf("got %q exit %d, want %q exit 0", line, verdict.ExitCode(), step.want)
+		}
+	}
+}
+
 func TestSetPlacementAndIdempotency(t *testing.T) {
 	source, dir := setFixture(t, "core v1", "cronet v1")
 	var out bytes.Buffer

@@ -923,7 +923,8 @@ only the usual value):
 Authenticated Users may read and execute the copy but not write it: the launcher hashes
 it and reads the sidecar without elevation. The data directory is closed to everyone
 except SYSTEM and Administrators. Without `wintun.dll` the service runs, but a config with a
-TUN does not start: install from the unpacked release archive, not from a lone exe.
+TUN does not start: install from the unpacked release archive, not from a lone exe. Install, the
+sidecar and `--service=status` warn about the missing file.
 
 What `--service=install` does, in order:
 
@@ -962,7 +963,7 @@ What `--service=install` does, in order:
 7. Start, waiting up to 30 s for `RUNNING`. A service that stops while starting is an
    error with its exit codes; the reason is in `lxd.log`. `RUNNING` does not mean yet that
    the control channel is up; the invite in step 9 does.
-8. The status report; a verdict other than `OK` makes install fail (exit 1).
+8. The status report; a verdict other than `OK` and `WARNING` makes install fail (exit 1).
 9. The summary: channel address, admin secret, daemon.json path,
    `restart command: Restart-Service sing-box-lxd (PowerShell as administrator)` and a
    one-time invite — printed, or written to the `--invite-out` file.
@@ -992,7 +993,8 @@ show it.
 `SC_MANAGER_CONNECT` and the service with query rights only, and prints three blocks:
 
 - `[service]` — name, `BinaryPathName` and its argv[0], start type, account, state, pid,
-  whether the service DACL is protected;
+  whether the service DACL is protected, whether the core is up inside the service (asked only
+  with administrator rights, `not checked` otherwise);
 - `[copy]` — directory, the invariant of the chain, owner and sha256 of each file against
   the caller's set, extra files, leftovers, the sidecar with its warnings;
 - `[data dir]` — owner and whether the DACL is protected. Without administrator rights the
@@ -1003,12 +1005,22 @@ The last line is the verdict:
 | Verdict | Meaning | Exit |
 |---|---|---|
 | `OK` | the service runs the canonical copy, the service DACL and the invariant hold, the sidecar is bound to `sing-box-lxd`, files = sidecar = the calling binary's set, no extra files, state `RUNNING` | 0 |
+| `WARNING` | everything as for `OK`, but the set has no `wintun.dll` or the core did not start; the reason follows the verdict. Without a TUN in the config the service works without the file | 0 |
 | `MISMATCH` | the invariant holds, but: another set than the caller's (including a library present on one side only); no sidecar or a foreign one; a file differs from the sidecar; a sidecar names a missing file; the sidecar is bound to a service that does not exist; an extra file in the copy directory | 2 |
 | `UNSAFE` | the service configuration cannot be read (access denied included); `BinaryPathName` does not parse; argv[0] is not the canonical copy; an unquoted path with a space; the service DACL gives another account `SERVICE_CHANGE_CONFIG`, `WRITE_DAC`, `WRITE_OWNER`, `DELETE`, `GENERIC_WRITE` or `GENERIC_ALL`; the chain or the set fails the invariant | 2 |
 | `NOT INSTALLED` | no service, no copy, no sidecar | 3 |
 | `COPY ONLY` | no service; the copy passes the invariant, its sidecar has `service: ""`, files = sidecar = the caller's set | 4 |
 | `NOT RUNNING` | everything as for `OK`, but the state is not `RUNNING` (`START_PENDING` included); the reason carries `sc.exe start sing-box-lxd` (as administrator) or `--service=install` | 5 |
 | error | the SCM does not open, the calling binary cannot be read | 1 |
+
+A service installed without `wintun.dll` ends the report with this line:
+
+```
+lxd: verdict: WARNING — no wintun.dll in the service's set, a config with a tun inbound will not start; install the service again from the unpacked release archive
+```
+
+Run status as administrator to see a failed core: `WARNING — the core did not start: <error>`.
+Without those rights the verdict can be `OK` while the core is down.
 
 Unlike macOS, a service whose argv[0] is not the canonical copy is `UNSAFE`, not
 `MISMATCH`. The caller's set is its own `.exe` plus `libcronet.dll` and `wintun.dll` beside it, if any; paths
@@ -1098,7 +1110,8 @@ Windows 7 builds (`windows-386-legacy-windows-7`) ship without `with_lxd`, so th
   `service` is the SCM service the copy is bound to, `""` for a copy without a service.
   `files` is the whole set with the sha256 of each copy. `warnings` holds what the last
   install or copy warned about; absent or empty means nothing, and every run rewrites it.
-  There is one warning code: `state_dir_foreign_before_install`. If the files, the binding and
+  The warning codes: `state_dir_foreign_before_install` and `wintun_missing` (no `wintun.dll`
+  beside the source binary: unpack the whole archive and install again). If the files, the binding and
   the warnings are all unchanged, the sidecar is not rewritten
   (`lxd: already up to date <sha256>`). Installing from the copy itself keeps the previous
   `source`.

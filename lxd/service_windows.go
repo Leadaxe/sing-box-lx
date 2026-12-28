@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -136,6 +137,8 @@ type windowsServiceEnv struct {
 	privileged     bool
 	scm            scmAPI
 	fs             windowsFS
+	// coreProbe asks the daemon of a state dir for its core (update.go).
+	coreProbe func(stateDir string) (func() (CoreStatus, error), string)
 }
 
 func newWindowsServiceEnv(execDir string) (*windowsServiceEnv, error) {
@@ -156,6 +159,7 @@ func newWindowsServiceEnv(execDir string) (*windowsServiceEnv, error) {
 		privileged:     ServiceActionPrivileged(),
 		scm:            systemSCM{},
 		fs:             systemFS{},
+		coreProbe:      coreProbe,
 	}, nil
 }
 
@@ -307,13 +311,18 @@ func (env *windowsServiceEnv) placeSet() (*setPlacement, []setMember, installSet
 // binds the set; a copy (service "") keeps a binding to a service that
 // exists. Unchanged files, binding and warnings leave it alone.
 func (env *windowsServiceEnv) writeSetMarker(placement *setPlacement, members []setMember, service string, previous installSetMarker, found bool) error {
+	warnings := slices.Clone(homeWarnings)
+	if warning := missingWintunWarning(members); warning != "" {
+		fmt.Fprintln(env.out, warning)
+		warnings = append(warnings, installWarning{Code: warningWintunMissing, Text: warning})
+	}
 	marker := installSetMarker{
 		Source:      env.source,
 		Version:     C.Version,
 		InstalledAt: time.Now().UTC().Format(time.RFC3339),
 		Service:     service,
 		Files:       setFiles(members),
-		Warnings:    homeWarnings,
+		Warnings:    warnings,
 	}
 	if service == "" && found && previous.Service == windowsServiceName {
 		if info, err := env.scm.query(windowsServiceName); err == nil && info.exists {
@@ -395,9 +404,6 @@ func (env *windowsServiceEnv) install(daemonArgs []string) error {
 	if err != nil {
 		return fail(err)
 	}
-	if warning := missingWintunWarning(members); warning != "" {
-		fmt.Fprintln(env.out, warning)
-	}
 	if err = env.writeSetMarker(placement, members, windowsServiceName, previous, found); err != nil {
 		return fail(err)
 	}
@@ -417,7 +423,7 @@ func (env *windowsServiceEnv) install(daemonArgs []string) error {
 		return err
 	}
 	fmt.Fprintln(env.out, "lxd: verdict:", verdictLine(verdict, reason))
-	if verdict != ServiceOK {
+	if verdict != ServiceOK && verdict != ServiceWarning {
 		return E.New("service installed, but its status is ", verdict, ": ", reason)
 	}
 	return nil
@@ -631,11 +637,54 @@ func (env *windowsServiceEnv) report(caller []installSetFile) (ServiceVerdict, s
 			reportLine(out, "  ", "service DACL", "protected (no other account may reconfigure or take it over)")
 		}
 	}
+	coreError := env.reportCore(info)
 	facts := env.reportCopy(caller)
 	fmt.Fprintln(out, "lxd: [data dir]")
 	reportLine(out, "  ", "data dir", env.fs.dataDirSummary(env.dataRoot))
 	verdict, reason := env.judge(info, facts, caller)
+	if verdict == ServiceOK {
+		verdict, reason = serviceWarningVerdict(facts.set.marker.Files, coreError)
+	}
 	return verdict, reason, nil
+}
+
+// reportCore prints whether the core is up inside a running service and
+// returns the error of a start that failed. The answer comes from the
+// daemon's /admin/status, whose secret lies in daemon.json: without
+// elevation it cannot be asked, and the line says so.
+func (env *windowsServiceEnv) reportCore(info scmServiceInfo) string {
+	if !info.exists || info.configErr != nil || info.statusErr != nil || info.state != svc.Running {
+		return ""
+	}
+	if !env.privileged {
+		reportLine(env.out, "  ", "core", "not checked: run status as administrator")
+		return ""
+	}
+	probe, skip := env.coreProbe(env.serviceStateDir(info.binaryPath))
+	if probe == nil {
+		reportLine(env.out, "  ", "core", "not checked:", skip)
+		return ""
+	}
+	status, err := probe()
+	switch {
+	case err != nil:
+		reportLine(env.out, "  ", "core", "unknown:", err)
+	case status.Status == "fatal" && status.LastError != "":
+		reportLine(env.out, "  ", "core", "did not start:", status.LastError)
+		return status.LastError
+	default:
+		reportLine(env.out, "  ", "core", status.Status)
+	}
+	return ""
+}
+
+// serviceStateDir is the --state-dir of the service's command line.
+func (env *windowsServiceEnv) serviceStateDir(binaryPath string) string {
+	arguments, _ := windows.DecomposeCommandLine(binaryPath)
+	if index := slices.Index(arguments, "--state-dir"); index >= 0 && index+1 < len(arguments) {
+		return arguments[index+1]
+	}
+	return filepath.Join(env.dataRoot, "state")
 }
 
 func (env *windowsServiceEnv) reportCopy(caller []installSetFile) copyFacts {

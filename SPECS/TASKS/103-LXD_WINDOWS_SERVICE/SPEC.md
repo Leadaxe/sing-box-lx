@@ -213,7 +213,8 @@ delete such things.
 (the launcher runs install through `runas` without a console and reads the sidecar without privileges): an array
 `{code, text}`; a missing field or an empty array means no warnings. Every install/copy
 rewrites the field anew (the sidecar is rewritten even if the set did not change).
-Codes: `state_dir_foreign_before_install` (4.2 item 6). New codes are added to this list.
+Codes: `state_dir_foreign_before_install` (4.2 item 6); `wintun_missing` — the set has no `wintun.dll`
+(`WARN: no wintun.dll next to <exe>: TUN will not start; unpack the whole archive and install the service again`). New codes are added to this list.
 
 `service` is the name of the SCM service the copy is bound to; `""` means a copy without a service. `files` is
 the whole set, `sha256` is the hash of the copy's file (equal to the source's hash). The macOS sidecar (`sha256`,
@@ -244,7 +245,7 @@ from the copy itself, `source` is taken from the previous sidecar.
    `SERVICE_INTERROGATE`; without `START`, `STOP`, `CHANGE_CONFIG`, `WRITE_DAC`, `WRITE_OWNER`,
    `DELETE`.
 8. Start and wait for `RUNNING` for up to 30 s.
-9. The status report (2.9) on the service; a verdict other than `OK` is an install error (code 1).
+9. The status report (2.9) on the service; a verdict other than `OK` and `WARNING` is an install error (code 1).
 10. The summary (`printServiceSummary`) and the invite — 2.13.
 
 If after the service is stopped (item 4) the placement of the set or the service configuration failed,
@@ -297,11 +298,16 @@ the service with `SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | READ_CONTROL`: `
 handles are opened directly and wrapped in `mgr.Service`.
 
 The report prints blocks: the service (name, whether it exists, `BinaryPathName` as is and argv[0], start
-type, account, state, pid, check of the service DACL); the copy (directory, chain
+type, account, state, pid, check of the service DACL, whether the core is up); the copy (directory, chain
 invariant, for each file of the set — owner, sha256 against the corresponding file of the caller's
 set, extra files); the sidecar; the data directory (owner, whether the DACL is protected —
 informational, does not affect the verdict). The last line is `lxd: verdict: <VERDICT>`, for
-MISMATCH/UNSAFE with the reason and the fix command after ` — `.
+MISMATCH/UNSAFE/WARNING with the reason and the fix command after ` — `.
+
+The `core` line is the daemon's `/admin/status`, the same request `lxd update` makes. The secret for it
+lies in `daemon.json`, so without an elevated token the line is `not checked: run status as administrator`
+and the verdict does not account for the core. A daemon that gives no answer is `unknown` and does not
+change the verdict: right after the start the channel is not up yet.
 
 The caller's set is its exe and `libcronet.dll` next to it, if present. Paths are compared
 case-insensitively after `filepath.Clean`. The canonical copy is `<copy directory>\sing-box-lxd.exe`
@@ -310,6 +316,7 @@ taking `--exec-dir` into account: status checks an install in a non-standard dir
 | Verdict | When | Code |
 |---|---|---|
 | `OK` | the service exists, argv[0] is the canonical copy, the service DACL and the invariant are fine, the sidecar is bound to `sing-box-lxd`, files == sidecar == the caller's set, no extra files, `CurrentState == SERVICE_RUNNING` | 0 |
+| `WARNING` | everything as for `OK`, but the set has no `wintun.dll`, or the core inside the service did not start (`/admin/status`: `fatal`; the reason carries its last error). A service without a TUN in its config works without the file, so this is not an error | 0 |
 | `MISMATCH` | the invariant holds, but: the set ≠ the caller's (a different presence of `libcronet.dll` too); the sidecar is missing or foreign; a file ≠ the sidecar; the sidecar exists, the file does not; the sidecar is bound to a nonexistent service; an extra file in the copy directory | 2 |
 | `UNSAFE` | `QueryServiceConfig` cannot be read (including access denied); `BinaryPathName` is not parsed by `DecomposeCommandLine`; argv[0] ≠ the canonical copy; a path with a space without quotes; the service DACL gives a foreign SID `SERVICE_CHANGE_CONFIG`, `WRITE_DAC`, `WRITE_OWNER`, `DELETE`, `GENERIC_WRITE` or `GENERIC_ALL`; the chain or the set violate invariant 2.2 | 2 |
 | `NOT INSTALLED` | `OpenService` → `ERROR_SERVICE_DOES_NOT_EXIST` (1060), no copy and no sidecar | 3 |
@@ -319,7 +326,7 @@ taking `--exec-dir` into account: status checks an install in a non-standard dir
 
 The difference from macOS: an argv[0] that does not point to the canonical copy is `UNSAFE`, not
 `MISMATCH` (agreed with the launcher, SPEC 141 §6.2). The overall verdict is the heaviest
-(`OK` < `COPY ONLY` < `NOT RUNNING` < `MISMATCH` < `UNSAFE`).
+(`OK` < `WARNING` < `COPY ONLY` < `NOT RUNNING` < `MISMATCH` < `UNSAFE`).
 
 ### 2.10 The daemon under the SCM
 

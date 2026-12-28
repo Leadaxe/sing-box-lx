@@ -195,6 +195,10 @@ const (
 	// has no running job for the label — the service is installed on disk
 	// and not loaded (a failed bootstrap, a bootout without bootstrap).
 	ServiceNotRunning
+	// ServiceWarning: everything ServiceOK asks for holds, but the service
+	// lacks something a config may need, or its core did not start (Windows,
+	// SPEC 103 §2.9). It exits like ServiceOK.
+	ServiceWarning
 )
 
 func (v ServiceVerdict) String() string {
@@ -211,6 +215,8 @@ func (v ServiceVerdict) String() string {
 		return "COPY ONLY"
 	case ServiceNotRunning:
 		return "NOT RUNNING"
+	case ServiceWarning:
+		return "WARNING"
 	default:
 		return "UNKNOWN"
 	}
@@ -220,7 +226,7 @@ func (v ServiceVerdict) String() string {
 // verdict is the most severe one.
 func (v ServiceVerdict) severity() int {
 	switch v {
-	case ServiceOK:
+	case ServiceOK, ServiceWarning:
 		return 0
 	case ServiceCopyOnly:
 		return 1
@@ -233,13 +239,13 @@ func (v ServiceVerdict) severity() int {
 	}
 }
 
-// ExitCode is what `--service=status` exits with: 0 OK, 2 reinstall needed
+// ExitCode is what `--service=status` exits with: 0 OK and WARNING, 2 reinstall needed
 // (MISMATCH, UNSAFE), 3 not installed, 4 copy only, 5 installed but not
 // running in launchd. 1 stays with errors, which the command reports on
 // its own.
 func (v ServiceVerdict) ExitCode() int {
 	switch v {
-	case ServiceOK:
+	case ServiceOK, ServiceWarning:
 		return 0
 	case ServiceNotInstalled:
 		return 3
@@ -253,7 +259,7 @@ func (v ServiceVerdict) ExitCode() int {
 }
 
 // verdictLine renders the last line of a status report: the verdict, and
-// for MISMATCH/UNSAFE/NOT RUNNING the reason with its remedy after " — ".
+// for MISMATCH/UNSAFE/NOT RUNNING/WARNING the reason with its remedy after " — ".
 func verdictLine(verdict ServiceVerdict, reason string) string {
 	if verdict == ServiceOK || verdict == ServiceCopyOnly || reason == "" {
 		return verdict.String()

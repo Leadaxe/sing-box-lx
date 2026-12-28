@@ -655,7 +655,7 @@ func runServiceAction(cmd *cobra.Command) error {
 		return lxd.UninstallService(lxdPurge, lxdKeepCopy, execDir, lxdDryRun)
 	case "status":
 		// Read-only, no root needed. The exit code is the launcher's
-		// contract: 0 OK, 2 MISMATCH/UNSAFE, 3 NOT INSTALLED, 4 COPY ONLY,
+		// contract: 0 OK and WARNING, 2 MISMATCH/UNSAFE, 3 NOT INSTALLED, 4 COPY ONLY,
 		// 5 NOT RUNNING, 1 an error.
 		verdict, err := lxd.ServiceStatus(execDir)
 		if err != nil {

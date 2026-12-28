@@ -58,6 +58,9 @@ type installWarning struct {
 // SID outside the allowlist before this install (SPEC 103 §4.2 p. 6).
 const warningStateDirForeign = "state_dir_foreign_before_install"
 
+// warningWintunMissing: the set has no wintun.dll (SPEC 103 §2.5).
+const warningWintunMissing = "wintun_missing"
+
 // installSetMarker is the Windows sidecar (SPEC 103 §2.5). service binds the
 // set to an SCM service ("" = a copy without a service); files is the whole
 // set with the hash of each copy.
@@ -93,8 +96,8 @@ func sourceSet(source string, libraries []string) ([]setMember, error) {
 	return members, nil
 }
 
-// missingWintunWarning is the line install prints when the set has no
-// wintun.dll, and "" when it has one. The service is installed anyway: a
+// missingWintunWarning is what install and copy print and put into the
+// sidecar when the set has no wintun.dll, and "" when it has one. The service is installed anyway: a
 // config without a tun inbound runs without the library.
 func missingWintunWarning(members []setMember) string {
 	if slices.ContainsFunc(members, func(member setMember) bool { return sameName(member.Name, wintunLibraryName) }) {
@@ -102,6 +105,24 @@ func missingWintunWarning(members []setMember) string {
 	}
 	return "WARN: no " + wintunLibraryName + " next to " + members[0].Source +
 		": TUN will not start; unpack the whole archive and install the service again"
+}
+
+// serviceWarningVerdict turns the OK of an installed service into WARNING
+// when its set has no wintun.dll or its core did not start; coreError is the
+// error of that start, "" when there is none or it is not known.
+func serviceWarningVerdict(installed []installSetFile, coreError string) (ServiceVerdict, string) {
+	var reasons []string
+	if coreError != "" {
+		reasons = append(reasons, "the core did not start: "+coreError)
+	}
+	if setFileHash(installed, wintunLibraryName) == "" {
+		reasons = append(reasons, "no "+wintunLibraryName+" in the service's set, a config with a tun inbound will not start; "+
+			"install the service again from the unpacked release archive")
+	}
+	if len(reasons) == 0 {
+		return ServiceOK, ""
+	}
+	return ServiceWarning, strings.Join(reasons, "; ")
 }
 
 func hashSetSource(path string) (string, error) {
