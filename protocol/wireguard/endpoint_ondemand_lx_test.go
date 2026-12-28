@@ -116,7 +116,10 @@ func TestOnDemand_waitsForLiveConnections(t *testing.T) {
 			release := hold(w)
 			w.SetKeepIdleConnections(false)
 			time.Sleep(3 * onDemandRetry)
-			if w.idleAsleep.Load() || !w.started.Load() {
+			w.resumeMu.Lock() // every retry marks the endpoint asleep for a moment, see fallAsleepLocked
+			suspended := w.idleAsleep.Load() || !w.started.Load()
+			w.resumeMu.Unlock()
+			if suspended {
 				t.Fatal("suspended under a live connection")
 			}
 			release()

@@ -136,6 +136,7 @@ func TestHTTP1PacketUp(t *testing.T) {
 			t.Fatal(err)
 		}
 		server.waitPosts(t, i+1)
+		time.Sleep(50 * time.Millisecond) // the server has the POST; the client has yet to read the answer and keep the connection
 	}
 	buffer := make([]byte, 4)
 	if _, err := io.ReadFull(conn, buffer); err != nil || string(buffer) != "down" {
