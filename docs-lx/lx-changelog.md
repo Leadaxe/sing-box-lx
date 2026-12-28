@@ -40,13 +40,17 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 - 🐛 **Группа `urltest` не считает узел с `on_demand` мёртвым после запуска** ([повторная проверка](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/lx-urltest.ru.md#5-как-группа-проверяет-узлы)).
   - Было: группа проверяла узел раньше, чем он проснулся, и до следующей проверки, обычно 3 минуты, его не выбирала.
   - Стало: такой узел она проверяет ещё раз через 5, 15 и 30 секунд.
-- 🚀 **TCP через туннели быстрее на линиях с потерями.** Для WireGuard, Tailscale, OpenVPN, OpenConnect, IKEv2, SSTP и MASQUE. Соединения внутри туннеля теперь управляют скоростью по BBR, раньше — по cubic. Вернуть прежний способ: `"congestion_control": "cubic"` в узле. Ключ новый, ещё он принимает `bbr` и `reno`.
-- 🚀 **MASQUE по HTTP/3 теряет меньше пакетов при закачке.** Очередь приёма на 1024 пакета теперь есть без настройки, раньше было 32. Ключ `lx.masque.receive_queue` работает, но больше не нужен.
+- 🚀 **Отдача через туннели быстрее, особенно на линиях с потерями.** Для WireGuard, Tailscale, OpenVPN, OpenConnect, IKEv2, SSTP и MASQUE.
+  - Было: на роутере с потерями 1 % отдача через WireGuard шла на 61 Мбит/с, через MASQUE — на 5.
+  - Стало: 215 и 80 Мбит/с. Соединения внутри туннеля управляют скоростью по BBR, раньше — по cubic.
+  - Скачивание от этого не меняется: его темп задаёт сервер. Памяти уходит больше, в пике на 4–13 МиБ.
+  - Вернуть прежний способ: `"congestion_control": "cubic"` в узле. Ключ новый, ещё он принимает `bbr` и `reno`.
+- 🚀 **Скачивание через MASQUE по HTTP/3 быстрее на роутерах.** На замере 58 Мбит/с вместо 27, а процессор тратит на тот же объём почти вдвое меньше. Очередь приёма на 1024 пакета теперь есть без настройки, раньше было 32. Ключ `lx.masque.receive_queue` работает, но больше не нужен.
 - 🐛 **WireGuard и AmneziaWG с `bind_interface` переподключаются, когда у этого интерфейса меняется адрес.**
 - 🐛 **Два узла Tailscale с одним `state_directory` — ошибка загрузки.** Если каталог ещё держит другое ядро, не запустится только этот узел, а его состояние останется целым.
 - ✨ **Новое в правилах и TLS:** `ip_match_ptr` в DNS-правилах сопоставляет адрес из обратного запроса (PTR); у подмены ClientHello появился способ `wrong-ttl` с ключами `spoof_ttl` и `tls_spoof_ttl`.
 
-**Для приложений поверх ядра:** в libbox `TailscaleHostname` переименован в `DeviceHostname`; входу в VPN ссылки приходят в `links`, а отдельные `openURL`, `localURL` и `deviceCode` убраны. В gRPC у входа в VPN ссылки теперь в `links`: поле `openURL` устарело, `localURL`, `supportsDeviceCode` и `deviceCode` убраны.
+**Для приложений поверх ядра:** в libbox `TailscaleHostname` переименован в `DeviceHostname`. Ссылки для входа в VPN теперь приходят в `links`: в libbox это вместо `openURL`, `localURL` и `deviceCode`; в gRPC поле `openURL` устарело, `localURL`, `supportsDeviceCode` и `deviceCode` убраны.
 
 Подробности переноса — в [записи о переносах апстрима](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md#5a-ход-работ).
 
