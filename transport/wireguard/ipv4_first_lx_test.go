@@ -3,8 +3,9 @@
 package wireguard
 
 // SPEC 212 — which addresses of the server the handshakes go to. The detour
-// carries both families to one reference peer; IPv6 answers at once and IPv4
-// later, so whatever is asked over both comes up over IPv6.
+// carries both families to one reference peer, IPv4 with a delay, so whatever is
+// asked over both comes up over IPv6: the peer drops the second copy of an
+// initiation.
 
 import (
 	"context"
@@ -103,6 +104,11 @@ func (c *familyConn) WriteTo(packet []byte, address net.Addr) (int, error) {
 	if lost {
 		return len(packet), nil
 	}
+	if !c.is6 {
+		content := append([]byte(nil), packet...)
+		time.AfterFunc(50*time.Millisecond, func() { c.PacketConn.WriteTo(content, net.UDPAddrFromAddrPort(c.detour.server)) })
+		return len(packet), nil
+	}
 	return c.PacketConn.WriteTo(packet, net.UDPAddrFromAddrPort(c.detour.server))
 }
 
@@ -110,7 +116,6 @@ func (c *familyConn) ReadFrom(packet []byte) (int, net.Addr, error) {
 	n, _, err := c.PacketConn.ReadFrom(packet)
 	server := familyServer6
 	if !c.is6 {
-		time.Sleep(50 * time.Millisecond)
 		server = familyServer4
 	}
 	return n, net.UDPAddrFromAddrPort(netip.AddrPortFrom(server, familyPort)), err
