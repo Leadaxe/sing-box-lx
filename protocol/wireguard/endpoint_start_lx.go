@@ -17,6 +17,9 @@ import (
 type lifecycleLx struct {
 	tunnel tunnelOpsLx
 	flows  flowsLx
+	// detourNodes are the nodes the detour may lead through, by tag; nil when IPv4
+	// has no precedence (SPEC 212).
+	detourNodes atomic.Pointer[map[string]adapter.Outbound]
 	// resumeErrHook stands in for a socket that cannot be reopened. Tests only.
 	resumeErrHook func() error
 	// networkLosses counts the events after which the sessions made before are of

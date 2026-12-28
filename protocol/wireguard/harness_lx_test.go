@@ -53,3 +53,8 @@ func newTunnelTestEndpoint(tag string, address string, allowedIPs ...string) *En
 func (t tunnelOpsLx) SetResumeErrHookForTest(hook func() error) {
 	t.endpoint.resumeErrHook = hook
 }
+
+// IPv4FirstForTest reports whether a handshake begins with IPv4 now (SPEC 212).
+func (w *Endpoint) IPv4FirstForTest() bool {
+	return w.overWireGuardLx()
+}

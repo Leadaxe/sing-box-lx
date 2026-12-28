@@ -10,6 +10,7 @@ package wireguard
 //   - the self-heal of a dead path (link_heal_lx.go, SPEC 041) and WARP's
 //     refusal of a roamed session (link_refusal_lx.go, SPEC 195);
 //   - the packets of the official WARP client (warp_format_lx.go, SPEC 211);
+//   - IPv4 first over another WireGuard node (ipv4_first_lx.go, SPEC 212);
 //   - the detour socket: a bounded dial and the path it is on (SPEC 060, 071).
 //
 // Nothing here blocks the module: Authenticated runs under the lock of the
@@ -94,6 +95,9 @@ type LinkOptions struct {
 	WARP bool
 	// Dials is the gate of the dials through Detour (SPEC 210).
 	Dials *adapter.SocketDialGate
+	// IPv4First, if set, is asked ahead of every handshake with a server given by
+	// name whether it starts with the IPv4 addresses (SPEC 212).
+	IPv4First func() bool
 }
 
 // Link is udp.Link with the layer in between.
@@ -109,6 +113,8 @@ type Link struct {
 	lookup     func(ctx context.Context, domain string) ([]netip.Addr, error)
 	peers      []*linkPeer
 	byKey      map[[32]byte]*linkPeer
+	byName     map[string]*linkPeer // the ones under ipv4First
+	ipv4First  func() bool
 	reserved   []*linkPeer // the ones with reserved bytes of Cloudflare WARP
 	heal       healState
 	cyclePause time.Duration
@@ -145,11 +151,14 @@ func NewLink(device *wg.Device[struct{}], mtu int, options LinkOptions) *Link {
 		warp:       options.WARP,
 		mtu:        mtu,
 		byKey:      make(map[[32]byte]*linkPeer),
+		ipv4First:  options.IPv4First,
 		cyclePause: max(cyclePause, 3*options.AmneziaWG.longestRekeyTimeout()),
 	}
 	l.session.Store(new(time.Time))
 	l.lookup = memoLookup(options.UDP.Lookup, l.resolved)
-	options.UDP.Lookup = l.lookup
+	if l.lookup != nil {
+		options.UDP.Lookup = l.lookupPeer
+	}
 	options.UDP.Device = (*linkDevice)(l)
 	path := func(M.Socksaddr) (lxsniffguard.Path, any, error) { return lxsniffguard.Path{Direct: true}, nil, nil }
 	if options.Detour != nil {
@@ -185,6 +194,9 @@ func (l *Link) Endpoint(publicKey [32]byte, address M.Socksaddr, reserved [3]byt
 		}
 		reserved = [3]byte{}
 	}
+	if l.ipv4First != nil && l.lookup != nil && address.IsDomain() {
+		address = l.newIPv4First(p, l.ipv4First, reserved)
+	}
 	p.inner = l.Link.Endpoint(address, reserved)
 	p.window.Store(defaultPathWindow)
 	if address.IsIP() {
@@ -200,6 +212,7 @@ func (l *Link) OnSession(publicKey [32]byte) func() *buf.Buffer {
 	p := l.byKey[publicKey]
 	return func() *buf.Buffer {
 		p.handshake.Store(time.Now().UnixNano())
+		p.ipv4First.restart()
 		return nil
 	}
 }
@@ -239,9 +252,10 @@ func (l *Link) rebindWith(rebind func() error) error {
 }
 
 // newSocket: what was lost with the last one says nothing about the machine of
-// WARP the tag names (SPEC 211).
+// WARP the tag names (SPEC 211), nor about IPv4 in this network (SPEC 212).
 func (l *Link) newSocket() {
 	for _, p := range l.peers {
+		p.ipv4First.restart()
 		p.format.restart()
 	}
 }
@@ -335,6 +349,7 @@ type linkPeer struct {
 	cookie               atomic.Int64  // when a cookie came for it, unix nanoseconds
 	refusal              refusalState
 	format               *warpFormat // nil without `profile` (SPEC 211)
+	ipv4First            *ipv4First  // nil without a detour (SPEC 212)
 }
 
 func (p *linkPeer) active() bool {
@@ -377,6 +392,9 @@ func (p *linkPeer) sendInitiation(packet *buf.Buffer) error {
 	p.port.Store(p.link.heal.ports.Load())
 	p.initiation.Store(binary.LittleEndian.Uint32(packet.Bytes()[4:]))
 	p.cookie.Store(0)
+	if p.ipv4First != nil {
+		p.ipv4First.begin(time.Now(), p.link.cyclePause)
+	}
 	p.link.heal.sending.Add(1)
 	defer p.link.heal.sending.Add(-1)
 	var burst [][]byte
@@ -395,8 +413,11 @@ func (p *linkPeer) sendInitiation(packet *buf.Buffer) error {
 		for _, datagram := range burst {
 			handshake = append(handshake, buf.As(datagram))
 		}
-		return p.inner.(handshakeSender).SendHandshake(append(handshake, packets...))
+		return p.sendHandshake(append(handshake, packets...))
 	})
+	if p.ipv4First != nil {
+		p.ipv4First.end(err)
+	}
 	if err == nil {
 		p.tx.Add(uint64(size))
 	}
@@ -583,7 +604,12 @@ func (l *Link) reservedPeer(source wg.Source) *linkPeer {
 
 func (p *linkPeer) isAt(address netip.AddrPort) bool {
 	if remote := p.remote.Load(); remote != nil {
-		return *remote == address
+		if *remote == address {
+			return true
+		}
+		if p.ipv4First == nil {
+			return false
+		} // and with it a handshake goes to other addresses beside a session
 	}
 	resolved := p.resolved.Load()
 	return resolved != nil && p.address.Port == address.Port() && slices.Contains(*resolved, address.Addr())
@@ -591,13 +617,9 @@ func (p *linkPeer) isAt(address netip.AddrPort) bool {
 
 // resolved notes the addresses the first datagrams to a domain go to.
 func (l *Link) resolved(domain string, addresses []netip.Addr) {
-	unmapped := make([]netip.Addr, 0, len(addresses))
-	for _, address := range addresses {
-		unmapped = append(unmapped, address.Unmap())
-	}
 	for _, p := range l.peers {
-		if p.address.Fqdn == domain {
-			p.resolved.Store(&unmapped)
+		if p.address.Fqdn == domain && p.ipv4First == nil { // the others note their choice
+			p.noteResolved(addresses)
 		}
 	}
 }
@@ -609,13 +631,13 @@ func (l *Link) burstDestination(ctx context.Context) M.Socksaddr {
 		return M.Socksaddr{Addr: netip.IPv4Unspecified()}
 	}
 	p := l.peers[0]
-	if remote := p.remote.Load(); remote != nil {
+	if remote := p.remote.Load(); remote != nil && !p.ipv4First.passes(remote) {
 		return M.SocksaddrFromNetIP(*remote)
 	}
 	if !p.address.IsDomain() {
 		return M.Socksaddr{Addr: netip.IPv4Unspecified()}
 	}
-	addresses, err := l.lookup(ctx, p.address.Fqdn)
+	addresses, err := p.lookup(ctx)
 	if err != nil || len(addresses) == 0 {
 		return M.Socksaddr{Addr: netip.IPv4Unspecified()}
 	}

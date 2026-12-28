@@ -382,7 +382,7 @@ func (w *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		// lx: SPEC 029 — resolve the detour now, not lazily at the first dial. The
 		// start order guarantees that the provider has started, so a genuine miss
 		// fails here instead of being cached by the dialer for ever.
-		if err := dialer.InitializeDetour(w.outboundDialer); err != nil {
+		if err := w.startDetourLx(); err != nil {
 			return err
 		}
 		if w.system && !w.hasDomainPeer {

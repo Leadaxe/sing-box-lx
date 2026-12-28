@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/common/dialer"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/service"
@@ -54,7 +53,7 @@ func (w *Endpoint) initLazyBuild(ctx context.Context, options option.WireGuardEn
 func (w *Endpoint) startLazy(stage adapter.StartStage) error {
 	switch stage {
 	case adapter.StartStateStart:
-		return dialer.InitializeDetour(w.outboundDialer)
+		return w.startDetourLx()
 	case adapter.StartStatePostStart:
 		w.neverBuilt.Store(true)
 		w.torndown.Store(true)

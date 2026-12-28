@@ -193,6 +193,9 @@ type nodeOptions struct {
 	second *secondPeer
 	logger log.ContextLogger
 	warp   bool // profile: cloudflare
+	// lookup, if set, resolves the name of the server; ipv4First is LinkOptions.IPv4First.
+	lookup    func(context.Context, string) ([]netip.Addr, error)
+	ipv4First func() bool
 }
 
 type secondPeer struct {
@@ -227,11 +230,13 @@ func newLinkNode(t *testing.T, own keyPair, remote [32]byte, o nodeOptions) *lin
 	if o.context == nil {
 		o.context = t.Context()
 	}
+	if o.lookup == nil {
+		o.lookup = func(context.Context, string) ([]netip.Addr, error) { return []netip.Addr{loopback4}, nil }
+	}
 	n.link = NewLink(n.device, mtu, LinkOptions{
 		Context: o.context, Logger: logger, Tag: "awg", AmneziaWG: layer, Port: o.port, Detour: o.detour, WARP: o.warp,
-		UDP: udp.Options{Logger: logger, Lookup: func(context.Context, string) ([]netip.Addr, error) {
-			return []netip.Addr{loopback4}, nil
-		}},
+		IPv4First: o.ipv4First,
+		UDP:       udp.Options{Logger: logger, Lookup: o.lookup},
 	})
 	t.Cleanup(func() { n.link.Close() })
 	peers := []wg.PeerOptions{{
