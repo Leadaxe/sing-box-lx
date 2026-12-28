@@ -40,7 +40,7 @@ type familyDetour struct {
 	silent4 bool // IPv4 datagrams are lost
 	silent6 bool
 	delay6  time.Duration // of the answers
-	no4     bool // the node below has no IPv4
+	no4     bool          // the node below has no IPv4
 	noName  bool
 	only6   bool
 }
