@@ -589,7 +589,7 @@ type directLines struct {
 	N.Dialer
 	blocked atomic.Bool
 	narrow  atomic.Bool
-	mutes   int // so many first lines bring one datagram and no more, the rehearsal apart
+	mutes   int // so many first lines bring one datagram QUIC cannot read and no more, the rehearsal apart
 	onDial  func(conn *movableConnLx)
 
 	rehearsals rehearsalIDs
@@ -651,8 +651,11 @@ func (c *directLinesConn) Read(p []byte) (int, error) {
 		if err == nil && c.lines.rehearsals.owns(p[:n]) {
 			return n, nil
 		}
-		if err == nil && c.isMute && c.hasOne {
-			continue
+		if err == nil && c.isMute {
+			if c.hasOne {
+				continue
+			}
+			clear(p[:n]) // it may hold the answer to the question of the move
 		}
 		c.hasOne = c.hasOne || err == nil // the rehearsal ends its reads with a deadline
 		if err != nil || n <= 1312 || !c.lines.narrow.Load() {
