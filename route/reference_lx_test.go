@@ -277,7 +277,7 @@ type refOnDemand struct {
 	orders []bool
 }
 
-func (e *refOnDemand) Type() string                     { return C.TypeOpenVPN }
+func (e *refOnDemand) Type() string                     { return C.TypeOpenVPNClient }
 func (e *refOnDemand) OnDemand() bool                   { return true }
 func (e *refOnDemand) SetKeepIdleConnections(keep bool) { e.orders = append(e.orders, keep) }
 

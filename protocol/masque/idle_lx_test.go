@@ -227,6 +227,9 @@ func runIdle(t *testing.T, window time.Duration, onDemand bool, test func(t *tes
 		scope := adapter.NewScope(ctx, s.logger)
 		scope.Add(s.client.Close)
 		require.NoError(t, s.Start(adapter.StartStatePostStart, scope))
+		if onDemand { // starts suspended, the reference manager wakes it
+			s.SetKeepIdleConnections(true)
+		}
 		synctest.Wait()
 		require.True(t, s.client.Ready())
 		test(t, s)

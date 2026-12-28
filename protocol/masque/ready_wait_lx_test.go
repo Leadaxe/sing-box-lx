@@ -197,6 +197,8 @@ func TestReadyWaitClose(t *testing.T) {
 func TestReadyWaitOnDemandUnchanged(t *testing.T) {
 	t.Parallel()
 	runToolsReady(t, true, 400*time.Millisecond, func(t *testing.T, endpoint *ClientEndpoint) {
+		require.Error(t, endpoint.waitReadyTracedLx(t.Context()), "suspended until the reference manager wakes it")
+		endpoint.SetKeepIdleConnections(true)
 		start := time.Now()
 		require.NoError(t, endpoint.waitReadyTracedLx(t.Context()))
 		require.Equal(t, 400*time.Millisecond, time.Since(start))
