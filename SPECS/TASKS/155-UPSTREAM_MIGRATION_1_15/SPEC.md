@@ -530,7 +530,7 @@ The build after resolving the conflicts will not pass without the work of §4: `
   - Forks: `sing-tailscale` on `612e413d9fa9`, our delta is the same before and after; the pins of the others did not move.
   - Conflicts: `go.sum`, `option/wireguard.go`, `protocol/wireguard/endpoint.go`, `route/conn.go`. The seam
     `common/tls/client_hello_lx.go` follows the type of `spoof`, a string again.
-  - Delta check: for each of the 19 files both sides change the difference from upstream before and after is the same,
+  - Delta check: for each of the 20 files both sides change the difference from upstream before and after is the same,
     except the `sing-tailscale` lines of `go.sum`, which we do not keep.
   - Checked: `lx-ci` on the branch.
   - Not checked: a device, the AAR, the release build, live servers, BBR on QUIC against cubic.
