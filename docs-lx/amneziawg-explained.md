@@ -299,6 +299,10 @@ mobile network with active DPI only `quic` reached WARP, with `ib=firefox`
 and `ib=curl` as well; `dns`, `stun` and `sip` ended in a timeout
 ([field runs](../SPECS/TASKS/009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md)).
 
+On line 1.15 `"profile": "cloudflare"` works together with the masquerade: packets in the format
+of the official WARP client, with which open connections survive a change of the network
+([the key `profile`](lx-config.md#warp-over-wireguard-profile)).
+
 All four profiles are valid packets of their protocols. The likely reason for
 the difference is the destination: the classifier expects DNS, STUN and SIP at
 the addresses of resolvers, STUN and SIP servers, not at a datacenter IP on

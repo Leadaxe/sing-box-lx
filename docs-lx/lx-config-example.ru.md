@@ -117,6 +117,7 @@ endpoint AmneziaWG 2.0 / 3.x с ключами маскировки `id`/`ip`/`i
       "system": false,
       "mtu": 1280,                              // ниже обычного WG из-за s4; ядро ставит 1280 по умолчанию, если задан s4
       "address": ["10.0.0.2/32"],
+      "profile": "",                            // по умолчанию: "". "cloudflare": формат официального клиента WARP (§2), только для WARP и без изменённых s1–s4 и h1–h4
       "private_key": "<client-private-key-base64>",
 
       // ── junk-пакеты перед handshake ──

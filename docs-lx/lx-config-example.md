@@ -117,6 +117,7 @@ semantics, errors and limits of each field.
       "system": false,
       "mtu": 1280,                              // lower than plain WG (s4 transport junk); core defaults 1280 if s4 set
       "address": ["10.0.0.2/32"],
+      "profile": "",                            // default: "". "cloudflare": the format of the official WARP client (§2), for WARP only and without changed s1–s4 and h1–h4
       "private_key": "<client-private-key-base64>",
 
       // ── junk packets before the handshake ──

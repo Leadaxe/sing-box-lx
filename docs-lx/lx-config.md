@@ -194,6 +194,39 @@ with `protocol_version` 3.x. It needs the `with_awg` build tag.
 }
 ```
 
+### WARP over WireGuard: `profile`
+
+For WARP the endpoint `wireguard` has the key `profile` (line 1.15; it does not need `with_awg`).
+
+| Key | Default | What it sets |
+|-----|---------|--------------|
+| `profile` | `""` | `cloudflare`: packets in the format of the official WARP client. Any other value is an error of loading |
+
+Ordinary WARP loses its connections when the network changes: the server does not know the client by its new port. The
+official client puts a tag into its packets, given by the server, and the session goes on. With `profile` the core does the
+same: it takes the tag by itself, there is nothing to write. If the server answers the handshake without a tag, that session goes in the usual format.
+
+```jsonc
+{
+  "type": "wireguard", "tag": "warp", "mtu": 1280,
+  "profile": "cloudflare",
+  "address": ["172.16.0.2/32", "2606:4700:110:…/128"], "private_key": "<client-private-key-base64>",
+  "jc": 4, "jmin": 40, "jmax": 70, "ip": "quic", "id": "www.google.com", "ib": "chrome",   // the masquerade, optional
+  "peers": [{ "address": "162.159.192.3", "port": 2408, "reserved": [1, 2, 3],
+    "public_key": "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=" }]
+}
+```
+
+- **The AmneziaWG masquerade** (`jc`, `i1`–`i5`, `ip`/`id`/`ib`) works together with the key. WARP does not understand changed
+  `s1`–`s4` and `h1`–`h4`.
+- **`reserved`** is needed by a session in the usual format only; the new format does not use it.
+- **Connections survive a change of the network** inside one Cloudflare data centre. If the new network leads to another one,
+  in another country or through a VPN, the node makes a new handshake and the exit address changes.
+- **The key taken out** for a registration that worked with it: for a time WARP answers it now in one format, now in the
+  other, and connecting may take 5 seconds longer, seldom 10. A new registration has none of this.
+
+How it works: [the rules of the format](../SPECS/TASKS/211-WARP_PROFILE/ALGORITHM.md).
+
 > 📖 Every key, the decoy format, the sugar profiles, the MTU budget, `awg.conf` mapping and an
 > AWG 3.1 example are in [protocols-transports.md §2](protocols-transports.md#2-amneziawg-203x-awg2-awg3);
 > how AmneziaWG works is in [amneziawg-explained.md](amneziawg-explained.md).
