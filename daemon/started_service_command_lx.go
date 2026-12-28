@@ -45,7 +45,7 @@ import (
 // Error model — Variant B (SPEC §3.2): every application-level outcome is reported in the
 // response payload, never as a transport gRPC error, so the handler always returns
 // (resp, nil). A tunnel node that is asleep or not up yet is woken and waited for first,
-// outside the delay (SPEC 015 §3.8, probe_ready_lx.go). The source of truth for the client is the error field: delay is valid
+// outside the delay (SPEC 015 §3.8, common/lxprobe). The source of truth for the client is the error field: delay is valid
 // iff error == "". delay==0 && error=="" is success at 0 ms, NOT a failure (a fast
 // local node must not read as a false fail).
 func (s *StartedService) URLTestOutbound(ctx context.Context, request *URLTestOutboundRequest) (*URLTestOutboundResponse, error) {
@@ -88,9 +88,8 @@ func (s *StartedService) URLTestOutbound(ctx context.Context, request *URLTestOu
 	}
 
 	// The node is woken and waited for before the clock of the measurement starts.
-	_, bounded := testCtx.Deadline()
-	probe, err := boxService.prepareProbeLx(testCtx, tag, bounded)
-	defer probe.release()
+	probe, err := boxService.prepareProbeLx(testCtx, tag)
+	defer probe.Release()
 	if err != nil {
 		return &URLTestOutboundResponse{Error: err.Error()}, nil
 	}
@@ -101,7 +100,7 @@ func (s *StartedService) URLTestOutbound(ctx context.Context, request *URLTestOu
 	// response only.
 	delay, err := urltest.URLTest(testCtx, request.Link, detour)
 	if err != nil {
-		return &URLTestOutboundResponse{Error: probe.explain(err).Error()}, nil
+		return &URLTestOutboundResponse{Error: probe.Explain(err).Error()}, nil
 	}
 	return &URLTestOutboundResponse{Delay: uint32(delay)}, nil
 }
@@ -263,15 +262,8 @@ func (s *StartedService) GetURLViaOutbound(ctx context.Context, request *GetURLV
 
 	// The node is woken and waited for before the clock of the exchange starts, as in
 	// URLTestOutbound; the wait ends with the core as well.
-	waitCtx, cancelWait := probeContext(boxService.ctx, ctx)
-	defer cancelWait()
-	deadline, bounded := fetchCtx.Deadline()
-	if bounded {
-		waitCtx, cancelWait = context.WithDeadline(waitCtx, deadline)
-		defer cancelWait()
-	}
-	probe, err := boxService.prepareProbeLx(waitCtx, tag, bounded)
-	defer probe.release()
+	probe, err := boxService.prepareProbeLx(fetchCtx, tag)
+	defer probe.Release()
 	if err != nil {
 		return &GetURLViaOutboundResponse{Error: err.Error()}, nil
 	}
@@ -279,7 +271,7 @@ func (s *StartedService) GetURLViaOutbound(ctx context.Context, request *GetURLV
 	started := time.Now()
 	httpResponse, err := client.Do(httpRequest)
 	if err != nil {
-		return &GetURLViaOutboundResponse{Error: probe.explain(err).Error()}, nil
+		return &GetURLViaOutboundResponse{Error: probe.Explain(err).Error()}, nil
 	}
 	defer httpResponse.Body.Close()
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/lxprobe"
 	"github.com/sagernet/sing-box/common/urltest"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/protocol/group"
@@ -236,7 +237,23 @@ func getProxyDelay(server *Server) func(w http.ResponseWriter, r *http.Request) 
 		ctx, cancel := context.WithTimeout(server.ctx, time.Millisecond*time.Duration(timeout)) // lx: SPEC 194 — the core context, not Background: the certificate store and the NTP clock
 		defer cancel()
 
-		delay, err := urltest.URLTest(ctx, url, proxy)
+		// lx:begin SPEC 015 — wake the node and wait for its tunnel, outside the delay. A
+		// client that leaves ends the wait; the measurement itself stays the core's
+		waitCtx, cancelWait := context.WithCancel(ctx)
+		defer cancelWait()
+		stopWait := context.AfterFunc(r.Context(), cancelWait)
+		probe, err := lxprobe.Core{Context: server.ctx, Outbounds: server.outbound, Endpoints: server.endpoint}.Prepare(waitCtx, proxy.Tag())
+		stopWait()
+		defer probe.Release()
+		if err != nil && r.Context().Err() != nil && ctx.Err() == nil {
+			return // nothing was measured: the history stays
+		}
+		var delay uint16
+		refused := err != nil
+		if !refused {
+			delay, err = urltest.URLTest(ctx, url, proxy)
+		}
+		// lx:end SPEC 015
 		defer func() {
 			realTag := group.RealTag(proxy, N.NetworkTCP)
 			if err != nil {
@@ -261,13 +278,13 @@ func getProxyDelay(server *Server) func(w http.ResponseWriter, r *http.Request) 
 
 		if ctx.Err() != nil {
 			render.Status(r, http.StatusGatewayTimeout)
-			render.JSON(w, r, ErrRequestTimeout)
+			render.JSON(w, r, delayErrorLx(ErrRequestTimeout, probe, refused, err)) // lx: SPEC 015 — upstream: ErrRequestTimeout
 			return
 		}
 
 		if err != nil || delay == 0 {
 			render.Status(r, http.StatusServiceUnavailable)
-			render.JSON(w, r, newError("An error occurred in the delay test"))
+			render.JSON(w, r, delayErrorLx(newError("An error occurred in the delay test"), probe, refused, err)) // lx: SPEC 015 — upstream: newError alone
 			return
 		}
 

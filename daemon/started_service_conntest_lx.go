@@ -332,11 +332,14 @@ func (t *connectionTest) runViaNode(ctx context.Context, destination M.Socksaddr
 		t.conns.add(conn)
 		return conn, nil
 	}
-	switch t.depth {
-	case lxtrace.DepthRoute:
+	if t.depth == lxtrace.DepthRoute {
 		// No router is involved: there is no rule or group selection to show.
 		return
-	case lxtrace.DepthConnect:
+	}
+	// SPEC 015 §3.8 — the node is awake for the time of the test, as it is while the routing refers
+	// to it. The wait for its tunnel is the dial's own and shows in the stages.
+	defer t.instance.probeCoreLx().Hold(ctx, t.detourTag)()
+	if t.depth == lxtrace.DepthConnect {
 		if _, err := dial(ctx); err == nil {
 			t.dialFinished.Store(true) // the emit hook may still be queued; the result reads it next
 		}

@@ -852,7 +852,14 @@ func (s *StartedService) URLTest(ctx context.Context, request *URLTestRequest) (
 		go group.URLTestOutbounds(boxService.ctx, boxService.outboundManager, historyStorage, boxService.logFactory.Logger(), outbounds, "", 0, true)
 	} else {
 		go func() {
-			t, err := urltest.URLTest(boxService.ctx, "", outbound)
+			// lx:begin SPEC 015 — wake the node and wait for its tunnel first
+			var t uint16
+			probe, err := boxService.prepareProbeLx(boxService.ctx, outboundTag)
+			defer probe.Release()
+			if err == nil {
+				t, err = urltest.URLTest(boxService.ctx, "", outbound)
+			}
+			// lx:end SPEC 015
 			if err != nil {
 				historyStorage.DeleteURLTestHistory(outboundTag)
 			} else {
@@ -1573,6 +1580,13 @@ func (s *StartedService) StartNetworkQualityTest(
 	}
 	defer release()
 	// lx:end SPEC 139
+	// lx:begin SPEC 015 — a named node is woken and waited for before the test
+	probe, err := boxService.prepareProbeLx(server.Context(), request.OutboundTag)
+	defer probe.Release()
+	if err != nil {
+		return server.Send(&NetworkQualityTestProgress{IsFinal: true, Error: err.Error()})
+	}
+	// lx:end SPEC 015
 	httpClient := networkquality.NewHTTPClient(resolvedDialer)
 	defer httpClient.CloseIdleConnections()
 
@@ -1625,6 +1639,13 @@ func (s *StartedService) StartSTUNTest(
 	}
 
 	resolvedDialer := dialer.NewResolveDialer(boxService.ctx, outbound, true, "", adapter.DNSQueryOptions{}, 0)
+	// lx:begin SPEC 015 — a named node is woken and waited for before the test
+	probe, err := boxService.prepareProbeLx(server.Context(), request.OutboundTag)
+	defer probe.Release()
+	if err != nil {
+		return server.Send(&STUNTestProgress{IsFinal: true, Error: err.Error()})
+	}
+	// lx:end SPEC 015
 
 	result, stunErr := stun.Run(stun.Options{
 		Server:  request.Server,
