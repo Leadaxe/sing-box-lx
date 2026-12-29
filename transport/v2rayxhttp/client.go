@@ -26,6 +26,7 @@ package v2rayxhttp
 import (
 	"context"
 	"fmt"
+	"io"
 	"math/rand"
 	"net"
 	"net/http"
@@ -410,18 +411,21 @@ type readCloser struct {
 func (r readCloser) Read(p []byte) (int, error) { return r.r.Read(p) }
 func (r readCloser) Close() error               { return nil }
 
-// drainAndClose fully discards then closes an HTTP response body.
+// drainAndClose fully discards then closes an HTTP response body. It returns the
+// error that ended the body, nil for a clean end.
 func drainAndClose(body interface {
 	Read([]byte) (int, error)
 	Close() error
 },
-) {
+) error {
 	buffer := buf.Get(buf.BufferSize)
+	defer buf.Put(buffer)
+	defer body.Close()
 	for {
-		if _, err := body.Read(buffer); err != nil {
-			break
+		if _, err := body.Read(buffer); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
 		}
 	}
-	buf.Put(buffer)
-	_ = body.Close()
 }

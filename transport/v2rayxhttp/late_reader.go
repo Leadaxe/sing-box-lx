@@ -10,9 +10,13 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 )
 
-// uploadEndLimit is how long the download may stay silent after the server has
-// ended the upload side of the session (lx: SPEC 216).
-const uploadEndLimit = C.TCPTimeout
+// lx: SPEC 216 — after the server has ended the upload side of the session the
+// download may stay silent for uploadEndLimit and is awaited for uploadEndTotal at
+// most: the Writes are parked all that time, and with them every stream of a mux.
+const (
+	uploadEndLimit = C.TCPTimeout
+	uploadEndTotal = 2 * C.TCPTimeout
+)
 
 // lateReader is the download half shared by the conns of all modes: a response
 // body bound after the conn was handed up, its one-shot read deadline and the
@@ -34,14 +38,16 @@ type lateReader struct {
 
 	// lx: SPEC 216 — ended closes when nothing more can be read: Read has
 	// returned its error, the raise failed, or the body was closed by us.
-	// awaitEnd waits for it, at most endLimit without a new byte: awaited makes
-	// Read note the time of the data in lastData (since born).
-	ended    chan struct{}
-	endOnce  sync.Once
-	endLimit time.Duration
-	awaited  atomic.Bool
-	lastData atomic.Int64
-	born     time.Time
+	// awaitEnd waits for it, at most endLimit without a new byte and endTotal in
+	// all. awaitedAt is when the first awaitEnd began, zero before that: Read
+	// then notes the time of the data in lastData. Both are counted from born.
+	ended     chan struct{}
+	endOnce   sync.Once
+	endLimit  time.Duration
+	endTotal  time.Duration
+	awaitedAt atomic.Int64
+	lastData  atomic.Int64
+	born      time.Time
 }
 
 func (r *lateReader) init(xmux *xmuxRelease) {
@@ -49,6 +55,7 @@ func (r *lateReader) init(xmux *xmuxRelease) {
 	r.created = make(chan struct{})
 	r.ended = make(chan struct{})
 	r.endLimit = uploadEndLimit
+	r.endTotal = uploadEndTotal
 	r.born = time.Now()
 	// lx: 050 — an expired read deadline must also close an already-bound reader,
 	// otherwise Read stays blocked inside reader.Read.
@@ -63,29 +70,37 @@ func (r *lateReader) end() {
 }
 
 // awaitEnd waits until the download has been read to its end and reports whether
-// it has. It gives up after endLimit without a new byte, or when stop closes.
+// it has. It gives up after endLimit without a new byte, after endTotal in all, or
+// when stop closes. The limits are counted from the first call, so once it has
+// given up the later Writes do not wait again.
 //
 // lx: SPEC 216 — the server may finish with the upload before the client does: a
 // site answers "403" in the middle of a large request and closes. The answer is
 // still on its way then, and the relay above closes both directions on the first
 // Write error, so that error has to wait for the answer.
 func (r *lateReader) awaitEnd(stop <-chan struct{}) bool {
-	start := time.Since(r.born)
-	r.awaited.Store(true)
-	timer := time.NewTimer(r.endLimit)
-	defer timer.Stop()
+	r.awaitedAt.CompareAndSwap(0, max(1, int64(time.Since(r.born))))
+	start := time.Duration(r.awaitedAt.Load())
 	for {
-		select {
-		case <-r.ended:
-			return true
-		case <-stop:
-			return false
-		case <-timer.C:
-			silent := time.Since(r.born) - max(start, time.Duration(r.lastData.Load()))
-			if silent >= r.endLimit {
+		now := time.Since(r.born)
+		left := min(max(start, time.Duration(r.lastData.Load()))+r.endLimit, start+r.endTotal) - now
+		if left <= 0 {
+			select {
+			case <-r.ended:
+				return true
+			default:
 				return false
 			}
-			timer.Reset(r.endLimit - silent)
+		}
+		timer := time.NewTimer(left)
+		select {
+		case <-r.ended:
+			timer.Stop()
+			return true
+		case <-stop:
+			timer.Stop()
+			return false
+		case <-timer.C:
 		}
 	}
 }
@@ -141,15 +156,13 @@ func (r *lateReader) Read(b []byte) (int, error) {
 	}
 	n, err := r.reader.Read(b)
 	r.breaker.noteRead(err) // lx: SPEC 076
-	if n > 0 {
-		if r.awaited.Load() {
-			r.lastData.Store(int64(time.Since(r.born)))
-		}
-		if err == io.EOF {
-			// lx: SPEC 216 — the end goes out on its own: a Write parked in
-			// awaitEnd must not return before the caller is done with these bytes.
-			err = nil
-		}
+	if n > 0 && r.awaitedAt.Load() != 0 {
+		r.lastData.Store(int64(time.Since(r.born)))
+	}
+	if n > 0 && err == io.EOF {
+		// lx: SPEC 216 — the end goes out on its own: a Write parked in awaitEnd
+		// must not return before the caller is done with these bytes.
+		err = nil
 	} else if err != nil {
 		r.end()
 	}
