@@ -107,9 +107,9 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	if security == "" {
 		security = "auto"
 	}
-	if security == "auto" && outbound.tlsConfig != nil {
-		security = "zero"
-	}
+	// lx:begin SPEC 215 — upstream turns auto into zero under TLS, and Xray
+	// servers since v26.7.11 have no zero; auto stays auto, as in Xray's client.
+	// lx:end SPEC 215
 	client, err := vmess.NewClient(options.UUID, security, options.AlterId, clientOptions...)
 	if err != nil {
 		return nil, err

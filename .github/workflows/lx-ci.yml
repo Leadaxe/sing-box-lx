@@ -178,7 +178,7 @@ jobs:
       # experimental/clashapi: the delay probes in the core context (issue #96).
       # The last lines are packages of other tasks: lxmtu (SPEC 120), sniffers, the
       # guards of dropped hotfixes (interrupt — SPEC 084, trojan and vless — SPEC 045,
-      # rule — SPEC 013), VLESS encryption, stream errors of the v2ray transports, and
+      # rule — SPEC 013), the vmess cipher (SPEC 215), VLESS encryption, stream errors of the v2ray transports, and
       # the stands over a live box (chain, initerr, zombie).
       - name: go test (SPEC 139 connection test and other lx packages, race)
         run: |
@@ -192,7 +192,7 @@ jobs:
             ./protocol/masque/... ./transport/masque/... ./protocol/hysteria2/ ./protocol/tuic/ ./transport/v2rayxhttp/ ./lx-test/conntest/ \
             ./route/rule/ ./lx-test/hostingress/ \
             ./common/sniff/ ./common/interrupt/ ./common/tlsfragment/ ./common/badh2/ ./common/grpcname/ \
-            ./protocol/vless/... ./protocol/trojan/ ./protocol/wireguard/ \
+            ./protocol/vless/... ./protocol/vmess/ ./protocol/trojan/ ./protocol/wireguard/ \
             ./transport/v2raygrpc/ ./transport/v2raygrpclite/ ./transport/v2rayhttp/ \
             ./lx-test/initerr/ ./lx-test/zombie/
           # Without -race: the stand's server is a shadowsocks 2022 inbound, and
