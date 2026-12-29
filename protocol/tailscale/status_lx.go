@@ -32,6 +32,7 @@ func (t *Endpoint) TailscaleStatus() (*adapter.TailscaleEndpointStatus, error) {
 func (t *Endpoint) collectTailscaleStatus(localBackend *ipnlocal.LocalBackend) *adapter.TailscaleEndpointStatus {
 	result := convertTailscaleStatus(localBackend.Status())
 	result.KeyAuth = t.keyAuth
+	result.Health = t.healthLx(result.Health) // SPEC 219
 	canShareFiles, taildropTargets := t.taildropTargets()
 	result.CanShareFiles = canShareFiles
 	result.WaitingFileCount = t.taildrop.waitingFileCount()

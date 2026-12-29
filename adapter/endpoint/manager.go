@@ -78,6 +78,7 @@ func (m *Manager) Get(tag string) (adapter.Endpoint, bool) {
 
 func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, outboundType string, options any) error {
 	endpoint, err := m.registry.Create(ctx, router, logger, tag, outboundType, options)
+	endpoint, err = keepRefusedEndpointLx(logger, tag, outboundType, endpoint, err) // lx: SPEC 219
 	if err != nil {
 		return err
 	}

@@ -20,6 +20,7 @@ func (e *Endpoint) OpenConnectStatus() adapter.OpenConnectStatus {
 	e.statusAccess.Lock()
 	status.Error = e.terminalError
 	e.statusAccess.Unlock()
+	e.explainRefusedWrapperLx(&status) // lx: SPEC 219
 	if authChallenge != nil {
 		challenge := &adapter.OpenConnectAuthChallenge{
 			ID:      authChallenge.ID,

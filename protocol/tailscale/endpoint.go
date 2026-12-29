@@ -143,6 +143,7 @@ type Endpoint struct {
 	startFailure atomic.Pointer[startFailureLx]
 	startScope   *adapter.Scope
 	// lx:end SPEC 175
+	refusedSSH error // lx: SPEC 219, see security_lx.go
 }
 
 func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.TailscaleEndpointOptions) (adapter.Endpoint, error) {
@@ -165,6 +166,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 	}
 	stateDirectory = filemanager.BasePath(ctx, os.ExpandEnv(stateDirectory))
 	stateDirectory, _ = filepath.Abs(stateDirectory)
+	options, refusedSSH := dropRefusedSSHLx(ctx, logger, options) // lx: SPEC 219
 	if options.SSHServer != nil && options.SSHServer.Enabled {
 		err := adapter.CheckSecurityFeature(ctx, "Tailscale `ssh_server`")
 		if err != nil {
@@ -262,6 +264,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		systemInterfaceMTU:         options.SystemInterfaceMTU,
 		keyAuth:                    options.AuthKey != "",
 		taildropDisabled:           options.DisableTaildrop, // lx: SPEC 149
+		refusedSSH:                 refusedSSH,              // lx: SPEC 219
 	}, nil
 }
 

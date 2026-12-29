@@ -453,6 +453,7 @@ func New(options Options) (*Box, error) {
 	}
 	var ntpService *ntp.Service
 	if ntpOptions.Enabled {
+		dropRefusedNTPWriteLx(ctx, logFactory.NewLogger("ntp"), &ntpOptions) // lx: SPEC 219
 		if ntpOptions.WriteToSystem {
 			err = adapter.CheckSecurityFeature(ctx, "NTP `write_to_system`")
 			if err != nil {
