@@ -53,6 +53,8 @@ type rewriter struct {
 	entries map[string]*rewriteEntry
 	order   []*rewriteEntry
 	chains  []*rewriteEntry
+	// skipped is the parts of the chains' rewrite that were not applied.
+	skipped skippedFields
 }
 
 // Rewrite runs П1–П7 and К1–К5 on options. The outbound and endpoint slices
@@ -170,6 +172,7 @@ func (r *rewriter) run() (map[string][]option.LXConfigChange, error) {
 	}
 	r.options.Outbounds = outbounds
 	r.options.Endpoints = endpoints
+	r.warnSkipped()
 	return changes, nil
 }
 
@@ -412,7 +415,11 @@ func (r *rewriter) rewriteNode(entry *rewriteEntry, place interception, rewrite 
 			return nil, nil, E.New("chain ", place.chain, ": rewrite[", entry.typeName, "] cannot change detour")
 		}
 		before := flatten(m)
-		patchMap = normalizeNumbers(patchMap)
+		// lx: SPEC 220 — П5: the patch does not change where the node connects,
+		// what it logs in with and how it checks the server.
+		patchMap = allowedPatch(entry.typeName, m, normalizeNumbers(patchMap), func(field string) {
+			r.skipped.add(place.chain, entry.typeName, field)
+		})
 		mergePatch(m, patchMap)
 		rewritten, err := mapToOptions(r.ctx, entry.typeName, m, entry.isEndpoint)
 		if err != nil {
