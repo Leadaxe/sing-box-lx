@@ -404,7 +404,7 @@ The server listens for XHTTP over QUIC only (Xray `tlsSettings.alpn: ["h3"]`).
 ```
 
 With `x_padding_obfs_mode` off (the default), padding is carried as
-`x_padding=<zeros>` inside the `Referer` header, which is Xray's default placement.
+`x_padding=XXX…` inside the `Referer` header, as Xray does by default.
 An Xray server validates the `x_padding` length (default 100–1000) and replies `400`
 without it. The format is verified against a live Xray server (3x-ui).
 
