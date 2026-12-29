@@ -236,10 +236,16 @@ func (c *Client) dialStreamUp(ctx context.Context, sessionID string, xmuxClient 
 			uploadFailed <- err
 			return
 		}
-		drainAndClose(upResp.Body)
-		if !conn.breaker.localClosed.Load() { // our own Close ended it: the pipe is already closed as ours (SPEC 094)
-			conn.uploadFailed(errUploadStreamEnded)
+		err = drainAndClose(upResp.Body)
+		if conn.breaker.localClosed.Load() {
+			return // our own Close ended it: the pipe is already closed as ours (SPEC 094)
 		}
+		if err != nil {
+			// lx: SPEC 216 — torn off, not ended: no answer is to be expected.
+			conn.uploadBroken(E.Cause(hideTransportError(err), "upload response"))
+			return
+		}
+		conn.uploadFailed(errUploadStreamEnded)
 	}()
 	// lx: SPEC 077 — the raise this dial waits for is the UPLOAD body's
 	// adoption; the download GET is not awaited (SPEC 061).

@@ -497,3 +497,158 @@ func TestStreamUpBrokenUploadFailsAtOnce(t *testing.T) {
 		t.Fatalf("Write = %v, want %v", err, refusal)
 	}
 }
+
+// TestPacketUpSessionOverTotal: a download that keeps flowing does not hold the
+// Writes for ever.
+func TestPacketUpSessionOverTotal(t *testing.T) {
+	t.Parallel()
+	transport := newOverTransport(http.StatusConflict)
+	close(transport.headers)
+	client := packetUpStubClient(t, transport, metaOptions{ScMinPostsIntervalMs: "0"})
+	dialed, err := client.DialContext(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dialed.Close()
+	conn := dialed.(*packetConn)
+	conn.endTotal = 300 * time.Millisecond
+	go func() {
+		for {
+			if _, err := transport.server.Write([]byte("x")); err != nil {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	read := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, conn)
+		read <- err
+	}()
+	if _, err := conn.Write([]byte("payload")); err != nil {
+		t.Fatal(err)
+	}
+	transport.waitArrival(t, "post 0")
+	conn.posts.Wait()
+	wantOverError(t, "Write", wantResult(t, "Write", writeOver(conn)))
+	wantOverError(t, "Read", wantResult(t, "Read", read))
+}
+
+// TestAwaitEndLimits: the limits belong to the end of the upload, not to each
+// Write: with a live download the first Write gives up at endTotal, and the ones
+// after it return at once.
+func TestAwaitEndLimits(t *testing.T) {
+	t.Parallel()
+	var reader lateReader
+	reader.init(nil)
+	reader.endLimit = 200 * time.Millisecond
+	reader.endTotal = 500 * time.Millisecond
+	download, server := io.Pipe()
+	defer download.Close()
+	reader.setupReader(download, nil)
+	go func() {
+		for {
+			if _, err := server.Write([]byte("x")); err != nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	go io.Copy(io.Discard, &reader)
+	started := time.Now()
+	if reader.awaitEnd(nil) {
+		t.Fatal("the end of a live download reported")
+	}
+	if elapsed := time.Since(started); elapsed < reader.endTotal || elapsed > writeFreeBudget {
+		t.Fatalf("gave up after %v, want %v", elapsed, reader.endTotal)
+	}
+	started = time.Now()
+	for range 5 {
+		reader.awaitEnd(nil)
+	}
+	if elapsed := time.Since(started); elapsed >= reader.endLimit {
+		t.Fatalf("five later calls took %v", elapsed)
+	}
+}
+
+// dataErrorBody returns its data together with the error.
+type dataErrorBody struct{ err error }
+
+func (b dataErrorBody) Read(p []byte) (int, error) { return copy(p, "tail"), b.err }
+func (b dataErrorBody) Close() error               { return nil }
+
+// TestReadDataWithError: a final error that comes along with data ends the
+// download at once; io.EOF goes out by the next Read, after the data.
+func TestReadDataWithError(t *testing.T) {
+	t.Parallel()
+	for _, bodyErr := range []error{errors.New("torn off"), io.EOF} {
+		var reader lateReader
+		reader.init(nil)
+		reader.setupReader(dataErrorBody{bodyErr}, nil)
+		n, err := reader.Read(make([]byte, 16))
+		if n != 4 {
+			t.Fatalf("read %d bytes, want 4", n)
+		}
+		ended := false
+		select {
+		case <-reader.ended:
+			ended = true
+		default:
+		}
+		if bodyErr == io.EOF && (err != nil || ended) {
+			t.Fatalf("io.EOF with data: err = %v, ended = %v, want the data alone", err, ended)
+		}
+		if bodyErr != io.EOF && (err == nil || !ended) {
+			t.Fatalf("an error with data: err = %v, ended = %v", err, ended)
+		}
+	}
+}
+
+// TestStreamUpTornUploadResponse: a network failure of the upload response after
+// its 200 is a failure, not the end of the session. Write reports it at once,
+// though the download is alive.
+func TestStreamUpTornUploadResponse(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NewResponseController(w).EnableFullDuplex()
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		if r.Method == http.MethodGet {
+			<-r.Context().Done()
+			return
+		}
+		r.Body.Read(make([]byte, 16))
+		panic(http.ErrAbortHandler) // the connection breaks in the middle of the response
+	}))
+	defer server.Close()
+	transport, err := NewClient(context.Background(), N.SystemDialer, M.SocksaddrFromNet(server.Listener.Addr()), option.V2RayXHTTPOptions{
+		Mode: modeStreamUp, Path: "/xhttp",
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer transport.Close()
+	conn, err := transport.DialContext(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	result := make(chan error, 1)
+	go func() {
+		for {
+			if _, err := conn.Write([]byte("payload")); err != nil {
+				result <- err
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	if err := wantResult(t, "Write", result); errors.Is(err, errUploadStreamEnded) {
+		t.Fatalf("Write = %v: a torn response taken for the end of the upload", err)
+	}
+	select {
+	case <-conn.(*streamConn).ended:
+		t.Fatal("the download ended: the test did not reach the case")
+	default:
+	}
+}
