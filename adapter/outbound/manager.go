@@ -184,6 +184,7 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
 		return os.ErrInvalid
 	}
 	outbound, err := m.registry.CreateOutbound(ctx, router, logger, tag, inboundType, options)
+	outbound, err = keepRefusedOutboundLx(logger, tag, inboundType, outbound, err) // lx: SPEC 219
 	if err != nil {
 		return err
 	}

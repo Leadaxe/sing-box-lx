@@ -103,6 +103,7 @@ type Endpoint struct {
 	startFailure atomic.Pointer[startFailureLx]
 	startScope   *adapter.Scope
 	// lx:end SPEC 175
+	refusedSSH error // lx: SPEC 219, see security_lx.go
 }
 
 func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.TailscaleEndpointOptions) (adapter.Endpoint, error) {
@@ -118,6 +119,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 	if hostname == "" && platformInterface != nil {
 		hostname = platformInterface.DeviceHostname()
 	}
+	options, refusedSSH := dropRefusedSSHLx(ctx, logger, options) // lx: SPEC 219
 	if options.SSHServer != nil && options.SSHServer.Enabled {
 		err := adapter.CheckSecurityFeature(ctx, "Tailscale `ssh_server`")
 		if err != nil {
@@ -243,6 +245,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		resolvers:         make(map[*tailscale.Resolver]*resolverTransport),
 		viaPingPorts:      make(map[tun.Port]*tailscale.ViaPingPort),
 	}
+	tailscaleEndpoint.refusedSSH = refusedSSH                     // lx: SPEC 219
 	tailscaleEndpoint.taildrop.disabled = options.DisableTaildrop // lx: SPEC 149, 181 — the folder is not created, read or written
 	tailscaleEndpoint.magicDNS = &DNSTransport{
 		TransportAdapter:       dns.NewTransportAdapter(C.DNSTypeTailscale, tag, nil),

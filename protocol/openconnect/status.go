@@ -26,6 +26,7 @@ func (e *Endpoint) VPNStatus() adapter.VPNStatus {
 	if clientStatus.LastError != nil {
 		status.LastError = clientStatus.LastError.Error()
 	}
+	e.explainRefusedWrapperLx(&status) // lx: SPEC 219
 	authChallenge := e.client.PendingAuthChallenge()
 	if authChallenge != nil {
 		challenge := &adapter.VPNAuthChallenge{

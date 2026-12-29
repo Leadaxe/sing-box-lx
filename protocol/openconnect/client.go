@@ -66,6 +66,7 @@ type Endpoint struct {
 	statusAccess       sync.Mutex
 	statusUpdated      chan struct{}
 	hotpCounter        atomic.Uint64
+	refusedWrapper     error // lx: SPEC 219, see security_lx.go
 }
 
 type clientState struct {
@@ -88,6 +89,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 	} else if options.TCPKeepAlive == 0 && options.TCPKeepAliveInterval == 0 {
 		options.TCPKeepAliveSystemDefaults = true
 	}
+	options, refusedWrapper := dropRefusedWrappersLx(ctx, logger, options) // lx: SPEC 219
 	if options.CSD != nil && options.CSD.WrapperPath != "" {
 		err := adapter.CheckSecurityFeature(ctx, "OpenConnect `csd.wrapper_path`")
 		if err != nil {
@@ -123,6 +125,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		detour:          options.Detour.Tag,
 		onDemand:        options.OnDemand,
 		statusUpdated:   make(chan struct{}),
+		refusedWrapper:  refusedWrapper, // lx: SPEC 219
 	}
 	openConnectEndpoint.state.Store(new(clientState))
 	success := false
