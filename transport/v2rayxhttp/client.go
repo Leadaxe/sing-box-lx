@@ -8,8 +8,9 @@
 //
 //	A random per-dial session id is generated. Requests target
 //	"<path>/<sessionId>" (and, for upload packets, "<path>/<sessionId>/<seq>").
-//	Every request carries a random-length X-Padding header in the
-//	configured x_padding_bytes range to blur the on-wire size signature.
+//	Every request carries padding of a random length in the configured
+//	x_padding_bytes range (by default x_padding=XXX… inside the Referer
+//	header) to blur the on-wire size signature.
 //
 //	stream-one : a single POST whose request body carries client->server
 //	             bytes and whose response body carries server->client bytes
