@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -101,6 +102,10 @@ func TestAndroidSecurityPolicyStartsLx(t *testing.T) {
 	defer listener.Close()
 	content := strings.Replace(securityConfigLx, `{"type": "tailscale", "tag": "ts", "state_directory": "STATE", "ssh_server": {"enabled": true}},`, "", 1)
 	content = strings.Replace(content, `"log"`, `"experimental": {"cache_file": {"path": "STATE/cache.db"}}, "log"`, 1)
+	// What Setup does in an app: files belong to the user of the process.
+	userID, groupID := sUserID, sGroupID
+	sUserID, sGroupID = os.Getuid(), os.Getgid()
+	t.Cleanup(func() { sUserID, sGroupID = userID, groupID })
 	journal := new(securityLogLx)
 	ctx, instance, err := newSecurityBoxLx(t, securityContextLx(baseContext(nil), true), content, journal)
 	require.NoError(t, err)
