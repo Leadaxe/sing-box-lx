@@ -146,6 +146,15 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 		return nil, err
 	}
 
+	// lx: SPEC 220 — too large values are reduced here, before anything uses them.
+	var limits valueLimits
+	limits.apply("x_padding_bytes", &paddingRange, maxPaddingBytes)
+	limits.meta(&meta)
+	limits.xmux(&xmuxConfig, options.Xmux)
+	if message := limits.warning(adapter.OutboundTagFromContext(ctx)); message != "" {
+		warn(message)
+	}
+
 	// lx: SPEC 104 — the HTTP version follows tls.alpn, REALITY and the presence
 	// of TLS, by Xray's decideHTTPVersion. newConn builds one pooled HTTP
 	// connection; XMUX holds several of these and decides which one carries a

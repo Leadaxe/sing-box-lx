@@ -37,20 +37,22 @@ func (r *XmuxRange) UnmarshalJSON(content []byte) error {
 		*r = XmuxRange(strings.TrimSpace(stringValue))
 		return nil
 	}
-	var numberValue int
+	// int64, not int: a large number must load on a 32-bit system too, the
+	// transport brings it down to the limit (SPEC 220).
+	var numberValue int64
 	if err := json.Unmarshal(content, &numberValue); err == nil {
-		*r = XmuxRange(strconv.Itoa(numberValue))
+		*r = XmuxRange(strconv.FormatInt(numberValue, 10))
 		return nil
 	}
-	var arrayValue []int
+	var arrayValue []int64
 	if err := json.Unmarshal(content, &arrayValue); err != nil {
 		return E.New("invalid xmux range: expected \"min-max\", a number, or [min,max]")
 	}
 	switch len(arrayValue) {
 	case 1:
-		*r = XmuxRange(strconv.Itoa(arrayValue[0]))
+		*r = XmuxRange(strconv.FormatInt(arrayValue[0], 10))
 	case 2:
-		*r = XmuxRange(strconv.Itoa(arrayValue[0]) + "-" + strconv.Itoa(arrayValue[1]))
+		*r = XmuxRange(strconv.FormatInt(arrayValue[0], 10) + "-" + strconv.FormatInt(arrayValue[1], 10))
 	default:
 		return E.New("invalid xmux range: array form takes 1 or 2 elements, got ", len(arrayValue))
 	}

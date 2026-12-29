@@ -2,6 +2,7 @@ package v2rayxhttp
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -347,22 +348,23 @@ func parseRangeOr(raw, field string, def intRange) (intRange, error) {
 	return parseRange(raw, field)
 }
 
-// parseRange parses "min-max" or a single integer "n" (== "n-n").
+// parseRange parses "min-max" or a single integer "n" (== "n-n"). A number too large
+// for an int is the largest int: valueLimits brings it down, the config loads.
 func parseRange(raw, field string) (intRange, error) {
 	raw = strings.TrimSpace(raw)
 	if !strings.Contains(raw, "-") {
-		v, err := strconv.Atoi(raw)
+		v, err := parseRangeNumber(raw)
 		if err != nil {
 			return intRange{}, E.Cause(err, "parse "+field)
 		}
 		return intRange{v, v}, nil
 	}
 	parts := strings.SplitN(raw, "-", 2)
-	minV, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+	minV, err := parseRangeNumber(strings.TrimSpace(parts[0]))
 	if err != nil {
 		return intRange{}, E.Cause(err, "parse "+field+" min")
 	}
-	maxV, err := strconv.Atoi(strings.TrimSpace(parts[1]))
+	maxV, err := parseRangeNumber(strings.TrimSpace(parts[1]))
 	if err != nil {
 		return intRange{}, E.Cause(err, "parse "+field+" max")
 	}
@@ -370,6 +372,16 @@ func parseRange(raw, field string) (intRange, error) {
 		minV, maxV = maxV, minV
 	}
 	return intRange{minV, maxV}, nil
+}
+
+// parseRangeNumber is strconv.Atoi without the range error, on which Atoi returns
+// the nearest int. lx: SPEC 220.
+func parseRangeNumber(raw string) (int, error) {
+	value, err := strconv.Atoi(raw)
+	if errors.Is(err, strconv.ErrRange) {
+		return value, nil
+	}
+	return value, err
 }
 
 // applyMeta writes the session id and (for packet-up) the sequence number onto the

@@ -23,6 +23,8 @@ func TestXmuxRangeUnmarshal(t *testing.T) {
 		{"bare number", `900`, "900"},
 		{"xray array form", `[600,900]`, "600-900"},
 		{"single element array", `[900]`, "900"},
+		{"above 32 bits", `4000000000`, "4000000000"},
+		{"array above 32 bits", `[1,4000000000]`, "1-4000000000"},
 		{"empty string", `""`, ""},
 		{"whitespace is trimmed", `" 600-900 "`, "600-900"},
 	}

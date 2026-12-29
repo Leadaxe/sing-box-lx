@@ -513,14 +513,14 @@ func TestRewriteП5Rewrite(t *testing.T) {
 	exit.TLS = &option.OutboundTLSOptions{Enabled: true, ServerName: "a.example"}
 	s.chain("virt", "in", "exit").Rewrite = option.ChainRewrite{typeFake: map[string]any{
 		"name": nil,
-		"tls":  map[string]any{"server_name": "b.example", "insecure": true},
+		"tls":  map[string]any{"max_version": "1.2", "min_version": "1.1"},
 	}}
 	s.mustRewrite()
 	var fields []string
 	for _, change := range s.changes["exit"] {
 		fields = append(fields, change.By.Type+":"+change.Field)
 	}
-	if got := strings.Join(fields, " "); got != "chain:detour chain_rewrite:name chain_rewrite:tls.insecure chain_rewrite:tls.server_name" {
+	if got := strings.Join(fields, " "); got != "chain:detour chain_rewrite:name chain_rewrite:tls.max_version chain_rewrite:tls.min_version" {
 		t.Fatalf("changes %s", got)
 	}
 	removed := s.changes["exit"][1]
@@ -530,7 +530,7 @@ func TestRewriteП5Rewrite(t *testing.T) {
 	for _, item := range s.options.Outbounds {
 		if item.Tag == "exit" {
 			options := item.Options.(*fakeOptions)
-			if options.Name != "" || options.TLS.ServerName != "b.example" || !options.TLS.Insecure {
+			if options.Name != "" || options.TLS.ServerName != "a.example" || options.TLS.MaxVersion != "1.2" {
 				t.Fatalf("rewritten %+v", options)
 			}
 		}
