@@ -439,6 +439,38 @@ jobs:
             }
             if ($bad) { throw "${when}: not owned by Administrators or SYSTEM: $bad" }
           }
+          # SPEC 218 §4: a data folder of another account is moved aside, and the
+          # folders of earlier versions, installed from Git Bash, are kept.
+          New-LocalUser other -NoPassword | Out-Null
+          New-Item "$root\state" -ItemType Directory -Force | Out-Null
+          Set-Content "$root\state\clients.json" '[{"name":"other","fingerprint":"00"}]'
+          icacls $root /setowner other /T | Out-Null
+          if ((Lxd '--service=install') -notmatch 'moved to .*\.foreign-\d+ and a new one is created') { throw 'the folder of another account was not moved aside' }
+          if (-not (Test-Path "$root.foreign-*\state\clients.json")) { throw 'the folder moved aside is not whole' }
+          if ((Lxd 'client' 'list') -notmatch 'no clients registered') { throw 'the new folder has clients' }
+          $sidecar = Get-Content "$env:ProgramFiles\sing-box-lxd\sing-box-lxd.install.json" -Raw | ConvertFrom-Json
+          if ($sidecar.warnings.code -notcontains 'state_dir_moved_aside') { throw 'the sidecar does not name the folder' }
+          if ((Lxd '--service=install') -match 'foreign-') { throw 'the second install moved its own folder' }
+          Lxd '--service=uninstall' '--purge' | Out-Null
+          Remove-Item "$root.foreign-*" -Recurse -Force
+          $current = $core
+          foreach ($version in '1.14.2-lx.2', '1.14.11-lx.61') {
+            $zip = "$env:RUNNER_TEMP\$version.zip"
+            Invoke-WebRequest "https://github.com/Leadaxe/sing-box-lx/releases/download/v$version/sing-box-$version-windows-amd64.zip" -OutFile $zip
+            Expand-Archive $zip "$env:RUNNER_TEMP\$version"
+            $core = (Get-ChildItem "$env:RUNNER_TEMP\$version" -Recurse -Filter sing-box.exe)[0].FullName
+            Lxd '--service=install' | Out-Null
+            $before = Get-Content "$root\state\daemon.json" -Raw | ConvertFrom-Json
+            $secret = $before.secret ?? $before.api.secret
+            Set-Content "$root\state\clients.json" ('[{"name":"kept","fingerprint":"' + '0' * 64 + '"}]')
+            Set-Content "$root\state\last_good.json" '{}'
+            $core = $current
+            if ((Lxd '--service=install') -match 'foreign-') { throw "the folder of $version was moved aside" }
+            if ((Get-Content "$root\state\daemon.json" -Raw) -notmatch $secret -or $secret.Length -ne 64) { throw "the secret of $version is lost" }
+            if ((Lxd 'client' 'list') -notmatch 'kept') { throw "the clients of $version are lost" }
+            if (-not (Test-Path "$root\state\last_good.json")) { throw "last_good.json of $version is lost" }
+            Lxd '--service=uninstall' '--purge' | Out-Null
+          }
           Lxd '--service=copy' | Out-Null
           if (-not (Test-Path "$root\logs")) { throw 'no logs folder' }
           Check-Owners 'after copy:'

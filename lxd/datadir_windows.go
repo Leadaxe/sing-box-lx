@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
+	"time"
 
 	E "github.com/sagernet/sing/common/exceptions"
 
@@ -27,6 +30,9 @@ import (
 // refuses: changing an ACL through a link changes someone else's object, and
 // the daemon's writes as SYSTEM would follow it. The warnings name who could
 // read an existing daemon.json before (§4.2 p. 6).
+//
+// A root that another account made or may write into is not taken over: it is
+// moved aside unread and a new one is made (claimDataRoot, SPEC 218 §4).
 func prepareDataDir(out io.Writer, root string) ([]installWarning, error) {
 	for _, privilege := range []string{"SeTakeOwnershipPrivilege", "SeRestorePrivilege"} {
 		if err := enablePrivilege(privilege); err != nil {
@@ -42,21 +48,14 @@ func prepareDataDir(out io.Writer, root string) ([]installWarning, error) {
 		return nil, E.Cause(err, "make Administrators the owner of new files")
 	}
 
-	_, statErr := os.Lstat(filepath.Join(root, "state", daemonConfigFile))
-	hadSecret := statErr == nil
 	walker := &dataDirWalker{out: out, root: root}
-	if _, err := os.Lstat(root); os.IsNotExist(err) {
-		if err = os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
-			return nil, E.Cause(err, "create ", filepath.Dir(root))
-		}
-		if err = createProtectedDir(root, dataDirSDDL); err != nil {
-			return nil, E.Cause(err, "create ", root)
-		}
-		fmt.Fprintln(out, "lxd: created", root, "(Administrators, protected DACL)")
-		walker.changed = true
-	} else if err != nil {
+	created, warnings, err := claimDataRoot(out, root)
+	if err != nil {
 		return nil, err
 	}
+	walker.changed = created
+	_, statErr := os.Lstat(filepath.Join(root, "state", daemonConfigFile))
+	hadSecret := statErr == nil
 	if err := walker.walk(root, true); err != nil {
 		return nil, err
 	}
@@ -74,9 +73,8 @@ func prepareDataDir(out io.Writer, root string) ([]installWarning, error) {
 		fmt.Fprintln(out, "lxd: data dir", root, "is protected")
 	}
 	if !hadSecret {
-		return nil, nil
+		return warnings, nil
 	}
-	var warnings []installWarning
 	for _, reader := range walker.readers {
 		text := "WARN: " + reader.path + " was readable by " + principalName(reader.principal) +
 			" before this install; rotate the admin secret in daemon.json and re-pair clients if the host is shared"
@@ -84,6 +82,77 @@ func prepareDataDir(out io.Writer, root string) ([]installWarning, error) {
 		warnings = append(warnings, installWarning{Code: warningStateDirForeign, Text: text})
 	}
 	return warnings, nil
+}
+
+// claimDataRoot leaves at root a directory of the service's own: an existing
+// one that an administrative account made and nobody else may write into, or a
+// new one with its owner and DACL from birth. Anything else under that name is
+// renamed first, in one step and unread, to <root>.foreign-<unix time>; one
+// that cannot be renamed refuses the install.
+func claimDataRoot(out io.Writer, root string) (created bool, warnings []installWarning, err error) {
+	for attempt := 0; attempt < 3; attempt++ {
+		facts, readErr := readSecurityFacts(root)
+		if errors.Is(readErr, fs.ErrNotExist) {
+			if err = os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
+				return false, nil, E.Cause(err, "create ", filepath.Dir(root))
+			}
+			err = createProtectedDir(root, dataDirSDDL)
+			if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+				continue
+			}
+			if err != nil {
+				return false, nil, E.Cause(err, "create ", root)
+			}
+			fmt.Fprintln(out, "lxd: created", root, "(Administrators, protected DACL)")
+			return true, warnings, nil
+		}
+		other := "an account that denies administrators access"
+		if readErr == nil {
+			principal, foreign := dataRootForeign(facts)
+			if !foreign {
+				return false, warnings, nil
+			}
+			other = principalName(principal)
+		} else if !errors.Is(readErr, windows.ERROR_ACCESS_DENIED) {
+			return false, nil, readErr
+		}
+		aside, moveErr := moveAside(root)
+		if moveErr != nil {
+			return false, nil, E.Cause(moveErr, "the data folder ", root, " belongs to another account (", other,
+				") and cannot be moved aside, nothing was changed; close the programs that use it or remove it, and start again")
+		}
+		text := "WARN: the data folder " + root + " belonged to another account (" + other + "); it is moved to " + aside +
+			" and a new one is created. Pair the launcher with the service again"
+		fmt.Fprintln(out, text)
+		warnings = append(warnings, installWarning{Code: warningStateDirMoved, Text: text})
+	}
+	return false, nil, E.New("the data folder ", root, " is taken by another program each time it is created; nothing was installed")
+}
+
+// moveAside renames path to a free <path>.foreign-<unix time> beside it. A
+// link is renamed itself, not what it points to.
+func moveAside(path string) (string, error) {
+	from, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return "", err
+	}
+	base := path + ".foreign-" + strconv.FormatInt(time.Now().Unix(), 10)
+	aside := base
+	for number := 1; ; number++ {
+		to, err := windows.UTF16PtrFromString(aside)
+		if err != nil {
+			return "", err
+		}
+		// Without MOVEFILE_REPLACE_EXISTING: a taken name is an error.
+		err = windows.MoveFileEx(from, to, 0)
+		if err == nil {
+			return aside, nil
+		}
+		if number > 100 || !errors.Is(err, windows.ERROR_ALREADY_EXISTS) && !errors.Is(err, windows.ERROR_FILE_EXISTS) {
+			return "", err
+		}
+		aside = base + "-" + strconv.Itoa(number)
+	}
 }
 
 type dataDirWalker struct {
@@ -201,6 +270,9 @@ func dataDirSummary(root string) string {
 	case dataNodeProtected(facts, true):
 		return root + " (owner " + principalName(facts.Owner) + ", protected DACL)"
 	default:
+		if _, foreign := dataRootForeign(facts); foreign {
+			return root + " (owner " + principalName(facts.Owner) + ", NOT the service's own — --service=install moves it aside and creates a new one)"
+		}
 		return root + " (owner " + principalName(facts.Owner) + ", NOT protected — --service=install brings it back)"
 	}
 }
