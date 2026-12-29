@@ -231,7 +231,7 @@ response body carries the downlink.
 - **The response of the `stream-up` upload request decides the fate of the uplink**, as the response of the
   GET does for the downlink: a non-200 or the end of the response breaks the upload pipe, and `Write`
   returns the cause instead of waiting for the deadline. After the end of the response and after `409` it returns
-  once the answer has been read, 15 s without data at most ([SPEC 216](../../TASKS/216-XHTTP_UPLOAD_409/SPEC.md)). The Xray server keeps this response
+  once the answer has been read, at most 15 s without data and 30 s in all ([SPEC 216](../../TASKS/216-XHTTP_UPLOAD_409/SPEC.md)). The Xray server keeps this response
   open for the whole life of the session ([SPEC 142](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md), §1).
 - **The slash at the end of the base path follows the Xray rule `GetNormalizedPath`:**
   it is added when session or seq are placed in the path (the server checks the prefix

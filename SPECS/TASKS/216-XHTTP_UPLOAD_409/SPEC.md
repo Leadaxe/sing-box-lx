@@ -26,9 +26,9 @@ The client lost the answer in two ways. In `packet-up` any refused POST closed t
 ## Rule
 
 1. When the server has ended the uplink, the download is read to its end. `Write` waits for that end and returns the error of the uplink after it.
-2. The wait is limited: 15 s without a new byte of the answer. Then the stream is closed with the same error, as before. The limit counts from the last byte, so a long answer is not cut. There is no option for it.
+2. The wait is limited: 15 s without a new byte of the answer and 30 s in all. Then `Write` returns the error, and in `packet-up` the download is closed too, as before. The limits are counted from the end of the uplink, or from the first `Write` after it in the streamed modes, not from every `Write`. There is no option for them.
 3. In `packet-up` the uplink is ended by `409` and `500`. Any other failure, that is another status, a network error or a timeout, is a lost packet: the server will not deliver what comes after it, so the stream dies at once ([141](../141-XHTTP_PACKET_UP_PIPELINE/SPEC.md)).
-4. In `stream-up` it is ended by the end of the response and by `409`. Another status and a network error are reported at once.
+4. In `stream-up` it is ended by the end of the response and by `409`. Another status and a network error are reported at once, a response torn off after its `200` included.
 5. Closing the connection, an expired deadline and a failed download end the wait at once.
 6. For the breaker of the pool `409` is no failure: it is about the session, not about the connection. A burst of `500` from one stream counts as one failure.
 
@@ -38,7 +38,9 @@ Xray keeps the download as well, but its `Write` returns the error at once, and 
 
 ## Price
 
-- After a refusal with `500` that did not mean the end of the session, the stream lives for up to 15 s more, unless the download ends sooner. Before, it died at once.
+- After a refusal with `500` that did not mean the end of the session, the stream lives on until the download ends, 30 s at most and 15 s if it is silent. Before, it died at once.
+- `Write` is parked for that time. For a multiplexed connection over XHTTP this holds the writes of all its streams, and a new session is opened only after it.
+- An answer that takes longer than 30 s after the refusal is cut, as before.
 - If the client reads nothing for 15 s after the refusal, the rest of the answer is lost, as before.
 - A site that closes without reading the rest of the request may lose its answer before the server has read it. That happens between the site and the server, the client cannot help there.
 
@@ -70,7 +72,7 @@ A stock Xray v26.12.22 server:
 
 1. The answer of a site comes whole in the middle of an upload: `auto`, `packet-up`, `stream-up` and `stream-one` over HTTP/1.1, HTTP/2 and HTTP/3, with `409` and `500` (`TestEarlyAnswer*`).
 2. Several POSTs refused at once, before the headers of the download and after them: the answer is read to the end, `Write` returns the refusal after it, the breaker counts 0 for `409` and 1 for `500` (`TestPacketUpSessionOver`).
-3. A server that never ends the download holds neither `Read` nor `Write` longer than the limit; a slow answer is not cut (`TestPacketUpSessionOverSilent`, `TestPacketUpSessionOverProgress`).
+3. A server that never ends the download holds neither `Read` nor `Write` longer than the limit of silence, and one that keeps sending no longer than the limit in all; the later `Write`s do not wait again; pauses shorter than the limit do not cut the answer (`TestPacketUpSessionOverSilent`, `TestPacketUpSessionOverTotal`, `TestAwaitEndLimits`, `TestPacketUpSessionOverProgress`). A torn response of `stream-up` is reported at once (`TestStreamUpTornUploadResponse`).
 4. Closing in the middle of the answer releases both at once and leaves no goroutines (`TestPacketUpSessionOverClose`).
 5. The tests of [141](../141-XHTTP_PACKET_UP_PIPELINE/SPEC.md) are unchanged: a `502` kills the stream at once.
 6. By hand, not done: the live server where the defect was found.
