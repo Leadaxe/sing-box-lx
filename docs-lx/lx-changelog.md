@@ -19,6 +19,15 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
 [`releases/`](releases/) двуязычные.
 
+#### v1.15.0-lx.1-rc.18
+
+Готовится.
+
+- ⚠️ **Android: часть полей конфига в приложении больше не действует** ([разрешения платформы](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/219-SECURITY_FEATURES/SPEC.ru.md)). Для приложений с `libbox.aar`. Десктопа, роутеров и `lxd` не касается.
+  - Было: эти поля действовали и в приложении.
+  - Стало: `tailscale` работает без `ssh_server`; `openconnect` отбрасывает `wrapper_path` у `csd`, `hip` и `tncc` и отвечает шлюзу встроенной проверкой; `ntp` не пишет время в систему; outbound `tor` выключен.
+  - Остальной конфиг запускается как раньше. Причина — строка `WARN` в логе с тегом узла, а у `tailscale` и `openconnect` она видна и в статусе.
+
 #### v1.15.0-lx.1-rc.17
 
 2026-12-29. Пререлиз линии 1.15, база v1.15.0-beta.7: исправления XHTTP и VMess.
