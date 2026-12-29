@@ -214,7 +214,7 @@ func (c *Client) dialStreamUp(ctx context.Context, sessionID string, xmuxClient 
 	go func() {
 		upResp, err := xmuxClient.roundTrip(upReq)
 		if err != nil {
-			conn.uploadFailed(err)
+			conn.uploadBroken(err)
 			uploadFailed <- err
 			return
 		}
@@ -228,7 +228,11 @@ func (c *Client) dialStreamUp(ctx context.Context, sessionID string, xmuxClient 
 		if upResp.StatusCode != http.StatusOK {
 			upResp.Body.Close()
 			err = E.New("v2ray-xhttp: unexpected upload status: ", upResp.Status)
-			conn.uploadFailed(err)
+			if upResp.StatusCode == http.StatusConflict {
+				conn.uploadFailed(err) // lx: SPEC 216 — the session is over, the answer may still come
+			} else {
+				conn.uploadBroken(err)
+			}
 			uploadFailed <- err
 			return
 		}
@@ -317,6 +321,15 @@ type writeDeadline struct {
 	access sync.Mutex
 	reader *io.PipeReader
 	timer  *time.Timer
+	// broken closes once the pipe is broken for good, see streamConn.Write.
+	broken    chan struct{}
+	breakOnce sync.Once
+}
+
+// breakPipe fails the blocked Write and every later one with err at once.
+func (d *writeDeadline) breakPipe(err error) {
+	d.reader.CloseWithError(err)
+	d.breakOnce.Do(func() { close(d.broken) })
 }
 
 // set arms (or re-arms) the write deadline. A zero time clears it; a time in the
@@ -332,10 +345,10 @@ func (d *writeDeadline) set(t time.Time) error {
 		return nil
 	}
 	if delay := time.Until(t); delay <= 0 {
-		d.reader.CloseWithError(os.ErrDeadlineExceeded)
+		d.breakPipe(os.ErrDeadlineExceeded)
 	} else {
 		d.timer = time.AfterFunc(delay, func() {
-			d.reader.CloseWithError(os.ErrDeadlineExceeded)
+			d.breakPipe(os.ErrDeadlineExceeded)
 		})
 	}
 	return nil
@@ -519,6 +532,7 @@ func newStreamConn(reader *io.PipeReader, writer *io.PipeWriter, serverAddr M.So
 	}
 	conn.lateReader.init(xmux)
 	conn.writeDeadline.reader = reader
+	conn.writeDeadline.broken = make(chan struct{})
 	return conn
 }
 
@@ -538,7 +552,7 @@ func newStreamConn(reader *io.PipeReader, writer *io.PipeWriter, serverAddr M.So
 // callers drop it.
 func (c *streamConn) fail(err error) {
 	c.setupReader(nil, err)
-	c.uploadFailed(err)
+	c.uploadBroken(err)
 	if c.cancel != nil {
 		c.cancel()
 	}
@@ -549,12 +563,30 @@ func (c *streamConn) fail(err error) {
 // writer surfaces the actual upload error — a write-half CloseWithError hands
 // the writer a bare ErrClosedPipe (io.Pipe's writeCloseError prefers rerr and
 // suppresses werr; see the writeDeadline note). lx: SPEC 072.
+//
+// This is the end of the upload alone: the writer gets the error once the
+// download has been read (lx: SPEC 216, see Write).
 func (c *streamConn) uploadFailed(err error) {
 	c.writeDeadline.reader.CloseWithError(err)
 }
 
+// uploadBroken is uploadFailed for a failure that leaves nothing to wait for: the
+// writer gets the error at once.
+func (c *streamConn) uploadBroken(err error) {
+	c.writeDeadline.breakPipe(err)
+}
+
+// Write returns the error of a finished upload only after the download has been
+// read to its end (awaitEnd). A server that has answered ends the upload first:
+// it closes the stream-up response, or the HTTP layer stops reading the body of a
+// stream-one request whose response is complete, while the answer is still in
+// the buffers here. lx: SPEC 216.
 func (c *streamConn) Write(b []byte) (int, error) {
-	return c.writer.Write(b)
+	n, err := c.writer.Write(b)
+	if err != nil {
+		c.awaitEnd(c.writeDeadline.broken)
+	}
+	return n, err
 }
 
 func (c *streamConn) Close() error {

@@ -82,10 +82,13 @@ type packetConn struct {
 	// the dead conn context. Every later Write (and a Read woken by the
 	// teardown) returns it.
 	uploadErr error
-	seq       uint64
-	lastPost  time.Time
-	closed    bool
-	closeOnce sync.Once
+	// uploadOver: uploadErr came from a server that has ended the session, the
+	// download is still being read (lx: SPEC 216, see abort).
+	uploadOver bool
+	seq        uint64
+	lastPost   time.Time
+	closed     bool
+	closeOnce  sync.Once
 	// undelivered is the payload taken from pending whose POST has not ended:
 	// what Close still owes the server besides pending itself.
 	undelivered int
@@ -139,6 +142,7 @@ func newPacketConn(ctx context.Context, client *Client, sessionID string, server
 	// the lock: a broadcast between the waiter's ctx check and its Wait would
 	// be lost, and nothing else would wake it.
 	context.AfterFunc(ctx, func() {
+		conn.end()
 		conn.access.Lock()
 		defer conn.access.Unlock()
 		conn.cond.Broadcast()
@@ -223,6 +227,15 @@ func (c *packetConn) Write(b []byte) (int, error) {
 			return written, net.ErrClosed
 		}
 		if c.uploadErr != nil {
+			if c.uploadOver {
+				// lx: SPEC 216 — not before the answer has been read, see awaitEnd.
+				c.access.Unlock()
+				<-c.ended
+				c.access.Lock()
+				if c.closed {
+					return written, net.ErrClosed
+				}
+			}
 			return written, c.uploadErr
 		}
 		if err := c.ctx.Err(); err != nil {
@@ -273,7 +286,7 @@ func (c *packetConn) uploadLoop() {
 			select {
 			case <-c.ctx.Done():
 				timer.Stop()
-				c.abort(c.ctx.Err())
+				c.abort(c.ctx.Err(), false)
 				return
 			case <-timer.C:
 			}
@@ -281,7 +294,7 @@ func (c *packetConn) uploadLoop() {
 		select {
 		case c.inflight <- struct{}{}:
 		case <-c.ctx.Done():
-			c.abort(c.ctx.Err())
+			c.abort(c.ctx.Err(), false)
 			return
 		}
 		wrote := make(chan struct{})
@@ -295,7 +308,7 @@ func (c *packetConn) uploadLoop() {
 		case <-wrote:
 		case <-done:
 		case <-c.ctx.Done():
-			c.abort(c.ctx.Err())
+			c.abort(c.ctx.Err(), false)
 			return
 		}
 	}
@@ -334,20 +347,34 @@ func (c *packetConn) post(seq uint64, payload []byte, wrote, done chan struct{})
 	// against its h_max_request_times. packet-up issues one request per batch, so
 	// counting streams instead of requests here would let the connection outlive
 	// the limit the server was told about.
-	response, err := c.xmux.roundTrip(request)
+	response, err := c.xmux.exchange(request)
 	if err != nil {
-		c.abort(err)
+		c.abort(err, false)
 		return
 	}
 	if response.StatusCode != http.StatusOK {
 		response.Body.Close()
-		c.abort(E.New("v2ray-xhttp: unexpected upload status: ", response.Status))
+		over := sessionOverStatus(response.StatusCode)
+		first := c.abort(E.New("v2ray-xhttp: unexpected upload status: ", response.Status), over)
+		// lx: SPEC 216 — every POST in flight gets the answer of an ended session:
+		// 409 says nothing about the connection, 500 counts once.
+		if !over || first && response.StatusCode != http.StatusConflict {
+			c.xmux.noteFailure()
+		}
 		return
 	}
 	drainAndClose(response.Body)
 	// lx: SPEC 076 — a drained 200 upload POST is genuine data flow: reset the
 	// pooled connection's failure streak and the manager backoff.
 	c.xmux.noteSuccess()
+}
+
+// sessionOverStatus reports whether an upload status means that the server has
+// ended the session rather than lost a packet. lx: SPEC 216 — Xray answers 500 to
+// a packet for a closed upload queue (hub.go; 409 is its answer in stream-up),
+// other servers answer 409.
+func sessionOverStatus(status int) bool {
+	return status == http.StatusConflict || status == http.StatusInternalServerError
 }
 
 // abort records the first upload failure and tears the stream down: a lost
@@ -357,16 +384,40 @@ func (c *packetConn) post(seq uint64, payload []byte, wrote, done chan struct{})
 // breaker counts the one failure roundTrip already noted, not a second one
 // for the body we closed). After our own Close it ends the drain: nothing past
 // the hole can be delivered.
-func (c *packetConn) abort(err error) {
+//
+// lx: SPEC 216 — with sessionOver there is no hole: the server has what it wanted
+// and may still be sending the answer. The download is read to its end, or until
+// it has been silent for endLimit; the Writes wait for the same. It reports
+// whether this was the first failure.
+func (c *packetConn) abort(err error, sessionOver bool) bool {
 	c.access.Lock()
 	if c.uploadErr != nil {
 		c.access.Unlock()
 		c.cond.Broadcast()
-		return
+		return false
 	}
 	c.uploadErr = err
+	c.uploadOver = sessionOver && !c.closed
+	over := c.uploadOver
+	if over {
+		c.pending = nil // nobody takes it
+	}
 	c.access.Unlock()
 	c.cond.Broadcast()
+	if over {
+		go func() {
+			if !c.awaitEnd(nil) {
+				c.closeFailed()
+			}
+		}()
+	} else {
+		c.closeFailed()
+	}
+	return true
+}
+
+// closeFailed ends the download and the requests of a stream whose upload failed.
+func (c *packetConn) closeFailed() {
 	c.breaker.localClosed.Store(true)
 	c.closeReader()
 	if c.cancel != nil {

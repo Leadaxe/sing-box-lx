@@ -85,6 +85,7 @@ func TestStreamUpEndedUploadFailsWrite(t *testing.T) {
 		t.Fatalf("DialContext: %v", err)
 	}
 	defer conn.Close()
+	conn.(*streamConn).endLimit = 100 * time.Millisecond // SPEC 216: the download stays silent here
 	deadline := time.Now().Add(writeFreeBudget)
 	for {
 		_, err := conn.Write([]byte("payload"))

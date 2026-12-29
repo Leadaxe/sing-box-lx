@@ -293,7 +293,7 @@ func TestPacketUpDownloadBoundAfterFailure(t *testing.T) {
 	conn := newPacketConn(context.Background(), &Client{}, "session", M.ParseSocksaddr("example.com:443"), nil)
 	defer conn.Close()
 	refused := errors.New("post refused")
-	conn.abort(refused)
+	conn.abort(refused, false)
 	conn.setupReader(newBlockingBody(), nil)
 	select {
 	case err := <-blockedRead(conn):
