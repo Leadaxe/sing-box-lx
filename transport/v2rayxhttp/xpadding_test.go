@@ -22,61 +22,69 @@ import (
 )
 
 // SPECS/TASKS/213-XHTTP_PADDING_X — the default padding is a run of 'X', as Xray's
-// GeneratePadding makes it. An Xray server checks the length only, but there are
-// servers that answer 400 to any other byte.
+// GeneratePadding makes it, in a URL with the base path. An Xray server checks the
+// length only, but there are servers that answer 400 to any other byte.
 
-// TestDefaultPaddingWireForm reads the padding back from the bytes of an HTTP/1.1
-// request and from an HTTP/2 HEADERS frame. The stream-one Referer equals Xray's as a
-// whole; with a session the path in it carries the session id, which Xray leaves
-// out, so there only the query is compared.
+// newPaddingClient builds a Client through NewClient with 250 bytes of padding.
+func newPaddingClient(t *testing.T, options option.V2RayXHTTPOptions) *Client {
+	t.Helper()
+	options.Host = "example.com"
+	options.XPaddingBytes = "250"
+	transport, err := NewClient(context.Background(), N.SystemDialer, M.ParseSocksaddr("127.0.0.1:80"), options, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { transport.Close() })
+	return transport.(*Client)
+}
+
+const (
+	paddingTestSession = "5e551011-aaaa"
+	paddingTestSeq     = "7391"
+)
+
+// TestDefaultPaddingWireForm compares the padding read back from the bytes of an
+// HTTP/1.1 request and from an HTTP/2 HEADERS frame with the whole value Xray sends:
+// scheme, host, the normalized base path and the padding as the only query.
 func TestDefaultPaddingWireForm(t *testing.T) {
-	const length = 250
-	wantQuery := "x_padding=" + strings.Repeat("X", length)
+	wantQuery := "?x_padding=" + strings.Repeat("X", 250)
 	for _, testCase := range []struct {
-		name, mode, method, sessionID, seqStr string
-		wantReferer                           string
+		name, method, sessionID, seqStr string
+		options                         option.V2RayXHTTPOptions
+		header, want                    string
 	}{
-		{"stream-one", modeStreamOne, http.MethodPost, "", "", "http://example.com/xhttp/?" + wantQuery},
-		{"stream-up upload", modeStreamUp, http.MethodPost, "sid", "", ""},
-		{"packet-up upload", modePacketUp, http.MethodPost, "sid", "3", ""},
-		{"download", modePacketUp, http.MethodGet, "sid", "", ""},
+		{"stream-one", http.MethodPost, "", "", option.V2RayXHTTPOptions{Mode: modeStreamOne, Path: "/xhttp"}, "referer", "http://example.com/xhttp/"},
+		{"stream-up upload", http.MethodPost, paddingTestSession, "", option.V2RayXHTTPOptions{Mode: modeStreamUp, Path: "/xhttp"}, "referer", "http://example.com/xhttp/"},
+		{"packet-up upload", http.MethodPost, paddingTestSession, paddingTestSeq, option.V2RayXHTTPOptions{Mode: modePacketUp, Path: "/xhttp/"}, "referer", "http://example.com/xhttp/"},
+		{"download", http.MethodGet, paddingTestSession, "", option.V2RayXHTTPOptions{Mode: modePacketUp, Path: "/xhttp"}, "referer", "http://example.com/xhttp/"},
+		{"root path with a query", http.MethodPost, paddingTestSession, paddingTestSeq, option.V2RayXHTTPOptions{Mode: modePacketUp, Path: "/?proxyip=1.2.3.4"}, "referer", "http://example.com/"},
+		{"nothing in the path", http.MethodPost, paddingTestSession, paddingTestSeq, option.V2RayXHTTPOptions{
+			Mode: modePacketUp, Path: "/xhttp", SessionPlacement: placementHeader, SeqPlacement: placementQuery,
+		}, "referer", "http://example.com/xhttp"},
+		// Without the obfs mode the other x_padding_* keys have no effect.
+		{"obfs keys without the obfs mode", http.MethodPost, paddingTestSession, "", option.V2RayXHTTPOptions{
+			Mode: modeStreamUp, Path: "/xhttp", XPaddingMethod: methodTokenish,
+			XPaddingPlacement: placementHeader, XPaddingKey: "other", XPaddingHeader: "X-Other",
+		}, "referer", "http://example.com/xhttp/"},
+		{"obfs, queryInHeader", http.MethodPost, paddingTestSession, paddingTestSeq, option.V2RayXHTTPOptions{
+			Mode: modePacketUp, Path: "/xhttp", XPaddingObfsMode: true,
+		}, "x-padding", "http://example.com/xhttp/"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			transport, err := NewClient(context.Background(), N.SystemDialer, M.ParseSocksaddr("127.0.0.1:80"), option.V2RayXHTTPOptions{
-				Mode: testCase.mode, Path: "/xhttp", Host: "example.com", XPaddingBytes: "250",
-				// Without the obfs mode these have no effect.
-				XPaddingMethod: methodTokenish, XPaddingPlacement: placementHeader,
-				XPaddingKey: "other", XPaddingHeader: "X-Other",
-			}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer transport.Close()
-			client := transport.(*Client)
+			client := newPaddingClient(t, testCase.options)
 			for version, wireHeaders := range map[string]func(*testing.T, *http.Request) map[string][]string{
 				"HTTP/1.1": http1WireHeaders, "HTTP/2": http2WireHeaders,
 			} {
 				request := client.newRequest(context.Background(), testCase.method, testCase.sessionID, testCase.seqStr, nil)
-				if request.URL.RawQuery != "" {
+				if request.URL.Query().Has("x_padding") {
 					t.Errorf("%s: padding in the request query: %q", version, request.URL.RawQuery)
 				}
 				seen := wireHeaders(t, request)
-				if len(seen["referer"]) != 1 {
-					t.Fatalf("%s: Referer = %q", version, seen["referer"])
+				if values := seen[testCase.header]; len(values) != 1 || values[0] != testCase.want+wantQuery {
+					t.Errorf("%s: %s = %q, want %q", version, testCase.header, values, testCase.want+wantQuery)
 				}
-				referer := seen["referer"][0]
-				if testCase.wantReferer != "" && referer != testCase.wantReferer {
-					t.Errorf("%s: Referer = %q, want %q", version, referer, testCase.wantReferer)
-				}
-				parsed, err := url.Parse(referer)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if parsed.RawQuery != wantQuery {
-					t.Errorf("%s: Referer query = %q, want %q", version, parsed.RawQuery, wantQuery)
-				}
-				for _, name := range []string{"x-padding", "x-other", "cookie"} {
-					if len(seen[name]) != 0 {
+				for _, name := range []string{"referer", "x-padding", "x-other", "cookie"} {
+					if name != testCase.header && len(seen[name]) != 0 {
 						t.Errorf("%s: unexpected header %s: %q", version, name, seen[name])
 					}
 				}
@@ -85,8 +93,80 @@ func TestDefaultPaddingWireForm(t *testing.T) {
 	}
 	// HPACK and QPACK share the Huffman table; a filler that compresses would
 	// arrive shorter than x_padding_bytes asks for.
-	if got := hpack.HuffmanEncodeLength(strings.Repeat("X", length)); got != length {
-		t.Fatalf("Huffman length of the padding = %d, want %d", got, length)
+	if got := hpack.HuffmanEncodeLength(strings.Repeat("X", 250)); got != 250 {
+		t.Fatalf("Huffman length of the padding = %d, want 250", got)
+	}
+}
+
+// TestPaddingURLWithoutSession: the session id and the seq stay in the request path
+// and do not get into the URL that carries the padding, as in Xray.
+func TestPaddingURLWithoutSession(t *testing.T) {
+	for _, obfs := range []bool{false, true} {
+		client := newPaddingClient(t, option.V2RayXHTTPOptions{Mode: modePacketUp, Path: "/xhttp", XPaddingObfsMode: obfs})
+		header := "Referer"
+		if obfs {
+			header = "X-Padding"
+		}
+		for _, seqStr := range []string{"", paddingTestSeq} {
+			request := client.newRequest(context.Background(), http.MethodPost, paddingTestSession, seqStr, nil)
+			wantPath := "/xhttp/" + paddingTestSession
+			if seqStr != "" {
+				wantPath += "/" + seqStr
+			}
+			if request.URL.Path != wantPath {
+				t.Errorf("request path = %q, want %q", request.URL.Path, wantPath)
+			}
+			value := request.Header.Get(header)
+			if value == "" || strings.Contains(value, paddingTestSession) || strings.Contains(value, paddingTestSeq) {
+				t.Errorf("%s = %q, want a URL without the session id and the seq", header, value)
+			}
+		}
+	}
+}
+
+// TestPaddingBesideSessionPlacement: the padding and the session metadata share the
+// query or the cookies, next to the query of the configured path.
+func TestPaddingBesideSessionPlacement(t *testing.T) {
+	for _, padding := range []string{placementQuery, placementCookie} {
+		for _, session := range []string{placementQuery, placementCookie, placementPath} {
+			t.Run("padding "+padding+", session "+session, func(t *testing.T) {
+				client := newPaddingClient(t, option.V2RayXHTTPOptions{
+					Mode: modePacketUp, Path: "/xhttp?x=1", XPaddingObfsMode: true, XPaddingPlacement: padding,
+					SessionPlacement: session, SeqPlacement: session,
+				})
+				request := client.newRequest(context.Background(), http.MethodPost, paddingTestSession, paddingTestSeq, nil)
+				read := func(placement, key string) string {
+					if placement == placementQuery {
+						return request.URL.Query().Get(key)
+					}
+					cookie, err := request.Cookie(key)
+					if err != nil {
+						return ""
+					}
+					return cookie.Value
+				}
+				if got := read(padding, "x_padding"); got != strings.Repeat("X", 250) {
+					t.Errorf("padding = %q", got)
+				}
+				wantPath := "/xhttp"
+				if session == placementPath {
+					wantPath = "/xhttp/" + paddingTestSession + "/" + paddingTestSeq
+				} else {
+					if got := read(session, "x_session"); got != paddingTestSession {
+						t.Errorf("session = %q", got)
+					}
+					if got := read(session, "x_seq"); got != paddingTestSeq {
+						t.Errorf("seq = %q", got)
+					}
+				}
+				if request.URL.Path != wantPath {
+					t.Errorf("path = %q, want %q", request.URL.Path, wantPath)
+				}
+				if got := request.URL.Query().Get("x"); got != "1" {
+					t.Errorf("configured query lost: %q", request.URL.RawQuery)
+				}
+			})
+		}
 	}
 }
 
