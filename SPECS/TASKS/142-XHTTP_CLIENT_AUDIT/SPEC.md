@@ -47,7 +47,8 @@ Xray the client closes the body in both cases (`client.go` `OpenStream`,
 `uploadOnly`). The Xray server keeps the response open for the whole life of
 the session (`hub.go` waits for `request.Context().Done()` or for the queue
 to close), the periodic padding `sc_stream_up_server_secs` goes inside this
-response and does not end it.
+response and does not end it. `Write` returns the end of the response and `409` after the
+download has been read ([216](../216-XHTTP_UPLOAD_409/SPEC.md)).
 
 ## 2. Path slash with session not in the path and seq in the path
 
