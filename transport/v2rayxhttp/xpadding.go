@@ -22,7 +22,8 @@ func randIntn(n int) int {
 	return rand.Intn(n)
 }
 
-// applyXPadding attaches the X-Padding obfuscation to a request.
+// applyXPadding attaches the X-Padding obfuscation to a request. It runs before
+// applyMeta: request.URL.Path is still the base path (lx: SPEC 213).
 //
 // Non-obfs (default, x_padding_obfs_mode=false): the padding is N literal 'X' bytes
 // in the "x_padding" query parameter of a URL inside the Referer header, as Xray

@@ -331,14 +331,18 @@ func (c *Client) baseURL() *url.URL {
 	}
 }
 
-// newRequest constructs an XHTTP request: it builds the base URL, lets the
-// placement engine position the sessionID and (packet-up) seqStr, then attaches
-// X-Padding. An empty sessionID emits no session metadata (stream-one targets the
+// newRequest constructs an XHTTP request: it builds the base URL, attaches
+// X-Padding, then lets the placement engine position the sessionID and (packet-up)
+// seqStr. An empty sessionID emits no session metadata (stream-one targets the
 // bare path with no sessionId, which is how the server routes the bidirectional
 // branch). An empty seqStr emits no seq (stream modes).
 func (c *Client) newRequest(ctx context.Context, method, sessionID, seqStr string, body interface{ Read([]byte) (int, error) }) *http.Request {
 	u := c.baseURL()
-	basePath := u.Path
+	// lx: SPEC 213 — the padding goes first, as in Xray (FillStreamRequest,
+	// FillPacketRequest): the URL it puts in a header is the base one, without the
+	// session id and the seq.
+	basePath := normalizedBasePath(u.Path, &c.meta)
+	u.Path = basePath
 	request := &http.Request{
 		Method: method,
 		URL:    u,
@@ -348,8 +352,8 @@ func (c *Client) newRequest(ctx context.Context, method, sessionID, seqStr strin
 	if request.Header == nil {
 		request.Header = make(http.Header)
 	}
-	c.applyMeta(request, basePath, sessionID, seqStr)
 	c.applyXPadding(request)
+	c.applyMeta(request, basePath, sessionID, seqStr)
 	if body != nil {
 		request.Body = readCloser{body}
 	}
