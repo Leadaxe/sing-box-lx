@@ -618,7 +618,14 @@ func TestStreamUpTornUploadResponse(t *testing.T) {
 			return
 		}
 		r.Body.Read(make([]byte, 16))
-		panic(http.ErrAbortHandler) // the connection breaks in the middle of the response
+		// The connection breaks in the middle of the response. A panic would not do:
+		// net/http reads the rest of the request before it closes the socket.
+		connection, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		connection.Close()
 	}))
 	defer server.Close()
 	transport, err := NewClient(context.Background(), N.SystemDialer, M.SocksaddrFromNet(server.Listener.Addr()), option.V2RayXHTTPOptions{
