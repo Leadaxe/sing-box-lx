@@ -34,15 +34,21 @@ func (s *store) candidatePath() string { return filepath.Join(s.dir, "candidate.
 func (s *store) pendingPath() string   { return filepath.Join(s.dir, "pending") }
 func (s *store) runStatePath() string  { return filepath.Join(s.dir, "was_running") }
 
+// writeAtomic writes the file 0600, set here rather than left to the umask
+// (SPEC 180 §7.4).
 func (s *store) writeAtomic(path string, content []byte) error {
+	return s.writeAtomicAs(path, content, func(temp *os.File) error { return temp.Chmod(0o600) })
+}
+
+// writeAtomicAs is writeAtomic with the mode and the owner left to prepare,
+// which runs before the content is written.
+func (s *store) writeAtomicAs(path string, content []byte, prepare func(temp *os.File) error) error {
 	temp, err := os.CreateTemp(s.dir, ".tmp-*")
 	if err != nil {
 		return err
 	}
 	tempName := temp.Name()
-	// Every file the daemon writes is 0600, set here rather than left to the
-	// umask (SPEC 180 §7.4).
-	err = temp.Chmod(0o600)
+	err = prepare(temp)
 	if err == nil {
 		_, err = temp.Write(content)
 	}

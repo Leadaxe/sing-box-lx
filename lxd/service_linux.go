@@ -63,19 +63,6 @@ func (i initSystem) docsAnchor() string {
 	}
 }
 
-// secretGenCommand is the shell snippet that mints the daemon secret in place,
-// so it never reaches the screen or the ssh log. It is per-init because the
-// tool that reads /dev/urandom is not the same everywhere: OpenWrt's busybox
-// ships neither xxd nor od, so `xxd` there expands to nothing and silently
-// writes an empty secret — but openssl is present (libustream-openssl pulls it
-// in). On a systemd host the reverse is usual, so keep the xxd form there.
-func (i initSystem) secretGenCommand() string {
-	if i == initProcd {
-		return "$(openssl rand -hex 32)"
-	}
-	return "$(head -c 32 /dev/urandom | xxd -p -c 64)"
-}
-
 // DefaultServiceStateDir is the daemon home a service should use, per init
 // convention. OpenWrt: /var is tmpfs (lost on reboot) and /etc is the
 // persistent overlay, so state goes to /etc. systemd: /var/lib for the system
@@ -150,21 +137,24 @@ func printRecipe(user bool, daemonArgs []string) error {
 	fmt.Println()
 
 	fmt.Println("# 1. create the daemon's home and its settings file")
-	fmt.Print(daemonHomeRecipe(stateDir, detected.secretGenCommand()))
+	fmt.Print(daemonHomeRecipe(stateDir))
 	fmt.Println()
 
+	// The service starts only on the settings of step 1: without daemon.json the
+	// daemon would run on its development defaults.
+	haveSettings := "test -s " + shellArg(filepath.Join(stateDir, daemonConfigFile))
 	switch detected {
 	case initProcd:
 		fmt.Println("# 2. install the service")
 		fmt.Printf("cat > %s <<'EOF'\n%sEOF\n", procdInitPath, procdInitScript(commandLine))
-		fmt.Printf("chmod +x %s\n%s enable\n%s start\n", procdInitPath, procdInitPath, procdInitPath)
+		fmt.Printf("chmod +x %s\n%s && { %s enable; %s start; }\n", procdInitPath, haveSettings, procdInitPath, procdInitPath)
 	case initSystemd:
 		unitPath := systemdUnitPath(user)
 		control := systemctl(user)
 		fmt.Println("# 2. install the service")
 		fmt.Printf("mkdir -p %s\n", shellArg(filepath.Dir(unitPath)))
 		fmt.Printf("cat > %s <<'EOF'\n%sEOF\n", shellArg(unitPath), systemdUnit(commandLine, user))
-		fmt.Printf("%s daemon-reload\n%s enable --now %s\n", control, control, serviceName)
+		fmt.Printf("%s daemon-reload\n%s && %s enable --now %s\n", control, haveSettings, control, serviceName)
 	default:
 		fmt.Println("# 2. run this under your init (restart it on exit):")
 		fmt.Println(commandLine)
