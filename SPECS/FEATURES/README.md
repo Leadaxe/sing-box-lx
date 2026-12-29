@@ -404,6 +404,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [200 SOCKS4 outbound and UDP](../TASKS/200-SOCKS4_UDP_NETWORK/SPEC.md) — a `socks` node of version 4 or 4a said it carried UDP, so UDP sent to it failed at every dial; now a version 4 node is TCP only, and a 4a one is TCP only unless `udp_over_tcp` is on. Checked on a stand with a live SOCKS4 server.
 - [202 speed after a restart of the core](../TASKS/202-STATUS_TRAFFIC_AFTER_RESTART/SPEC.md) — after a restart or a config reload an app could show a negative speed for a moment; now the speed is counted from zero of the new core.
 - [212 IPv4 first in a WG chain](../TASKS/212-WG_CHAIN_IPV4_FIRST/SPEC.md) — a WireGuard or AmneziaWG node over another one could reach its server over IPv6, and HTTPS through the chain did not open; its handshakes now start with IPv4. Checked by tests; not on a live WARP.
+- [215 VMess cipher under TLS](../TASKS/215-VMESS_AUTO_CIPHER/SPEC.md) — `auto` turned into `zero` under TLS, and Xray servers since v26.7.11 do not accept it; now `auto` stays a real cipher. Checked against live servers.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)
 
@@ -440,6 +441,7 @@ Research and design work; a negative result is a result too.
 - [024 runtime loop guard](../TASKS/024-RUNTIME_LOOP_GUARD/SPEC.md) — deferred: a detour and selector ring assembled at runtime crashes the process, and a guard in the core is not airtight, so the protection moved to the app.
 - [027 uTLS over QUIC](../TASKS/027-UTLS_OVER_QUIC/SPEC.md) — `tls.utls` over hysteria2 and tuic is blocked in three dependencies; postponed until they support it.
 - [107 MASQUE against upstream 1.15](../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) — a comparison of our `masque` with the upstream one, with a register of defects of both and the ways to move to 1.15.
+- [214 Xray's HTTP header](../TASKS/214-TCP_HTTP_HEADER/SPEC.md) — links with `headerType=http` work without TLS as they are, with TLS and REALITY they are not supported; the form of a field for them is recorded.
 
 ### [022 SECURITY](022-SECURITY/FEATURE.md)
 

@@ -64,6 +64,7 @@
 
 | Задача | Вопрос | Ответ | Статус |
 |--------|--------|-------|--------|
+| [214 — TCP_HTTP_HEADER](../../TASKS/214-TCP_HTTP_HEADER/SPEC.ru.md) | Работают ли ссылки с `headerType=http` | Без TLS да, апстримным транспортом `http`. С TLS и REALITY нет; понадобилось бы своё поле, а живой ссылки нет | C |
 | [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md) | Заменяет ли MASQUE апстрима 1.15 наш outbound | Нет: с WARP не работает без трёх швов; как транспорт сильнее нашего. Реестр дефектов обеих сторон, три наших исправлены в [108](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.ru.md) | C |
 | [027 — UTLS_OVER_QUIC](../../TASKS/027-UTLS_OVER_QUIC/SPEC.ru.md) | Осуществим ли uTLS-фингерпринт поверх QUIC | Нет: `quic-go` привязан к `crypto/tls`, а `metacubex/utls` не умеет QUIC-отпечаток; Xray этого тоже не решает | C |
 | [024 — RUNTIME_LOOP_GUARD](../../TASKS/024-RUNTIME_LOOP_GUARD/SPEC.ru.md) | Защита от колец `detour`/`selector`, собранных в рантайме | Не в ядре — защита ушла на UI (LxBox) | W |

@@ -398,6 +398,7 @@ Build-tag: `with_lx_impair`.
 - [200 outbound SOCKS4 и UDP](../TASKS/200-SOCKS4_UDP_NETWORK/SPEC.ru.md) — узел `socks` версии 4 или 4a сообщал, что несёт UDP, и UDP на него падал при каждом соединении; теперь узел версии 4 только TCP, а узел 4a только TCP, пока не включён `udp_over_tcp`. Проверено на стенде с живым SOCKS4-сервером.
 - [202 скорость после перезапуска ядра](../TASKS/202-STATUS_TRAFFIC_AFTER_RESTART/SPEC.ru.md) — после перезапуска или перезагрузки конфига приложение могло на миг показать отрицательную скорость; теперь она считается от нуля нового ядра.
 - [212 сначала IPv4 в цепочке WG](../TASKS/212-WG_CHAIN_IPV4_FIRST/SPEC.ru.md) — узел WireGuard или AmneziaWG поверх другого мог выйти на свой сервер по IPv6, и HTTPS через цепочку не открывался; теперь его рукопожатия начинаются с IPv4. Проверено тестами, на живом WARP — нет.
+- [215 шифр VMess под TLS](../TASKS/215-VMESS_AUTO_CIPHER/SPEC.ru.md) — `auto` под TLS превращался в `zero`, а серверы Xray начиная с v26.7.11 его не принимают; теперь `auto` остаётся настоящим шифром. Проверено на живых серверах.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.ru.md)
 
@@ -434,6 +435,7 @@ Watchlist нашей дельты против апстрима (DROP / REWORK /
 - [024 guard от колец в рантайме](../TASKS/024-RUNTIME_LOOP_GUARD/SPEC.ru.md) — отложена: кольцо detour и selector, собранное в рантайме, роняет процесс, а guard в ядре негерметичен, поэтому защита ушла в приложение.
 - [027 uTLS поверх QUIC](../TASKS/027-UTLS_OVER_QUIC/SPEC.ru.md) — `tls.utls` поверх hysteria2 и tuic блокируется в трёх зависимостях; отложено до их поддержки.
 - [107 MASQUE против апстрима 1.15](../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.ru.md) — сравнение нашего `masque` с апстримным, реестр дефектов обеих реализаций и пути перехода на 1.15.
+- [214 HTTP-заголовок Xray](../TASKS/214-TCP_HTTP_HEADER/SPEC.ru.md) — ссылки с `headerType=http` без TLS работают и так, с TLS и REALITY не поддержаны; форма поля для них записана.
 
 ### [022 SECURITY](022-SECURITY/FEATURE.ru.md)
 
