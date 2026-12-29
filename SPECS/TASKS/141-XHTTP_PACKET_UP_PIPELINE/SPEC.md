@@ -85,6 +85,8 @@ failure, which `roundTrip` has already recorded, not a second one for a body
 we closed ourselves), and `Read` returns the same cause (`uploadCause`)
 instead of `context canceled` from the closed downlink. After our `Close` a cancelled POST is
 neutral ([SPEC 094](../094-XHTTP_LOCAL_CLOSE_NOT_FAILURE/SPEC.md)), a refused one ends the delivery of the rest.
+Except `409` and `500`, with which the server ends the session: the download is read to
+its end then ([216](../216-XHTTP_UPLOAD_409/SPEC.md)).
 
 **Close.** `Write` answers success for bytes that are still in the buffer, so
 `Close` owes them to the server. It returns at once and refuses new writes. If
