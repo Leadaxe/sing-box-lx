@@ -552,6 +552,9 @@ func TestPathWidthAfterSleep(t *testing.T) {
 	stand.requireWide(t, 1)
 	for range 2 { // by a packet from a TUN, then by a dial
 		require.Eventually(t, func() bool { return stand.endpoint.idleLx.pending.Load() && !stand.endpoint.client.Ready() }, 10*time.Second, 5*time.Millisecond)
+		// The tunnel stream ends a moment after the session. A wake before that
+		// keeps the QUIC connection, and it is still wide: not this scenario.
+		time.Sleep(200 * time.Millisecond)
 		sessions := stand.sessions.Load()
 		if sessions == 1 {
 			require.Equal(t, uint16(narrowMSSLx), stand.forward(t, header.TCPFlagSyn, 1220))
