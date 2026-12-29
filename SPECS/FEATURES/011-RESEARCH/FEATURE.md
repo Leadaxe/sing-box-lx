@@ -64,6 +64,7 @@ is in [docs-lx/lx-reference-cores.md](../../../docs-lx/lx-reference-cores.md).
 
 | Task | Question | Answer | Status |
 |------|----------|--------|--------|
+| [214 — TCP_HTTP_HEADER](../../TASKS/214-TCP_HTTP_HEADER/SPEC.md) | Do links with `headerType=http` work | Without TLS yes, with the upstream transport `http`. With TLS and REALITY no; it would take a field of our own, and there is no live link | C |
 | [107 — MASQUE_UPSTREAM_1_15_COMPARISON](../../TASKS/107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md) | Does the upstream 1.15 MASQUE replace our outbound | As a transport it is stronger than ours, but as it was it did not work with WARP. The answer is applied in [110](../../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md): the 1.15 line runs on the upstream `masque-client`, our outbound is removed. Register of defects on both sides, three of ours fixed in [108](../../TASKS/108-MASQUE_UNBOUNDED_WAITS/SPEC.md) | C |
 | [027 — UTLS_OVER_QUIC](../../TASKS/027-UTLS_OVER_QUIC/SPEC.md) | Is a uTLS fingerprint over QUIC feasible | No: `quic-go` is tied to `crypto/tls`, and `metacubex/utls` cannot build a QUIC fingerprint; Xray does not solve it either | C |
 | [024 — RUNTIME_LOOP_GUARD](../../TASKS/024-RUNTIME_LOOP_GUARD/SPEC.md) | Protection from `detour`/`selector` loops assembled at runtime | Not in the core — the protection moved to the UI (LxBox) | W |

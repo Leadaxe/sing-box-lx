@@ -78,6 +78,10 @@ examples is in [lx-config.md](lx-config.md).
   - [6.7 Inbound behaviour](#67-inbound-behaviour)
   - [6.8 Inbound key mapping](#68-inbound-key-mapping)
   - [6.9 Examples](#69-examples)
+- [7. Xray's HTTP header (`headerType=http`)](#7-xrays-http-header-headertypehttp)
+  - [7.1 From a link to a config](#71-from-a-link-to-a-config)
+  - [7.2 Example](#72-example)
+  - [7.3 Troubleshooting](#73-troubleshooting)
 
 ---
 
@@ -93,6 +97,8 @@ examples is in [lx-config.md](lx-config.md).
 
 [§4](#4-grpc-transport) covers the upstream gRPC transport: the fork added the
 Xray-compatible forms of `service_name` to it.
+
+[§7](#7-xrays-http-header-headertypehttp) covers links with `headerType=http`: which config they turn into and which are not supported.
 
 Keys, UUIDs and addresses in the examples are placeholders.
 
@@ -1730,6 +1736,55 @@ and this fork.
 
 > 📖 A loopback stand with the official endpoint and client:
 > [`lx-test/trusttunnel/`](../lx-test/trusttunnel/README.md).
+
+---
+
+# 7. Xray's HTTP header (`headerType=http`)
+
+A link with `type=tcp` (or `type=raw`) and `headerType=http` belongs to Xray's `tcpSettings.header.type: "http"`: the connection starts with the head of an HTTP/1.1 request and of a response, and then goes as plain TCP. In sing-box this is the upstream transport `"type": "http"` without TLS. No build tag is needed.
+
+**With TLS and REALITY such servers are not supported.** With `tls` the transport `http` speaks HTTP/2, and the server waits for HTTP/1.1; `alpn` does not change that. A link with `headerType=http` and `security=tls` or `security=reality` does not turn into a working node.
+
+## 7.1 From a link to a config
+
+| Link | VMess JSON | Config | If absent |
+|---|---|---|---|
+| `headerType=http` | `"net": "tcp"`, `"type": "http"` | `transport.type: "http"`, `transport.method: "GET"` | — |
+| `host=a.com,b.com` | `"host"` | `transport.host: ["a.com", "b.com"]`; a random one is taken for every connection | `Host` is the server address |
+| `path=/a,/b` | `"path"` | `transport.path: "/a"`, the first path of the list | `/` |
+
+An Xray server checks the path only, and it has to match one of its list exactly. `method` may be left out, the server accepts any; `GET` looks like Xray's client.
+
+## 7.2 Example
+
+`vless://…@203.0.113.10:80?type=tcp&security=none&headerType=http&host=example.com&path=/video`:
+
+```json
+{
+  "type": "vless",
+  "tag": "vless-http-header",
+  "server": "203.0.113.10",
+  "server_port": 80,
+  "uuid": "00000000-0000-0000-0000-000000000000",
+  "transport": {
+    "type": "http",
+    "method": "GET",
+    "host": ["example.com"],
+    "path": "/video"
+  }
+}
+```
+
+For `vmess` and `trojan` the block `transport` is the same.
+
+## 7.3 Troubleshooting
+
+| Log line | Cause |
+|---|---|
+| `v2ray-http: unexpected status: 404 Not Found` | the path is not in the server's list |
+| `v2ray-http: unexpected status: 400 Bad Request` | the server took the header and rejected the protocol inside: a wrong UUID or password |
+| `v2ray-http: unexpected status: …` | the server answers with a status of its own; the client accepts `200` only |
+| `unknown version: 72` (VLESS) | the server expects the HTTP header, and the node has no `transport` |
 
 ---
 
