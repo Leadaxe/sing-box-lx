@@ -12,7 +12,7 @@
 
 ## 2026-12-29 — проверка
 
-[Стенд](https://github.com/Leadaxe/sing-box-lx/actions/runs/52601899586) на сборке ветки, Linux amd64, всё на loopback. Серверы: официальный hysteria2 v2.14.1 (в том числе с salamander), Xray v26.12.22 для XHTTP по h2 и h3, sing-box для hysteria2, tuic и trojan; XHTTP и trojan — с uTLS и без.
+[Стенд](https://github.com/Leadaxe/sing-box-lx/actions/runs/52602486240) на сборке ветки, Linux amd64, всё на loopback. Серверы: официальный hysteria2 v2.14.1 (в том числе с salamander), Xray v26.12.22 для XHTTP по h2 и h3, sing-box для hysteria2, tuic и trojan; XHTTP и trojan — с uTLS и без.
 
 | Случай | Результат |
 |---|---|
