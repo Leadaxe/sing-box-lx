@@ -86,7 +86,7 @@ without the new fields, because:
 
 | Aspect | Our current code | Equivalent in terms of these fields |
 |--------|------------------|----------------------------------|
-| Padding | `x_padding=<zeros>` in the query inside the `Referer` header | `xPaddingObfsMode=false` (the legacy Xray branch) |
+| Padding | `x_padding=XXX…` in the query inside the `Referer` header | `xPaddingObfsMode=false` (the legacy Xray branch) |
 | Session id | the path segment `<path>/<sessionId>` | `sessionPlacement=path` |
 | Seq | the path segment `<path>/<sessionId>/<seq>` | `seqPlacement=path` |
 | Upload payload | the POST body | `uplinkDataPlacement=body` |

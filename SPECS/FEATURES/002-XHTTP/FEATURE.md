@@ -116,7 +116,7 @@ and the `packet-up` upload POSTs reuse connections.
 | Key | Type | Default | Meaning |
 |------|-----|--------|-------|
 | `x_padding_bytes` | `"min-max"` | `100-1000` | The padding length |
-| `x_padding_obfs_mode` | flag | off | Off — padding in Referer (as in old Xray); on — the configurable placement below |
+| `x_padding_obfs_mode` | flag | off | Off — a run of `X` in `x_padding` inside `Referer`, as in Xray; on — the configurable placement below |
 | `x_padding_placement` | `cookie` · `header` · `query` · `queryInHeader` | `queryInHeader` | Where the padding is placed in obfs mode |
 | `x_padding_key` | string | `x_padding` | The parameter/cookie name |
 | `x_padding_header` | string | `X-Padding` | The header name |
@@ -299,6 +299,7 @@ response body carries the downlink.
 | [119 — XHTTP_PATH_QUERY](../../TASKS/119-XHTTP_PATH_QUERY/SPEC.md) | `?query` in `path` goes into the request query and is not encoded into the path — parity with Xray; a Cloudflare relay did not receive `proxyip` (issue #36) | D |
 | [141 — XHTTP_PACKET_UP_PIPELINE](../../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.md) | The `packet-up` uplink pipeline: write coalescing in the `sc_max_each_post_bytes` buffer, the next POST after the previous body is written, responses in the background (≤ 16 pending), a POST failure kills the stream — parity with Xray (issue #58) | D |
 | [142 — XHTTP_CLIENT_AUDIT](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md) | An audit against Xray `1b1647cd`: a refusal/end of the `stream-up` upload POST breaks the pipe; the base-path slash by `GetNormalizedPath` for all modes; h2 `IdleConnTimeout` 300 s and pings 45 s by default; Chrome fetch() headers without UA, no `Content-Type` on POST; a literal `path` | D |
+| [213 — XHTTP_PADDING_X](../../TASKS/213-XHTTP_PADDING_X/SPEC.md) | The default padding is a run of `X`, as in Xray: servers that check the character answered `400` to zeros | I |
 
 Deadlines of streaming connections and dial cancellation by context come from [SPEC 050](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md), tracked in
 [HOTFIXES](../004-HOTFIXES/FEATURE.md).

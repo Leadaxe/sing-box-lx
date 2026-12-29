@@ -86,7 +86,7 @@
 
 | Аспект | Наш текущий код | Эквивалент в терминах этих полей |
 |--------|------------------|----------------------------------|
-| Padding | `x_padding=<нули>` в query внутри заголовка `Referer` | `xPaddingObfsMode=false` (legacy-ветка Xray) |
+| Padding | `x_padding=XXX…` в query внутри заголовка `Referer` | `xPaddingObfsMode=false` (legacy-ветка Xray) |
 | Session id | path-сегмент `<path>/<sessionId>` | `sessionPlacement=path` |
 | Seq | path-сегмент `<path>/<sessionId>/<seq>` | `seqPlacement=path` |
 | Upload payload | тело POST | `uplinkDataPlacement=body` |
