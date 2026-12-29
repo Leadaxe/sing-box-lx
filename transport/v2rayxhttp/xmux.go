@@ -183,14 +183,23 @@ func (c *xmuxClient) noteSuccess() {
 // retire a healthy connection and arm the backoff. context.DeadlineExceeded
 // stays a failure on purpose: headers not arriving in time on a pooled
 // connection is exactly the half-dead peer the breaker exists for.
+//
+// lx: SPEC 216 — 409 is neutral as well: it is about a session the server has
+// ended, not about the connection.
 func (c *xmuxClient) roundTrip(request *http.Request) (*http.Response, error) {
+	response, err := c.exchange(request)
+	if err == nil && response.StatusCode != http.StatusOK && response.StatusCode != http.StatusConflict {
+		c.noteFailure()
+	}
+	return response, err
+}
+
+// exchange is roundTrip without a judgement on the status, for the caller that
+// makes its own.
+func (c *xmuxClient) exchange(request *http.Request) (*http.Response, error) {
 	c.takeRequest()
 	response, err := c.conn.roundTripper().RoundTrip(request)
-	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			c.noteFailure()
-		}
-	} else if response.StatusCode != http.StatusOK {
+	if err != nil && !errors.Is(err, context.Canceled) {
 		c.noteFailure()
 	}
 	return response, err
@@ -221,11 +230,12 @@ func (r *xmuxRelease) release() {
 	})
 }
 
-// roundTrip issues a request over the held connection. packetConn keeps its
+// exchange issues a request over the held connection. packetConn keeps its
 // release handle for the lifetime of the stream and sends every upload POST
-// through it, so uploads are accounted like any other request.
-func (r *xmuxRelease) roundTrip(request *http.Request) (*http.Response, error) {
-	return r.client.roundTrip(request)
+// through it, so uploads are accounted like any other request. The status is
+// judged by packetConn.post.
+func (r *xmuxRelease) exchange(request *http.Request) (*http.Response, error) {
+	return r.client.exchange(request)
 }
 
 // dead reports whether the pooled connection is known to be gone: closed, or
