@@ -291,36 +291,42 @@ func Run(ctx context.Context, options Options) error {
 	}
 	grpcServer := daemon.NewServer(startedService, grpcSecret)
 	adminHandler := control.adminHandler(options.Secret)
+	var planes http.Handler = http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.ProtoMajor == 2 && strings.HasPrefix(request.Header.Get("Content-Type"), "application/grpc") {
+			// gRPC observability plane: pin the client cert too, so it is
+			// not an open door around the admin plane's mTLS gate. The
+			// stream ends when the client is revoked.
+			if control.clients != nil {
+				var (
+					streamCtx context.Context
+					closed    func()
+					trusted   bool
+				)
+				if request.TLS != nil && len(request.TLS.PeerCertificates) > 0 {
+					streamCtx, closed, trusted = control.clients.openStream(request.Context(), fingerprintOf(request.TLS.PeerCertificates[0].Raw))
+				}
+				if !trusted {
+					http.Error(writer, "client certificate not trusted", http.StatusUnauthorized)
+					return
+				}
+				defer closed()
+				request = request.WithContext(streamCtx)
+			}
+			grpcServer.ServeHTTP(writer, request)
+			return
+		}
+		serveAdminRecovered(adminHandler, writer, request)
+	})
+	// Without a secret and without certificates the channel serves the
+	// programs of the host, not web pages (SPEC 218 §3).
+	if !options.TLS && options.Secret == "" {
+		planes = programsOnly(options.Listen, planes)
+	}
 	httpServer := &http.Server{
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
-		Handler: h2c.NewHandler(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-			if request.ProtoMajor == 2 && strings.HasPrefix(request.Header.Get("Content-Type"), "application/grpc") {
-				// gRPC observability plane: pin the client cert too, so it is
-				// not an open door around the admin plane's mTLS gate. The
-				// stream ends when the client is revoked.
-				if control.clients != nil {
-					var (
-						streamCtx context.Context
-						closed    func()
-						trusted   bool
-					)
-					if request.TLS != nil && len(request.TLS.PeerCertificates) > 0 {
-						streamCtx, closed, trusted = control.clients.openStream(request.Context(), fingerprintOf(request.TLS.PeerCertificates[0].Raw))
-					}
-					if !trusted {
-						http.Error(writer, "client certificate not trusted", http.StatusUnauthorized)
-						return
-					}
-					defer closed()
-					request = request.WithContext(streamCtx)
-				}
-				grpcServer.ServeHTTP(writer, request)
-				return
-			}
-			serveAdminRecovered(adminHandler, writer, request)
-		}), &http2.Server{IdleTimeout: idleTimeout}),
+		Handler:           h2c.NewHandler(planes, &http2.Server{IdleTimeout: idleTimeout}),
 	}
 
 	// Every configured address must come up: a partial bind is a daemon that

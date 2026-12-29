@@ -462,6 +462,19 @@ func lxdDaemonOptions(cmd *cobra.Command) (lxd.Options, error) {
 		return lxd.Options{}, err
 	}
 
+	// mTLS without an operator secret: the daemon makes one (SPEC 218 §2).
+	var startWarnings []string
+	if installed {
+		secret, note, secretErr := lxd.EnsureDaemonSecret(lxdStateDir, fileConfig)
+		if secretErr != nil {
+			return lxd.Options{}, secretErr
+		}
+		fileConfig.Secret = secret
+		if note != "" {
+			startWarnings = append(startWarnings, note)
+		}
+	}
+
 	// Config directories are not supported at all (FEATURE 014 §2) — reject
 	// them loudly instead of silently ignoring a -C the operator relied on.
 	if len(configDirectories) > 0 {
@@ -497,6 +510,7 @@ func lxdDaemonOptions(cmd *cobra.Command) (lxd.Options, error) {
 		CoreLogMaxSizeMB:            fileConfig.CoreLogMaxSizeMB,
 		CoreLogMaxBackups:           fileConfig.CoreLogMaxBackups,
 		CoreLogMaxAgeHours:          fileConfig.CoreLogMaxAgeHours,
+		StartWarnings:               startWarnings,
 	}
 	// The old flat daemon.json is converted in memory now and written in
 	// sections once the core has started (SPEC 180 §7). The copy is read
@@ -504,6 +518,7 @@ func lxdDaemonOptions(cmd *cobra.Command) (lxd.Options, error) {
 	if fileConfig.Converted() {
 		converted, _, loadErr := lxd.LoadDaemonConfig(lxdStateDir)
 		if loadErr == nil {
+			converted.Secret = fileConfig.Secret
 			daemonOptions.ConvertedConfig = &converted
 			for _, dropped := range converted.Dropped {
 				daemonOptions.StartWarnings = append(daemonOptions.StartWarnings, "lxd: daemon.json: "+dropped)
@@ -840,7 +855,7 @@ func printServiceSummary(config lxd.DaemonConfig, stateDir string, userScope boo
 			return E.Cause(err, "service installed, but the invite file cannot be created")
 		}
 	}
-	client := lxd.NewLocalClient(lxd.LocalAddress(config.Listen), config.Secret, config.TLS)
+	client := lxd.NewLocalClient(lxd.LocalAddress(config.Listen), config.Secret, config.TLS, stateDir)
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		code, err := client.MintClientCode(invite.name)
@@ -927,7 +942,7 @@ func lxdClientCommandClient(cmd *cobra.Command) (*lxd.LocalClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	return lxd.NewLocalClient(listen, secret, useTLS), nil
+	return lxd.NewLocalClient(listen, secret, useTLS, stateDir), nil
 }
 
 func lxdClientAdd(cmd *cobra.Command) error {

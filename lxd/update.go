@@ -961,7 +961,14 @@ func coreProbe(stateDir string) (func() (CoreStatus, error), string) {
 	if client == nil {
 		return nil, skip
 	}
-	return client.Status, ""
+	return func() (CoreStatus, error) {
+		// daemon.json again for every question: the daemon that has just
+		// started may have written its secret there (SPEC 218 §2).
+		if config, found, err := LoadDaemonConfig(stateDir); err == nil && found {
+			client.secret = config.Secret
+		}
+		return client.Status()
+	}, ""
 }
 
 func probeClient(stateDir string) (*LocalClient, string) {
@@ -989,7 +996,7 @@ func probeClient(stateDir string) (*LocalClient, string) {
 	if address == "" {
 		return nil, "control channel is not on loopback (" + config.Listen.Advertise() + ")"
 	}
-	return NewLocalClient(address, config.Secret, config.TLS), ""
+	return NewLocalClient(address, config.Secret, config.TLS, stateDir), ""
 }
 
 // loopbackAdminAddress picks a control-channel address the host can reach
