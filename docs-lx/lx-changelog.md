@@ -31,8 +31,8 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
   - Стало: в нём базовый путь, одинаковый во всех запросах. То же с `x_padding_placement: queryInHeader`.
 - 🐛 **VMess с TLS снова работает с новыми серверами Xray** ([шифр VMess под TLS](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/215-VMESS_AUTO_CIPHER/SPEC.ru.md)). Для узлов VMess с TLS или REALITY и `security: "auto"`, то есть по умолчанию, если сервер — Xray v26.7.11 или новее.
   - Было: под TLS ядро заменяло `auto` на `zero`, а Xray в июле 2026 его убрал. Сервер закрывал каждое соединение.
-  - Стало: `auto` остаётся настоящим шифром, как у Xray. Явный `aes-128-gcm` в конфиге больше не нужен.
-  - Данные теперь шифруются и в VMess, и в TLS. Явный `"security": "zero"` работает как раньше, с серверами sing-box и Xray старше v26.7.11.
+  - Стало: `auto` остаётся настоящим шифром, как у Xray: `aes-128-gcm`, если процессор ускоряет AES, иначе `chacha20-poly1305`. Явный `aes-128-gcm` в конфиге больше не нужен.
+  - Данные теперь шифруются дважды, в VMess и в TLS. На устройствах без AES в процессоре (Raspberry Pi 4, часть роутеров) это заметно снижает скорость. Если сервер — sing-box или Xray старше v26.7.11, прежнее поведение возвращает `"security": "zero"`.
 
 #### v1.15.0-lx.1-rc.16
 
