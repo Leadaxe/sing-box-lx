@@ -131,6 +131,9 @@ the path and the padding in `Referer`. It needs the `with_xhttp` build tag.
 The `xmux` defaults apply only to an absent or empty block: once any of its keys is set, the ranges
 left out are unlimited. `max_connections` and `max_concurrency` exclude each other.
 
+Values above the limit are reduced to it with a warning in the log, and the config loads: `x_padding_bytes` 65535,
+`session_length` 1024, `sc_max_each_post_bytes` 16777216, `sc_min_posts_interval_ms` 60000, `max_connections` 1024.
+
 `sc_max_concurrent_posts`, `server_max_header_bytes`, `no_sse_header`, `sc_max_buffered_posts` and
 `sc_stream_up_server_secs` are accepted for compatibility with Xray links; the client does not use
 them.
@@ -571,7 +574,7 @@ under `detour`. It needs the `with_lx_chain` build tag (in the desktop `LX_TAGS`
 | Key | Default | What it sets |
 |-----|---------|--------------|
 | `outbounds` | required | position tags in packet order, from the client to the exit; at least two, all different |
-| `rewrite` | `{}` | a merge-patch to the config of taken-over nodes by node type at positions ≥ 1; it cannot touch `detour` |
+| `rewrite` | `{}` | a merge-patch to the config of taken-over nodes by node type at positions ≥ 1; it cannot touch `detour`, and the server, the credentials and the check of the server stay as in the node |
 | `interrupt_exist_connections` | `false` | on a position toggle, also cut the user connections through the chain |
 
 `idle_timeout`, `strip_evasion` and `strip` in a chain fail the load, and the error says what replaced

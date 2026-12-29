@@ -27,6 +27,12 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
   - Было: эти поля действовали и в приложении.
   - Стало: `tailscale` работает без `ssh_server`; `openconnect` отбрасывает `wrapper_path` у `csd`, `hip` и `tncc` и отвечает шлюзу встроенной проверкой; `ntp` не пишет время в систему; outbound `tor` выключен.
   - Остальной конфиг запускается как раньше. Причина — строка `WARN` в логе с тегом узла, а у `tailscale` и `openconnect` она видна и в статусе.
+- 🔎 **XHTTP: слишком большие значения приводятся к пределу** ([пределы полей](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/220-OPTION_LIMITS/SPEC.ru.md)). Для узлов, где в `x_padding_bytes`, `session_length`, `sc_max_each_post_bytes`, `sc_min_posts_interval_ms` или `xmux` стоит число больше разумного.
+  - Было: число действовало, как написано.
+  - Стало: узел берёт предел, например 65535 для `x_padding_bytes`, а в журнале одно предупреждение. Обычные значения работают как раньше.
+- 🔎 **`rewrite` цепочки больше не меняет адрес, учётные данные и проверку сервера** ([что остаётся за узлом](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/220-OPTION_LIMITS/SPEC.ru.md)). Для цепочек с `rewrite`.
+  - Было: через `rewrite` можно было изменить любое поле узла, кроме `detour`.
+  - Стало: такие поля пропускаются с предупреждением в журнале, конфиг загружается. `mtu`, keepalive, тайм-ауты, `multiplex`, параметры AmneziaWG, паддинг, `alpn` и `utls` меняются как раньше.
 
 #### v1.15.0-lx.1-rc.17
 

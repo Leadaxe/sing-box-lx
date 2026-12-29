@@ -50,8 +50,15 @@ group of any nesting. All three shapes behave the same, and the length is free (
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `outbounds` | list of tags, ≥ 2, all distinct | required | positions in packet order; a repeated tag is a load error, see below |
-| `rewrite` | map type → JSON object | `{}` | merge-patch ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396)) applied to every node of that type taken over by a position ≥ 1; it cannot touch `detour` |
+| `rewrite` | map type → JSON object | `{}` | merge-patch ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396)) applied to every node of that type taken over by a position ≥ 1; what it leaves alone is below |
 | `interrupt_exist_connections` | bool | `false` | on a position toggle, also cut the user connections through the chain; the connections the nodes keep through the hops are always cut |
+
+`rewrite` does not change where a node connects, what it logs in with and how it checks the server:
+the address and the ports, `peers`, `path` and `host` of the transport, `uuid`, passwords and keys, and in
+`tls` the fields `enabled`, `insecure`, `server_name`, `disable_sni`, `certificate*`, `reality` and `ech`.
+Such fields are skipped with one warning in the log, `null` included; the rest of the patch is applied and
+the config loads. Open are `mtu`, keepalive, timeouts, `multiplex`, `flow`, the AmneziaWG parameters, padding,
+`alpn`, `utls` ([the full list](../SPECS/TASKS/220-OPTION_LIMITS/SPEC.md)). `detour` in `rewrite` is a load error.
 
 `idle_timeout`, `strip_evasion` and `strip` are not chain keys: a config with any of them fails to
 load and the error names the replacement. There are no link instances to keep alive, and what the

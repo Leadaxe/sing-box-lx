@@ -288,6 +288,18 @@ download-потоками. Seq упорядочивает upload-POST-ы.
 | `xmux.h_max_reusable_secs` | диапазон | `1800-3000` | как долго соединение остаётся переиспользуемым, в секундах |
 | `xmux.h_keep_alive_period` | int (секунды) | `0` = 45 с на HTTP/2, 10 с на HTTP/3 | Период keep-alive: ping на HTTP/2, QUIC keep-alive на HTTP/3. На HTTP/1.1 не действует. Отрицательное отключает keep-alive. Целое число, не диапазон |
 
+Слишком большие значения приводятся к пределу при создании узла
+([пределы](../SPECS/TASKS/220-OPTION_LIMITS/SPEC.ru.md)). Конфиг загружается, в журнале одно предупреждение на узел.
+
+| Поле | Предел |
+|---|---|
+| `x_padding_bytes` | 65535 |
+| `session_length` | 1024 |
+| `sc_max_each_post_bytes` | 16777216 (16 МиБ) |
+| `sc_min_posts_interval_ms` | 60000 (минута) |
+| `xmux.max_connections` | 1024 |
+| `xmux.max_concurrency`, `xmux.c_max_reuse_times`, `xmux.h_max_request_times`, `xmux.h_max_reusable_secs`, `xmux.h_keep_alive_period` | 2147483647 |
+
 Значение из диапазона выбирается один раз, а не на каждый запрос: `max_concurrency` и
 `max_connections` — при создании пула, лимиты переиспользования — при открытии каждого
 соединения. Соединение на пределе выходит в отставку, но не рвётся,

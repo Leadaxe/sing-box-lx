@@ -156,6 +156,8 @@ fields have no limit.
 | `h_max_reusable_secs` | range | `1800-3000` | How many seconds a connection stays usable |
 | `h_keep_alive_period` | integer (seconds) | the transport default | The period of keep-alive pings; negative — turn off. HTTP/2 — h2 pings (default 45 s, as in Xray), HTTP/3 — QUIC keep-alive (default 10 s), has no effect on HTTP/1.1 |
 
+Too large values are reduced to the limit with a warning in the log ([limits](../../TASKS/220-OPTION_LIMITS/SPEC.md)).
+
 Range fields are written as the string `"min-max"` (`"3000-4000"`) or
 as a single number (`"4000"` = `"4000-4000"`); an empty value means the default. In the
 `xmux` section the two-element array form is also accepted — this is how configs written for other clients
@@ -303,6 +305,7 @@ response body carries the downlink.
 | [142 — XHTTP_CLIENT_AUDIT](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md) | An audit against Xray `1b1647cd`: a refusal/end of the `stream-up` upload POST breaks the pipe; the base-path slash by `GetNormalizedPath` for all modes; h2 `IdleConnTimeout` 300 s and pings 45 s by default; Chrome fetch() headers without UA, no `Content-Type` on POST; a literal `path` | D |
 | [213 — XHTTP_PADDING_X](../../TASKS/213-XHTTP_PADDING_X/SPEC.md) | The default padding is a run of `X`, as in Xray: servers that check the character answered `400` to zeros. The URL in `Referer` is without the session id and the packet number | I |
 | [216 — XHTTP_UPLOAD_409](../../TASKS/216-XHTTP_UPLOAD_409/SPEC.md) | A site that answers in the middle of an upload and closes: the answer is read to its end, the error of the uplink comes after it | I |
+| [220 — OPTION_LIMITS](../../TASKS/220-OPTION_LIMITS/SPEC.md) | Limits for the numeric fields: a value that is too large is reduced to the limit with a warning | I |
 
 Deadlines of streaming connections and dial cancellation by context come from [SPEC 050](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.md), tracked in
 [HOTFIXES](../004-HOTFIXES/FEATURE.md).
