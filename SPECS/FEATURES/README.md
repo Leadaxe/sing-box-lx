@@ -68,6 +68,7 @@ reuse through `xmux`. Build tag: `with_xhttp`.
 - [142 client audit](../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md) — an inspection of the client against Xray that found and fixed six discrepancies.
 - [213 XHTTP padding of X](../TASKS/213-XHTTP_PADDING_X/SPEC.md) — servers that check the character of the padding answered `400` to our zeros; the padding and the `Referer` that carries it are now as in Xray. Checked by tests; not on the live server.
 - [216 an answer in the middle of an upload](../TASKS/216-XHTTP_UPLOAD_409/SPEC.md) — a site that refused a large upload and closed lost its answer; now it comes whole. Checked on a stand with an Xray server and a server that answers `409`.
+- [220 limits of the fields](../TASKS/220-OPTION_LIMITS/SPEC.md) — a numeric field with a value that is too large takes the limit, and the config loads; `rewrite` of a chain does not change the address, the credentials and the check of the server.
 
 ### [003 AWG](003-AWG/FEATURE.md)
 

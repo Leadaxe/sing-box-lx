@@ -46,7 +46,7 @@ cannot be the hop below for a set of nodes at once.
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `outbounds` | list of tags, ≥ 2, all distinct | required | Positions in packet order: `[0]` is the entry (it touches the real network), the last one is the node whose address the destination sees |
-| `rewrite` | map node type → JSON merge-patch | `{}` | Applied to every node a position ≥ 1 takes over; it cannot touch `detour` |
+| `rewrite` | map node type → JSON merge-patch | `{}` | Applied to every node a position ≥ 1 takes over; it cannot touch `detour`, and the address, the credentials and the check of the server stay as in the node |
 | `interrupt_exist_connections` | bool | `false` | On a position toggle, also cut the user connections through the chain (selector semantics); the sockets the nodes keep through the hops are always cut |
 
 `idle_timeout`, `strip_evasion` and `strip` on a chain are load errors that name the replacement.
@@ -151,6 +151,7 @@ through its `detour` into the hop below, a group picks a node by its own logic. 
 |------|------------------|--------|
 | [073 — CHAIN](../../TASKS/073-CHAIN/SPEC.md) | The chain itself: the `detour` rewrite, disabling positions at runtime, `lx.detour`, `GetEffectiveConfig` and `GetOutboundConfig`; the rules are in its [ALGORITHM.md](../../TASKS/073-CHAIN/ALGORITHM.md). Merged records: [073](../../TASKS/073-CHAIN/HISTORY.md#task-073) (the first model), [075](../../TASKS/073-CHAIN/HISTORY.md#task-075) (the runtime toggle), [165](../../TASKS/073-CHAIN/HISTORY.md#task-165) (the rewrite) | D |
 | [120 — MTU_ALIGN](../../TASKS/120-MTU_ALIGN/SPEC.md) | The MTU alignment along the `detour` path (`lx.detour.mtu_align`). Merged records: [120](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-120) (the mechanism), [144](../../TASKS/120-MTU_ALIGN/HISTORY.md#task-144) (only IP tunnels and groups pass a capacity up; the IPv6 floor of 1280; AWG `s4`) | D |
+| [220 — OPTION_LIMITS](../../TASKS/220-OPTION_LIMITS/SPEC.md) | What `rewrite` leaves alone: the address, the credentials and the check of the server | I |
 
 ## Documentation
 

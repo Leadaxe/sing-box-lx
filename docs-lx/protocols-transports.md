@@ -296,6 +296,18 @@ written: an unset range in it means "unlimited".
 | `xmux.h_max_reusable_secs` | range | `1800-3000` | how long a connection stays reusable, in seconds |
 | `xmux.h_keep_alive_period` | int (seconds) | `0` = 45 s on HTTP/2, 10 s on HTTP/3 | Keep-alive period: pings on HTTP/2, QUIC keep-alive on HTTP/3. No effect on HTTP/1.1. Negative disables keep-alive. A plain integer, not a range |
 
+Too large values are reduced to the limit when the node is created
+([limits](../SPECS/TASKS/220-OPTION_LIMITS/SPEC.md)). The config loads, the log has one warning per node.
+
+| Field | Limit |
+|---|---|
+| `x_padding_bytes` | 65535 |
+| `session_length` | 1024 |
+| `sc_max_each_post_bytes` | 16777216 (16 MiB) |
+| `sc_min_posts_interval_ms` | 60000 (a minute) |
+| `xmux.max_connections` | 1024 |
+| `xmux.max_concurrency`, `xmux.c_max_reuse_times`, `xmux.h_max_request_times`, `xmux.h_max_reusable_secs`, `xmux.h_keep_alive_period` | 2147483647 |
+
 A value is drawn from each range once, not per request: `max_concurrency` and
 `max_connections` when the pool is created, the reuse limits when each connection is
 opened. A connection at its limit is retired but not torn down

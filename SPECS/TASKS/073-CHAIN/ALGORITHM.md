@@ -71,7 +71,8 @@ before the `sniff_guard` assembly.
 - **П5. `rewrite`.** For an intercepted node the chain's `rewrite` by its type is applied.
   Each changed field is a `changes` entry with `by = {type: chain_rewrite, chain,
   position, node_type}`. The entry's field is a dotted path to the leaf (`tls.server_name`);
-  a field removed by a `null` patch is an entry without `to`.
+  a field removed by a `null` patch is an entry without `to`. The patch does not change where
+  the node connects, what it logs in with and how it checks the server: such fields are skipped (К5а).
 - **П6. The chain's entry.** The outbound `C` dials through hop `<C>#<n−1>`.
 - **П7. Removed chain keys.** `idle_timeout`, `strip_evasion`, `strip` in a chain's config
   are an error at start with a text saying what replaced them (like the removed
@@ -113,8 +114,10 @@ before the `sniff_guard` assembly.
     `relay_server_port`, OpenConnect `dtls_local_port`. MASQUE, hysteria, hysteria2,
     tuic, TrustTunnel and the OpenVPN client have no local port in the config;
   The error names the chain, the position, the node and the fields.
-- **К5а.** The chain's `rewrite` is not checked for connection fields: what has no effect under
-  `detour` is shown by Д1 for any node.
+- **К5а.** The chain's `rewrite` leaves the connection fields alone
+  ([220](../220-OPTION_LIMITS/SPEC.md)): the address, the credentials and the check of the server, nested ones
+  and `null` included, are skipped with one warning per chain and node type, the rest is applied. `detour`
+  in `rewrite` is a load error. What has no effect under `detour` is shown by Д1 for any node.
 
 ### 4.3 A hop at run time
 

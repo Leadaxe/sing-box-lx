@@ -61,7 +61,7 @@ Further in the same pass: the check of `lx.detour.except_outbounds`, the removal
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `outbounds` | list of tags, ≥ 2, no repeats | required | Positions in packet order. A nested chain is allowed only on position 0 (К4) |
-| `rewrite` | an object "node type → JSON merge-patch (RFC 7396)" | none | Applied to every intercepted node of this type before MTU alignment. The patch is an object, `detour` cannot be changed; the result passes the type's decoder, an unknown field is an error |
+| `rewrite` | an object "node type → JSON merge-patch (RFC 7396)" | none | Applied to every intercepted node of this type before MTU alignment. The patch is an object, `detour` cannot be changed, the connection fields are skipped ([220](../220-OPTION_LIMITS/SPEC.md)); the result passes the type's decoder, an unknown field is an error |
 | `interrupt_exist_connections` | bool | `false` | On a position switch, break the user connections through the chain too |
 
 An unknown key is a decoder error. The keys of the link model `idle_timeout`, `strip_evasion`, `strip` are load errors at any value, including `null` (П7, §3).
@@ -182,7 +182,7 @@ The list for config generators and UI ([165 §5](HISTORY.md#task-165)); it is al
 - **A group on a position ≥ 1 is entirely in the chain:** a route straight to it also goes by the chain's path. At load there is one Warn line with a list of such groups (Л3, Т5).
 - The core does not look for rings itself; user-readable explanations and assembling chains without rings and conflicts are the clients' task (К1).
 - The UDP capability of the hop below is not checked statically: the dial error names the positions.
-- `rewrite` is not checked for connection fields: what has no effect under `detour` is shown by Д1 (К5а).
+- `rewrite` does not change the address, the credentials and the check of the server ([220](../220-OPTION_LIMITS/SPEC.md)); what has no effect under `detour` is shown by Д1 (К5а).
 - Whether there is DPI between the lower hop and the node's server and how many sessions per account the server allows, the core does not see (ALGORITHM §1).
 - There is no server side: a chain is a client outbound.
 
@@ -199,4 +199,4 @@ The list for config generators and UI ([165 §5](HISTORY.md#task-165)); it is al
 - **Power-consumption counters and the ClientHello split** (ALGORITHM §7.15): by reading the code, the counters wrapper on the direct path may hide the TCP socket from the split, and then the split sleeps 500 ms each time even without a tunnel. Not reproduced; if confirmed — a separate bug.
 - **An issue to clients about the pin bump** ([165 §4](HISTORY.md#task-165) item 6): the records note that L×Box writes the new `lx.detour` keys; for singbox-launcher (it wrote the chain's `idle_timeout` from the editor) there is no note.
 - **Tests outside lx-ci.** The preprocessing tests in the root (`box_lx_detour_test.go`: Н1/Н2/И4, Т1, Т14, Р8, Р9, М3, Д1, Д3, И5, Л3), `common/lxmtu` and the `lx-test/chain` stand are not in lx-ci: the root package is run there only with `-run 'SniffGuard|ApplyLXOptions'`. Without a separate line in lx-ci they run only locally.
-- **Rules without a separate test** (by test names): Д2, Д4, Н6, К5а.
+- **Rules without a separate test** (by test names): Д2, Д4, Н6.
