@@ -53,6 +53,10 @@ type installWarning struct {
 // SID outside the allowlist before this install (SPEC 103 §4.2 p. 6).
 const warningStateDirForeign = "state_dir_foreign_before_install"
 
+// warningStateDirMoved: the data dir was not the service's own; it was moved
+// aside and a new one made, so the launcher pairs again (SPEC 218 §4).
+const warningStateDirMoved = "state_dir_moved_aside"
+
 // installSetMarker is the Windows sidecar (SPEC 103 §2.5). service binds the
 // set to an SCM service ("" = a copy without a service); files is the whole
 // set with the hash of each copy.

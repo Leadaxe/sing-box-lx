@@ -221,6 +221,32 @@ func TestDataNodeProtected(t *testing.T) {
 	}
 }
 
+func TestDataRootForeign(t *testing.T) {
+	own := protectedDataDir()
+	systemOwned := protectedDataDir()
+	systemOwned.Owner = principalSystem
+	for name, facts := range map[string]securityFacts{
+		"made by install":    own,
+		"owned by SYSTEM":    systemOwned,
+		"users may read it":  withEntry(own, allow(principalUsers, accessFileRead, 0)),
+		"users are denied":   withEntry(own, aclEntry{Type: aceAccessDenied, Mask: accessFileAll, Principal: principalUsers}),
+		"owner of new files": withEntry(own, allow(aclPrincipal{SID: sidCreatorOwner}, accessGenericAll, aceInheritOnly)),
+	} {
+		if principal, foreign := dataRootForeign(facts); foreign {
+			t.Fatalf("%s: taken for foreign because of %+v", name, principal)
+		}
+	}
+	for name, facts := range map[string]securityFacts{
+		"a user owns it":         {Owner: principalUser, DACL: own.DACL, Protected: true, Directory: true},
+		"users may create files": withEntry(own, allow(principalUsers, accessFileWriteData, aceContainerInherit)),
+		"NULL DACL":              {Owner: principalAdministrators, NullDACL: true, Directory: true},
+	} {
+		if _, foreign := dataRootForeign(facts); !foreign {
+			t.Fatalf("%s: taken for the service's own", name)
+		}
+	}
+}
+
 func TestCopyNodeInNorm(t *testing.T) {
 	if !copyNodeInNorm(protectedCopy(false), false) || !copyNodeInNorm(protectedCopy(true), true) {
 		t.Fatal("the install DACLs must be in the norm")
