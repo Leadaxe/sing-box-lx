@@ -246,6 +246,11 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 			" e.g. https://<host>/.well-known/masque/ip/*/*/")
 	}
 
+	// lx: SPEC 217 — masque identifies the server by `profile` and its key material.
+	if options.TLS != nil && len(options.TLS.CertificateSHA256) > 0 {
+		return nil, E.New("masque: `tls.certificate_sha256` is not supported")
+	}
+
 	network, autoMode, err := resolveVHTTP(options.VHTTP, options.Profile, logger)
 	if err != nil {
 		return nil, err
