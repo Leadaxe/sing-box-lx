@@ -40,7 +40,7 @@ func mustRequest(t *testing.T, c *Client, method, sessionID, seqStr string) *htt
 
 // --- default (zero-regression) -------------------------------------------------
 
-// TestDefaultLegacyPadding locks the v1 on-wire shape: padding lives in the Referer
+// TestDefaultLegacyPadding locks the default on-wire shape: padding lives in the Referer
 // header as an x_padding query param, path carries session/seq, no obfs headers.
 func TestDefaultLegacyPadding(t *testing.T) {
 	c := clientWith(t, modePacketUp, intRange{100, 100}, metaOptions{})
@@ -56,11 +56,9 @@ func TestDefaultLegacyPadding(t *testing.T) {
 	if !strings.Contains(referer, "x_padding=") {
 		t.Fatalf("Referer %q has no x_padding query", referer)
 	}
-	// padding value must be 100 '0' bytes — the legacy non-obfs filler, kept
-	// byte-identical to the live-verified v1 default.
-	want := "x_padding=" + strings.Repeat("0", 100)
-	if !strings.Contains(referer, want) {
-		t.Fatalf("Referer %q missing %q", referer, want)
+	// lx: SPEC 213 — the filler is 'X', as in Xray.
+	if _, pad, _ := strings.Cut(referer, "?x_padding="); pad != strings.Repeat("X", 100) {
+		t.Fatalf("Referer %q does not end in 100 X", referer)
 	}
 	// no obfs placement headers should be present.
 	if req.Header.Get("X-Padding") != "" {
