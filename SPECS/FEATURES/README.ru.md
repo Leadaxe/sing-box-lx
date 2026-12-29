@@ -65,6 +65,7 @@ Build-tag: `with_xhttp`.
 - [119 query в `path`](../TASKS/119-XHTTP_PATH_QUERY/SPEC.ru.md) — `?query` в `path` отделяется, как у Xray, и релеи на Cloudflare Worker получают свои параметры вместо 502.
 - [141 пайплайн packet-up](../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.ru.md) — `packet-up` больше не ждёт ответа на каждый upload-POST перед следующей записью и склеивает мелкие записи, как Xray.
 - [142 аудит клиента](../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.ru.md) — инспекция клиента против Xray, которая нашла и починила шесть расхождений.
+- [213 паддинг XHTTP из X](../TASKS/213-XHTTP_PADDING_X/SPEC.ru.md) — серверы, которые проверяют символ паддинга, отвечали на наши нули `400`; теперь паддинг и `Referer` с ним как у Xray. Проверено тестами, на живом сервере — нет.
 
 ### [003 AWG](003-AWG/FEATURE.ru.md)
 

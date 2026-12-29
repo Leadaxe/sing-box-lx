@@ -66,6 +66,7 @@ reuse through `xmux`. Build tag: `with_xhttp`.
 - [119 query string in `path`](../TASKS/119-XHTTP_PATH_QUERY/SPEC.md) — a `?query` in `path` is split off as Xray does, so Cloudflare Worker relays receive their parameters instead of a 502.
 - [141 packet-up pipeline](../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.md) — `packet-up` no longer waits for the answer to each upload POST before the next write and batches small writes, as Xray does.
 - [142 client audit](../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.md) — an inspection of the client against Xray that found and fixed six discrepancies.
+- [213 XHTTP padding of X](../TASKS/213-XHTTP_PADDING_X/SPEC.md) — servers that check the character of the padding answered `400` to our zeros; the padding and the `Referer` that carries it are now as in Xray. Checked by tests; not on the live server.
 
 ### [003 AWG](003-AWG/FEATURE.md)
 

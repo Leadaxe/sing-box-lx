@@ -116,7 +116,7 @@ upload-POST'ы `packet-up` переиспользуют соединения.
 | Ключ | Тип | Дефолт | Смысл |
 |------|-----|--------|-------|
 | `x_padding_bytes` | `"min-max"` | `100-1000` | Длина паддинга |
-| `x_padding_obfs_mode` | флаг | выкл | Выкл — символы `X` в `x_padding` внутри `Referer`, как в Xray; вкл — настраиваемое размещение ниже |
+| `x_padding_obfs_mode` | флаг | выкл | Выкл — символы `X` в `x_padding` внутри `Referer`, это URL с базовым путём, как в Xray; вкл — настраиваемое размещение ниже |
 | `x_padding_placement` | `cookie` · `header` · `query` · `queryInHeader` | `queryInHeader` | Где размещается паддинг в obfs-режиме |
 | `x_padding_key` | строка | `x_padding` | Имя параметра/куки |
 | `x_padding_header` | строка | `X-Padding` | Имя заголовка |
@@ -300,7 +300,7 @@ XTLS/Xray-core#6376), секция хотя бы с одним полем бер
 | [119 — XHTTP_PATH_QUERY](../../TASKS/119-XHTTP_PATH_QUERY/SPEC.ru.md) | `?query` в `path` уходит в query запроса, а не кодируется в путь — паритет с Xray; Cloudflare-релей не получал `proxyip` (issue #36) | D |
 | [141 — XHTTP_PACKET_UP_PIPELINE](../../TASKS/141-XHTTP_PACKET_UP_PIPELINE/SPEC.ru.md) | Пайплайн аплинка `packet-up`: склейка записей в буфере `sc_max_each_post_bytes`, следующий POST после записи тела предыдущего, ответы в фоне (≤ 16 в ожидании), сбой POST роняет поток — паритет с Xray (issue #58) | D |
 | [142 — XHTTP_CLIENT_AUDIT](../../TASKS/142-XHTTP_CLIENT_AUDIT/SPEC.ru.md) | Инспекция против Xray `1b1647cd`: отказ/конец upload-POST `stream-up` рвёт пайп; слэш базового пути по `GetNormalizedPath` для всех режимов; h2 `IdleConnTimeout` 300 с и пинги 45 с по умолчанию; заголовки Chrome fetch() без UA, без `Content-Type` на POST; буквальный `path` | D |
-| [213 — XHTTP_PADDING_X](../../TASKS/213-XHTTP_PADDING_X/SPEC.ru.md) | Паддинг по умолчанию из символов `X`, как в Xray: серверы, которые проверяют символ, отвечали на нули `400` | I |
+| [213 — XHTTP_PADDING_X](../../TASKS/213-XHTTP_PADDING_X/SPEC.ru.md) | Паддинг по умолчанию из символов `X`, как в Xray: серверы, которые проверяют символ, отвечали на нули `400`. URL в `Referer` без идентификатора сессии и номера пакета | I |
 
 Дедлайны потоковых соединений и отмена дозвона по контексту сделаны в [SPEC 050](../../TASKS/050-URLTEST_ZOMBIE_RUN_SURVIVES_RESTART/SPEC.ru.md), ведётся в
 [HOTFIXES](../004-HOTFIXES/FEATURE.ru.md).
