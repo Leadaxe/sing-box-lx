@@ -425,6 +425,7 @@ ritual of merging upstream.
   - [Sync to v1.14.8 + 5](../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-177) — merge `474f5c2f3`; its former number [177](../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.md) now belongs to the DNS retransmit hotfix.
 - [010 WG endpoint GRO split-brain](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) — a watchlist entry: our patch was dropped once upstream fixed the bug.
 - [013 `package_name_regex` rule item](../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.md) — a backport of an upstream 1.14 rule item to the 1.13.13 base; after the move to 1.14 only its test remains, as a watchlist entry.
+- [217 server certificate pin on 1.14](../TASKS/217-CERTIFICATE_SHA256_114/SPEC.md) — `tls.certificate_sha256` of upstream 1.15, ported to the 1.14 line for subscriptions with `pinnedPeerCertSha256`; goes away with the move of the base to 1.15.
 - [110 MASQUE on the upstream transport](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) — on the 1.15 line our MASQUE moves onto the upstream endpoint, so its seams are tracked here.
 - [155 migration to upstream 1.15](../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.md) — the base moves to the 1.15 line on a separate `lx-1.15` branch, prereleases only until the upstream beta.
 

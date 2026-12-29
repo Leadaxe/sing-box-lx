@@ -419,6 +419,7 @@ Watchlist нашей дельты против апстрима (DROP / REWORK /
   - [Синк до v1.14.8 + 5](../TASKS/051-UPSTREAM_MERGES/HISTORY.md#sync-177) — мерж `474f5c2f3`; его прежний номер [177](../TASKS/177-DNS_UDP_QUERY_RETRANSMIT/SPEC.ru.md) теперь у хотфикса повтора DNS-запросов.
 - [010 GRO split-brain у WG-endpoint](../TASKS/010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) — запись watchlist: наш патч снят, когда апстрим починил баг.
 - [013 элемент правила `package_name_regex`](../TASKS/013-PACKAGE_NAME_REGEX_RULE_ITEM/SPEC.ru.md) — бэкпорт апстримного элемента правила 1.14 на базу 1.13.13; после перехода на 1.14 от него остался только тест — запись watchlist.
+- [217 отпечаток сертификата сервера в 1.14](../TASKS/217-CERTIFICATE_SHA256_114/SPEC.ru.md) — `tls.certificate_sha256` из апстрима 1.15, перенесённое в линию 1.14 ради подписок с `pinnedPeerCertSha256`; уходит с переходом базы на 1.15.
 - [110 MASQUE на апстримном транспорте](../TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) — на линии 1.15 наш MASQUE переезжает на апстримный endpoint, и его швы отслеживаются здесь.
 - [155 переход на апстрим 1.15](../TASKS/155-UPSTREAM_MIGRATION_1_15/SPEC.ru.md) — база переезжает на линию 1.15 в отдельной ветке `lx-1.15`, только пререлизы до беты апстрима.
 
