@@ -450,6 +450,7 @@ sing-box-lx — один outbound для обеих форм:
 | `tlsSettings.fingerprint` | `tls.utls.enabled: true` + `tls.utls.fingerprint` | [`utls`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#utls), [§1.2](#12-utls-собирает-clienthello-по-пресету-браузера); гибридный key share несут `chrome`, `firefox`, `safari` ([§1.3](#13-браузеры-шлют-гибридный-key-share)) |
 | `tlsSettings.alpn` | `tls.alpn` | [`alpn`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#alpn); для XHTTP решает версию HTTP ([§4.3](#43-версия-http-выводится-а-не-задаётся)) |
 | `tlsSettings.allowInsecure` | `tls.insecure` | [`insecure`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#insecure); в текущем Xray значение `true` — ошибка загрузки, вместо него `pinnedPeerCertSha256` |
+| `tlsSettings.pinnedPeerCertSha256` | `tls.certificate_sha256` | hex переводится в base64, [ниже](#отпечаток-сертификата-pinnedpeercertsha256) |
 | `tlsSettings.minVersion`, `cipherSuites` | `tls.min_version`, `tls.cipher_suites` | [`min_version`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#min_version), [`cipher_suites`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#cipher_suites); у Xray `cipherSuites` — строка через двоеточие, у нас массив |
 | `tlsSettings.echConfigList` | `tls.ech.enabled: true` + `tls.ech.config` | [ECH Fields](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#ech-fields); с REALITY несовместимо ([§6](#6-как-слои-складываются)) |
 | `finalmask.tcp[type=fragment]` с `packets: "tlshello"` | `tls.fragment: "record"` (TLS-записи), а при ненулевой паузе `tls.fragment: "segment"` (TCP-сегменты): Xray даёт каждому куску свой заголовок TLS-записи и при нулевой паузе шлёт их вместе; наше ядро берёт один метод | [`fragment`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment), [§1.4](#14-фрагментация-разрезает-sni-на-куски) |
@@ -459,6 +460,43 @@ sing-box-lx — один outbound для обеих форм:
 | — | `lx.sniff_guard`: защита от релея, перенаправляющего по SNI, с обучением по путям | [lx-block](lx-block.ru.md#lxsniff_guard--защита-от-перенаправления-по-sni), [§9](lx-config.ru.md#9-clienthello-под-detour--без-дефолта) |
 | — | `tls.reality.key_share` | только у нас, [§1.3](#13-браузеры-шлют-гибридный-key-share); относится к REALITY, пример в [§2.8](#28-пример-xray-и-sing-box-lx) |
 | — | `tls.reality.client_version` | только у нас: версия клиента, которую сервер сравнивает со своими `minClientVer` / `maxClientVer`; без поля — `26.3.27`, [lx-config §7](lx-config.ru.md#7-reality-key_share--гибридный-или-классический-clienthello) |
+
+### Отпечаток сертификата: `pinnedPeerCertSha256`
+
+Панели кладут это поле в конфиг, когда сертификат у сервера самоподписанный, чаще всего для XHTTP и Hysteria2. У нас это `tls.certificate_sha256`. Если SHA-256 сертификата сервера совпал со значением, ядро принимает сервер и не проверяет ни имя, ни срок, ни центр сертификации; `insecure` не нужен. Если не совпал, соединение не открывается.
+
+Число одно и то же, запись разная: в Xray это hex, иногда с двоеточиями, у нас — base64. Перевести:
+
+```bash
+echo '9ecc87417e30d9fbc306b61ab75268cdedbb11e989b0176c6b4af5285bc9f8a4' | tr -d ':' | xxd -r -p | base64
+# nsyHQX4w2fvDBrYat1Joze27EemJsBdsa0r1KFvJ+KQ=
+```
+
+Xray:
+
+```jsonc
+"tlsSettings": {
+  "serverName": "example.com",
+  "pinnedPeerCertSha256": "9ecc87417e30d9fbc306b61ab75268cdedbb11e989b0176c6b4af5285bc9f8a4"
+}
+```
+
+sing-box-lx:
+
+```jsonc
+"tls": {
+  "enabled": true,
+  "server_name": "example.com",
+  "certificate_sha256": "nsyHQX4w2fvDBrYat1Joze27EemJsBdsa0r1KFvJ+KQ="
+}
+```
+
+- **Несколько отпечатков.** В Xray они идут через запятую, у нас это массив строк; достаточно совпадения с одним.
+- **Непереведённый hex.** 64 hex-цифры — тоже допустимый base64, поэтому конфиг загрузится, но узел не подключится: `unrecognized peer certificate: sha256 …`. Та же ошибка будет, если сертификат на сервере сменили; в её тексте — его нынешний отпечаток. У XHTTP по HTTP/3 такой строки в журнале нет, соединение просто закрывается.
+- **`server_name` — ровно из подписки.** Ядро не сверяет имя с сертификатом, но это может делать сервер: официальный сервер Hysteria2 по умолчанию рвёт соединение с именем, которого нет в его сертификате.
+- **Отпечаток сертификата центра не поддержан.** Xray принимает и хеш сертификата центра из цепочки сервера, наше ядро сравнивает только сертификат самого сервера. Для такого узла возьмите отпечаток сертификата сервера или положите сертификат центра в `tls.certificate`.
+- **Не вместе с `certificate` и `certificate_path`:** такой конфиг не загружается.
+- **Где поле не действует.** `naive` его игнорирует и проверяет сертификат обычным путём. При REALITY оно тоже игнорируется: там сервер опознаётся по ключу REALITY ([§2.5](#25-клиент-узнаёт-свой-сервер-по-hmac-в-сертификате)).
 
 > 📖 Нормативное описание полей Xray — [TLS в документации Project X](https://xtls.github.io/config/transport.html#tlsobject).
 

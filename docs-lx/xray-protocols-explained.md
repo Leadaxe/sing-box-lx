@@ -463,6 +463,7 @@ Key mapping:
 | `tlsSettings.fingerprint` | `tls.utls.enabled: true` + `tls.utls.fingerprint` | [`utls`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#utls), [§1.2](#12-utls-builds-the-clienthello-from-a-browser-preset); the hybrid key share is carried by `chrome`, `firefox`, `safari` ([§1.3](#13-browsers-send-a-hybrid-key-share)) |
 | `tlsSettings.alpn` | `tls.alpn` | [`alpn`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#alpn); for XHTTP it decides the HTTP version ([§4.3](#43-the-http-version-is-derived-not-set)) |
 | `tlsSettings.allowInsecure` | `tls.insecure` | [`insecure`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#insecure); in current Xray the value `true` is a load error, `pinnedPeerCertSha256` replaces it |
+| `tlsSettings.pinnedPeerCertSha256` | `tls.certificate_sha256` | hex becomes base64, [below](#certificate-fingerprint-pinnedpeercertsha256) |
 | `tlsSettings.minVersion`, `cipherSuites` | `tls.min_version`, `tls.cipher_suites` | [`min_version`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#min_version), [`cipher_suites`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#cipher_suites); in Xray `cipherSuites` is a colon-separated string, in our core an array |
 | `tlsSettings.echConfigList` | `tls.ech.enabled: true` + `tls.ech.config` | [ECH Fields](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#ech-fields); incompatible with REALITY ([§6](#6-how-the-layers-stack)) |
 | `finalmask.tcp[type=fragment]` with `packets: "tlshello"` | `tls.fragment: "record"` (TLS records), and with a non-zero pause `tls.fragment: "segment"` (TCP segments): Xray gives each chunk its own TLS record header and with a zero pause sends them together; our core takes one method | [`fragment`](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/#fragment), [§1.4](#14-fragmentation-cuts-the-sni-into-chunks) |
@@ -472,6 +473,43 @@ Key mapping:
 | n/a | `lx.sniff_guard`: protection against a relay that reroutes by SNI, learnt per path | [lx-block](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni), [§9](lx-config.md#9-clienthello-under-detour--no-default) |
 | n/a | `tls.reality.key_share` | ours only, [§1.3](#13-browsers-send-a-hybrid-key-share); applies to REALITY, example in [§2.8](#28-example-xray-and-sing-box-lx) |
 | n/a | `tls.reality.client_version` | ours only: the client version the server compares with its `minClientVer` / `maxClientVer`; unset = `26.3.27`, [lx-config §7](lx-config.md#7-reality-key_share--hybrid-or-classical-clienthello) |
+
+### Certificate fingerprint: `pinnedPeerCertSha256`
+
+Panels put this field into the config when the server has a self-signed certificate, most often for XHTTP and Hysteria2. In our core it is `tls.certificate_sha256`. If the SHA-256 of the server's certificate equals the value, the core accepts the server and does not check the name, the expiry or the certificate authority; `insecure` is not needed. If it does not, the connection does not open.
+
+The number is the same, the notation differs: hex in Xray, sometimes with colons, base64 in our core. To convert:
+
+```bash
+echo '9ecc87417e30d9fbc306b61ab75268cdedbb11e989b0176c6b4af5285bc9f8a4' | tr -d ':' | xxd -r -p | base64
+# nsyHQX4w2fvDBrYat1Joze27EemJsBdsa0r1KFvJ+KQ=
+```
+
+Xray:
+
+```jsonc
+"tlsSettings": {
+  "serverName": "example.com",
+  "pinnedPeerCertSha256": "9ecc87417e30d9fbc306b61ab75268cdedbb11e989b0176c6b4af5285bc9f8a4"
+}
+```
+
+sing-box-lx:
+
+```jsonc
+"tls": {
+  "enabled": true,
+  "server_name": "example.com",
+  "certificate_sha256": "nsyHQX4w2fvDBrYat1Joze27EemJsBdsa0r1KFvJ+KQ="
+}
+```
+
+- **Several fingerprints.** Xray separates them with commas; in our core it is an array of strings, and a match of any one is enough.
+- **Hex left as it is.** 64 hex digits are valid base64 too, so the config loads, but the node does not connect: `unrecognized peer certificate: sha256 …`. The same error comes when the certificate on the server was replaced; the text holds its present fingerprint. With XHTTP over HTTP/3 the log has no such line, the connection just closes.
+- **`server_name` exactly as in the subscription.** The core does not compare the name with the certificate, but the server may: an official Hysteria2 server by default drops a connection with a name its certificate does not have.
+- **The fingerprint of a certificate authority is not supported.** Xray also takes the hash of a CA certificate from the server's chain, our core compares the server's own certificate only. For such a node take the fingerprint of the server certificate, or put the CA certificate into `tls.certificate`.
+- **Not together with `certificate` and `certificate_path`:** such a config does not load.
+- **Where the field does not work.** `naive` ignores it and checks the certificate the usual way. With REALITY it is ignored too: there the server is recognised by its REALITY key ([§2.5](#25-the-client-recognises-its-server-by-the-hmac-in-the-certificate)).
 
 > 📖 Normative description of the Xray fields: [TLS in the Project X documentation](https://xtls.github.io/config/transport.html#tlsobject).
 
