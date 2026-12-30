@@ -21,7 +21,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 #### v1.15.0-lx.1-rc.18
 
-Готовится.
+2026-12-30. Пререлиз линии 1.15, база v1.15.0-beta.7: исправления безопасности, WARP (MASQUE) с Zero Trust и после сна телефона.
 
 - 🔧 **WARP (MASQUE) после сна телефона поднимается без перезапуска VPN** ([как это работает](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/221-MASQUE_PAUSE_CUT/SPEC.ru.md)). Для узлов `masque-client`.
   - Было: после нескольких неудачных попыток узел ждал до минуты и всё это время отказывал приложениям, даже если сеть уже работала.
