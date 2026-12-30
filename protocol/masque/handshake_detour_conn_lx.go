@@ -81,9 +81,9 @@ type movableConnLx struct {
 
 	// early is set in the early order (O18), before the first datagram.
 	early *earlyMoveLx
-	// answered tells that the server has sent a packet with a short header through
-	// the carrier: the handshake of QUIC has gone through it.
-	answered atomic.Bool
+	// shaken tells that QUIC had a packet with a short header for the carrier: the
+	// server has answered its handshake. The request of the tunnel is one of these.
+	shaken atomic.Bool
 
 	// directProven is closed with the first large datagram of the direct line,
 	// after directLarge has taken it (O9).
@@ -204,12 +204,8 @@ func (c *movableConnLx) FrontHeadroom() int { return 0 }
 func (c *movableConnLx) WriteInboundBuffers(packetBuffers []*buf.Buffer) error {
 	for _, packetBuffer := range packetBuffers {
 		if payload, matched := decodeUDPLx(packetBuffer.Bytes(), c.server, c.local); matched {
-			isShort := len(payload) > 0 && payload[0]&0x80 == 0
-			if isShort && !c.answered.Load() {
-				c.answered.Store(true)
-			}
 			if c.early != nil {
-				c.early.noteCarried(isShort)
+				c.early.noteCarried(len(payload) > 0 && payload[0]&0x80 == 0)
 			}
 			c.takeCarried(payload)
 			if len(payload) >= lxmss.WideDatagram {
@@ -429,6 +425,9 @@ func (c *movableConnLx) Write(p []byte) (int, error) {
 	if line == nil {
 		if len(p) > c.largestCarried {
 			return len(p), nil // lost, as on a path that does not carry it
+		}
+		if !c.shaken.Load() && shortPacketLx(p) >= 0 {
+			c.shaken.Store(true)
 		}
 		carried := p
 		if c.early != nil {

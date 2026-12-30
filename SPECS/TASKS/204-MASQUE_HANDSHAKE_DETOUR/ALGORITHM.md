@@ -256,8 +256,9 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **O18.** The **early order** is for a server that closes the carrier when a tunnel is requested from inside it. Cloudflare Zero Trust
   does so, and the main connection is lost with the carrier. Ordinary WARP does not, and the order of O4–O9 is the same for
   it as before.
-  - **The sign.** The carrier has broken, there was no reply to the tunnel request, and the server had already sent a QUIC packet with a
-    short header through the carrier: the handshake has passed. A break without such a packet is F1. A break after the 2xx reply is F1 too.
+  - **The sign.** The carrier has broken, there was no reply to the tunnel request, and QUIC had already sent a packet of its own with a
+    short header: the server has answered its handshake. Such a packet of the server cannot be waited for: the server may close the carrier
+    before it arrives. A break before QUIC had such a packet of its own is F1. A break after the 2xx reply is F1 too.
   - By the sign the endpoint remembers the early order, writes one INFO line and begins the next opening at once, from O1: without a pause, with
     15 s of its own. In the status it is no failure: `state` stays `connecting`, `lastError` does not change.
   - **What differs from O4–O9.** Only the packets of the handshake go into the carrier. The QUIC packets with a short header, the tunnel

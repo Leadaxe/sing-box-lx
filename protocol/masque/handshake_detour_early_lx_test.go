@@ -268,6 +268,22 @@ func TestShortPacket(t *testing.T) {
 	}
 }
 
+// The sign of a handshake that is over, also when its end shares a datagram with
+// the first packet after it.
+func TestMovableConnShaken(t *testing.T) {
+	t.Parallel()
+	conn := newMovableConnLx(netip.MustParseAddrPort("192.0.2.1:443"), netip.MustParseAddrPort("172.16.0.2:20000"), 1331)
+	defer conn.Close()
+	for _, packet := range [][]byte{quicPacket(0, 100), quicPacket(2, 70)} {
+		_, err := conn.Write(packet)
+		require.NoError(t, err)
+	}
+	require.False(t, conn.shaken.Load())
+	_, err := conn.Write(append(quicPacket(2, 70), 0x41, 1, 2, 3))
+	require.NoError(t, err)
+	require.True(t, conn.shaken.Load())
+}
+
 func TestEarlyMove(t *testing.T) {
 	t.Parallel()
 	run := func(name string, test func(t *testing.T, early *earlyMoveLx)) {

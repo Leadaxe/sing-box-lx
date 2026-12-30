@@ -544,7 +544,7 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 				// the connection is the end of the opening.
 				if conn.line.Load() == nil && !conn.early.isReady() {
 					cause := d.carrierError(E.New("the temporary tunnel broke: ", carrier.StatusLx().LastError))
-					if !opening.early && conn.answered.Load() && !conn.hasReply() {
+					if !opening.early && conn.shaken.Load() && !conn.hasReply() {
 						cause = carrierClosedLx{cause} // O18
 					}
 					opening.cancel(cause)
