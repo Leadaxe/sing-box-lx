@@ -161,7 +161,8 @@ var (
 	suspectField = regexp.MustCompile(`server|port|key|cert|pass|user|auth|token|secret|insecure|sni|url|uri|uuid|host|peer|detour|resolver|realm|path|fingerprint`)
 	openFields   = []string{
 		"transport", "reported_os", "user_agent", "local_hostname", "hostname", // no address
-		"protect_path", "disable_path_mtu_discovery", "listen_port", "dtls_local_port", // the local side
+		"protect_path", "disable_path_mtu_discovery", "listen_port", "dtls_local_port", "bind_address_no_port", // the local side
+		"tcp_multi_path", "rekey_after_time", "rekey_timeout", "security",
 		"peer_address", "peer_address_ipv6", // of the tunnel itself
 		"tls.utls.fingerprint", "header_protection_key", // the look of the traffic
 		"session_key", "seq_key", "uplink_data_key", "x_padding_key", // names of parameters
