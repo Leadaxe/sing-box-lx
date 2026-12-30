@@ -99,7 +99,7 @@ func TestHandshakeDetourEarlyFails(t *testing.T) {
 	require.Equal(t, 1, stand.journal.count(earlyOrderOverLx))
 	stand.direct.blocked.Store(false)
 	stand.requireEarly(t)
-	require.Equal(t, 4, stand.server.connCount())
+	require.Equal(t, 4, stand.server.connCount(), "%s", stand.journal.all())
 	require.Equal(t, 2, stand.journal.count(earlyOrderLx))
 	require.Equal(t, 1, stand.journal.count("ERROR"))
 	stand.requireRehearsals(t, 1, 1, 0)
