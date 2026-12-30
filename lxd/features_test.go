@@ -52,7 +52,7 @@ func TestSetFeatureText(t *testing.T) {
 		},
 		"empty section": {`{"security": {}, "x": 1}`, `{"security": {"allowed_features": ["tor"]}, "x": 1}`, `{"security": {"allowed_features": []}, "x": 1}`},
 		"a list":        {`{"security": {"allowed_features": [ "ntp.write_to_system" ]}}`, `{"security": {"allowed_features": ["ntp.write_to_system", "tor"]}}`, `{"security": {"allowed_features": ["ntp.write_to_system"]}}`},
-		"flat form":     {`{"tls": true, "secret": "s"}`, `{"security": {"allowed_features": ["tor"]}, "tls": true, "secret": "s"}`, `{"security": {"allowed_features": []}, "tls": true, "secret": "s"}`},
+		"flat form":     {`{"tls": true, "secret": "s"}`, `{"security": {"allowed_features": ["tor"]},"tls": true, "secret": "s"}`, `{"security": {"allowed_features": []},"tls": true, "secret": "s"}`},
 		"empty file":    {`{}`, `{"security": {"allowed_features": ["tor"]}}`, `{"security": {"allowed_features": []}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
