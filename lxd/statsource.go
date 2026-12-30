@@ -3,6 +3,7 @@
 package lxd
 
 import (
+	"context"
 	"time"
 
 	C "github.com/sagernet/sing-box/constant"
@@ -20,9 +21,16 @@ type statsSource interface {
 
 // observableService is the real service as the controller sees it: a reloader
 // that also answers CoreStats. Embedding rather than wrapping keeps every
-// existing method (StartOrReloadService, CloseService) reachable unchanged.
+// other method (CloseService) reachable unchanged.
 type observableService struct {
 	*daemon.StartedService
+	features *featurePolicy
+}
+
+// StartOrReloadService starts the count of the refused features anew (SPEC 219).
+func (s observableService) StartOrReloadService(ctx context.Context, profileContent string, options *daemon.OverrideOptions) error {
+	s.features.reset()
+	return s.StartedService.StartOrReloadService(ctx, profileContent, options)
 }
 
 // CoreStats reads the live counters. The traffic manager belongs to the box

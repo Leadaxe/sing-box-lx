@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sagernet/sing-box/adapter"
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
@@ -25,7 +26,7 @@ import (
 // is a file edit + restart, and the Bearer secret is owned by the daemon.
 //
 // The file is grouped by the owner of each setting (SPEC 180 §2): api, daemon,
-// core, resources, tailscale, clients, commands, hooks. In memory the values
+// core, resources, tailscale, security, clients, commands, hooks. In memory the values
 // stay flat: every reader works with the effective value whichever form the
 // file had. The flat keys of older versions are still read and converted
 // (SPEC 180 §7); Moved, Dropped and Original describe that conversion.
@@ -78,6 +79,10 @@ type DaemonConfig struct {
 	// TaildropRetentionDays is tailscale.taildrop_retention_days. 0 = 7;
 	// negative refuses to start.
 	TaildropRetentionDays int
+
+	// AllowedFeatures is security.allowed_features (SPEC 219): what the config
+	// of the core may use beyond carrying traffic. Empty = nothing.
+	AllowedFeatures []string
 
 	// DHCPLeaseFiles is clients.dhcp_lease_files (SPEC 066). Absent = the
 	// distro conventions in defaultLeaseFiles().
@@ -149,12 +154,16 @@ type daemonTailscaleSection struct {
 	TaildropRetentionDays *int    `json:"taildrop_retention_days,omitempty"`
 }
 
+type daemonSecuritySection struct {
+	AllowedFeatures []string `json:"allowed_features,omitempty"`
+}
+
 type daemonClientsSection struct {
 	DHCPLeaseFiles []string `json:"dhcp_lease_files,omitempty"`
 }
 
 // daemonConfigKnownKeys are the top-level keys of the sectioned form.
-var daemonConfigKnownKeys = []string{"api", "daemon", "core", "resources", "tailscale", "clients", "commands", "hooks"}
+var daemonConfigKnownKeys = []string{"api", "daemon", "core", "resources", "tailscale", "security", "clients", "commands", "hooks"}
 
 // daemonConfigLegacyKeys are the flat keys of the old form, in the order the
 // conversion reports them, with their place in the sections.
@@ -186,11 +195,12 @@ func (c *DaemonConfig) UnmarshalJSON(content []byte) error {
 		core      daemonCoreSection
 		resources daemonResourcesSection
 		tailscale daemonTailscaleSection
+		security  daemonSecuritySection
 		clients   daemonClientsSection
 	)
 	sections := map[string]any{
 		"api": &api, "daemon": &daemon, "core": &core, "resources": &resources,
-		"tailscale": &tailscale, "clients": &clients, "commands": &c.Commands, "hooks": &c.Hooks,
+		"tailscale": &tailscale, "security": &security, "clients": &clients, "commands": &c.Commands, "hooks": &c.Hooks,
 	}
 	for key, value := range sections {
 		if raw, found := top[key]; found {
@@ -283,6 +293,7 @@ func (c *DaemonConfig) UnmarshalJSON(content []byte) error {
 	c.TaildropDir = derefString(tailscale.TaildropDir)
 	c.TaildropOwner = derefString(tailscale.TaildropOwner)
 	c.TailscaleStateGC = tailscale.StateGC
+	c.AllowedFeatures = security.AllowedFeatures
 	for key, raw := range top {
 		if slices.Contains(daemonConfigKnownKeys, key) || slices.ContainsFunc(daemonConfigLegacyKeys, func(legacyKey struct{ old, new string }) bool {
 			return legacyKey.old == key
@@ -348,6 +359,7 @@ func (c DaemonConfig) MarshalJSON() ([]byte, error) {
 		{"core", core},
 		{"resources", daemonResourcesSection{Dir: nonZero(c.ResourcesDir)}},
 		{"tailscale", tailscale},
+		{"security", daemonSecuritySection{AllowedFeatures: c.AllowedFeatures}},
 	}
 	if c.DHCPLeaseFiles != nil {
 		// An empty list is kept: it means no lease files, not the defaults.
@@ -610,6 +622,9 @@ func LoadDaemonConfig(stateDir string) (DaemonConfig, bool, error) {
 	}
 	if err = validateHooks(config.Hooks); err != nil {
 		return DaemonConfig{}, false, err
+	}
+	if _, err = adapter.NewSecurityPolicyLx("", config.AllowedFeatures...); err != nil {
+		return DaemonConfig{}, false, E.Cause(err, daemonConfigFile, ": security.allowed_features")
 	}
 	if config.TailscaleStateRetentionDays < 0 {
 		return DaemonConfig{}, false, E.New(daemonConfigFile, ": tailscale.state_retention_days must not be negative")

@@ -90,9 +90,15 @@ type applyResult struct {
 	Outcome    applyOutcome
 	RolledBack bool
 	Err        error
+	// Refused are the features the running config asked for and did not get
+	// (SPEC 219), each with the way to allow it.
+	Refused []string
 }
 
 type controller struct {
+	// features is the security policy of the core (SPEC 219); nil-safe.
+	features *featurePolicy
+
 	service   reloader
 	store     *store
 	resources *resourceStore // nil until SPEC 063 wiring; guards handle absence
@@ -215,6 +221,9 @@ func (c *controller) setActive(content string, lastError string) {
 	c.running = true
 	c.lastError = lastError
 	c.stateAccess.Unlock()
+	for _, refused := range c.features.refused() {
+		log.Warn("lxd: ", refused)
+	}
 	// G1 of the Tailscale state collection (SPEC 176): every caller has just
 	// applied a config, under applyAccess.
 	c.tailscaleGCApplied()
@@ -352,6 +361,7 @@ func (c *controller) Apply(ctx context.Context, content string) applyResult {
 		} else {
 			c.setActive(content, "")
 		}
+		result.Refused = c.features.refused()
 		c.announceSwap(origin, previous, wasRunning, "")
 		return result
 	}

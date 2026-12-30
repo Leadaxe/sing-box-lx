@@ -230,8 +230,12 @@ func (c *controller) handleApply(writer http.ResponseWriter, request *http.Reque
 	switch result.Outcome {
 	case applyApplied:
 		response := map[string]any{"applied": true, "active_sha256": contentSHA(string(content))}
+		warnings := result.Refused
 		if result.Err != nil {
-			response["warning"] = result.Err.Error()
+			warnings = append([]string{result.Err.Error()}, warnings...)
+		}
+		if len(warnings) > 0 {
+			response["warning"] = strings.Join(warnings, "\n")
 		}
 		writeJSON(writer, http.StatusOK, response)
 	case applyRejected:

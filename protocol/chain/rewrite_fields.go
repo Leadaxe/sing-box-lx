@@ -37,6 +37,8 @@ var fixedNames = foldedSet(
 	"client_certificate", "client_certificate_path", "client_key", "client_key_path", "client_key_password",
 	"mca_certificate", "mca_certificate_path", "mca_key", "mca_key_path", "mca_key_password",
 	"control_wrap", "encryption",
+	// what the node opens on this device
+	"ssh_server",
 	// how the server is checked
 	"public_key", "server_public_key", "server_disco_key", "host_key", "host_key_algorithms", "remote_id",
 	"insecure", "skip_cert_verify", "allow_insecure_crypto", "disable_sni", "sni", "server_name", "server_name_type",

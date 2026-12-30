@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/lxtailscale"
 	"github.com/sagernet/sing-box/daemon"
 	"github.com/sagernet/sing-box/log"
@@ -67,6 +68,8 @@ type Options struct {
 	// DHCPLeaseFiles overrides the client directory's lease paths (SPEC 066);
 	// empty = the platform defaults.
 	DHCPLeaseFiles []string
+	// AllowedFeatures is security.allowed_features (SPEC 219).
+	AllowedFeatures []string
 	// Commands are daemon.json's named commands (SPEC 128); empty = the
 	// /admin/commands routes are not registered.
 	Commands map[string]string
@@ -178,6 +181,11 @@ func Run(ctx context.Context, options Options) error {
 		log.Warn(E.Cause(err, "lxd: client labels disabled"))
 		labels = emptyLabelStore(stateStore)
 	}
+	features, err := newFeaturePolicy(daemonConfigPath(absStateDir), options.AllowedFeatures)
+	if err != nil {
+		return err
+	}
+	service.MustRegister[adapter.SecurityPolicy](ctx, features)
 	startedService := daemon.NewStartedService(daemon.ServiceOptions{
 		Context:     ctx,
 		LogMaxLines: logMaxLines,
@@ -202,7 +210,8 @@ func Run(ctx context.Context, options Options) error {
 		// serviceStats wraps the same startedService: the stats endpoint needs
 		// the traffic counters, which the narrow reloader interface does not
 		// expose (SPEC 065). Wrapping keeps reloader unit-testable as-is.
-		service:          observableService{StartedService: startedService},
+		service:          observableService{StartedService: startedService, features: features},
+		features:         features,
 		store:            stateStore,
 		resources:        resourceStore,
 		validate:         execSelfCheck,

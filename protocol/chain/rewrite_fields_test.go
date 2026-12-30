@@ -168,9 +168,19 @@ var (
 		"session_key", "seq_key", "uplink_data_key", "x_padding_key", // names of parameters
 		"server_max_header_bytes", "sc_stream_up_server_secs", // no effect on the client
 		"authenticated_length", "auth_retry", "insecure_concurrency", "handshake_detour_warmup",
-		"ssh_server",
 	}
 )
+
+// A chain does not turn on what a node opens on this device.
+func TestRewriteLeavesSSHServer(t *testing.T) {
+	var skipped []string
+	allowed := allowedPatch("tailscale", map[string]any{"hostname": "a"},
+		map[string]any{"hostname": "b", "ssh_server": map[string]any{"enabled": true}, "SSH_Server": true},
+		func(field string) { skipped = append(skipped, field) })
+	if len(allowed) != 1 || allowed["hostname"] != "b" || !slices.Equal(skipped, []string{"SSH_Server", "ssh_server"}) {
+		t.Fatalf("allowed %v, skipped %q", allowed, skipped)
+	}
+}
 
 func TestRewriteFieldsClassified(t *testing.T) {
 	for nodeType, options := range nodeOptions() {
