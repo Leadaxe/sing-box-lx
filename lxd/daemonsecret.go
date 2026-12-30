@@ -43,7 +43,14 @@ func writeDaemonSecret(path string, content []byte, secret string) error {
 	if err != nil {
 		return err
 	}
-	if path, err = filepath.EvalSymlinks(path); err != nil {
+	return replaceDaemonConfig(path, updated)
+}
+
+// replaceDaemonConfig writes the new text of daemon.json with the owner and the
+// mode of the old one, less the access of other users.
+func replaceDaemonConfig(path string, updated []byte) error {
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
 		return err
 	}
 	info, err := os.Stat(path)
@@ -94,12 +101,12 @@ func insertDaemonSecret(content []byte, secret string) ([]byte, error) {
 		case flat != nil:
 			updated = replaceBytes(content, flat.start, flat.end, `"`+secret+`"`)
 		default:
-			updated = replaceBytes(content, api.start, api.end, string(addSecretMember(section, len(members) > 0, secret)))
+			updated = replaceBytes(content, api.start, api.end, string(addMember(section, len(members) > 0, `"secret": "`+secret+`"`)))
 		}
 	case flat != nil:
 		updated = replaceBytes(content, flat.start, flat.end, `"`+secret+`"`)
 	default:
-		updated = addSecretMember(content, len(top) > 0, secret)
+		updated = addMember(content, len(top) > 0, `"secret": "`+secret+`"`)
 	}
 	// The result must read as the same settings with the secret set.
 	var before, after DaemonConfig
@@ -150,11 +157,10 @@ func jsonMembers(object []byte) ([]jsonMember, error) {
 	return members, nil
 }
 
-// addSecretMember puts "secret" first in the object, spaced as the member it
-// goes before.
-func addSecretMember(object []byte, hasMembers bool, secret string) []byte {
+// addMember puts the member first in the object, spaced as the member it goes
+// before.
+func addMember(object []byte, hasMembers bool, member string) []byte {
 	open := bytes.IndexByte(object, '{') + 1
-	member := `"secret": "` + secret + `"`
 	if hasMembers {
 		rest := object[open:]
 		space := rest[:len(rest)-len(bytes.TrimLeft(rest, " \t\r\n"))]

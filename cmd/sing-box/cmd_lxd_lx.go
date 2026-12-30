@@ -71,7 +71,8 @@ var commandLxd = &cobra.Command{
 	Short: "Run the sing-box-lx daemon: host the core in-process behind a reload-surviving control channel",
 	Long: `Run the sing-box-lx daemon: host the core in-process behind a reload-surviving control channel.
 
-Subcommands: client (mTLS enrollment), update (self-update, linux and macOS).
+Subcommands: client (mTLS enrollment), feature (what the core's config may use),
+update (self-update, linux and macOS).
 daemon.json may list named root commands the launcher runs by name over
 /admin/commands, e.g. "commands": {"update": "/usr/bin/sing-box lxd update"}
 (docs-lx/lxd-daemon.md §8.5).`,
@@ -502,6 +503,7 @@ func lxdDaemonOptions(cmd *cobra.Command) (lxd.Options, error) {
 		// client directory serves a dev run too, and an absent list just means
 		// the platform defaults.
 		DHCPLeaseFiles:              fileConfig.DHCPLeaseFiles,
+		AllowedFeatures:             fileConfig.AllowedFeatures,
 		Commands:                    fileConfig.Commands,
 		Hooks:                       fileConfig.Hooks,
 		TailscaleStateRetentionDays: fileConfig.TailscaleStateRetentionDays,

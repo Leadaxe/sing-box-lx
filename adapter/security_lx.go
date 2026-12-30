@@ -51,6 +51,22 @@ func (e *SecurityFeatureRefusedLx) Error() string {
 	return e.Feature + " is not allowed " + e.Where
 }
 
+// SecurityFeatureNamesLx returns the names an allow list may hold, sorted.
+func SecurityFeatureNamesLx() []string {
+	names := make([]string, 0, len(securityFeatureNamesLx))
+	for _, name := range securityFeatureNamesLx {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// SecurityFeatureNameLx returns the name of a feature in an allow list, "" for
+// one that cannot be allowed.
+func SecurityFeatureNameLx(feature string) string {
+	return securityFeatureNamesLx[feature]
+}
+
 // IsSecurityFeatureRefusedLx tells that answer from any other error.
 func IsSecurityFeatureRefusedLx(err error) bool {
 	var refused *SecurityFeatureRefusedLx
@@ -77,11 +93,7 @@ type securityPolicyLx struct {
 // NewSecurityPolicyLx refuses every feature except the allowed ones, given by
 // the names of securityFeatureNamesLx. where ends the refusal: "on Android".
 func NewSecurityPolicyLx(where string, allowed ...string) (SecurityPolicy, error) {
-	known := make([]string, 0, len(securityFeatureNamesLx))
-	for _, name := range securityFeatureNamesLx {
-		known = append(known, name)
-	}
-	slices.Sort(known)
+	known := SecurityFeatureNamesLx()
 	for _, name := range allowed {
 		if !common.Contains(known, name) {
 			return nil, E.New("unknown security feature: ", name, ", known: ", strings.Join(known, ", "))
