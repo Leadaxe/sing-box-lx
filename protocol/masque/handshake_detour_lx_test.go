@@ -89,6 +89,7 @@ type detourServer struct {
 	exits   map[string]bool   // addresses of the forwarding sockets
 	inside  map[string]bool   // of those that have carried a packet with a short header
 	ends    map[string]func() // of the temporary tunnels
+	flows   map[string]int    // how many direct lines had carried more than a handshake when the connection from there was opened
 	openers []string          // address each HTTP/3 connection was opened from
 	names   []string          // authority and SNI of every request
 	conns   []*quic.Conn
@@ -120,7 +121,7 @@ func startDetourServer(t *testing.T, probe bool, limits ...*limitedConn) *detour
 
 func startDetourServerOn(t *testing.T, host string, probe bool, limits ...*limitedConn) *detourServer {
 	t.Helper()
-	server := &detourServer{probe: probe, exits: make(map[string]bool), inside: make(map[string]bool), ends: make(map[string]func()), packets: make(chan []byte, 4096)}
+	server := &detourServer{probe: probe, exits: make(map[string]bool), inside: make(map[string]bool), ends: make(map[string]func()), flows: make(map[string]int), packets: make(chan []byte, 4096)}
 	var (
 		listener   net.Listener
 		packetConn net.PacketConn
@@ -150,8 +151,10 @@ func startDetourServerOn(t *testing.T, host string, probe bool, limits ...*limit
 		Handler:         http.HandlerFunc(server.serveTunnel),
 		EnableDatagrams: true,
 		ConnContext: func(ctx context.Context, conn *quic.Conn) context.Context {
+			flows := server.directFlows()
 			server.access.Lock()
 			defer server.access.Unlock()
+			server.flows[conn.RemoteAddr().String()] = flows
 			if server.detoured && !server.exits[conn.RemoteAddr().String()] {
 				server.rehearsed = append(server.rehearsed, conn)
 				return ctx
@@ -285,7 +288,7 @@ func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Req
 		(*answer)(writer, conn)
 		return
 	}
-	if opener, _, _ := s.lastConn(); s.closes && s.isInside(opener) {
+	if opener, _, _ := s.lastConn(); s.noteRequest(opener) && s.closes {
 		s.access.Lock()
 		end := s.ends[opener]
 		s.access.Unlock()
@@ -369,6 +372,31 @@ func (s *detourServer) lastConn() (opener string, conn *quic.Conn, isExit bool) 
 	}
 	opener = s.openers[len(s.openers)-1]
 	return opener, s.conns[len(s.conns)-1], s.exits[opener]
+}
+
+// directFlows counts the addresses past the temporary tunnel that have sent a
+// packet with a short header, which a rehearsal does not.
+func (s *detourServer) directFlows() (count int) {
+	s.measured.access.Lock()
+	defer s.measured.access.Unlock()
+	for _, kinds := range s.measured.kinds {
+		if slices.ContainsFunc(kinds, func(kind byte) bool { return kind&0x80 == 0 }) {
+			count++
+		}
+	}
+	return count
+}
+
+// noteRequest tells whether the request of a tunnel on the connection opened from
+// there has come from inside the temporary tunnel. It may share a datagram with the
+// end of the handshake.
+func (s *detourServer) noteRequest(opener string) bool {
+	flows := s.directFlows()
+	s.access.Lock()
+	defer s.access.Unlock()
+	isInside := flows == s.flows[opener]
+	s.inside[opener] = s.inside[opener] || isInside
+	return isInside
 }
 
 // isInside tells that the connection opened from there has gone on inside the
