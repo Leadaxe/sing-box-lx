@@ -47,7 +47,7 @@ func startStreamingDaemon(t *testing.T) (local *LocalClient, stream grpc.ServerS
 		defer close(finished)
 		done <- Run(ctx, Options{Listen: ListenAddress(address), StateDir: stateDir, TLS: true, Secret: "s"})
 	}()
-	local = NewLocalClient(address, "s", true)
+	local = NewLocalClient(address, "s", true, stateDir)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if _, err = local.Status(); err == nil {
 			break

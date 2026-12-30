@@ -383,3 +383,33 @@ func TestEnterCoreDirRefusesFile(t *testing.T) {
 		t.Fatalf("entered %s", after)
 	}
 }
+
+// TestDaemonOptionsMakeSecret: mTLS with an empty api.secret starts with a new
+// one, in daemon.json and in the converted copy of an old flat file; the log
+// line does not carry it (SPEC 218 §2).
+func TestDaemonOptionsMakeSecret(t *testing.T) {
+	saveLxdGlobals(t)
+	for _, content := range []string{`{"api": {"tls": true, "secret": ""}}`, `{"tls": true, "secret": ""}`} {
+		lxdStateDir = t.TempDir()
+		if err := os.WriteFile(filepath.Join(lxdStateDir, "daemon.json"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		options, err := lxdDaemonOptions(commandLxd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, _, err := lxd.LoadDaemonConfig(lxdStateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(options.Secret) != 64 || saved.Secret != options.Secret {
+			t.Fatalf("%s: the daemon has %d characters, the file %d", content, len(options.Secret), len(saved.Secret))
+		}
+		if options.ConvertedConfig != nil && options.ConvertedConfig.Secret != options.Secret {
+			t.Fatal("the converted file loses the secret")
+		}
+		if len(options.StartWarnings) != 1 || strings.Contains(options.StartWarnings[0], options.Secret) {
+			t.Fatalf("%d log lines, or the secret is in one", len(options.StartWarnings))
+		}
+	}
+}

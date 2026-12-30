@@ -260,6 +260,32 @@ func foreignReaders(facts securityFacts) []aclPrincipal {
 	return readers
 }
 
+// dataRootForeign: the existing root of the data dir is not the service's own
+// (SPEC 218 §4) — an account that is not administrative owns it or may write
+// into it. Every version of install made the root with owner Administrators
+// and a DACL without other accounts, whatever shell it was started from.
+func dataRootForeign(facts securityFacts) (aclPrincipal, bool) {
+	if !administrativeSID(facts.Owner.SID) {
+		return facts.Owner, true
+	}
+	if facts.NullDACL {
+		return aclPrincipal{SID: sidEveryone, Name: "Everyone"}, true
+	}
+	for _, entry := range facts.DACL {
+		switch entry.Type {
+		case aceAccessDenied, aceAccessDeniedObject, aceAccessDeniedCallback, aceAccessDeniedCallbackObject:
+			continue
+		}
+		if administrativeSID(entry.Principal.SID) || entry.Principal.SID == sidCreatorOwner && entry.Flags&aceInheritOnly != 0 {
+			continue
+		}
+		if entry.Mask&protectedWriteMask != 0 {
+			return entry.Principal, true
+		}
+	}
+	return aclPrincipal{}, false
+}
+
 // dataNodeProtected: a node of the data dir is in the norm of SPEC 103 §2.3
 // — no ACE for a SID outside the allowlist, SYSTEM and Administrators both
 // with full access. The root is owned by Administrators with inheritance cut

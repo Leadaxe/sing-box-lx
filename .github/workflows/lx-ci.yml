@@ -434,6 +434,38 @@ jobs:
             }
             if ($bad) { throw "${when}: not owned by Administrators or SYSTEM: $bad" }
           }
+          # SPEC 218 §4: a data folder of another account is moved aside, and the
+          # folders of earlier versions, installed from Git Bash, are kept.
+          New-LocalUser other -NoPassword | Out-Null
+          New-Item "$root\state" -ItemType Directory -Force | Out-Null
+          Set-Content "$root\state\clients.json" '[{"name":"other","fingerprint":"00"}]'
+          icacls $root /setowner other /T | Out-Null
+          if ((Lxd '--service=install') -notmatch 'moved to .*\.foreign-\d+ and a new one is created') { throw 'the folder of another account was not moved aside' }
+          if (-not (Test-Path "$root.foreign-*\state\clients.json")) { throw 'the folder moved aside is not whole' }
+          if ((Lxd 'client' 'list') -notmatch 'no clients registered') { throw 'the new folder has clients' }
+          $sidecar = Get-Content "$env:ProgramFiles\sing-box-lxd\sing-box-lxd.install.json" -Raw | ConvertFrom-Json
+          if ($sidecar.warnings.code -notcontains 'state_dir_moved_aside') { throw 'the sidecar does not name the folder' }
+          if ((Lxd '--service=install') -match 'foreign-') { throw 'the second install moved its own folder' }
+          Lxd '--service=uninstall' '--purge' | Out-Null
+          Remove-Item "$root.foreign-*" -Recurse -Force
+          $current = $core
+          foreach ($version in '1.14.2-lx.2', '1.14.11-lx.61') {
+            $zip = "$env:RUNNER_TEMP\$version.zip"
+            Invoke-WebRequest "https://github.com/Leadaxe/sing-box-lx/releases/download/v$version/sing-box-$version-windows-amd64.zip" -OutFile $zip
+            Expand-Archive $zip "$env:RUNNER_TEMP\$version"
+            $core = (Get-ChildItem "$env:RUNNER_TEMP\$version" -Recurse -Filter sing-box.exe)[0].FullName
+            Lxd '--service=install' | Out-Null
+            $before = Get-Content "$root\state\daemon.json" -Raw | ConvertFrom-Json
+            $secret = $before.secret ?? $before.api.secret
+            Set-Content "$root\state\clients.json" ('[{"name":"kept","fingerprint":"' + '0' * 64 + '"}]')
+            Set-Content "$root\state\last_good.json" '{}'
+            $core = $current
+            if ((Lxd '--service=install') -match 'foreign-') { throw "the folder of $version was moved aside" }
+            if ((Get-Content "$root\state\daemon.json" -Raw) -notmatch $secret -or $secret.Length -ne 64) { throw "the secret of $version is lost" }
+            if ((Lxd 'client' 'list') -notmatch 'kept') { throw "the clients of $version are lost" }
+            if (-not (Test-Path "$root\state\last_good.json")) { throw "last_good.json of $version is lost" }
+            Lxd '--service=uninstall' '--purge' | Out-Null
+          }
           Lxd '--service=copy' | Out-Null
           if (-not (Test-Path "$root\logs")) { throw 'no logs folder' }
           Check-Owners 'after copy:'
@@ -445,6 +477,21 @@ jobs:
           if ($again -match 'took ownership|rotate the admin secret') { throw 'the second install found foreign owners' }
           if ((Get-Service sing-box-lxd).Status -ne 'Running') { throw 'the service does not run' }
           if (-not (Test-Path "$root\logs\lxd.log")) { throw 'the service wrote no log' }
+          # SPEC 218: the host's commands know the service by its certificate,
+          # and a service with an empty api.secret makes one when it starts.
+          Lxd 'client' 'list' | Out-Null
+          $settings = "$root\state\daemon.json"
+          (Get-Content $settings -Raw) -replace '"secret": "[0-9a-f]+"', '"secret": ""' | Set-Content $settings -NoNewline
+          if ((Get-Content $settings -Raw | ConvertFrom-Json).api.secret) { throw 'the secret was not emptied' }
+          Restart-Service sing-box-lxd
+          foreach ($i in 1..30) {
+            if ((Get-Content $settings -Raw | ConvertFrom-Json).api.secret.Length -eq 64) { break }
+            Start-Sleep 1
+          }
+          if ((Get-Content $settings -Raw | ConvertFrom-Json).api.secret.Length -ne 64) { throw 'the service made no secret' }
+          Start-Sleep 3
+          Lxd 'client' 'list' | Out-Null
+          Check-Owners 'after the secret:'
           Lxd '--service=uninstall' '--purge' | Out-Null
 
   build-check:
@@ -470,6 +517,53 @@ jobs:
 
       - name: Version
         run: ./sing-box version
+
+      # SPEC 218: the printed recipe as an operator pastes it, on a live
+      # systemd: the host's commands know the service by its certificate, and a
+      # service with an empty api.secret makes one when it starts.
+      - name: lxd service recipe on the runner
+        run: |
+          set -euo pipefail
+          state=/var/lib/sing-box-lxd/state
+          sudo install -o root -g root -m 0755 sing-box /usr/local/bin/sing-box-lxd-check
+          lxd() { sudo /usr/local/bin/sing-box-lxd-check lxd "$@"; }
+          secret_length() { sudo jq -r '.api.secret // "" | length' $state/daemon.json; }
+          list() {
+            for _ in $(seq 20); do
+              if out=$(lxd client list 2>&1); then echo "$out"; return 0; fi
+              sleep 1
+            done
+            echo "$out"; sudo tail -n 50 /var/lib/sing-box-lxd/lxd.log; return 1
+          }
+          lxd --service=install > recipe.txt
+          sed -n '/^# 1\./,/^# 3\./p' recipe.txt | tee recipe.sh
+          sudo sh recipe.sh
+          [ "$(secret_length)" = 64 ]
+          list
+
+          sudo jq '.api.secret = ""' $state/daemon.json > empty.json
+          sudo tee $state/daemon.json < empty.json > /dev/null
+          sudo systemctl restart sing-box-lxd
+          list
+          [ "$(secret_length)" = 64 ]
+          [ "$(sudo stat -c '%U:%G %a' $state/daemon.json)" = 'root:root 600' ]
+          sudo grep 'api.secret was empty' /var/lib/sing-box-lxd/lxd.log
+          if sudo grep -F "$(sudo jq -r .api.secret $state/daemon.json)" /var/lib/sing-box-lxd/lxd.log > /dev/null; then
+            echo 'the secret is in the log'; exit 1
+          fi
+
+          # The port answers with another certificate: no request goes out.
+          sudo systemctl stop sing-box-lxd
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout other.key -out other.pem -days 1 -subj /CN=sing-box-lxd 2> /dev/null
+          openssl s_server -accept 127.0.0.1:19091 -cert other.pem -key other.key < <(sleep 60) > server.txt 2>&1 &
+          sleep 2
+          if out=$(lxd client list 2>&1); then echo "$out"; exit 1; fi
+          echo "$out"
+          grep -q 'check which one holds the port' <<< "$out"
+          if grep 'HTTP/1' server.txt; then echo 'a request was sent'; exit 1; fi
+          kill %1 || true
+          sudo rm -rf /var/lib/sing-box-lxd /etc/systemd/system/sing-box-lxd.service /usr/local/bin/sing-box-lxd-check
+          rm -f recipe.txt recipe.sh empty.json other.key other.pem server.txt
 
       - name: Build baseline (no lx features) for the negative check
         run: make -f Makefile.lx lx-build LX_TAGS="${BASE_TAGS}" LX_OUTPUT=sing-box-baseline
