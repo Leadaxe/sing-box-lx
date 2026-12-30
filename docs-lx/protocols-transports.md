@@ -1214,6 +1214,11 @@ when the tunnel has worked for 30 seconds; the next opening begins the same way,
 INFO line `handshake on the direct line before the move skipped: …` with the reason.
 `handshake_detour_warmup`: `false` turns the handshake and the turns off: every opening goes without it.
 
+**Cloudflare Zero Trust.** The server of Zero Trust closes the temporary tunnel when a second one is requested from inside it. The node notices that
+by itself, opens the tunnel again at once and from then on requests it from the direct line; the exit country is still that of the jump server.
+So the first opening after the core has started takes longer, and the log has one INFO line `the server closes the temporary tunnel when a tunnel is
+requested inside it, reopening: …`. There is nothing to set.
+
 **If WARP with `handshake_detour` does not work,** go in this order:
 
 1. Remove `handshake_detour` and find a name in `tls.server_name` with which ordinary WARP opens in this network, for
@@ -1263,7 +1268,7 @@ What the key asks for and what it costs:
 - TCP over IPv6 starts with smaller segments (12–14% more packets). New connections use the full size
   after two signs: the large packet of WARP came before the move, and one more large packet came to the
   direct line after it; the log then has the same DEBUG line as in [§3.7](#37-http-version). In the
-  narrow mode, and when the first packet did not come in 1 s, the segments stay small until the connection
+  narrow mode, with Zero Trust, and when the first packet did not come in 1 s, the segments stay small until the connection
   ends, and large UDP packets over IPv6 may not pass.
 - Inside Cloudflare the traffic goes to the country of the jump server, so a far one is slower: 10 MB took
   1.5–1.8 s without the key, 1.7–2.0 s with a jump server in Europe and 3.7–4.3 s with one in the USA.

@@ -5,7 +5,8 @@
 **Feature:** [MASQUE_WARP](../../FEATURES/009-MASQUE_WARP/FEATURE.md)
 
 Status: the rules of sections 3–7 are in the code of `lx-1.15` (`protocol/masque/handshake_detour*_lx.go`) and were
-checked on the board against a live WARP on 2026-12-24, O17 on 2026-12-27 and its turns on 2026-12-28 (section 8).
+checked on the board against a live WARP on 2026-12-24, O17 on 2026-12-27 and its turns on 2026-12-28; the early order of O18 with a trial
+build against a live Cloudflare Zero Trust on 2026-12-30 (section 8).
 
 ## 1. Model
 
@@ -60,6 +61,9 @@ checked on the board against a live WARP on 2026-12-24, O17 on 2026-12-27 and it
 | A small datagram (O16) | up to 60 bytes | the board: a bare ACK of WARP takes 23 bytes, with the gaps of a lossy line up to 44; of 4442 datagrams under the limit the smallest had 88, the next 108 and 123 |
 | Openings in a row that O16 may end | 2, together with the next one inside 15 s; 5 s at least for that one | review: the window of a waiting request does not grow; the board, 20% of losses: 190 single openings of 191 took 4.2 s at most |
 | Memory of a narrow line (O14) | 1 hour, or until the network changes | review: on a router the network does not change for months |
+| Pause before the early move (O18) | one round trip through the carrier + 50 ms from the last message of the handshake | the round trip is measured by the first exchange of the same connection, so the pause grows with a far helper; 50 ms are for the spread |
+| Wait for the reply to the tunnel request after the early move (O18) | 5 s from the start of the move | as the time of the move |
+| QUIC packets held until the early move (O18) | 32 | more than QUIC sends without a single answer; it repeats the rest |
 | Full MSS (W2) | one large datagram from the direct line | stand: 42 of 42 on a line that passes everything, 0 of 276 on a narrow one |
 
 ## 3. Config
@@ -249,6 +253,34 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
       a server that is not WARP.
     - An opening without the handshake writes one INFO line with the reason.
 
+- **O18.** The **early order** is for a server that closes the carrier when a tunnel is requested from inside it. Cloudflare Zero Trust
+  does so, and the main connection is lost with the carrier. Ordinary WARP does not, and the order of O4–O9 is the same for
+  it as before.
+  - **The sign.** The carrier has broken, there was no reply to the tunnel request, and the server had already sent a QUIC packet with a
+    short header through the carrier: the handshake has passed. A break without such a packet is F1. A break after the 2xx reply is F1 too.
+  - By the sign the endpoint remembers the early order, writes one INFO line and begins the next opening at once, from O1: without a pause, with
+    15 s of its own. In the status it is no failure: `state` stays `connecting`, `lastError` does not change.
+  - **What differs from O4–O9.** Only the packets of the handshake go into the carrier. The QUIC packets with a short header, the tunnel
+    request among them, are held. The move (O17, then O6) begins when the handshake is confirmed, and the held packets are the first to leave
+    the direct line. After the 2xx reply come at once the question of the move (O7), the check of the address (O16) and all that follows from
+    them. There is no wait of O5, the connection is **narrow**, O9 does not run. O17 is made, takes its turns and counts attempts as usual.
+  - **When the handshake is confirmed.** The server has to have the last message of the client (Finished): a move before that fails the opening.
+    The word of the server about it is encrypted, so the endpoint waits for two events: a packet with a short header has come from the server, and
+    one round trip with a margin (section 2) has passed since QUIC had the first such packet of its own, so its Finished had left. The packet
+    of the server alone is not enough: it may send such packets before the Finished.
+  - When a packet with a short header stands behind the handshake in one datagram, the datagram leaves with the same length and that packet
+    spoiled in it, for the server to drop. It cannot be cut off: a datagram with an Initial packet has a least size.
+  - A break of the carrier after both events does not hurt the opening: it is no longer needed. Before them it is F1.
+  - No reply to the request in the time of section 2 is F3 with the text `no answer`; a direct line that could not be opened is F3 with the cause.
+  - **The memory** lives as long as the endpoint: it is a property of the server, so neither a network change nor sleep ends it. An early opening
+    that fails ends it: the next one goes in the usual order. Not counted are an opening cut by O10 and a failure that came before the main
+    connection (the helper does not work): they say nothing about the order. An opening that goes on by O8 or O16 stays
+    early.
+  - **The two orders do not take turns without a pause.** When the early order fails too, the openings go so: a usual one, an early one right after it, a
+    pause. The pauses between the pairs grow as in F5: the change to the early order does not reset their count.
+  - A known limit. When the helper itself breaks the connection between the handshake and the reply to the request, ordinary WARP gets the early order too. The tunnel
+    works, but TCP over IPv6 uses small segments until the endpoint is created again or an early opening fails.
+
 ## 5. Failures
 
 - **F1.** Helper or carrier. The opening fails with `handshake detour <tag>: <cause>`.
@@ -262,7 +294,8 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **F4.** In every failure the carrier and the main connection are closed, and **the endpoint
   never opens the tunnel without the helper**: not over HTTP/3 from the direct line, not over
   HTTP/2. No datagram of the main connection leaves the direct line before O6. The handshake of O17 is no exception:
-  it comes after the carrier has opened the main connection, and no tunnel is asked for on it.
+  it comes after the carrier has opened the main connection, and no tunnel is asked for on it. In the early order (O18) the tunnel
+  request leaves from the direct line, on a connection that was opened through the helper.
 - **F5.** After a failure the endpoint retries by its usual rule: 1 s, doubling, at most 1 min,
   from the start of section 4. A network change and a wake start at once, as today. A narrow line
   found by O9 and an address not verified by O16 are not failures: the next opening starts at once and has 15 s
@@ -514,6 +547,13 @@ builds, more than 100 openings; the build with the rules as they are now is at t
     `rc.14`, which makes the handshake every time.
   - A build in which an open tunnel stopped the turns opened without the handshake every time in both cases, to the end of the run: 5 silent tunnels in
     150 s and 7 in 200 s.
+- **Cloudflare Zero Trust**, the board, 2026-12-30, a live registration, a trial build of the early order: a pause of 300 ms from the first packet
+  of the server with a short header, without O17, its own such packets dropped until the move.
+  - The usual order: the carrier is closed 0.1–1 s after the tunnel request, in every opening. Any second connection of that registration
+    over QUIC begun from inside its tunnel does the same. Connections not inside one another both live.
+  - A move at the moment of the break: 0 of 4, the server is silent on the direct line.
+  - The early move: 3 of 3, 10 answers of 10, the exit stays that of the helper.
+  - Ordinary WARP works inside its own tunnel and inside the one of Zero Trust; `handshake_detour` with it went in the usual order on the same build.
 - Not checked: hours of work on a network with a filter, other providers; the handshake on a narrow line; `lx.sniff_guard` on.
 
 ## 9. Scenarios
@@ -547,3 +587,5 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 23 | The network of the direct line loses a flow whose beginning it has not seen | the handshake of O17 is that beginning, the tunnel works |
 | 24 | The network knows the beginning of QUIC or the name in it, and drops the flow or sends it elsewhere | the handshake spoils the port: F3 after 5 s. The next opening goes without it and opens the tunnel, and once that tunnel has worked for 30 s the default is without it (O17) |
 | 25 | The network of № 23, and the handshake was lost | the line has no beginning: F3 after 5 s. The next opening goes without the handshake and may fail too, the one after that makes it (O17). If the tunnel without it opens and goes silent, the core notices after about 30 s, and the next opening makes the handshake |
+| 26 | The server closes the carrier at the tunnel request, as Cloudflare Zero Trust does | the first opening after the core has started is two openings in a row, the next ones go in the early order at once (O18); TCP over IPv6 uses small segments |
+| 27 | The same, and UDP to the server is blocked on the direct line | a usual opening, an early one right after it, F3 5 s after the start of the move, a pause by F5; the next pair is the same (O18) |

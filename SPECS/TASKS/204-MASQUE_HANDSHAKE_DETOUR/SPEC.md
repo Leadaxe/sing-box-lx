@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — a WARP node over HTTP/3 opens its connection through another node and then carries the traffic directly; the exit country is the one of that other node |
-| Status | S (specified) — the code is in `lx-1.15`, released since `v1.15.0-lx.1-rc.10`, O15 since `rc.11`, O17 since `rc.14`, its turns go into `rc.15`; checked on the board against a live WARP on 2026-12-24, 2026-12-27 and 2026-12-28 ([ALGORITHM](ALGORITHM.md), section 8) |
+| Status | S (specified) — the code is in `lx-1.15`, released since `v1.15.0-lx.1-rc.10`, O15 since `rc.11`, O17 since `rc.14`, its turns since `rc.15`, O18 goes into `rc.18`; checked on the board against a live WARP on 2026-12-24, 2026-12-27 and 2026-12-28, the early order with a trial build against Cloudflare Zero Trust on 2026-12-30 ([ALGORITHM](ALGORITHM.md), section 8) |
 | Source | the owner's decision of 2026-12-24 ([HISTORY](HISTORY.md)); the idea is `--handshake-via` of [Aether](https://github.com/CluvexStudio/Aether/wiki/Exit-country) |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 | Lines | 1.15 only (the `masque-client` endpoint) |
@@ -94,6 +94,10 @@ reachable.
   attempts and the pauses do not change. `handshake_detour_warmup`: `false` turns the handshake off for good, and the move is as
   it was without it; absent or `true`, it is made by turns. The key means nothing without `handshake_detour`. `lx.sniff_guard` does not
   affect the handshake ([ALGORITHM](ALGORITHM.md), C8 and O17).
+- **Cloudflare Zero Trust.** Its server closes the temporary tunnel when a tunnel is requested from inside it. The endpoint notices that,
+  opens the tunnel again at once and remembers: the connection moves to the direct line right after its handshake and asks for the tunnel from
+  there. So the first opening after the core has started costs two, the next ones cost one. The exit country is still that of the helper. When such an
+  opening fails, the next one begins in the usual order again. There is no key for it, and ordinary WARP is not affected ([ALGORITHM](ALGORITHM.md), O18).
 - **HTTP/3 only.** With the key the endpoint does not go to HTTP/2 or HTTP/1.1.
 - **The address of the server is IPv4 or IPv6.** The temporary tunnel and the direct line are of its family, so with
   an IPv6 one both the jump server and the direct line have to pass IPv6, and the endpoint needs an IPv6 address
@@ -136,7 +140,7 @@ no `profile: cloudflare`.
   too: `162.159.198.1` does not, `162.159.198.2` does.
 - TCP over IPv6 uses small segments (12–14% more packets, as in
   [197](../197-MASQUE_PATH_PROBE/SPEC.md)) until two things are seen: the large packet of WARP
-  before the move and a large datagram on the direct line after it. In the narrow mode, and when
+  before the move and a large datagram on the direct line after it. In the narrow mode, with Cloudflare Zero Trust, and when
   the packet of WARP did not come in 1 s, the segments stay small until the end of the connection,
   and UDP over IPv6 with large datagrams does not pass.
 - **The narrow mode lasts an hour.** On an ordinary line the loss of the large datagram turns it on, and so does
@@ -174,6 +178,9 @@ is `up`. A failed opening is in `lastError` with the texts below.
 | `handshake through <tag>: large packet of WARP before the move: <true or false>, waited <N> ms` | DEBUG |
 | `handshake through <tag>: opening for a narrow line, no wait for the large packet of WARP`, instead of the line above | DEBUG |
 | `handshake through <tag> done, moving to the direct line` | DEBUG |
+| `the server closes the temporary tunnel when a tunnel is requested inside it, reopening: from now on the connection moves to the direct line before the request`, O18 | INFO |
+| `handshake through <tag> done, moving to the direct line before the request of the tunnel`, in the early order instead of the two lines about the large packet and the move | DEBUG |
+| `the move before the request of the tunnel has not worked, the next opening makes the request first` | DEBUG |
 | `handshake on the direct line before the move done in <N> ms`, with `, with a wrong certificate of the server: <error>` when it is not the one of the config | INFO |
 | `handshake on the direct line before the move failed after <N> ms, moving without it: <error>` | INFO |
 | `handshake on the direct line before the move not made: <cause>`, with ECH for one | DEBUG |
@@ -251,6 +258,12 @@ The causes the core words itself; any other is the error of the helper, of TLS o
     attempt of the other mode, later by the default, as after a pause and a network change.
 14. On the board, O17: the country, the time of an opening and 30 minutes of work with the handshake and without it. Result:
     ALGORITHM, section 8.
+15. Loopback, O18, a server that closes the temporary tunnel at a request from inside it: the second opening opens the tunnel,
+    without a pause and without an error in the status; after a network change the opening is early at once; no packet with a short
+    header has gone into the temporary tunnel in it. An ordinary server: the usual order, full MSS. A break before the handshake: the error as
+    before. An early opening that fails brings the usual order back, a helper that fails does not. A close, a sleep, a network change and a break of
+    the temporary tunnel in the middle of the move: no socket is left open. A helper with a round trip of 1 s: the move waits for the whole of it, the
+    tunnel is open.
 
 ## Related
 
