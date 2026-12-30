@@ -462,7 +462,7 @@ where it may write and delete, and what comes from outside.
 - [100 root-owned binary](../TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.md) — root runs only a file that is root's along the whole path; the service runs a root-owned copy.
 - [181 owner of Taildrop files](../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md) — a file from a tailnet peer is not root's; the folders stay root's, and a folder that cannot be used turns Taildrop off.
 - [183 foreign folders](../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) — root writes and deletes only in a trusted folder; without one the function is skipped with a `WARN`.
-- [219 permissions of the platform](../TASKS/219-SECURITY_FEATURES/SPEC.md) — the core in an Android app refuses the options that need one; a refusal costs one feature or one node, not the config.
+- [219 permissions of the platform](../TASKS/219-SECURITY_FEATURES/SPEC.md) — the options that need a permission of the host: the administrator allows them in `daemon.json`, an Android app allows none; a refusal costs one feature or one node, not the config.
 
 ## Template of a product feature
 

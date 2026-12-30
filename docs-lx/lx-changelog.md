@@ -23,7 +23,12 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 Готовится.
 
-- ⚠️ **Android: часть полей конфига в приложении больше не действует** ([разрешения платформы](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/219-SECURITY_FEATURES/SPEC.ru.md)). Для приложений с `libbox.aar`. Десктопа, роутеров и `lxd` не касается.
+- ⚠️ **Служба `lxd`: шесть полей конфига теперь разрешает администратор** ([как разрешить](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/docs-lx/lxd-daemon.ru.md#возможности-которые-разрешает-администратор)). Касается тех, у кого под `lxd` в конфиге есть `ssh_server` у `tailscale`, `wrapper_path` у `csd`, `hip` или `tncc` в `openconnect`, `write_to_system` у `ntp` или outbound `tor`.
+  - Было: эти поля действовали сразу.
+  - Стало: после обновления они выключены, пока их не разрешат. Остальной конфиг работает: `tailscale` — без SSH-сервера, `openconnect` — со встроенной проверкой устройства, `ntp` не переводит системные часы, а соединения через `tor` получают ошибку.
+  - Как вернуть: `sudo sing-box lxd feature allow tailscale.ssh_server` и перезапуск службы. То же руками — `"security": {"allowed_features": ["tailscale.ssh_server"]}` в `daemon.json`. Имена покажет `sudo sing-box lxd feature list`.
+  - Что выключено и у какого узла, служба пишет в свой лог (`WARN`) и в поле `warning` ответа на `POST /admin/apply`.
+- ⚠️ **Android: часть полей конфига в приложении больше не действует** ([разрешения платформы](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/219-SECURITY_FEATURES/SPEC.ru.md)). Для приложений с `libbox.aar`. `sing-box run` не касается, у службы `lxd` эти поля разрешает администратор.
   - Было: эти поля действовали и в приложении.
   - Стало: `tailscale` работает без `ssh_server`; `openconnect` отбрасывает `wrapper_path` у `csd`, `hip` и `tncc` и отвечает шлюзу встроенной проверкой; `ntp` не пишет время в систему; outbound `tor` выключен.
   - Остальной конфиг запускается как раньше. Причина — строка `WARN` в логе с тегом узла, а у `tailscale` и `openconnect` она видна и в статусе.

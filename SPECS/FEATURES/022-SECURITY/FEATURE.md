@@ -33,7 +33,7 @@ daemon harder to run.
 
 ## Rules and guarantees
 
-Tasks refer to the rules by the numbers 2.1–2.5; the numbers do not change.
+Tasks refer to the rules by the numbers 2.1–2.6; the numbers do not change.
 
 Each rule names the task that introduced it. A new place in the code that falls under a rule
 follows it as written; changing a rule is a task of its own.
@@ -103,15 +103,24 @@ The exception is the hook stubs in `<state_dir>/hooks/` (`0755`): root runs them
 Source: [180](../../TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.md),
 [181](../../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md).
 
+### 2.6 The config gets of the machine what the administrator allows
+
+An option of the config that needs more of the machine than carrying traffic works only when the
+host allows it. Under the daemon it is `security.allowed_features` of `daemon.json`, empty by
+default; an Android app allows none. A refusal costs one feature or one node, not the config, and
+the refusal says what to write to allow it.
+
+Source: [219](../../TASKS/219-SECURITY_FEATURES/SPEC.md).
+
 ## How to apply
 
 - **Every new task** in which root writes, truncates, deletes or runs something by a path, or
-  accepts data from outside, is checked against rules 2.1–2.5 while its `SPEC.md` is written. The
+  accepts data from outside, is checked against rules 2.1–2.6 while its `SPEC.md` is written. The
   task gets a second link to SECURITY and a line in the register below.
 - **A task that cannot follow a rule** says so in its `SPEC.md` and gets the owner's decision;
   a rule is not bent in the code silently.
 - **Audits.** Security is one of the axes of [AUDITS](../010-AUDITS/FEATURE.md); a finding
-  on that axis is checked against rules 2.1–2.5, and a fix that sets a new rule adds it here.
+  on that axis is checked against rules 2.1–2.6, and a fix that sets a new rule adds it here.
 
 ## Tasks of the feature
 
@@ -120,12 +129,12 @@ Source: [180](../../TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.md),
 | [100 — LXD_ROOT_OWNED_BINARY](../../TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.md) | The macOS service ran a binary a user could replace as root; root now runs only a root-owned copy, checked along the whole path | D |
 | [181 — LXD_TAILDROP_FILE_OWNER](../../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md) | A file from a tailnet peer was root's; received files now belong to an unprivileged owner, the folders stay root's, and a folder that cannot be used turns Taildrop off | I |
 | [183 — LXD_FOREIGN_DIRS](../../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) | The daemon wrote and deleted in folders other users could change; it now works only in trusted folders and skips the function otherwise; an untrusted state directory refuses the start | I |
-| [219 — SECURITY_FEATURES](../../TASKS/219-SECURITY_FEATURES/SPEC.md) | Not about the daemon: the options of the config that need a permission of the platform. The core in an Android app refuses them, one feature or one node at a time | I |
+| [219 — SECURITY_FEATURES](../../TASKS/219-SECURITY_FEATURES/SPEC.md) | The options of the config that need a permission of the host. The administrator of the daemon allows them in `daemon.json`, an Android app allows none; a refusal costs one feature or one node | I |
 
 ### Security in tasks of other features
 
 These tasks belong to their product feature; security is one part of them, so they carry no
-second link. A change to them is checked against rules 2.1–2.5.
+second link. A change to them is checked against rules 2.1–2.6.
 
 | Task | Its security part |
 |------|-------------------|
