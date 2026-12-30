@@ -228,6 +228,7 @@ and host telemetry. Build tag: `with_lxd`.
 - [182 core close deadline](../TASKS/182-LXD_CORE_CLOSE_DEADLINE/SPEC.md) — a close of the core that does not return ends the daemon after the watchdog's report, at the latest 31 s; the init system restarts it with the last good config.
 - [183 foreign folders](../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) — a function whose folder another user can write is skipped with a `WARN` and an entry in `/admin/info.path_problems`.
 - [208 owner of the data on Windows](../TASKS/208-LXD_WINDOWS_DATA_OWNER/SPEC.md) — the first service command started from Git Bash left `logs\` to the account itself, and the launcher did not start the core; the folders belong to Administrators from the first run.
+- [218 checks on the host](../TASKS/218-LXD_LOCAL_AUTH/SPEC.md) — the host's own commands recognise the daemon by its certificate, a daemon with mTLS always has an operator secret, and without a secret and mTLS the channel answers programs only.
 
 ### [015 CHAIN](015-CHAIN/FEATURE.md)
 
