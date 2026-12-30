@@ -20,6 +20,7 @@ fix it.
 - [1. lxd hosts the sing-box core behind a persistent control channel](#1-lxd-hosts-the-sing-box-core-behind-a-persistent-control-channel)
 - [2. Quick start (dev, no installation)](#2-quick-start-dev-no-installation)
 - [3. daemon.json — the daemon's settings](#3-daemonjson--the-daemons-settings)
+  - [Features the administrator allows](#features-the-administrator-allows)
   - [Taildrop: who owns the received files](#taildrop-who-owns-the-received-files)
   - [Folders another user can write](#folders-another-user-can-write)
   - [3.1. listen: one address or several](#31-listen-one-address-or-several)
@@ -137,6 +138,7 @@ The keys are grouped by who uses them ([daemon.json sections](../SPECS/TASKS/180
   "resources": {"dir": "resources"},
   "tailscale": {"dir": "tailscale", "taildrop_dir": "/tmp/sing-box-lxd/taildrop", "state_gc": true,
                 "state_retention_days": 7, "taildrop_retention_days": 7},
+  "security": {"allowed_features": ["tailscale.ssh_server"]},
   "clients": {"dhcp_lease_files": ["/tmp/dhcp.leases"]},
   "commands": {"update": "/usr/bin/sing-box lxd update"},
   "hooks": {"enabled": true}
@@ -159,6 +161,7 @@ The keys are grouped by who uses them ([daemon.json sections](../SPECS/TASKS/180
 | `tailscale.state_gc` | `true` | `false` stops the automatic removal of unused state directories; the Taildrop term keeps working |
 | `tailscale.state_retention_days` | `7` | how long, in days of the daemon's own running time, an unused state directory is kept before the daemon removes it. `0` or absent = 7; negative refuses the start. The machine clock plays no part ([Tailscale state cleanup](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md)) |
 | `tailscale.taildrop_retention_days` | `7` | how long, in days of the daemon's running time, a received file stays in a node's inbox under `taildrop_dir`. `0` or absent = 7; negative refuses the start ([Tailscale state cleanup](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md) §6а) |
+| `security.allowed_features` | empty | what the core's config may use on this machine besides carrying traffic; everything not listed is off. A misspelled name is an error of the file, with the right names in it ([below](#features-the-administrator-allows)) |
 | `clients.dhcp_lease_files` | the distro's | lease files for client names ([10a](#10a-get-adminclients-info-turns-lan-addresses-into-device-names)); an empty list is the same as no key |
 | `commands` | absent | named root commands a client may start by name over `/admin/commands`: `{"update": "/usr/bin/sing-box lxd update"}`. The name is `[a-z0-9][a-z0-9_-]{0,31}`; with a bad name or an empty command the daemon refuses to start; absent = no such routes. Every command runs as the daemon's user (root) with no input from the client — [8.5](#85-maintenance-from-the-launcher-named-commands) |
 | `hooks` | absent | the admin's scripts in `<state_dir>/hooks/` that the daemon runs when the core changes state: `{"enabled": true, "timeout_seconds": 15, "unsafe_skip_owner_check": false}`. Absent or `enabled: false` means no hooks, though the directory and the stubs are still created. With a negative timeout the daemon refuses to start. Details — [6a](#6a-hooks-the-daemon-runs-the-admins-scripts-when-the-core-changes-state) |
@@ -205,6 +208,30 @@ folder are rejected (`422`). The daemon changes only the copy the core gets:
 sent. Directories no node uses are removed after
 `tailscale.state_retention_days`, together with the node's Taildrop folder
 ([Tailscale state cleanup](../SPECS/TASKS/176-LXD_TAILSCALE_STATE_GC/SPEC.md)).
+
+### Features the administrator allows
+
+⚠️ Six options of a config work under the daemon only when the administrator of the machine allows them. Without `security.allowed_features` all six are off:
+
+| Name in the list | Option of the config | Without it |
+|---|---|---|
+| `tailscale.ssh_server` | `ssh_server` of a `tailscale` endpoint | the endpoint works without the SSH server |
+| `openconnect.csd.wrapper_path`, `openconnect.hip.wrapper_path`, `openconnect.tncc.wrapper_path` | `csd`, `hip` and `tncc` → `wrapper_path` of `openconnect` | the endpoint works, a gateway that checks the device gets the report the core builds itself |
+| `ntp.write_to_system` | `write_to_system` of `ntp` | the core uses the time from NTP, the system clock is left alone |
+| `tor` | a `tor` outbound | the outbound is off, connections through it end with an error |
+
+The rest of the config works. What is off is said by a `WARN` line of the daemon's log and by the field `warning` in the answer to `POST /admin/apply`: the node, the option, the file and the name to add. A `tailscale` endpoint shows it in its status, an `openconnect` one when its tunnel does not come up.
+
+To allow an option:
+
+```bash
+sudo sing-box lxd feature list
+sudo sing-box lxd feature allow tailscale.ssh_server   # deny takes it back
+```
+
+The command changes the list in `daemon.json` and leaves the rest of its text as it was. The same by hand: `"security": {"allowed_features": ["tailscale.ssh_server"]}`. Then restart the service; it reads the file only when it starts. A client cannot change the list.
+
+With a misspelled name the running service goes on, and the next start waits until the file is fixed ([the start waits](#folders-another-user-can-write)). `lxd update` refuses such a file before it changes anything.
 
 ### Taildrop: who owns the received files
 
@@ -1686,7 +1713,7 @@ error comes as JSON with an `error` field.
 
 | Route | What it does |
 |---|---|
-| `POST /admin/apply` | body = config, up to 32 MiB; `200` applied, `400` empty body, `422` invalid, `500` failure (`rolled_back` tells whether last-good is up), `503` a folder the core needs cannot be used ([3](#folders-another-user-can-write)) |
+| `POST /admin/apply` | body = config, up to 32 MiB; `200` applied (`warning`: [what is off](#features-the-administrator-allows) or a last-good that was not saved), `400` empty body, `422` invalid, `500` failure (`rolled_back` tells whether last-good is up), `503` a folder the core needs cannot be used ([3](#folders-another-user-can-write)) |
 | `POST /admin/rollback` | roll back to last-good; `404` — nothing recorded |
 | `POST /admin/start` · `POST /admin/stop` | start the core from last-good (`404` — nothing recorded) and stop it, apart from the config; a stop is remembered across restarts |
 | `GET /admin/config` | the active config, the text the client sent; `404` — no core runs |

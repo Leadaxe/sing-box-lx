@@ -23,6 +23,14 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 Готовится.
 
+- ⚠️ **Служба `lxd`: шесть полей конфига теперь разрешает администратор** ([как разрешить](https://github.com/Leadaxe/sing-box-lx/blob/lx/docs-lx/lxd-daemon.ru.md#возможности-которые-разрешает-администратор)). Касается тех, у кого под `lxd` в конфиге есть `ssh_server` у `tailscale`, `wrapper_path` у `csd`, `hip` или `tncc` в `openconnect`, `write_to_system` у `ntp` или outbound `tor`.
+  - Было: эти поля действовали сразу.
+  - Стало: после обновления они выключены, пока их не разрешат. Остальной конфиг работает: `tailscale` — без SSH-сервера, `openconnect` — со встроенной проверкой устройства, `ntp` не переводит системные часы, а соединения через `tor` получают ошибку.
+  - Как вернуть: `sudo sing-box lxd feature allow tailscale.ssh_server` и перезапуск службы. То же руками — `"security": {"allowed_features": ["tailscale.ssh_server"]}` в `daemon.json`. Имена покажет `sudo sing-box lxd feature list`.
+  - Что выключено и у какого узла, служба пишет в свой лог (`WARN`) и в поле `warning` ответа на `POST /admin/apply`.
+- ⚠️ **Android: часть полей конфига в приложении больше не действует** ([разрешения платформы](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/219-SECURITY_FEATURES/SPEC.ru.md)). Для приложений с `libbox.aar`; разрешить их в приложении нельзя.
+  - Было: эти поля действовали и в приложении.
+  - Стало: те же шесть полей выключены, остальной конфиг запускается как раньше. Причина — строка `WARN` в логе с тегом узла, у `tailscale` она видна и в статусе.
 - ✨ **Серверы с самоподписанным сертификатом можно проверять по его отпечатку** ([отпечаток сертификата в 1.14](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/217-CERTIFICATE_SHA256_114/SPEC.ru.md)). Для подписок, где панель отдаёт `pinnedPeerCertSha256`: чаще всего это XHTTP и Hysteria2.
   - Было: поле `tls.certificate_sha256` знала только линия 1.15, конфиг с ним на 1.14 не загружался.
   - Стало: поле работает так же, как в 1.15. Если SHA-256 сертификата совпал с указанным, имя, срок и центр сертификации не проверяются; если нет — соединение не открывается, а в журнале видно настоящее значение (кроме XHTTP по HTTP/3: там соединение закрывается без строки об ошибке).
