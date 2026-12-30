@@ -18,7 +18,7 @@ Upstream asks a policy before it uses some options: `adapter.CheckSecurityFeatur
 ## Rule
 
 1. A policy may refuse one feature and keep the config. The part that asked for the feature works without it, and where nothing is left, that one node is disabled.
-2. The core in an Android app refuses every feature that is asked about. There is no option to allow one. Under `lxd` the administrator allows them ([below](#under-the-daemon-lxd)).
+2. The core in an Android app refuses every feature that is asked about. The app allows them by the choice of its user: it passes the names to `SetAllowedSecurityFeatures` of libbox. A config cannot allow anything. Under `lxd` the administrator allows them ([below](#under-the-daemon-lxd)).
 3. A feature upstream adds later is refused too, without a change here.
 4. The reason is a `WARN` line with the tag of the node, and the status of the node where it has one.
 5. The policy of upstream's daemon and of the Windows app is unchanged: an error at load. `sing-box run`, `sing-box check` and libbox on Apple systems register no policy: everything is allowed, as before.
@@ -51,7 +51,7 @@ The owner's decision of 2026-12-30: "so it becomes a question for the administra
 - Tailscale, OpenConnect and NTP drop the refused option before upstream's own check, one line in each file. A refusal nobody handled reaches the outbound and endpoint managers, which put a disabled node in its place.
 - libbox registers the policy in the context of the service and of the config check, when it runs on Android.
 
-An allow list takes the names `tailscale.ssh_server`, `openconnect.csd.wrapper_path`, `openconnect.hip.wrapper_path`, `openconnect.tncc.wrapper_path`, `ntp.write_to_system` and `tor`; an unknown name is an error. Android passes none. The daemon passes the list of its administrator.
+An allow list takes the names `tailscale.ssh_server`, `openconnect.csd.wrapper_path`, `openconnect.hip.wrapper_path`, `openconnect.tncc.wrapper_path`, `ntp.write_to_system` and `tor`; an unknown name is an error. An Android app passes the list of its user, empty until then: `SetAllowedSecurityFeatures("tailscale.ssh_server")`, names separated by commas. The call replaces the list and counts from the next start, reload or check of a config; an error leaves the list as it was. Of the six only `tailscale.ssh_server` has a use in an app: it carries no `tor` binary, and Android lets an app neither run a program from its files nor set the clock. The daemon passes the list of its administrator.
 
 ## On a merge from upstream
 

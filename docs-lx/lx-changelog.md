@@ -29,10 +29,11 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
   - **Заходите на устройство только через SSH этого узла Tailscale?** Разрешите его до обновления, иначе потеряете вход: впишите в `daemon.json` раздел `"security": {"allowed_features": ["tailscale.ssh_server"]}`. Прежняя версия его не использует, но сохранит.
   - Как вернуть: `sudo sing-box lxd feature allow tailscale.ssh_server` и перезапуск службы. То же руками — `"security": {"allowed_features": ["tailscale.ssh_server"]}` в `daemon.json`. Имена покажет `sudo sing-box lxd feature list`.
   - Что выключено и у какого узла, служба пишет в свой лог (`WARN`) и в поле `warning` ответа на `POST /admin/apply`.
-- ⚠️ **Android: часть полей конфига в приложении больше не действует** ([разрешения платформы](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/219-SECURITY_FEATURES/SPEC.ru.md)). Для приложений с `libbox.aar`. `sing-box run` не касается, у службы `lxd` эти поля разрешает администратор.
+- ⚠️ **Android: часть полей конфига в приложении выключена, пока её не разрешит пользователь** ([разрешения платформы](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/219-SECURITY_FEATURES/SPEC.ru.md)). Для приложений с `libbox.aar`. `sing-box run` не касается, у службы `lxd` эти поля разрешает администратор.
   - Было: эти поля действовали и в приложении.
   - Стало: `tailscale` работает без `ssh_server`; `openconnect` отбрасывает `wrapper_path` у `csd`, `hip` и `tncc` и отвечает шлюзу встроенной проверкой; `ntp` не пишет время в систему; outbound `tor` выключен.
   - Остальной конфиг запускается как раньше. Причина — строка `WARN` в логе с тегом узла, а у `tailscale` и `openconnect` она видна и в статусе.
+  - Приложение включает их функцией `SetAllowedSecurityFeatures("tailscale.ssh_server")`; из конфига это сделать нельзя. На телефоне без прав root из этого списка работает только `ssh_server`.
 - 🔒 **Служба `lxd`: строже проверки на самом компьютере** ([проверки на хосте](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/218-LXD_LOCAL_AUTH/SPEC.ru.md)). Лаунчер работает как раньше, сопрягать заново ничего не нужно.
   - Команды `lxd client`, `lxd update` и установка службы узнают её по сертификату из каталога состояния. Если на порту службы отвечает другая программа, команда скажет об этом.
   - Служба с `tls: true` и пустым `api.secret` на старте сама создаёт секрет и записывает его в `daemon.json`. Заметит только тот, кто обращался к операторским адресам без секрета.

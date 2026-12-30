@@ -137,6 +137,28 @@ func TestAndroidSecurityPolicyStartsLx(t *testing.T) {
 	}, 30*time.Second, 50*time.Millisecond)
 }
 
+// The list of the app counts for the next config, in a context made before too.
+func TestSetAllowedSecurityFeaturesLx(t *testing.T) {
+	t.Cleanup(func() { require.NoError(t, SetAllowedSecurityFeatures("")) })
+	ctx := securityContextLx(baseContext(nil), true)
+	require.Error(t, adapter.CheckSecurityFeature(ctx, adapter.SecurityFeatureTailscaleSSHLx))
+
+	require.NoError(t, SetAllowedSecurityFeatures("tailscale.ssh_server, tor"))
+	require.NoError(t, adapter.CheckSecurityFeature(ctx, adapter.SecurityFeatureTailscaleSSHLx))
+	require.Error(t, adapter.CheckSecurityFeature(ctx, adapter.SecurityFeatureNTPWriteLx))
+	boxContext, instance, err := newSecurityBoxLx(t, ctx, securityConfigLx, nil)
+	require.NoError(t, err)
+	tor, _ := service.FromContext[adapter.OutboundManager](boxContext).Outbound("tor")
+	require.Implements(t, (*adapter.Lifecycle)(nil), tor) // the real one
+	instance.Close()
+
+	require.ErrorContains(t, SetAllowedSecurityFeatures("tailscale.ssh"), "unknown security feature")
+	require.NoError(t, adapter.CheckSecurityFeature(ctx, adapter.SecurityFeatureTailscaleSSHLx))
+
+	require.NoError(t, SetAllowedSecurityFeatures(""))
+	require.Error(t, adapter.CheckSecurityFeature(ctx, adapter.SecurityFeatureTailscaleSSHLx))
+}
+
 // Elsewhere libbox registers no policy, and an answer of upstream's kind still
 // fails the config.
 func TestSecurityPolicyElsewhereLx(t *testing.T) {

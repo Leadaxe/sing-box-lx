@@ -107,7 +107,7 @@ Source: [180](../../TASKS/180-LXD_DAEMON_JSON_SECTIONS/SPEC.md),
 
 An option of the config that needs more of the machine than carrying traffic works only when the
 host allows it. Under the daemon it is `security.allowed_features` of `daemon.json`, empty by
-default; an Android app allows none. A refusal costs one feature or one node, not the config, and
+default; an Android app allows what its user has chosen. A refusal costs one feature or one node, not the config, and
 the refusal says what to write to allow it.
 
 Source: [219](../../TASKS/219-SECURITY_FEATURES/SPEC.md).
@@ -129,7 +129,7 @@ Source: [219](../../TASKS/219-SECURITY_FEATURES/SPEC.md).
 | [100 — LXD_ROOT_OWNED_BINARY](../../TASKS/100-LXD_ROOT_OWNED_BINARY/SPEC.md) | The macOS service ran a binary a user could replace as root; root now runs only a root-owned copy, checked along the whole path | D |
 | [181 — LXD_TAILDROP_FILE_OWNER](../../TASKS/181-LXD_TAILDROP_FILE_OWNER/SPEC.md) | A file from a tailnet peer was root's; received files now belong to an unprivileged owner, the folders stay root's, and a folder that cannot be used turns Taildrop off | I |
 | [183 — LXD_FOREIGN_DIRS](../../TASKS/183-LXD_FOREIGN_DIRS/SPEC.md) | The daemon wrote and deleted in folders other users could change; it now works only in trusted folders and skips the function otherwise; an untrusted state directory refuses the start | I |
-| [219 — SECURITY_FEATURES](../../TASKS/219-SECURITY_FEATURES/SPEC.md) | The options of the config that need a permission of the host. The administrator of the daemon allows them in `daemon.json`, an Android app allows none; a refusal costs one feature or one node | I |
+| [219 — SECURITY_FEATURES](../../TASKS/219-SECURITY_FEATURES/SPEC.md) | The options of the config that need a permission of the host. The administrator of the daemon allows them in `daemon.json`, an Android app allows what its user has chosen; a refusal costs one feature or one node | I |
 
 ### Security in tasks of other features
 
