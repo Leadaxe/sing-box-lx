@@ -78,20 +78,22 @@ func TestApplyLXOptionsMASQUEProfile(t *testing.T) {
 }
 
 // The chain rewrite works on the node as written: what it sets is explicit
-// for the profile.
+// for the profile. The server name is not the rewrite's to set (SPEC 220).
 func TestApplyLXOptionsMASQUEProfileUnderChain(t *testing.T) {
 	privateKey, publicKey := warpProfileKeys(t)
 	run := runPrePass(t, `{
 		"outbounds": [
 			{"type": "direct", "tag": "direct"},
 			{"type": "selector", "tag": "entry", "outbounds": ["direct"]},
-			{"type": "chain", "tag": "c", "outbounds": ["entry", "warp"], "rewrite": {"masque-client": {"tls": {"server_name": "s.example"}}}}
+			{"type": "chain", "tag": "c", "outbounds": ["entry", "warp"], "rewrite": {"masque-client": {"mtu": 1290, "tls": {"server_name": "s.example"}}}}
 		],
-		"endpoints": [`+warpProfileNode(privateKey, publicKey, "")+`]
+		"endpoints": [`+strings.Replace(warpProfileNode(privateKey, publicKey, ""), `, "mtu": 1280`, "", 1)+`]
 	}`)
 	warp := endpointOptions[option.MASQUEClientEndpointOptions](t, run.options, "warp")
 	require.Equal(t, "c#0", warp.Detour.Tag)
-	require.Equal(t, "s.example", warp.TLS.ServerName)
+	require.EqualValues(t, 1290, warp.MTU)
+	require.False(t, warp.MTUByProfile)
+	require.Equal(t, "www.cloudflare.com", warp.TLS.ServerName)
 	require.Equal(t, "cf-connect-ip", warp.Protocol)
 	require.NotEmpty(t, warp.TLS.ClientCertificate)
 }
