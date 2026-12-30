@@ -12,20 +12,14 @@ import (
 // programsOnly is the gate of a daemon without a secret and without mTLS
 // (SPEC 218 §3): it serves programs and refuses requests of web pages. A page
 // is told by the Origin header, which a browser adds to its requests and
-// programs do not, and by a Host that is not an address of this daemon.
+// programs do not, and by a Host that is a name this daemon does not know.
 //
-// Host may be a loopback address, localhost or a host of api.listen. A daemon
-// on all interfaces (0.0.0.0, ::) does not know which of its addresses the
-// client used, perhaps through a port forward, so any IP address passes there;
-// a name does not.
+// Host may be any IP address, since a client may come through a port forward
+// or Tailscale, localhost or a name from api.listen.
 func programsOnly(listen ListenConfig, next http.Handler) http.Handler {
 	names := map[string]bool{"localhost": true, "": true} // "": HTTP/1.0 without Host
-	anyAddress := false
 	for _, address := range listen.Addresses() {
-		name, ip := requestHost(address)
-		if ip.IsUnspecified() || name == "" {
-			anyAddress = true
-		}
+		name, _ := requestHost(address)
 		names[name] = true
 	}
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -34,8 +28,8 @@ func programsOnly(listen ListenConfig, next http.Handler) http.Handler {
 			return
 		}
 		name, ip := requestHost(request.Host)
-		if !names[name] && !ip.IsLoopback() && !(anyAddress && ip.IsValid()) {
-			writeJSON(writer, http.StatusForbidden, map[string]any{"error": "Host " + name + " is not an address of this daemon: use the address from api.listen, or set api.secret in daemon.json"})
+		if !names[name] && !ip.IsValid() {
+			writeJSON(writer, http.StatusForbidden, map[string]any{"error": "Host " + name + " is not a name from api.listen: use the IP address, or set api.secret in daemon.json"})
 			return
 		}
 		next.ServeHTTP(writer, request)

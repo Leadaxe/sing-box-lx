@@ -110,8 +110,8 @@ no config yet, `"fatal"` that the core did not start; the reason is in
 `last_error`.
 
 In this mode the daemon answers programs of this machine. A request from a web page
-(with an `Origin` header) gets `403`, and so does a request whose `Host` is not
-`127.0.0.1`, `localhost` or an address from `api.listen`.
+(with an `Origin` header) gets `403`, and so does a request by a name other than
+`localhost` and the names in `api.listen`. Any IP address works.
 
 ## 3. daemon.json — the daemon's settings
 
@@ -426,8 +426,9 @@ lists the tags of a binary.
 - **With `tls: false` (dev)** only the Bearer protects the daemon, and with no
   secret there is no authentication. Without `daemon.json` the daemon runs this
   way, on `127.0.0.1:9091` and with no secret. It then answers programs, not web
-  pages ([2](#2-quick-start-dev-no-installation)). A daemon on `0.0.0.0` accepts any
-  IP address in `Host`, but not a name: to reach it by a name, set `api.secret`.
+  pages ([2](#2-quick-start-dev-no-installation)). It is
+  reached by an IP address; by a name such as `router.lan` it answers `403`: use the
+  address, put the name into `api.listen` or set `api.secret`.
 
 > ⚠️ The daemon does not check `api.listen` against `tls`: with `tls: false` it also starts
 > on a LAN address or `0.0.0.0`, with no warning. Traffic is then unencrypted, the Bearer

@@ -34,7 +34,7 @@ Without `api.tls` there is no certificate, and the commands work as before.
 With `api.tls: false` and an empty `api.secret`, as in a run without `daemon.json`, both planes answer `403` to:
 
 - a request with an `Origin` header: browsers add it, programs do not;
-- a request whose `Host` is not a loopback address, `localhost` or a host of `api.listen`. A daemon on `0.0.0.0` or `::` accepts any IP address, but not a name.
+- a request whose `Host` is a name other than `localhost` and the names in `api.listen`. Any IP address passes, IPv4 or IPv6, with a port or without: a client may come through a port forward or Tailscale.
 
 Programs of the host work without a secret as before. The start on a LAN address without TLS is not refused, by the owner's decision. With a secret the check is off: the secret decides.
 
