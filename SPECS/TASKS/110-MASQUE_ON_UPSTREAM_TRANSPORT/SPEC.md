@@ -938,7 +938,8 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
   `endpoint is not ready yet`. The deadline of the connection itself came first — its error.
 - **G4.** An attempt has failed and the next one has not begun: a refusal at once, `endpoint is not ready yet:
   <error of the attempt>`. A connection that waited for that attempt gets the same refusal when it fails. The pauses
-  between attempts are upstream's, 1 s … 1 min. The exception is G10.
+  between attempts are upstream's, 1 s … 1 min. The exceptions are G10 and a connection that comes 5 s or more after the
+  failure: it begins the next attempt and waits for it, with `on_demand` too ([SPEC 221](../221-MASQUE_PAUSE_CUT/SPEC.md)).
 - **G5.** A refusal at once, as upstream's: before the PostStart stage (the connect loop is not started, and the
   start of the core would wait for itself) and for a tunnel paused by an order of the reference manager.
 - **G6.** The connection of a delay measurement (`urltest.URLTest`) does not wait: with a tunnel that is not ready it is
