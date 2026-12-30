@@ -47,7 +47,7 @@ Four fork keys inside a `masque-client` endpoint; the node's other keys are upst
 | `private_key` | base64 | — | The registration key; required with the profile. The client certificate is issued from it at load |
 | `public_key` | base64 | — | The WARP server key; required with the profile. The server is authenticated by it |
 | `handshake_detour` | tag | — | The tunnel is opened through this node, the traffic then goes directly, the exit country is that node's ([SPEC 204](../../TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.md)). With `profile: cloudflare` only |
-| `handshake_detour_warmup` | bool | `true` | Before the move the node makes a full handshake with WARP on the direct line: some networks cut a connection they have not seen begin. Others do not let it through, so after an attempt that has not held the next one goes the other way, without it or with it again. `false` turns it off |
+| `handshake_detour_warmup` | `"auto"` or bool | `"auto"` | Before the move the node makes a full handshake with WARP on the direct line: some networks cut a connection they have not seen begin. Others do not let it through, so after an attempt that has not held the next one goes the other way, without it or with it again. `true` makes it every time, `false` never |
 
 With the profile the upstream key `address` is required too: WARP does not send the addresses. A
 key written in the config wins over the profile; key material given twice (`private_key` and a

@@ -94,9 +94,9 @@ build against a live Cloudflare Zero Trust on 2026-12-30 (section 8).
 - **C7.** A chain ([CHAIN](../../FEATURES/015-CHAIN/FEATURE.md)) does not rewrite an endpoint
   that has `handshake_detour`: it gets no `detour` from the chain, and the list of changes of the
   config names it as left out.
-- **C8.** `handshake_detour_warmup`, a boolean next to `handshake_detour`, is for O17: absent or `true`, the handshake is made by turns, as O17 says;
-  `false`, it is never made, and the move is as before O17, on the first socket and without one datagram more. Without
-  `handshake_detour` it means nothing and is no load error. Absent and `false` stay apart in the config the core prints.
+- **C8.** `handshake_detour_warmup`, a key next to `handshake_detour`, is for O17: absent or `"auto"`, the handshake is made by turns, as O17 says;
+  `true`, it is made in every attempt and nothing is remembered; `false`, it is never made, and the move is as before O17, on the first socket and without one datagram more. Without
+  `handshake_detour` it means nothing and is no load error. Absent, `"auto"` and `false` stay apart in the config the core prints. Any other value is a load error.
 
 ## 4. One opening
 
@@ -216,7 +216,7 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
     network change; an opening begun on the network before does not count. In the status it is as in O9: `state`
     is `connecting` through all the openings.
 
-- **O17.** A handshake on the direct line before the main connection, between O5 and O6, by turns; C8 turns it off for good. A
+- **O17.** A handshake on the direct line before the main connection, between O5 and O6, by turns; C8 makes it constant or turns it off. A
   network with a filter that keeps the state of every UDP flow sees the main connection begin in the middle, and
   some networks lose such a flow. So the new socket first carries a whole QUIC handshake with the same server and
   the same `tls.server_name`, and the main connection goes on from the same port after it.

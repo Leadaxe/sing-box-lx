@@ -92,7 +92,7 @@ reachable.
   or not. An attempt is a good one when the server is still answering 30 s after the opening. After it, after a sleep and after a network change
   the next attempt goes as the last good one did; when the core starts, with the handshake. The number of
   attempts and the pauses do not change. `handshake_detour_warmup`: `false` turns the handshake off for good, and the move is as
-  it was without it; absent or `true`, it is made by turns. The key means nothing without `handshake_detour`. `lx.sniff_guard` does not
+  it was without it; `true` makes it in every attempt; absent or `"auto"`, it is made by turns. The key means nothing without `handshake_detour`. `lx.sniff_guard` does not
   affect the handshake ([ALGORITHM](ALGORITHM.md), C8 and O17).
 - **Cloudflare Zero Trust.** Its server closes the temporary tunnel when a tunnel is requested from inside it. The endpoint notices that,
   opens the tunnel again at once and remembers: the connection moves to the direct line right after its handshake and asks for the tunnel from

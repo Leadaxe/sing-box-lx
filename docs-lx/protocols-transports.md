@@ -889,7 +889,7 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `private_key` | string (base64) | with a profile | — | the client EC private key, DER. The client certificate is issued from it at load time |
 | `public_key` | string (base64) | with a profile | — | the server PKIX public key, DER, ECDSA. The server is authenticated by it |
 | `handshake_detour` | string | — | none | the tag of the node through which the tunnel is opened; the traffic then goes directly, and the exit country is that node's ([§3.13](#313-opening-through-another-node--handshake_detour)). With `profile: cloudflare` only |
-| `handshake_detour_warmup` | bool | `true` | none | before the connection of `handshake_detour` moves to the direct line, the node makes a full handshake with the same server there; after an attempt that has not held the next one goes the other way, without it or with it again; `false` turns it off ([§3.13](#313-opening-through-another-node--handshake_detour)). Without `handshake_detour` it does nothing |
+| `handshake_detour_warmup` | `"auto"` or bool | `"auto"` | none | before the connection of `handshake_detour` moves to the direct line, the node makes a full handshake with the same server there; after an attempt that has not held the next one goes the other way, without it or with it again; `true` makes it at every opening, `false` never ([§3.13](#313-opening-through-another-node--handshake_detour)). Without `handshake_detour` it does nothing |
 
 `private_key` or `public_key` without `profile: cloudflare` is a load error. Idle sleep and the receive queue are set outside the node:
 `lx.masque.idle_timeout` ([§3.8](#38-sleep-and-keepalive)) and `lx.masque.receive_queue` ([§3.7](#37-http-version)).
@@ -1212,7 +1212,8 @@ elsewhere by the name. There the handshake spoils the port, and the opening ends
 sorts it out by itself: after an attempt that has not held the next one goes the other way, without the handshake, then with it again, and so by turns. An attempt has held
 when the tunnel has worked for 30 seconds; the next opening begins the same way, until the core restarts. The log then has the
 INFO line `handshake on the direct line before the move skipped: …` with the reason.
-`handshake_detour_warmup`: `false` turns the handshake and the turns off: every opening goes without it.
+`handshake_detour_warmup`: `"auto"`, the same as no key, is these turns. `true` makes the handshake at every opening: for a network where a tunnel
+opened without it goes silent after a while. `false` never makes it.
 
 **Cloudflare Zero Trust.** The server of Zero Trust closes the temporary tunnel when a second one is requested from inside it. The node notices that
 by itself, opens the tunnel again at once and from then on requests it from the direct line; the exit country is still that of the jump server.
