@@ -21,7 +21,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 #### v1.14.12-lx.65
 
-Готовится.
+Релиз 2026-12-30, апстрим v1.14.12.
 
 - ⚠️ **Служба `lxd`: шесть полей конфига теперь разрешает администратор** ([как разрешить](https://github.com/Leadaxe/sing-box-lx/blob/lx/docs-lx/lxd-daemon.ru.md#возможности-которые-разрешает-администратор)). Касается тех, у кого под `lxd` в конфиге есть `ssh_server` у `tailscale`, `wrapper_path` у `csd`, `hip` или `tncc` в `openconnect`, `write_to_system` у `ntp` или outbound `tor`.
   - Было: эти поля действовали сразу.
