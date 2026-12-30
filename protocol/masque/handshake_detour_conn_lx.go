@@ -79,6 +79,12 @@ type movableConnLx struct {
 	// large datagram of the carrier at all.
 	narrow bool
 
+	// early is set in the early order (O18), before the first datagram.
+	early *earlyMoveLx
+	// answered tells that the server has sent a packet with a short header through
+	// the carrier: the handshake of QUIC has gone through it.
+	answered atomic.Bool
+
 	// directProven is closed with the first large datagram of the direct line,
 	// after directLarge has taken it (O9).
 	directProven chan struct{}
@@ -198,6 +204,13 @@ func (c *movableConnLx) FrontHeadroom() int { return 0 }
 func (c *movableConnLx) WriteInboundBuffers(packetBuffers []*buf.Buffer) error {
 	for _, packetBuffer := range packetBuffers {
 		if payload, matched := decodeUDPLx(packetBuffer.Bytes(), c.server, c.local); matched {
+			isShort := len(payload) > 0 && payload[0]&0x80 == 0
+			if isShort && !c.answered.Load() {
+				c.answered.Store(true)
+			}
+			if c.early != nil {
+				c.early.noteCarried(isShort)
+			}
 			c.takeCarried(payload)
 			if len(payload) >= lxmss.WideDatagram {
 				c.largeOnce.Do(func() { close(c.large) })
@@ -253,6 +266,12 @@ func (c *movableConnLx) noteReply() {
 	c.heldAccess.Lock()
 	defer c.heldAccess.Unlock()
 	c.replied = true
+}
+
+func (c *movableConnLx) hasReply() bool {
+	c.heldAccess.Lock()
+	defer c.heldAccess.Unlock()
+	return c.replied
 }
 
 // releaseHeld gives QUIC what hold has kept: late when the move has not come in
@@ -411,11 +430,18 @@ func (c *movableConnLx) Write(p []byte) (int, error) {
 		if len(p) > c.largestCarried {
 			return len(p), nil // lost, as on a path that does not carry it
 		}
+		carried := p
+		if c.early != nil {
+			carried = c.early.hold(p)
+			if carried == nil {
+				return len(p), nil
+			}
+		}
 		headerSize := udpHeaderSizeLx(c.local.Addr())
-		packet := buf.NewSize(masque.PacketHeadroom + headerSize + len(p))
+		packet := buf.NewSize(masque.PacketHeadroom + headerSize + len(carried))
 		packet.Resize(masque.PacketHeadroom, 0)
-		content := packet.Extend(headerSize + len(p))
-		copy(content[headerSize:], p)
+		content := packet.Extend(headerSize + len(carried))
+		copy(content[headerSize:], carried)
 		encodeUDPLx(content, c.local, c.server)
 		select {
 		case c.upward <- packet:

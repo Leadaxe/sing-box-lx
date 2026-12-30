@@ -28,6 +28,8 @@ type connectionResetLx struct {
 	// Client.access.
 	opening context.CancelCauseFunc
 	pauses  int // counts Suspend; guarded by Client.access (SPEC 204)
+	// keepsBackoff is the mark of ErrReopenPacedLx; guarded by Client.access.
+	keepsBackoff bool
 }
 
 // openingLx makes the opening of a tunnel end with a network change (lx: SPEC

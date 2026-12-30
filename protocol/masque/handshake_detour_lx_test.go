@@ -78,6 +78,7 @@ type detourServer struct {
 	measured    *measuredConn // under transport
 	talks       bool          // goes on sending after the large datagram
 	early       bool          // sends the large datagram before the reply, as WARP on IPv6 does
+	closes      bool          // ends the temporary tunnel a tunnel is requested inside, as Zero Trust does
 	certificate stdtls.Certificate
 	accepts     atomic.Int64 // TCP connections
 	// answer, when set, stands for WARP that does not open the tunnel over
@@ -85,9 +86,11 @@ type detourServer struct {
 	answer atomic.Pointer[func(writer http.ResponseWriter, conn *quic.Conn)]
 
 	access  sync.Mutex
-	exits   map[string]bool // addresses of the forwarding sockets
-	openers []string        // address each HTTP/3 connection was opened from
-	names   []string        // authority and SNI of every request
+	exits   map[string]bool   // addresses of the forwarding sockets
+	inside  map[string]bool   // of those that have carried a packet with a short header
+	ends    map[string]func() // of the temporary tunnels
+	openers []string          // address each HTTP/3 connection was opened from
+	names   []string          // authority and SNI of every request
 	conns   []*quic.Conn
 	streams []*http3.Stream // of the tunnels over HTTP/3
 	packets chan []byte
@@ -117,7 +120,7 @@ func startDetourServer(t *testing.T, probe bool, limits ...*limitedConn) *detour
 
 func startDetourServerOn(t *testing.T, host string, probe bool, limits ...*limitedConn) *detourServer {
 	t.Helper()
-	server := &detourServer{probe: probe, exits: make(map[string]bool), packets: make(chan []byte, 4096)}
+	server := &detourServer{probe: probe, exits: make(map[string]bool), inside: make(map[string]bool), ends: make(map[string]func()), packets: make(chan []byte, 4096)}
 	var (
 		listener   net.Listener
 		packetConn net.PacketConn
@@ -199,6 +202,7 @@ func (s *detourServer) serveCarrier(writer http.ResponseWriter, request *http.Re
 	defer exit.Close()
 	s.access.Lock()
 	s.exits[exit.LocalAddr().String()] = true
+	s.ends[exit.LocalAddr().String()] = func() { request.Body.Close() }
 	s.access.Unlock()
 	var client atomic.Pointer[netip.AddrPort]
 	var down sync.WaitGroup
@@ -239,6 +243,11 @@ func (s *detourServer) serveCarrier(writer http.ResponseWriter, request *http.Re
 			continue
 		}
 		client.Store(&source)
+		if payload[0]&0x80 == 0 {
+			s.access.Lock()
+			s.inside[exit.LocalAddr().String()] = true
+			s.access.Unlock()
+		}
 		_, _ = exit.WriteToUDPAddrPort(payload, destination)
 	}
 }
@@ -274,6 +283,14 @@ func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Req
 	if answer := s.answer.Load(); answer != nil {
 		_, conn, _ := s.lastConn()
 		(*answer)(writer, conn)
+		return
+	}
+	if opener, _, _ := s.lastConn(); s.closes && s.isInside(opener) {
+		s.access.Lock()
+		end := s.ends[opener]
+		s.access.Unlock()
+		end()
+		<-request.Context().Done()
 		return
 	}
 	if s.early {
@@ -354,6 +371,14 @@ func (s *detourServer) lastConn() (opener string, conn *quic.Conn, isExit bool) 
 	return opener, s.conns[len(s.conns)-1], s.exits[opener]
 }
 
+// isInside tells that the connection opened from there has gone on inside the
+// temporary tunnel after its handshake.
+func (s *detourServer) isInside(opener string) bool {
+	s.access.Lock()
+	defer s.access.Unlock()
+	return s.inside[opener]
+}
+
 // endTunnel ends the last tunnel and leaves its connection.
 func (s *detourServer) endTunnel() {
 	s.access.Lock()
@@ -370,8 +395,9 @@ func (s *detourServer) connCount() int {
 // socksHelper is a socks5 proxy for TCP.
 type socksHelper struct {
 	listener net.Listener
-	silent   atomic.Bool // accepts and says nothing
-	stuck    atomic.Bool // takes nothing more from its clients
+	delay    time.Duration // of every byte, each way
+	silent   atomic.Bool   // accepts and says nothing
+	stuck    atomic.Bool   // takes nothing more from its clients
 	stopped  chan struct{}
 	refuses  bool                             // every request
 	redirect func(dial int, to string) string // nil: where it is asked to
@@ -471,9 +497,13 @@ func (h *socksHelper) serve(conn net.Conn, dial int) {
 	}
 	defer upstream.Close()
 	_, _ = conn.Write(reply)
-	_, _ = upstream.Write(first)
+	up, flushUp := h.late(upstream)
+	defer flushUp()
+	_, _ = up.Write(first)
 	go func() {
-		_, _ = io.Copy(conn, upstream)
+		down, flushDown := h.late(conn)
+		_, _ = io.Copy(down, upstream)
+		flushDown()
 		// A close with unread data would reset the connection, and the client
 		// might lose the last bytes of the server: a TLS alert.
 		_ = conn.(*net.TCPConn).CloseWrite()
@@ -488,9 +518,46 @@ func (h *socksHelper) serve(conn net.Conn, dial int) {
 		if err != nil {
 			return
 		}
-		if _, err = upstream.Write(buffer[:n]); err != nil {
+		if _, err = up.Write(buffer[:n]); err != nil {
 			return
 		}
+	}
+}
+
+type lateChunk struct {
+	due     time.Time
+	content []byte
+}
+
+// lateWriter passes what it takes on after the delay.
+type lateWriter struct {
+	delay  time.Duration
+	chunks chan lateChunk
+}
+
+func (w *lateWriter) Write(p []byte) (int, error) {
+	w.chunks <- lateChunk{time.Now().Add(w.delay), append([]byte(nil), p...)}
+	return len(p), nil
+}
+
+// late returns writer behind the delay of the helper and the func that waits for
+// the last of it.
+func (h *socksHelper) late(writer io.Writer) (io.Writer, func()) {
+	if h.delay == 0 {
+		return writer, func() {}
+	}
+	late := &lateWriter{h.delay, make(chan lateChunk, 1024)}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for chunk := range late.chunks {
+			time.Sleep(time.Until(chunk.due))
+			_, _ = writer.Write(chunk.content)
+		}
+	}()
+	return late, func() {
+		close(late.chunks)
+		<-done
 	}
 }
 
@@ -591,6 +658,7 @@ type directLines struct {
 	narrow  atomic.Bool
 	mutes   int // so many first lines bring one datagram QUIC cannot read and no more, the rehearsal apart
 	onDial  func(conn *movableConnLx)
+	open    atomic.Int64 // sockets the endpoint has not closed
 
 	rehearsals rehearsalIDs
 
@@ -612,6 +680,7 @@ func (d *directLines) DialContext(ctx context.Context, network string, destinati
 	defer d.access.Unlock()
 	d.ports = append(d.ports, conn.LocalAddr().String())
 	d.wide = append(d.wide, moving.wide)
+	d.open.Add(1)
 	return &directLinesConn{Conn: conn, lines: d, isMute: len(d.ports) <= d.mutes}, nil
 }
 
@@ -635,6 +704,12 @@ type directLinesConn struct {
 	lines  *directLines
 	isMute bool
 	hasOne bool // the reader's alone
+	once   sync.Once
+}
+
+func (c *directLinesConn) Close() error {
+	c.once.Do(func() { c.lines.open.Add(-1) })
+	return c.Conn.Close()
 }
 
 func (c *directLinesConn) Write(p []byte) (int, error) {

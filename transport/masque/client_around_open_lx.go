@@ -3,6 +3,7 @@ package masque
 import (
 	"context"
 	"io"
+	"time"
 
 	E "github.com/sagernet/sing/common/exceptions"
 )
@@ -10,6 +11,11 @@ import (
 // ErrReopenLx is what AroundOpen returns to open the tunnel once more, with a
 // deadline of its own and without the pause after a failed attempt.
 var ErrReopenLx = E.New("reopen the tunnel")
+
+// ErrReopenPacedLx is ErrReopenLx that leaves the pauses after failed attempts as
+// long as they have grown: such an opening may come between two failed ones again
+// and again.
+var ErrReopenPacedLx = E.New("reopen the tunnel in another order")
 
 // lx: SPEC 204 — an opening that takes several steps of its own
 // (handshake_detour of the masque-client endpoint). It holds a second tunnel and
@@ -28,17 +34,30 @@ func (c *Client) openAroundLx(ctx context.Context) (io.ReadWriteCloser, error) {
 	if err != nil {
 		// No connection of a failed opening is left for the next one.
 		c.httpClient.ResetConnections()
-		if err == ErrReopenLx {
+		if err == ErrReopenLx || err == ErrReopenPacedLx {
 			// As after a network change: the loop does not count the attempt as
 			// a failed one.
 			c.access.Lock()
 			c.restarting = true
+			c.lxReset.keepsBackoff = err == ErrReopenPacedLx
 			c.access.Unlock()
 		}
 		return nil, err
 	}
 	c.lxTunnel.around = true
 	return stream, nil
+}
+
+// backoffLx is the pause after the next failed attempt when this one is no failure.
+// The loop alone calls it.
+func (c *Client) backoffLx(backoff time.Duration) time.Duration {
+	c.access.Lock()
+	defer c.access.Unlock()
+	if !c.lxReset.keepsBackoff {
+		return reconnectBackoffInitial
+	}
+	c.lxReset.keepsBackoff = false
+	return backoff
 }
 
 // pausedLx is Suspend as an opening sees it, under Client.access. The mark says that

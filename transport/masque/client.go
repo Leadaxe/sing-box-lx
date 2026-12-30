@@ -168,7 +168,7 @@ func (c *Client) loop() {
 		stateUpdated := c.stateUpdated
 		c.access.Unlock()
 		if interrupted {
-			backoff = reconnectBackoffInitial
+			backoff = c.backoffLx(backoff) // lx: SPEC 204 — upstream: reconnectBackoffInitial
 			continue
 		}
 		if err != nil {

@@ -82,7 +82,10 @@ type handshakeDetourLx struct {
 	main   *movableConnLx // the last main connection, nil once it is closed
 	// narrowUntil is the memory of a narrow direct line (O14), zero without one.
 	narrowUntil time.Time
-	network     int // counts the network changes
+	// early is the memory of a server that needs the early order (O18). It is the
+	// server's, so a network change does not end it.
+	early   bool
+	network int // counts the network changes
 	// unverified counts the openings of the series that ended by O16, and
 	// unverifiedSince is when the first of them began.
 	unverified      int
@@ -239,10 +242,12 @@ type detourOpeningKeyLx struct{}
 
 // detourOpeningLx is one opening, found by the dialer in its context.
 type detourOpeningLx struct {
+	ctx     context.Context
 	cancel  context.CancelCauseFunc
 	conn    *movableConnLx // nil when no new connection was dialed
 	err     error          // F1
 	narrow  bool           // for a narrow line (O13)
+	early   bool           // in the early order (O18)
 	ipv6    bool           // the temporary tunnel is dialed to a server on IPv6
 	network int
 	cuts    int // rehearsalTurnLx.cuts when it began
@@ -259,30 +264,47 @@ func (d *handshakeDetourLx) open(ctx context.Context, open func(ctx context.Cont
 		ctx, cancel = context.WithTimeout(ctx, rest)
 		defer cancel()
 	}
-	reopened := false
-	defer func() {
-		if !reopened {
-			d.endSeries()
-		}
-	}()
-	ctx, opening.cancel = context.WithCancelCause(ctx)
-	defer opening.cancel(nil)
-	ctx = context.WithValue(ctx, detourOpeningKeyLx{}, opening)
-	stream, err := open(ctx)
-	if err != nil {
-		return nil, d.openError(ctx, opening, err)
+	opening.early = d.isEarly()
+	stream, err := d.openOnce(ctx, opening, open)
+	err = d.learnOrder(ctx, opening, err)
+	if err != masque.ErrReopenLx {
+		d.endSeries()
 	}
+	return stream, err
+}
+
+func (d *handshakeDetourLx) openOnce(outer context.Context, opening *detourOpeningLx, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
+	ctx, cancel := context.WithCancelCause(outer)
+	opening.cancel = cancel
+	defer cancel(nil)
+	ctx = context.WithValue(ctx, detourOpeningKeyLx{}, opening)
+	opening.ctx = ctx
+	stream, err := open(ctx)
 	conn := opening.conn
+	if err != nil {
+		err = d.openError(ctx, opening, err)
+		if conn != nil && conn.early != nil {
+			cancel(nil)
+			<-conn.early.done
+			d.learnRehearsal(outer, opening, err)
+		}
+		return nil, err
+	}
 	if conn == nil {
 		// One more tunnel on a connection that has moved already: a failed
 		// opening leaves none behind.
 		return stream, nil
 	}
+	if conn.early != nil {
+		close(conn.early.replied)
+		<-conn.early.done
+	}
 	moved, err := d.move(ctx, opening, stream)
 	d.learnRehearsal(ctx, opening, err)
 	if err != nil {
-		reopened = err == masque.ErrReopenLx
-		conn.unbind()
+		if conn.early == nil { // the direct line is the way of the request there
+			conn.unbind()
+		}
 		stream.Close()
 		return nil, err
 	}
@@ -350,6 +372,9 @@ func (d *handshakeDetourLx) DialContext(ctx context.Context, network string, des
 	conn.directLarge = func(size int) { d.directLarge(conn, size) }
 	conn.onClose = func() { d.ended(conn) }
 	d.begin(conn)
+	if conn.early != nil {
+		go d.moveEarly(opening.ctx, opening)
+	}
 	return conn, nil
 }
 
@@ -497,6 +522,9 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 	// Another port for every connection: the late datagrams of the one before it
 	// come to the same address of the tunnel.
 	conn := newMovableConnLx(server, netip.AddrPortFrom(local, innerPortLx()), d.options.HTTP3Options.InitialPacketSize)
+	if opening.early {
+		conn.early = newEarlyMoveLx()
+	}
 	var carrier *masque.Client
 	var tried bool // the loop of the carrier alone
 	var isCut atomic.Bool
@@ -514,8 +542,12 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 			if tried {
 				// A carrier serves one opening: its end while it carries
 				// the connection is the end of the opening.
-				if conn.line.Load() == nil {
-					opening.cancel(d.carrierError(E.New("the temporary tunnel broke: ", carrier.StatusLx().LastError)))
+				if conn.line.Load() == nil && !conn.early.isReady() {
+					cause := d.carrierError(E.New("the temporary tunnel broke: ", carrier.StatusLx().LastError))
+					if !opening.early && conn.answered.Load() && !conn.hasReply() {
+						cause = carrierClosedLx{cause} // O18
+					}
+					opening.cancel(cause)
 				}
 				return nil, net.ErrClosed
 			}
@@ -540,7 +572,7 @@ func (d *handshakeDetourLx) openCarrier(ctx context.Context, opening *detourOpen
 	return conn, nil
 }
 
-// move is O5–O9, O16 and O17.
+// move is O5–O9, O16 and O17. In the early order the line is bound already.
 func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, stream io.ReadWriteCloser) (io.ReadWriteCloser, error) {
 	conn := opening.conn
 	conn.noteReply()
@@ -552,26 +584,33 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 	if err != nil {
 		return nil, err
 	}
-	if conn.narrow {
+	bound := conn.line.Load()
+	switch {
+	case bound != nil: // the early order (O18): the large packet is not waited for
+	case conn.narrow:
 		d.logger.Debug("handshake through ", d.helper, ": opening for a narrow line, no wait for the large packet of WARP")
-	} else {
+	default:
 		replied := time.Now()
 		conn.wide = conn.waitLarge(ctx, largeDatagramWait)
 		d.logger.Debug("handshake through ", d.helper, ": large packet of WARP before the move: ", conn.wide, ", waited ", time.Since(replied).Milliseconds(), " ms")
 	}
-	d.logger.Debug("handshake through ", d.helper, " done, moving to the direct line")
 	moveCtx, cancel := context.WithTimeout(ctx, moveTimeLx)
 	defer cancel()
-	line, err := d.direct.DialContext(moveCtx, N.NetworkUDP, M.SocksaddrFromNetIP(conn.server))
+	var line net.Conn
+	if bound != nil {
+		line = bound.Conn
+	} else {
+		d.logger.Debug("handshake through ", d.helper, " done, moving to the direct line")
+		line, err = d.dialDirect(moveCtx, conn)
+		if err == nil {
+			wide := conn.wide
+			conn.bind(line)
+			if wide && !conn.wide {
+				d.logger.Debug("the large packet of WARP was acknowledged before the move, TCP over IPv6 keeps small segments")
+			}
+		}
+	}
 	if err == nil {
-		if d.rehearses() {
-			line = d.rehearse(moveCtx, line)
-		}
-		wide := conn.wide
-		conn.bind(line)
-		if wide && !conn.wide {
-			d.logger.Debug("the large packet of WARP was acknowledged before the move, TCP over IPv6 keeps small segments")
-		}
 		var answered bool
 		answered, err = question.ask(moveCtx, conn, datagrams)
 		if err == errSilentMoveLx {
@@ -605,7 +644,19 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 	if err != nil && moveCtx.Err() == nil {
 		return nil, E.Cause(err, "move to the direct line")
 	}
-	return nil, E.New("move to the direct line: no answer; UDP to the server may be blocked")
+	return nil, errNoMoveAnswerLx
+}
+
+// dialDirect opens the socket of the direct line, with the handshake of O17 on it.
+func (d *handshakeDetourLx) dialDirect(ctx context.Context, conn *movableConnLx) (net.Conn, error) {
+	line, err := d.direct.DialContext(ctx, N.NetworkUDP, M.SocksaddrFromNetIP(conn.server))
+	if err != nil {
+		return nil, err
+	}
+	if d.rehearses() {
+		line = d.rehearse(ctx, line)
+	}
+	return line, nil
 }
 
 // checkLine is O9: a wide connection carries traffic once the direct line has
