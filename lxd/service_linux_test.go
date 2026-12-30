@@ -89,10 +89,11 @@ func TestProcdRecipeContents(t *testing.T) {
 		`procd_set_param limits nofile="1000000 1000000"`, // потолок дескрипторов (lex 2026-12-01)
 		"procd_set_param term_timeout 50",                 // остановка ждёт закрытия ядра и post_stop (SPEC 182 правило 10)
 		"/etc/init.d/sing-box-lxd enable",                 // команды включения
-		"$(openssl rand -hex 32)",                         // секрет генерится на месте — openssl, busybox без xxd
-		"client add --name my-launcher",                   // шаг сопряжения
-		"/etc/sysupgrade.conf",                            // прошивка не съест установку
-		"the daemon log 1 MB, the core log 3 MB",          // предел журнала тот же, что в logrotate.go
+		"LXD_SECRET=$(openssl rand -hex 32 2>/dev/null)",  // секрет генерится на месте
+		"test -s /etc/sing-box-lxd/state/daemon.json && { /etc/init.d/sing-box-lxd enable; /etc/init.d/sing-box-lxd start; }", // без daemon.json служба не стартует
+		"client add --name my-launcher",          // шаг сопряжения
+		"/etc/sysupgrade.conf",                   // прошивка не съест установку
+		"the daemon log 1 MB, the core log 3 MB", // предел журнала тот же, что в logrotate.go
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("procd recipe must mention %q; got:\n%s", want, out)
@@ -100,11 +101,6 @@ func TestProcdRecipeContents(t *testing.T) {
 	}
 	if strings.Contains(out, "systemctl") {
 		t.Fatalf("procd recipe must not mention systemctl:\n%s", out)
-	}
-	// busybox has no xxd: the xxd form would expand to an empty secret. Must
-	// not appear in the procd recipe.
-	if strings.Contains(out, "xxd") {
-		t.Fatalf("procd recipe must not use xxd (absent in busybox):\n%s", out)
 	}
 	// The pairing step drops --state-dir when it is the platform default the
 	// `client` subcommands find anyway.
@@ -138,7 +134,8 @@ func TestSystemdRecipeContents(t *testing.T) {
 		"StartLimitIntervalSec=600\nStartLimitBurst=10\n\n[Service]", // предел в [Unit] (SPEC 183 §4.11)
 		"LimitNOFILE=1000000", // потолок дескрипторов (lex 2026-12-01)
 		"systemctl enable --now sing-box-lxd",
-		"$(head -c 32 /dev/urandom | xxd -p -c 64)", // xxd-форма уместна на systemd-хостах
+		"LXD_SECRET=$(openssl rand -hex 32 2>/dev/null)",
+		"test -s /var/lib/sing-box-lxd/state/daemon.json && systemctl enable --now sing-box-lxd",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("systemd recipe must mention %q; got:\n%s", want, out)

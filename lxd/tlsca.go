@@ -29,6 +29,11 @@ import (
 
 const certValidity = 10 * 365 * 24 * time.Hour
 
+// serverCertFile is the daemon's own certificate in the state directory: Run
+// makes it before the control port opens, and the host's own commands know the
+// daemon by it (LocalClient).
+const serverCertFile = "server_cert.pem"
+
 type identity struct {
 	certPEM []byte
 	keyPEM  []byte
@@ -93,7 +98,7 @@ func generateIdentity(commonName string, timeNow time.Time) (*identity, error) {
 // enrolled the boot fails.
 func loadOrCreateServerIdentity(dir string, timeNow time.Time) (*identity, error) {
 	stateStore := &store{dir: dir}
-	certPath := filepath.Join(dir, "server_cert.pem")
+	certPath := filepath.Join(dir, serverCertFile)
 	keyPath := filepath.Join(dir, "server_key.pem")
 	certPEM, certExists, err := readOptional(certPath)
 	if err != nil {

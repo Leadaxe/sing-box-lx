@@ -20,7 +20,7 @@ func newLocalClientHarness(t *testing.T, serverSecret, clientSecret string) (*co
 	control.serverFingerprint = "f0f0cafe"
 	server := httptest.NewServer(control.adminHandler(serverSecret))
 	t.Cleanup(server.Close)
-	return control, NewLocalClient(strings.TrimPrefix(server.URL, "http://"), clientSecret, false)
+	return control, NewLocalClient(strings.TrimPrefix(server.URL, "http://"), clientSecret, false, "")
 }
 
 func TestLocalClientMintCodeProducesValidInvite(t *testing.T) {
