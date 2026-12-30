@@ -625,7 +625,8 @@ func TestRehearsedLine(t *testing.T) {
 	require.NoError(t, certificateErr)
 	require.EqualValues(t, 1200, socket.largest.Load(), "the least size of an Initial packet and no more")
 	writes := socket.writes.Load()
-	require.Len(t, stand.server.rehearsals(), 1)
+	// The server takes the connection a moment after the client is done with it.
+	require.Eventually(t, func() bool { return len(stand.server.rehearsals()) == 1 }, 5*time.Second, time.Millisecond)
 	requireLeft(t, stand.server.rehearsals()[0])
 	require.Equal(t, writes, socket.writes.Load())
 
