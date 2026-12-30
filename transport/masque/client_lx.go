@@ -51,6 +51,7 @@ type ClientLXOptions struct {
 // connectLx is connect with a refused registration named in the error, also when
 // it ends a tunnel that is open (lx: SPEC 110 §15, G13).
 func (c *Client) connectLx(ctx context.Context) (bool, error) {
+	c.lxPause.running.Store(false) // lx: SPEC 221
 	c.lxTunnel.around = false
 	established, err := c.connect(ctx)
 	return established, c.httpClient.RefusalLx(err)

@@ -29,6 +29,9 @@ func (c *ClientEndpoint) postStartLx(scope *adapter.Scope) {
 // waitReadyLx is waitReady behind the idle sleep and the wait for a tunnel
 // that is coming up.
 func (c *ClientEndpoint) waitReadyLx(ctx context.Context) error {
+	if !urltest.IsMeasureLx(ctx) {
+		c.client.CutPauseLx() // lx: SPEC 221
+	}
 	handled, err := c.idleLx.dial(ctx) // G7
 	if handled {
 		return err

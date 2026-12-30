@@ -29,6 +29,7 @@ func (c *Client) MarkStartedLx() {
 // SPEC 203) and whether a working session has dropped (G10). The pause after
 // such a drop is the first one: a retry that fails ends without a session.
 func (c *Client) attemptEndedLx(established bool, err error) {
+	c.pauseBeganLx() // lx: SPEC 221
 	c.lxFailures.attemptFailed(err)
 	c.lxTunnel.dropped = established && err != nil
 	if c.lx.Broken != nil && c.lxTunnel.around && err != nil && !errors.Is(err, transportHTTP.ErrRegistrationRefusedLx) {

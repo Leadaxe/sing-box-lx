@@ -69,6 +69,7 @@ type Client struct {
 	restarting           bool              // lx: SPEC 199, 204 — the attempt is cut, not failed; upstream asks the context alone
 	lxReset              connectionResetLx // lx: SPEC 199
 	lxFailures           failuresLx        // lx: SPEC 203
+	lxPause              pauseLx           // lx: SPEC 221
 }
 
 type clientSession struct {

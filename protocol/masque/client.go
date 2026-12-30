@@ -316,6 +316,7 @@ func (c *ClientEndpoint) WritePackets(packets [][]byte) error {
 		return nil
 	}
 	if !c.client.Ready() {
+		c.client.CutPauseLx() // lx: SPEC 221
 		return endpoint.ErrNotReady
 	}
 	return c.client.WritePacketBuffers(common.Map(packets, func(packet []byte) *buf.Buffer {
