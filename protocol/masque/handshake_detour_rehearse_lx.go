@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sagernet/sing-box/option"
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
 	"github.com/sagernet/sing-box/transport/masque"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -134,8 +135,8 @@ func (d *handshakeDetourLx) rehearsalCuts() int {
 
 // rehearses tells whether the opening makes the handshake.
 func (d *handshakeDetourLx) rehearses() bool {
-	if d.unrehearsed {
-		return false
+	if d.warmup != option.HandshakeDetourWarmupAuto {
+		return d.warmup == option.HandshakeDetourWarmupAlways
 	}
 	d.access.Lock()
 	skip := d.rehearsal.next
@@ -149,7 +150,7 @@ func (d *handshakeDetourLx) rehearses() bool {
 // learnRehearsal takes the end of an opening. It is an attempt when it has come to
 // the direct line and nothing has cut it; ErrReopenLx goes on with the same one.
 func (d *handshakeDetourLx) learnRehearsal(ctx context.Context, opening *detourOpeningLx, err error) {
-	if d.unrehearsed || opening.conn.line.Load() == nil || err == masque.ErrReopenLx {
+	if d.warmup != option.HandshakeDetourWarmupAuto || opening.conn.line.Load() == nil || err == masque.ErrReopenLx {
 		return
 	}
 	isCut := err != nil && ctx.Err() != nil && !errors.Is(context.Cause(ctx), context.DeadlineExceeded)

@@ -91,10 +91,10 @@ type handshakeDetourLx struct {
 	unverified      int
 	unverifiedSince time.Time
 	now             func() time.Time
-	client          *transportHTTP.Client // of the endpoint, for O17
-	unrehearsed     bool                  // O17 is turned off (C8)
-	rehearsal       rehearsalTurnLx       // of O17, under access
-	lifeTime        time.Duration         // lineLifeTimeLx
+	client          *transportHTTP.Client        // of the endpoint, for O17
+	warmup          option.HandshakeDetourWarmup // C8
+	rehearsal       rehearsalTurnLx              // of O17, under access
+	lifeTime        time.Duration                // lineLifeTimeLx
 }
 
 // remembered tells whether the direct line is known to be narrow, and on which
@@ -206,7 +206,7 @@ func newHandshakeDetourLx(ctx context.Context, logger log.ContextLogger, tag str
 		now:       time.Now,
 		lifeTime:  lineLifeTimeLx,
 
-		unrehearsed: options.HandshakeDetourWarmup != nil && !*options.HandshakeDetourWarmup,
+		warmup: options.HandshakeDetourWarmup.Mode(),
 	}, nil
 }
 

@@ -40,9 +40,9 @@ type MASQUEClientLXOptions struct {
 	// profile and, unlike the keys above, stays in the expanded options.
 	HandshakeDetour string `json:"handshake_detour,omitempty" reference:"outbound"`
 	// HandshakeDetourWarmup is the handshake on the direct line before that move
-	// (SPEC 204, O17): made unless it is false. Without handshake_detour it means
-	// nothing. It stays in the expanded options too.
-	HandshakeDetourWarmup *bool `json:"handshake_detour_warmup,omitempty"`
+	// (SPEC 204, O17): by turns, always or never. Without handshake_detour it
+	// means nothing. It stays in the expanded options too.
+	HandshakeDetourWarmup *HandshakeDetourWarmup `json:"handshake_detour_warmup,omitempty"`
 	// MTUByProfile marks an mtu filled in by the profile (SPEC 196): the
 	// alignment (SPEC 120) treats it as a default, not as a written value.
 	MTUByProfile bool `json:"-"`

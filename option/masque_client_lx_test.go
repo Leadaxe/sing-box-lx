@@ -498,8 +498,10 @@ func TestHandshakeDetourWarmup(t *testing.T) {
 	t.Parallel()
 	const key = "handshake_detour_warmup"
 	keys := newWARPKeys(t)
-	yes, no := true, false
-	for written, want := range map[string]*bool{``: nil, `, "` + key + `": true`: &yes, `, "` + key + `": false`: &no} {
+	auto, always, never := option.HandshakeDetourWarmupAuto, option.HandshakeDetourWarmupAlways, option.HandshakeDetourWarmupNever
+	inJSON := map[option.HandshakeDetourWarmup]any{auto: "auto", always: true, never: false}
+	require.Equal(t, auto, (*option.HandshakeDetourWarmup)(nil).Mode())
+	for written, want := range map[string]*option.HandshakeDetourWarmup{``: nil, `, "` + key + `": "auto"`: &auto, `, "` + key + `": true`: &always, `, "` + key + `": false`: &never} {
 		for _, detour := range []string{``, `, "handshake_detour": "de"`} {
 			options := decodeMASQUEClient(t, keys.node(detour+written))
 			expanded, changes, err := options.ExpandLXProfile()
@@ -516,7 +518,7 @@ func TestHandshakeDetourWarmup(t *testing.T) {
 				value, isWritten := fields[key]
 				require.Equal(t, want != nil, isWritten)
 				if want != nil {
-					require.Equal(t, *want, value)
+					require.Equal(t, inJSON[*want], value)
 				}
 			}
 		}
@@ -524,6 +526,10 @@ func TestHandshakeDetourWarmup(t *testing.T) {
 		plain := &option.MASQUEClientEndpointOptions{MASQUEClientLXOptions: option.MASQUEClientLXOptions{HandshakeDetourWarmup: want}}
 		_, _, err := plain.ExpandLXProfile()
 		require.NoError(t, err)
+	}
+	for _, wrong := range []string{`"on"`, `""`, `1`, `{}`} {
+		var warmup option.HandshakeDetourWarmup
+		require.ErrorContains(t, json.Unmarshal([]byte(wrong), &warmup), key, wrong)
 	}
 }
 

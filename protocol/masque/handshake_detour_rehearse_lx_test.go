@@ -411,6 +411,25 @@ func TestLineLife(t *testing.T) {
 	})
 }
 
+// C8: always on, the attempt after a failed one makes the handshake again.
+func TestHandshakeDetourRehearsalAlways(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{probe: true, node: `, "handshake_detour_warmup": true`, prepare: func(stand *detourStand) {
+		stand.server.measured.setNetwork(needsBeginnings(1))
+	}})
+	require.Equal(t, detourMoveError, stand.requireFailed(t))
+	stand.requireUp(t)
+	require.Equal(t, 2, stand.server.connCount())
+	require.Equal(t, 1, stand.journal.count(rehearsalFailed))
+	require.Equal(t, 1, stand.journal.count(rehearsalDone))
+	require.Zero(t, stand.journal.count(rehearsalNameLx+"skipped"))
+	detour := stand.endpoint.handshakeDetour
+	detour.access.Lock()
+	defer detour.access.Unlock()
+	require.Empty(t, detour.rehearsal.next)
+	require.Nil(t, detour.rehearsal.life)
+}
+
 // C8: turned off, a failure changes nothing.
 func TestHandshakeDetourRehearsalOffFails(t *testing.T) {
 	t.Parallel()
