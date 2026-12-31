@@ -508,6 +508,8 @@ func (r *RuleActionSniff) build() error {
 		case C.ProtocolSIP:
 			r.PacketSniffers = append(r.PacketSniffers, sniff.SIP)
 			r.StreamSniffers = append(r.StreamSniffers, sniff.SIPStream)
+		case C.ProtocolDHT:
+			r.PacketSniffers = append(r.PacketSniffers, sniff.DHT)
 		// lx:end sniff-lx
 		case C.ProtocolSSH:
 			r.StreamSniffers = append(r.StreamSniffers, sniff.SSH)
