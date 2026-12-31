@@ -2,10 +2,10 @@
 
 > 🌐 Русская версия: **[lx-sniff.ru.md](lx-sniff.ru.md)**.
 
-The fork adds protocol sniffers for what a home router sees from devices on the LAN, VPN tunnels
-and voice calls: `openvpn`, `ike`, `sip`, and the `wireguard` packets upstream does not name,
-Cloudflare WARP among them. A sniffer runs when a connection matches a rule with the `sniff`
-action: it reads the first bytes the client sent and gives the connection a protocol name
+The fork adds protocol sniffers for what a home router sees from devices on the LAN, VPN tunnels,
+voice calls and Mainline DHT: `openvpn`, `ike`, `sip`, `dht`, and the `wireguard` packets upstream
+does not name, Cloudflare WARP among them. A sniffer runs when a connection matches a rule with
+the `sniff` action: it reads the first bytes the client sent and gives the connection a protocol name
 that the rules below can match. Without a `sniff` rule nothing is sniffed. Upstream sing-box has
 twelve names: `http`, `tls`, `quic`, `stun`, `dns`, `bittorrent`, `dtls`, `ssh`, `rdp`, `ntp`,
 `wireguard` for plain WireGuard and `tailscale-disco` for Tailscale discovery.
@@ -34,18 +34,23 @@ twelve names: `http`, `tls`, `quic`, `stun`, `dns`, `bittorrent`, `dtls`, `ssh`,
 | `ike` | UDP | — | ISAKMP header: initiator SPI set, responder SPI zero, message id 0, length equal to the datagram; IKEv2 `IKE_SA_INIT` with the Initiator flag, or IKEv1 Main / Aggressive mode. On UDP 4500 the non-ESP marker is skipped |
 | `tailscale-disco` | UDP | — | disco ping: magic `TS💬`, 32-byte disco key, 24-byte nonce, box; inside a peer relay too. Sets `client: tailscale`. The tunnel itself is WireGuard and shows up as `wireguard` |
 | `sip` | UDP, TCP | host of the Request-URI | request-line `METHOD sip:… SIP/2.0` (INVITE, REGISTER, OPTIONS, …). `sip:user@host` → `domain: host`; IP literals and `tel:` URIs set no domain |
+| `dht` | UDP | — | Mainline DHT KRPC (BEP 5) bencode dictionary: non-empty `t`, `y` = `q`/`r`/`e`; for a request `q` (method name, any string) and `a` with a 20-byte `id`; for a response `r` with a 20-byte `id`; for an error `e` a two-element list: an integer code and a byte-string message. The whole datagram must parse with no trailing bytes |
 
 All names work in both places: the `sniffer` list of a `sniff` rule action, and the
 `protocol` matcher of a routing rule. A rule without `sniffer` runs all of them.
 `"sniffer": ["tailscale"]` fails the load, and `"protocol": "tailscale"` never matches: the name is
 `tailscale-disco`.
 
+`dht` is strict about the KRPC envelope: a bencoded tracker response (`d8:interval...`), random
+bytes starting with `d`, truncated packets, bad length prefixes, trailing bytes and a non-dictionary
+are not named `dht`; QUIC and DNS are named earlier by their own sniffers.
+
 > 📖 Each sniffer in detail — [SNIFF](../SPECS/FEATURES/016-SNIFF/FEATURE.md).
 
 ## Fork sniffers run before bittorrent
 
 Packet (UDP) sniffers, in order: `dns`, `quic`, `stun`, `wireguard`, `tailscale-disco`,
-`openvpn`, `ike`, `sip`, `bittorrent` (uTP, tracker), `dtls`, `ntp`.
+`openvpn`, `ike`, `sip`, `dht`, `bittorrent` (uTP, tracker), `dtls`, `ntp`.
 Stream (TCP): `tls`, `http`, `dns`, `bittorrent`, `ssh`, `rdp`, `sip`, `openvpn`.
 
 In the UDP list the fork's sniffers run before `bittorrent` because upstream's uTP
@@ -55,13 +60,19 @@ handshake, but not one with non-zero reserved bytes. If `bittorrent` ran first, 
 a LAN device would be routed by the torrent rule.
 
 The fork does not change upstream's sniffers: every fork sniffer is a separate `*_lx.go`
-with its own, stricter check of the packet shape.
+with its own, stricter check of the packet shape. `dht` starts with `d` (0x64), which uTP
+rejects because its low nibble is version 4 instead of 1, and UDPTracker rejects because it
+needs its 8-byte magic; a bencode tracker response also starts with `d` but has no KRPC `t`/`y`
+envelope and is rejected by `dht`.
 
 ## A sniffer sees only the first packet of a flow
 
 For UDP the core looks at one datagram per flow and reads further only to reassemble a
-fragmented QUIC ClientHello. For TCP it reads the start of the stream until a sniffer decides
-or `timeout` runs out. What follows for UDP tunnels:
+fragmented QUIC ClientHello. For DHT this means only a first datagram carrying a complete KRPC
+message is recognised; if the flow starts with a tracker response, a truncated packet or random
+UDP starting with `d`, the flow stays unnamed and the following datagrams are not inspected. For
+TCP it reads the start of the stream until a sniffer decides or `timeout` runs out. What follows
+for UDP tunnels:
 
 - **AmneziaWG with junk (`jc > 0`)** — the first datagram is random junk, nothing
   matches, the flow stays unnamed. The handshake that follows is never inspected.
@@ -89,7 +100,7 @@ and torrents direct.
       { "inbound": ["tun-in"], "action": "sniff", "timeout": "1s" },
       { "protocol": ["wireguard", "openvpn", "ike", "tailscale-disco"], "outbound": "🔥🎭 WARP (MASQUE)" },
       { "protocol": "sip", "outbound": "direct-out" },
-      { "protocol": "bittorrent", "outbound": "direct-out" }
+      { "protocol": ["dht", "bittorrent"], "outbound": "direct-out" }
     ]
   }
 }

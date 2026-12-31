@@ -19,6 +19,15 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
 [`releases/`](releases/) двуязычные.
 
+#### v1.15.0-lx.1-rc.19
+
+Готовится.
+
+- ✨ **DHT узнаётся отдельным протоколом `dht`** ([сниффер DHT](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/222-DHT_SNIFFER/SPEC.ru.md)). Для роутеров и правил `protocol`.
+  - Было: Mainline DHT (KRPC, BEP 5) по UDP не распознавался и уходил в финальный outbound вместо правила `{"protocol": "dht"}`; апстримный `bittorrent` знает только TCP-хендшейк, uTP и UDP tracker.
+  - Стало: KRPC-запрос, ответ и ошибка получают `protocol: dht` по строгому bencode-конверту (весь пакет, `t`, `y`, 20-байтный `id` в `a`/`r`, метод `q` или список `e`). Bencode-ответ трекера `d8:interval...`, случайный UDP с `d`, обрезанные пакеты и хвостовые байты не совпадают.
+  - Имя работает в `sniffer: ["dht"]` и в правиле `{"protocol": "dht"}`; в дефолтном UDP-порядке сниффер стоит после `sip` и до `bittorrent`.
+
 #### v1.15.0-lx.1-rc.18
 
 2026-12-30. Пререлиз линии 1.15, база v1.15.0-beta.7: исправления безопасности, WARP (MASQUE) с Zero Trust и после сна телефона.

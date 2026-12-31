@@ -277,11 +277,11 @@ A `dns.servers[]` entry with `type: group` joins several DNS servers into one. T
 
 No build tag · [feature](SPECS/FEATURES/013-DNS_GROUP/FEATURE.md) · [guide](docs-lx/lx-dns-group.md) ([RU](docs-lx/lx-dns-group.ru.md))
 
-### Sniffers recognise WireGuard, OpenVPN, IKE, Tailscale and SIP behind a router
+### Sniffers recognise WireGuard, OpenVPN, IKE, Tailscale, SIP and DHT behind a router
 
-A router can send the VPN tunnels and SIP calls of the devices on its network by different rules: tunnels through one outbound, calls direct. For this the `sniff` action and `protocol` rules have the names `wireguard`, `openvpn`, `ike`, `tailscale-disco` and `sip`. The protocol is recognised by the first packet of a flow. These sniffers run before the bittorrent sniffer, so WireGuard is not labelled `bittorrent`.
+A router can send the VPN tunnels, SIP calls and Mainline DHT of the devices on its network by different rules: tunnels through one outbound, calls and DHT direct. For this the `sniff` action and `protocol` rules have the names `wireguard`, `openvpn`, `ike`, `tailscale-disco`, `sip` and `dht`. The protocol is recognised by the first packet of a flow. These sniffers run before the bittorrent sniffer, so WireGuard is not labelled `bittorrent` and a DHT KRPC packet is not confused with a tracker response.
 
-The fork added the `openvpn`, `ike` and `sip` sniffers; `wireguard` and `tailscale-disco` are in upstream. The fork also recognises WireGuard packets with a non-zero `reserved`, as WARP sends them.
+The fork added the `openvpn`, `ike`, `sip` and `dht` sniffers; `wireguard` and `tailscale-disco` are in upstream. The fork also recognises WireGuard packets with a non-zero `reserved`, as WARP sends them.
 
 Limits: obfuscated tunnels (AmneziaWG with changed headers) and RTP are not recognised. Route them by the server's `ip_cidr`.
 

@@ -28,6 +28,7 @@
 |   UDP   |    `ike`     |      /      |     /      |
 |   UDP   | `tailscale-disco` |  /  |     /      |
 | TCP/UDP |    `sip`     | Request-URI |     /      |
+|   UDP   |    `dht`     |      /      |     /      |
 
 |         QUIC 客户端         |     类型     |
 |:------------------------:|:----------:|

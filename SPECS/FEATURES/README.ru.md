@@ -245,12 +245,13 @@ Outbound `chain`: упорядоченный список позиций, каж
 
 ### [016 SNIFF](016-SNIFF/FEATURE.ru.md)
 
-Снифферы для чужих туннелей и звонков (`wireguard`, `openvpn`, `ike`, `tailscale-disco`, `sip`) по
+Снифферы для чужих туннелей, звонков и Mainline DHT (`wireguard`, `openvpn`, `ike`, `tailscale-disco`, `sip`, `dht`) по
 форме первого пакета, чтобы правила маршрутизации могли их ловить; апстримные файлы не правим.
 Build-tag нет.
 
 - [078 сниффер пакетов WireGuard](../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.ru.md) — пакеты `wireguard`, которые апстримный сниффер оставляет (Cloudflare WARP с ненулевыми резервными байтами, transport-пакеты), получают имя раньше, чем апстримный uTP-сниффер примет их за `bittorrent`.
 - [079 снифферы VPN и VoIP](../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.ru.md) — снифферы `openvpn`, `ike` и `sip`; `tailscale-disco` — апстримный; RTP, L2TP, PPTP, KCP и VNC отвергнуты.
+- [222 сниффер DHT](../TASKS/222-DHT_SNIFFER/SPEC.ru.md) — `dht` для Mainline DHT KRPC (BEP 5) по UDP со строгим bencode-конвертом; ответы трекеров и случайные данные с `d` отвергаются.
 
 ### [017 REALITY](017-REALITY/FEATURE.ru.md)
 

@@ -294,14 +294,15 @@ ARCHMAP.layers.push(
         src: ["core:common/sniff/sniff.go#PeekPacket", "core:common/sniff/quic.go", "core:route/route.go#defaultPacketSniffers", "core:route/route.go#maxSniffPacketBuffers"]
       },
       {
-        id: "sniff.lx", title: "Снифферы VPN и телефонии", lx: true,
-        brief: "OpenVPN, IKE, SIP и дополнения к WireGuard.",
+        id: "sniff.lx", title: "Снифферы VPN, телефонии и DHT", lx: true,
+        brief: "OpenVPN, IKE, SIP, DHT и дополнения к WireGuard.",
         what: [
           "Из VPN апстрим узнаёт WireGuard и Tailscale. Мы добавили OpenVPN, IKE и телефонию SIP, чтобы правилами можно было отправить их отдельным путём: например, не заворачивать чужой VPN в свой туннель. Из SIP сниффер берёт и домен.",
-          "Наш сниффер WireGuard закрывает то, что апстрим пропускает: пакеты с ненулевыми зарезервированными байтами, как у WARP, и пакеты данных туннеля, который уже работал, когда ядро запустилось."
+          "Наш сниффер WireGuard закрывает то, что апстрим пропускает: пакеты с ненулевыми зарезервированными байтами, как у WARP, и пакеты данных туннеля, который уже работал, когда ядро запустилось.",
+          "Сниффер DHT узнаёт Mainline DHT KRPC по UDP по bencode-конверту, чтобы пакеты поиска пиров можно было маршрутизировать по протоколу отдельно от другого bencode по UDP вроде ответов трекера."
         ],
         iface: "sniff.StreamSniffer, sniff.PacketSniffer",
-        src: ["core:common/sniff/wireguard_lx.go#WireGuardLx", "core:common/sniff/openvpn_lx.go#OpenVPN", "core:common/sniff/ike_lx.go#IKE", "core:common/sniff/sip_lx.go#SIP", "core:common/sniff/wireguard.go#WireGuard", "core:common/sniff/tailscale.go#TailscaleDisco"]
+        src: ["core:common/sniff/wireguard_lx.go#WireGuardLx", "core:common/sniff/openvpn_lx.go#OpenVPN", "core:common/sniff/ike_lx.go#IKE", "core:common/sniff/sip_lx.go#SIP", "core:common/sniff/dht_lx.go#DHT", "core:common/sniff/wireguard.go#WireGuard", "core:common/sniff/tailscale.go#TailscaleDisco"]
       },
       {
         id: "sniff.guard", title: "sniff_guard", lx: true,

@@ -28,6 +28,7 @@ The [`sniff`](/configuration/route/rule_action/#sniff) route rule action sniffs 
 |   UDP   |    `ike`     |      /      |        /         |
 |   UDP   | `tailscale-disco` |  /  |        /         |
 | TCP/UDP |    `sip`     | Request-URI |        /         |
+|   UDP   |    `dht`     |      /      |        /         |
 
 |       QUIC Client        |    Type    |
 |:------------------------:|:----------:|
