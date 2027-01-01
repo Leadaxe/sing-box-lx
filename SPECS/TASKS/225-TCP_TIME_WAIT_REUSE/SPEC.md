@@ -46,7 +46,11 @@ default handler like any new one. There are no options.
 | number below the old one, no socket | dropped | to the handler |
 | number below the old one, a socket listens on the port | dropped | dropped |
 | number equal to the initial number of the old connection | dropped | dropped: it is a late copy of the old request |
+| RST or FIN set together with SYN | dropped | dropped, as in Linux |
 | no default handler | dropped | dropped |
+
+A retransmission of the new request that already waits in the queue of the old connection
+is dropped with it. An RST in answer to it would end the new connection.
 
 A late copy of a request of a still earlier connection from the same port is not
 covered: the core no longer remembers its number. 1.15 does the same.
@@ -56,7 +60,7 @@ The code is in the gVisor fork ([Leadaxe/gvisor-lx](https://github.com/Leadaxe/g
 - `pkg/tcpip/transport/tcp/time_wait_reuse_lx.go` — the rule;
 - `pkg/tcpip/stack/default_handler_lx.go` — access to the default handler;
 - `// lx: SPEC 225` insertions in `connect.go` (the call) and `rcv.go` (the initial number);
-- the guard `time_wait_reuse_lx_test.go`, four cases; `lx-ci` runs it.
+- the guard `time_wait_reuse_lx_test.go`, six cases over IPv4 and IPv6; `lx-ci` runs it.
 
 ## Acceptance
 
