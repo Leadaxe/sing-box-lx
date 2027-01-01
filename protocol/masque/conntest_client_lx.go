@@ -24,6 +24,7 @@ import (
 )
 
 func (c *ClientEndpoint) waitReadyTracedLx(ctx context.Context) error {
+	c.client.CheckAfterSleepLx() // lx: SPEC 221
 	if lxtrace.From(ctx) == nil {
 		return c.waitReadyLx(ctx)
 	}

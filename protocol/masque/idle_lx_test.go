@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -190,6 +191,7 @@ type idleStand struct {
 	*ClientEndpoint
 	server *idleServer
 	device *idleDevice
+	looks  atomic.Int64 // at the wall clock, lx: SPEC 221
 }
 
 // runIdle runs the test against a started endpoint with the given
@@ -221,6 +223,7 @@ func runIdle(t *testing.T, window time.Duration, onDemand bool, test func(t *tes
 			Path:       "/",
 			Address:    []netip.Prefix{netip.MustParsePrefix("172.16.0.2/32")},
 			Handler:    s.ClientEndpoint,
+			LX:         masque.ClientLXOptions{WallNow: func() time.Time { s.looks.Add(1); return time.Now() }},
 		})
 		require.NoError(t, err)
 		s.idleLx = newIdleLx(ctx, s.logger, s.client)

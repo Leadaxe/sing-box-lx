@@ -280,6 +280,7 @@ func (c *ClientEndpoint) waitReady(ctx context.Context) error {
 }
 
 func (c *ClientEndpoint) PreMatchFlow(network string, destination netip.Addr) adapter.PreMatchAction {
+	c.client.CheckAfterSleepLx() // lx: SPEC 221
 	return adapter.PreMatchFlow
 }
 

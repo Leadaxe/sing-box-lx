@@ -38,6 +38,7 @@ func (s *tunnelStateLx) opened(vhttp string) {
 func (c *Client) tunnelOpenedLx(stream io.ReadWriteCloser) {
 	vhttp, fallbacks := c.httpClient.TunnelVersionLx(stream)
 	c.lxTunnel.opened(vhttp)
+	c.lxWake.look(c.lx.WallNow) // lx: SPEC 221 — a sleep before the session is none of it
 	if vhttp != "h3" {
 		c.lxFailures.http3Failed(c.httpClient.HTTP3FailureLx()) // lx: SPEC 203
 	}

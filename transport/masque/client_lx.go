@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"sync/atomic"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/lxsniffguard"
@@ -48,6 +49,8 @@ type ClientLXOptions struct {
 	// bring both. They are called under the lock of the client.
 	Broken func()
 	Paused func()
+	// WallNow is the wall clock of a test (lx: SPEC 221); nil is time.Now.
+	WallNow func() time.Time
 }
 
 // connectLx is connect with a refused registration named in the error, also when
