@@ -280,3 +280,17 @@ func TestPrincipalName(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDaemonOwnedSID(t *testing.T) {
+	const daemon = "S-1-5-21-1-2-3-1001"
+	for _, owner := range []string{daemon, sidSystem, sidAdministrators, sidTrustedInstaller} {
+		if !daemonOwnedSID(owner, daemon) {
+			t.Errorf("%s is not taken as the daemon's", owner)
+		}
+	}
+	for _, owner := range []string{"", "S-1-5-21-1-2-3-1002", sidAuthenticated} {
+		if daemonOwnedSID(owner, daemon) {
+			t.Errorf("%q is taken as the daemon's", owner)
+		}
+	}
+}
