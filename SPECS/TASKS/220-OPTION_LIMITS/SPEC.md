@@ -28,7 +28,7 @@ A value above the limit is reduced to it when the node is created. The config lo
 2. In a range both ends are reduced. A number too long for the machine is a value above the limit too, not a load error.
 3. `uplink_chunk_size` has no limit of its own: a chunk is a part of a POST and is never longer than it.
 4. A negative number in the second half of a range counts as `0`. A negative `h_keep_alive_period` turns the pings off, as before.
-5. The other checks stay load errors: text instead of a number, `session_table` without `session_length`, too few session ids.
+5. The other checks stay load errors: text instead of a number, `session_table` without `session_length`, too few session ids. The ids of all lengths of `session_length` count together, as in Xray: at least 2³¹.
 
 The warning: `xhttp: outbound <tag>: values above the limit are reduced to it: x_padding_bytes 100000 -> 65535`.
 
