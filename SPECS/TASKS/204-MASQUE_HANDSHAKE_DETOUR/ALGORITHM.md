@@ -56,10 +56,11 @@ build against a live Cloudflare Zero Trust on 2026-12-30 (section 8).
 | Questions of one move (O7, O8); those of O16 and O9 are apart | at most 12 | the time of the move at one per 450 ms |
 | Source port of the question | one of 20000–31999, random for each opening | the ports of the applications' connections begin at 32768 |
 | Time of the move | 5 s | proposed: fits the deadline of the opening |
+| Silence that ends a move (O8) | 1.5 s without a datagram on the direct line; 10 times its own response time if that is more: the time of the first datagram, before it the time of the handshake of O17. With neither, 3 times the response time through the carrier | a phone on a mobile network: a live line answers in 64–272 ms, 79 moves, a dead one brings nothing in 5 s; the board over IPv6: in the good moves the second datagram came after 0.96 s at most, with 20% of losses; 3 times as in O16 before the first answer: the line itself is not measured yet |
 | Wait for a large datagram on the direct line (O9) | up to 1 s after O16 | stand: on an ordinary line it came 0.03–0.05 s after the confirmation, 10 of 10; with 20% of losses 6 openings of 30 did not get it |
 | Questions of the check of the address (O16) | the next one 50 ms after the last when an answer has come, 200 ms without one; the whole check 1 s, or 5 round trips if that is more, 5 s at most; before the first answer 3 times the length of the move stand for the round trips | stand: a reply takes 60–80 ms |
 | A small datagram (O16) | up to 60 bytes | the board: a bare ACK of WARP takes 23 bytes, with the gaps of a lossy line up to 44; of 4442 datagrams under the limit the smallest had 88, the next 108 and 123 |
-| Openings in a row that O16 may end | 2, together with the next one inside 15 s; 5 s at least for that one | review: the window of a waiting request does not grow; the board, 20% of losses: 190 single openings of 191 took 4.2 s at most |
+| Openings in a row that O8 and O16 may end | 2, together with the next one inside 15 s; 5 s at least for that one | review: the window of a waiting request does not grow; the board, 20% of losses: 190 single openings of 191 took 4.2 s at most |
 | Memory of a narrow line (O14) | 1 hour, or until the network changes | review: on a router the network does not change for months |
 | Pause before the early move (O18) | one round trip through the carrier + 50 ms from the last message of the handshake | the round trip is measured by the first exchange of the same connection, so the pause grows with a far helper; 50 ms are for the spread |
 | Wait for the reply to the tunnel request after the early move (O18) | 5 s from the start of the move | as the time of the move |
@@ -137,9 +138,10 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   every 450 ms, the local port does not change. A new local port is a new address for the
   server, and it starts its check of the address from the largest packet again. No confirmation
   within the time of the move → F3.
-  Over IPv6 a move also ends when a datagram has come to the direct line and then none for 1.5 s, or for 10 times the
-  time of the first one if that is more: close the main connection and start the next opening at once, from O1. It
-  counts among the 2 openings of O16; past them it is F3. Without any datagram the move runs to its end.
+  A move also ends when the direct line has brought no datagram for the time of section 2, from its bind or from the last
+  datagram, over IPv4 and IPv6 alike: close the main connection and start the next opening at once, from O1. It
+  counts among the 2 openings of O16; past them it is F3. In the early order (O18) only a line that has brought nothing at all
+  ends it so: after the first datagram the reply of the server may take its time.
 - **O9.** The check of the direct line, for a wide connection only: wait until a large datagram has
   come to the direct socket since it was bound, at most 1 s from the end of O16 and not longer than
   the opening may last. It is the same datagram as the second proof of W2.
@@ -242,8 +244,19 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
       the other way: with the handshake, without it, with it again.
     - After a pause, a network change or the close of the endpoint the next attempt goes by the default, whatever they cut: an
       opening, the time between two of them or an open tunnel. A tunnel good by then has set the default.
-    - No attempts, the turn stays: F1, F2, a direct line that could not be bound, a refusal of the registration. An opening that goes on
-      by O8, O9 or O16 is the same attempt and keeps its mode.
+    - No attempts, the turn stays: F1, F2, a direct line that could not be bound, a refusal of the registration.
+    - A series of openings that go on by O8, O9 or O16 is one attempt, and its mode is the one of its last opening. The next opening of the
+      series goes:
+      - after O9 and after an opening with the handshake whose direct line has brought a datagram: in the same mode. The server answers there,
+        the handshake has not spoiled the port, and what was lost was lost by chance;
+      - after an opening without the handshake that the server has not verified (O16) or that went silent (O8): with the handshake. In some networks
+        a flow without its beginning lets the first answers pass and no more, and without this rule the whole series goes the same way and
+        ends in a silent tunnel. When the default is "without", so a tunnel without the handshake has worked, and a datagram has come, the first
+        such opening of the series is repeated as it was: a loss by chance is likelier there;
+      - after an opening with the handshake whose direct line has brought nothing (O8): without it, as the next attempt would go.
+    - A tunnel that ends by itself after the device has slept for 10 s or more in its time is no failed attempt: the next one goes by the default, as
+      after a pause. A sleep is seen as in [221](../221-MASQUE_PAUSE_CUT/SPEC.md): the wall clock has gone further than the monotonic one.
+      QUIC sends nothing during a sleep, so the server forgets the connection in any network.
     - The default and the turn live in memory until the core restarts; a network change does not reset the default. The number
       of attempts, the pauses (F5) and the times are the same.
     - Known limits. A tunnel used for less than 30 s at a time never sets the default: in the second kind of network every such use
@@ -272,7 +285,7 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   - When a packet with a short header stands behind the handshake in one datagram, the datagram leaves with the same length and that packet
     spoiled in it, for the server to drop. It cannot be cut off: a datagram with an Initial packet has a least size.
   - A break of the carrier after both events does not hurt the opening: it is no longer needed. Before them it is F1.
-  - No reply to the request in the time of section 2 is F3 with the text `no answer`; a direct line that could not be opened is F3 with the cause.
+  - A direct line that has brought nothing is O8: the next opening at once, early too. No reply to the request in the time of section 2 is F3 with the text `no answer`; a direct line that could not be opened is F3 with the cause.
   - **The memory** lives as long as the endpoint: it is a property of the server, so neither a network change nor sleep ends it. An early opening
     that fails ends it: the next one goes in the usual order. Not counted are an opening cut by O10 and a failure that came before the main
     connection (the helper does not work): they say nothing about the order. An opening that goes on by O8 or O16 stays
@@ -289,7 +302,7 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   `handshake through <tag>: <cause>`.
 - **F3.** Move. The main connection is closed, the opening fails with
   `move to the direct line: no answer; UDP to the server may be blocked`, with
-  `move to the direct line: the server went silent after the first answer` (the silence of O8), or with
+  `move to the direct line: the server went silent after the first answer` (the silence of O8 after a datagram), or with
   `move to the direct line: <cause>` when the socket could not be bound or the connection broke,
   during O9 too.
 - **F4.** In every failure the carrier and the main connection are closed, and **the endpoint
@@ -299,7 +312,7 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   request leaves from the direct line, on a connection that was opened through the helper.
 - **F5.** After a failure the endpoint retries by its usual rule: 1 s, doubling, at most 1 min,
   from the start of section 4. A network change and a wake start at once, as today. A narrow line
-  found by O9 and an address not verified by O16 are not failures: the next opening starts at once and has 15 s
+  found by O9, a silent line of O8 and an address not verified by O16 are not failures: the next opening starts at once and has 15 s
   of its own.
 - **F6.** A main connection that reached `direct` and broke later is an ordinary break: F5.
 - **F7.** F1–F3 are failed attempts in the terms of 203: `down` between attempts, the text in
@@ -555,6 +568,13 @@ builds, more than 100 openings; the build with the rules as they are now is at t
   - A move at the moment of the break: 0 of 4, the server is silent on the direct line.
   - The early move: 3 of 3, 10 answers of 10, the exit stays that of the helper.
   - Ordinary WARP works inside its own tunnel and inside the one of Zero Trust; `handshake_detour` with it went in the usual order on the same build.
+- **A mobile network that spoils some flows**, the owner's phone, 2027-01-02, IPv4, `rc.15`, a tunnel opened again and again by hand.
+  - With the handshake 7 moves of 62 got nothing from the direct line in 5 s; on Wi-Fi 0 of 17. It does not depend on the handshake: 3 of 32 where it was
+    done, 4 of 30 where it did not end in 0.4 s. A live line answered in 64–272 ms.
+  - Without the handshake the server did not verify the address in 19 moves of 21.
+  - By the rules of that build, where a series kept its mode, one such move cost 46 s without a connection: F3, a pause, three openings without the
+    handshake and a silent tunnel until the core noticed it.
+  - The rules as they are now have been checked on the loopback stand, not on the phone.
 - Not checked: hours of work on a network with a filter, other providers; the handshake on a narrow line; `lx.sniff_guard` on.
 
 ## 9. Scenarios
@@ -563,7 +583,7 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 |---|---|---|
 | 1 | Helper abroad | tunnel open, traffic direct, exit country of the helper |
 | 2 | Helper down | F1, no tunnel, nothing leaves the direct line; retries by F5 |
-| 3 | Helper up, UDP to the server blocked on the direct line | F3, no tunnel |
+| 3 | Helper up, UDP to the server blocked on the direct line | three openings in a row by O8, then F3, no tunnel |
 | 4 | The helper lands on a server that is not WARP | the carrier is opened again, up to 6 tries (O2) |
 | 4a | The jump server goes by the server name of the ClientHello, `lx.sniff_guard` is on | the second try or a later one, with a cut ClientHello, reaches WARP; the next openings begin with a cut one (O15) |
 | 5 | The endpoint slept and woke | a whole opening through the helper again |
@@ -579,14 +599,16 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 15 | The only large datagram after the move was lost on an ordinary line | the line is taken for a narrow one: one more opening and an hour without large packets. An accepted price; most of such openings with 20% of losses had another cause, № 20 |
 | 16 | The helper accepts the connection and says nothing | F1 at the deadline of the opening |
 | 17 | The helper died between the two openings of a narrow line | F1, no tunnel, nothing leaves the direct line (F4); the memory stays |
-| 18 | The move in the narrow mode is not confirmed | F3 after 5 s, then F5; the tunnel is up in about 10 s (3 openings of 210) |
+| 18 | The move in the narrow mode is not confirmed | the line has gone silent: the next opening after about 1.8 s (O8). Datagrams come and no answer among them: F3 after 5 s, then F5. Before O8 held for IPv4 the tunnel was up in about 10 s (3 openings of 210) |
 | 19 | The server stops answering after a confirmed move | an ordinary break (F6): the core notices after about 30 s and opens the tunnel again |
 | 20 | The server has not verified the address of the direct line: its question or our answer to it was lost | the tunnel is opened again at once, at most twice (O16): 1–2 s of the check and a whole opening each time. No opening begins with less than 5 s left of the 15 s; the tunnel is then taken as it is. An opening of the series that fails is F1–F3, then F5 |
 | 20a | A wide connection, nothing comes to the direct line for 1 s after the move, and the line is an ordinary one: Wi-Fi dropped out | taken for a narrow line (O16): one more opening and an hour without large packets. An accepted price, as № 15: the endpoint cannot tell the two apart |
 | 21 | The move is late | the large datagram waits for it (O5, O6); later than 0.9 s TCP over IPv6 uses small segments |
-| 22 | A server on IPv6 goes silent during the move | the next opening begins after about 1.8 s (O8), at most twice; the third silence is F3 |
+| 22 | The direct line brings nothing, or goes silent during the move, over IPv4 or IPv6 | the next opening begins after about 1.8 s (O8), at most twice; the third silence is F3 |
+| 22a | A mobile network spoils some flows, and a flow without the handshake is never verified there | the first opening brings nothing, the second goes without the handshake and is not verified, the third makes the handshake and opens the tunnel |
+| 22b | The device slept, and the tunnel died in the sleep | the next attempt goes by the default (O17) |
 | 23 | The network of the direct line loses a flow whose beginning it has not seen | the handshake of O17 is that beginning, the tunnel works |
-| 24 | The network knows the beginning of QUIC or the name in it, and drops the flow or sends it elsewhere | the handshake spoils the port: F3 after 5 s. The next opening goes without it and opens the tunnel, and once that tunnel has worked for 30 s the default is without it (O17) |
-| 25 | The network of № 23, and the handshake was lost | the line has no beginning: F3 after 5 s. The next opening goes without the handshake and may fail too, the one after that makes it (O17). If the tunnel without it opens and goes silent, the core notices after about 30 s, and the next opening makes the handshake |
+| 24 | The network knows the beginning of QUIC or the name in it, and drops the flow or sends it elsewhere | the handshake spoils the port: nothing comes to the direct line, and after about 1.8 s the next opening of the series goes without it and opens the tunnel (O8, O17). Once that tunnel has worked for 30 s the default is without it |
+| 25 | The network of № 23, and the handshake was lost | the line has no beginning and brings nothing: after about 1.8 s the next opening goes without the handshake (O8) and may fail too, the one after that makes it (O17). If the tunnel without it opens and goes silent, the core notices after about 30 s, and the next opening makes the handshake |
 | 26 | The server closes the carrier at the tunnel request, as Cloudflare Zero Trust does | the first opening after the core has started is two openings in a row, the next ones go in the early order at once (O18); TCP over IPv6 uses small segments |
-| 27 | The same, and UDP to the server is blocked on the direct line | a usual opening, an early one right after it, F3 5 s after the start of the move, a pause by F5; the next pair is the same (O18) |
+| 27 | The same, and UDP to the server is blocked on the direct line | a usual opening, an early one right after it, two more early ones by O8, F3, a pause by F5; then the same again (O18) |
