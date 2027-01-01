@@ -126,3 +126,22 @@ func TestStartWithoutDefaultRoute_socketRefused(t *testing.T) {
 	settle()
 	require.NoError(t, s.dial(t.Context(), beforeSilenceEnds))
 }
+
+// Up without a default route, an endpoint heals a dead session and acts on a
+// reset of the network like any other. One that waits for its network does not.
+func TestRebindWithoutDefaultRoute(t *testing.T) {
+	for name, platform := range map[string]adapter.PlatformInterface{"router": nil, "phone": phonePlatform{}} {
+		t.Run(name, func(t *testing.T) {
+			up := platform == nil
+			s, _ := newNoRouteStand(t, platform, false)
+			require.Equal(t, up, s.client.tunnel.RebindIfSessionStale(), "no session yet")
+
+			s.client.sleeperNetworkChangedLx() // a reset that found it waking up
+			settle()
+			require.Equal(t, up, s.client.networkLosses.Load() == s.client.lossesSeen.Load())
+			if up {
+				require.NoError(t, s.dial(t.Context(), beforeSilenceEnds))
+			}
+		})
+	}
+}
