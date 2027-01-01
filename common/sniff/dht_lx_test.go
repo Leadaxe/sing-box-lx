@@ -190,7 +190,7 @@ func TestSniffDHT(t *testing.T) {
 	for name, pkt := range dhtPositiveVectors() {
 		var m adapter.InboundContext
 		require.NoError(t, sniff.DHT(context.TODO(), &m, pkt), name)
-		require.Equal(t, C.ProtocolDHT, m.Protocol, name)
+		require.Equal(t, C.ProtocolBitTorrent, m.Protocol, name)
 	}
 }
 

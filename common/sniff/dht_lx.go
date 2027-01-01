@@ -1,7 +1,10 @@
 package sniff
 
-// lx: SPEC 222 — Mainline DHT (KRPC over BEP 5) sniffer. A KRPC message is a
-// bencoded dictionary carried in one UDP datagram:
+// lx: SPEC 222 — Mainline DHT (KRPC over BEP 5) sniffer. DHT is the peer
+// discovery of BitTorrent and shares the client's UDP port with uTP, so the
+// datagram is named `bittorrent`, like the upstream TCP handshake, uTP and
+// UDP tracker sniffers; there is no separate protocol name. A KRPC message is
+// a bencoded dictionary carried in one UDP datagram:
 //
 //	request  d1:ad2:id20:...e1:q<method>1:t<txid>1:y1:qe
 //	response d1:rd2:id20:...e1:t<txid>1:y1:re
@@ -37,7 +40,7 @@ type dhtField struct {
 	end     int
 }
 
-// DHT detects a Mainline DHT KRPC datagram (BEP 5).
+// DHT detects a Mainline DHT KRPC datagram (BEP 5) and names it bittorrent.
 func DHT(_ context.Context, metadata *adapter.InboundContext, packet []byte) error {
 	if len(packet) < 2 || packet[0] != 'd' {
 		return os.ErrInvalid
@@ -113,7 +116,7 @@ func DHT(_ context.Context, metadata *adapter.InboundContext, packet []byte) err
 	default:
 		return os.ErrInvalid
 	}
-	metadata.Protocol = C.ProtocolDHT
+	metadata.Protocol = C.ProtocolBitTorrent
 	return nil
 }
 
