@@ -19,6 +19,14 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
 [`releases/`](releases/) двуязычные.
 
+#### v1.14.12-lx.66
+
+Готовится.
+
+- 🐛 **XHTTP: короткий диапазон `session_length` принимается так же, как в Xray** ([проверка полей XHTTP](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/220-OPTION_LIMITS/SPEC.ru.md)). Для узлов XHTTP с `session_table`.
+  - Было: конфиг с `"session_table": "Base62"` и `"session_length": "4-8"` не загружался, хотя Xray такой узел принимает.
+  - Стало: считаются идентификаторы всех длин диапазона, а не только самой короткой. Слишком малый набор, например `4-5`, по-прежнему ошибка, как и в Xray.
+
 #### v1.14.12-lx.65
 
 Релиз 2026-12-30, апстрим v1.14.12.
