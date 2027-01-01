@@ -1,3 +1,5 @@
+//go:build with_awg
+
 package wireguard
 
 import (
