@@ -126,6 +126,13 @@ func administrativeSID(sid string) bool {
 	return sid == sidSystem || sid == sidAdministrators || sid == sidTrustedInstaller
 }
 
+// daemonOwnedSID: the owner of a directory the daemon may have created itself
+// — its own account or an administrative one (an elevated token gives new
+// objects to Administrators).
+func daemonOwnedSID(owner string, daemon string) bool {
+	return owner != "" && (owner == daemon || administrativeSID(owner))
+}
+
 // principalName renders "<name> (<SID>)", naming the well-known SIDs when
 // the account lookup gave nothing.
 func principalName(principal aclPrincipal) string {

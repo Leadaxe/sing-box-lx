@@ -146,12 +146,15 @@ func mkdirPrivate(path string) error {
 // with it, "" when nothing is. Under the system temporary directory, which
 // every user can write to, every component from <temp> down is checked
 // before anything is created in it: a directory, not a symlink (or a Windows
-// reparse point), owned by the daemon's user where owners exist. Elsewhere
-// only the directory itself is checked (SPEC 180 §3.2 step 5).
+// reparse point), owned by the daemon's user (on Windows by the daemon's
+// account or an administrative one). Elsewhere only the directory itself is
+// checked (SPEC 180 §3.2 step 5).
 func prepareTaildropDir(path string) string {
 	components := []string{path}
 	temp := filepath.Clean(os.TempDir())
+	var underTemp bool
 	if relative, err := filepath.Rel(temp, path); err == nil && relative != "." && filepath.IsLocal(relative) {
+		underTemp = true
 		components = components[:0]
 		current := temp
 		for _, part := range splitPath(relative) {
@@ -177,6 +180,11 @@ func prepareTaildropDir(path string) string {
 		}
 		if problem := untrustedDirectory(component, info); problem != "" {
 			return problem
+		}
+		if underTemp {
+			if problem := foreignTempDirectory(component); problem != "" {
+				return problem
+			}
 		}
 	}
 	return ""
