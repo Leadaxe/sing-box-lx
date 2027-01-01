@@ -169,7 +169,9 @@ a provider's stub page, a CDN, or the site itself (`Server`, `Cf-Ray`, `Via`,
   and the following ones are taken if they fit: one huge
   `Content-Security-Policy` does not hide `Location` and `Server`; `headersTruncated`
   is set. There are no values cut
-  in the middle.
+  in the middle. This limit is on what is handed out; the headers the core accepts
+  are bounded at 64 KiB per response. A response above that, a redirect step
+  included, fails the call: `error` is set and there is no status.
 - **Redirects — as a stack.** Each redirect passed is a step in
   `redirects` in order: the requested address, the status, `Location`, the connection
   address and the headers. By the headers of a step one can see who redirected:
