@@ -58,6 +58,8 @@ func (m *trapOutbounds) Outbound(tag string) (adapter.Outbound, bool) {
 	return trap, loaded
 }
 
+func (m *trapOutbounds) Outbounds() []adapter.Outbound { return nil }
+
 func (m *trapOutbounds) BindReference(reference option.OutboundReference, tag *string) error {
 	if tag != nil {
 		*tag = reference.Tag
