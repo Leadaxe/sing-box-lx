@@ -417,6 +417,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [202 speed after a restart of the core](../TASKS/202-STATUS_TRAFFIC_AFTER_RESTART/SPEC.md) — after a restart or a config reload an app could show a negative speed for a moment; now the speed is counted from zero of the new core.
 - [212 IPv4 first in a WG chain](../TASKS/212-WG_CHAIN_IPV4_FIRST/SPEC.md) — a WireGuard or AmneziaWG node over another one could reach its server over IPv6, and HTTPS through the chain did not open; its handshakes now start with IPv4. Checked by tests; not on a live WARP.
 - [215 VMess cipher under TLS](../TASKS/215-VMESS_AUTO_CIPHER/SPEC.md) — `auto` turned into `zero` under TLS, and Xray servers since v26.7.11 do not accept it; now `auto` stays a real cipher. Checked against live servers.
+- [223 stale initiations in a WG chain](../TASKS/223-WG_CHAIN_STALE_INITIATION/SPEC.md) — a WireGuard node over another one could wait five more seconds after the lower one had come up; its repeated handshake now waits for the session below. Checked on loopback; the 1.15 line only, not on a live WARP.
 - [205 a vanished client with a closed window](../TASKS/205-GO_STACK_ZERO_WINDOW_PROBES/SPEC.md) — on the 1.15 line the downloads of a WireGuard client that disappeared stayed open on the server until the core stopped; now they are closed after 9–16 minutes without an answer.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)
