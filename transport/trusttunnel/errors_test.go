@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"unicode/utf8"
 
 	E "github.com/sagernet/sing/common/exceptions"
 
@@ -54,6 +55,28 @@ func TestStatusErrorParsing(t *testing.T) {
 		if !NewStatusError(code, http.Header{}).refusesSession() {
 			t.Errorf("%d does not refuse the session", code)
 		}
+	}
+}
+
+func TestStatusErrorClipsHeaderText(t *testing.T) {
+	header := http.Header{}
+	header.Set("X-Warning", "301 - "+strings.Repeat("w", 1<<20))
+	header.Set("X-Adguard-Vpn-Error", strings.Repeat("h", 1<<20))
+	statusError := NewStatusError(http.StatusBadGateway, header)
+	if statusError.Warning != WarningHostUnreachable {
+		t.Fatalf("warning code %d", statusError.Warning)
+	}
+	if len(statusError.WarningText) != maxHeaderTextLength || len(statusError.Host) != maxHeaderTextLength {
+		t.Fatalf("kept %d bytes of warning text and %d of host", len(statusError.WarningText), len(statusError.Host))
+	}
+	if length := len(statusError.Error()); length > 3*maxHeaderTextLength {
+		t.Fatalf("message is %d bytes", length)
+	}
+
+	// A cut in the middle of a rune leaves valid text.
+	statusError = NewStatusError(http.StatusBadGateway, http.Header{"X-Warning": []string{"x" + strings.Repeat("я", maxHeaderTextLength)}})
+	if !utf8.ValidString(statusError.WarningText) || len(statusError.WarningText) > maxHeaderTextLength {
+		t.Fatalf("kept %d bytes, valid=%v", len(statusError.WarningText), utf8.ValidString(statusError.WarningText))
 	}
 }
 

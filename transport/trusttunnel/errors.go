@@ -105,7 +105,20 @@ func NewStatusError(statusCode int, header http.Header) *StatusError {
 	if warning := strings.TrimSpace(header.Get(headerWarning)); warning != "" {
 		statusError.Warning, statusError.WarningText = parseWarning(warning)
 	}
+	statusError.Host = clipHeaderText(statusError.Host)
+	statusError.WarningText = clipHeaderText(statusError.WarningText)
 	return statusError
+}
+
+// maxHeaderTextLength bounds the header text a StatusError keeps: the text ends
+// up in the error message, and with it in the log, on every refused stream.
+const maxHeaderTextLength = 256
+
+func clipHeaderText(text string) string {
+	if len(text) <= maxHeaderTextLength {
+		return text
+	}
+	return strings.ToValidUTF8(text[:maxHeaderTextLength], "")
 }
 
 func parseWarning(value string) (int, string) {

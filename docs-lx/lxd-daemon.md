@@ -589,6 +589,9 @@ Facts about the core: current ones without a suffix, previous ones with `_PREV`:
 `pre_start` has only current facts, `post_stop` only `_PREV`, `post_reload`
 both; no tun inbound = all `LXD_TUN_*` empty.
 
+The values come from the config as written. Use them quoted, as data: do not
+pass them to `eval` or splice them into a command line unquoted.
+
 **Execution.** A hook runs synchronously, in the daemon process. The file is
 run directly (no shell), cwd `/`, stdin `/dev/null`, stdout and stderr
 redirected to `<event>.log`, which is overwritten on each run. The hook runs in
