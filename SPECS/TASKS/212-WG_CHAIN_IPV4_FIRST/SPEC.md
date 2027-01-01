@@ -33,7 +33,7 @@ A second defect, on 1.14 only. The socket through a lower node without `system` 
 It holds for a node whose server is given by name, whose `detour` leads through a WireGuard or AmneziaWG node, unless the config asks for IPv6.
 
 1. The first initiations of a handshake go to the IPv4 addresses alone: two on 1.14, four on 1.15.
-2. The ones after that, left unanswered, go to all addresses, as before: the lower node may have no way out over IPv4. That is about 10 s later on 1.14 and about 20 s on 1.15.
+2. The ones after that, left unanswered, go to all addresses, as before: the lower node may have no way out over IPv4. That is about 10 s later on 1.14 and about 20 s on 1.15; after a change of the network about 12 s on 1.15 ([SPEC 223](../223-WG_CHAIN_FAST_RETRY/SPEC.md)).
 3. A new session, a change of the network, a wake and a new handshake begin the count anew. The renewal of the keys is a handshake like any other.
 4. A session that came up over IPv6 is renewed by the same rule, so the first renewal brings it back to IPv4. Until the answer its data stays on the old address, so nothing waits for the attempt.
 5. A name without IPv4 addresses goes to IPv6 at once.
