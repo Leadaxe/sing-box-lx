@@ -226,6 +226,7 @@ func (l *Link) Start() error {
 		now := time.Now()
 		l.session.Store(&now)
 		l.newSocket()
+		l.hastenOverDetour()
 	}
 	return l.Link.Start()
 }
@@ -282,10 +283,8 @@ func (l *Link) RebindFresh() error {
 	return l.Link.RebindFresh()
 }
 
-// DropSessions makes the next packet of every peer start a handshake. It is
-// called where the network has gone and come back, not at a mere wake.
+// DropSessions makes the next packet of every peer start a handshake.
 func (l *Link) DropSessions() {
-	l.hastenOverDetour()
 	l.device.DropSessions()
 }
 
