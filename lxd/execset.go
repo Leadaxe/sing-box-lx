@@ -701,56 +701,133 @@ func (set installedSet) setReason(caller []installSetFile, hint string) string {
 // difference and nothing is removed. A sidecar whose files are all gone is
 // removed as stale; leftovers of past runs go with the set. The directory is
 // not removed here. The returned error is a failed removal, never a decision
-// to keep.
-func removeInstalledSet(out io.Writer, dir, service string, dryRun bool) error {
+// to keep; the names are the files of the set that stay in dir, parked and
+// queued for the next restart.
+func removeInstalledSet(out io.Writer, dir, service string, dryRun bool) ([]string, error) {
 	set := inspectInstalledSet(dir)
 	markerPath := installMarkerPath(dir)
 	exe := filepath.Join(dir, execCopyName)
 	switch {
 	case set.markerErr != nil:
 		fmt.Fprintf(out, "lxd: copy left in place: %v (%s)\n", set.markerErr, dir)
-		return nil
+		return nil, nil
 	case !set.markerFound:
 		if set.exeExists() {
 			fmt.Fprintf(out, "lxd: copy left in place: %s has no sidecar (%s), so it is not a copy this service installed\n", exe, markerPath)
 		} else {
 			fmt.Fprintln(out, "lxd: no installed copy in", dir)
 		}
-		return nil
+		return nil, nil
 	case set.marker.Service != "" && set.marker.Service != service:
 		fmt.Fprintf(out, "lxd: copy left in place: sidecar %s belongs to %s, not %s\n", markerPath, set.marker.Service, service)
-		return nil
+		return nil, nil
 	case set.mismatch != "":
 		fmt.Fprintf(out, "lxd: copy left in place: sha differs from sidecar (%s): %s\n", set.mismatch, dir)
-		return nil
+		return nil, nil
 	}
 	if len(set.present) == 0 {
 		if dryRun {
 			fmt.Fprintf(out, "lxd: would remove stale sidecar %s: the copy is already gone\n", markerPath)
-			return nil
+			return nil, nil
 		}
 		if err := os.Remove(markerPath); err != nil {
-			return E.Cause(err, "remove stale sidecar")
+			return nil, E.Cause(err, "remove stale sidecar")
 		}
 		fmt.Fprintf(out, "lxd: removed stale sidecar %s: the copy is already gone\n", markerPath)
 		removeSetLeftovers(out, dir, set)
-		return nil
+		return nil, nil
 	}
 	if dryRun {
 		fmt.Fprintf(out, "lxd: would remove copy %s (%s, matches the sidecar) and sidecar %s\n", exe, describeSet(set.present), markerPath)
-		return nil
+		return nil, nil
 	}
+	var queued []string
 	for _, file := range set.present {
-		if err := os.Remove(filepath.Join(dir, file.Name)); err != nil {
-			return E.Cause(err, "remove copy")
+		parked, atRestart, err := removeSetFile(out, filepath.Join(dir, file.Name))
+		if err != nil {
+			return nil, E.Cause(err, "remove copy")
+		}
+		if parked != "" {
+			// It took the place of a leftover of that name, and its line is
+			// printed already.
+			set.entries.leftovers = slices.DeleteFunc(set.entries.leftovers, func(name string) bool {
+				return sameName(name, parked)
+			})
+		}
+		if atRestart {
+			queued = append(queued, parked)
 		}
 	}
 	if err := os.Remove(markerPath); err != nil {
-		return E.Cause(err, "remove sidecar")
+		return nil, E.Cause(err, "remove sidecar")
 	}
 	fmt.Fprintf(out, "lxd: removed copy %s (%s, matches the sidecar) and sidecar %s\n", exe, describeSet(set.present), markerPath)
 	removeSetLeftovers(out, dir, set)
-	return nil
+	return queued, nil
+}
+
+// removeSetMember and removeAtRestart are the two steps of removeSetFile;
+// removeAtRestart is the platform's "delete once nothing holds it" (Windows:
+// at the next restart), absent elsewhere.
+var (
+	removeSetMember = os.Remove
+	removeAtRestart = func(path string) error { return os.ErrInvalid }
+)
+
+// removeSetFile removes one file of an installed set. A file whose image is
+// running cannot be deleted on Windows — uninstall started from the installed
+// copy is that case — but it can be renamed: it is parked as <name>.old, or
+// as .<name>.tmp-<hex> when another running image holds that name, and handed
+// to removeAtRestart. Both names are leftovers the next install clears. Only a
+// file that can be neither removed nor parked is an error. parked is the name
+// of the file that stays, "" when nothing does; atRestart: it is queued.
+func removeSetFile(out io.Writer, path string) (parked string, atRestart bool, err error) {
+	err = removeSetMember(path)
+	if err == nil || os.IsNotExist(err) {
+		return "", false, nil
+	}
+	parkedPath := path + ".old"
+	if os.Rename(path, parkedPath) != nil {
+		var suffix [8]byte
+		if _, randErr := rand.Read(suffix[:]); randErr != nil {
+			return "", false, err
+		}
+		parkedPath = filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".tmp-"+hex.EncodeToString(suffix[:]))
+		if os.Rename(path, parkedPath) != nil {
+			return "", false, err
+		}
+	}
+	if removeSetMember(parkedPath) == nil {
+		return "", false, nil
+	}
+	if removeAtRestart(parkedPath) == nil {
+		atRestart = true
+		fmt.Fprintf(out, "lxd: %s is in use: parked as %s, removed at the next restart\n", path, parkedPath)
+	} else {
+		fmt.Fprintf(out, "lxd: %s is in use: parked as %s, removed by the next install\n", path, parkedPath)
+	}
+	return filepath.Base(parkedPath), atRestart, nil
+}
+
+// removeDirAtRestart queues dir behind the parked files of this run. A restart
+// removes only an empty directory, so anything else in dir keeps it and
+// nothing is queued or announced.
+func removeDirAtRestart(out io.Writer, dir string, queued []string) {
+	if len(queued) == 0 {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !slices.ContainsFunc(queued, func(name string) bool { return sameName(name, entry.Name()) }) {
+			return
+		}
+	}
+	if removeAtRestart(dir) == nil {
+		fmt.Fprintln(out, "lxd:", dir, "is removed at the next restart")
+	}
 }
 
 func removeSetLeftovers(out io.Writer, dir string, set installedSet) {
