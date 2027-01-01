@@ -72,7 +72,7 @@ func TestHandshakeDetourBreakWhileMoving(t *testing.T) {
 	require.Less(t, time.Since(stand.begun), 3*time.Second)
 }
 
-// O8, W2: the direct line stays deaf for more than a second and then works: the
+// O8, W2: the direct line stays deaf for a second and then works: the
 // port has not changed. A large datagram the carrier brings meanwhile is not one
 // of the direct line.
 func TestHandshakeDetourLateMove(t *testing.T) {
@@ -81,7 +81,7 @@ func TestHandshakeDetourLateMove(t *testing.T) {
 	stand.waitMoving(t)
 	opener, _, _ := stand.server.lastConn()
 	stand.server.sendLarge(opener, 1452)
-	time.Sleep(2 * time.Second)
+	time.Sleep(time.Second)
 	require.Zero(t, stand.journal.count("large datagram on the direct line"))
 	require.False(t, stand.endpoint.handshakeDetour.wide.Load())
 	stand.direct.blocked.Store(false)

@@ -74,8 +74,7 @@ func TestHandshakeDetourServer6NarrowLine(t *testing.T) {
 }
 
 // O8: the server answers once and goes silent, as WARP does in some moves
-// over IPv6. The next opening begins at once; the third silence is
-// F3. Over IPv4 the move always runs to its end.
+// over IPv6. The next opening begins at once; the third silence is F3.
 func TestHandshakeDetourServer6SilentMove(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct {
@@ -87,7 +86,7 @@ func TestHandshakeDetourServer6SilentMove(t *testing.T) {
 		"once":  {1, true, 2, ""},
 		"twice": {2, true, 3, ""},
 		"more":  {9, true, 3, "move to the direct line: the server went silent after the first answer"},
-		"IPv4":  {9, false, 1, detourMoveError},
+		"IPv4":  {9, false, 3, "move to the direct line: the server went silent after the first answer"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

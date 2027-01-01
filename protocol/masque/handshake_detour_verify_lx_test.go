@@ -36,9 +36,11 @@ type limitedConn struct {
 	server *detourServer
 	delay  time.Duration // one way
 	deaf   int
-	lift   time.Duration // the limit ends this long after the first datagram instead
-	loss   int           // percent of the datagrams of the direct lines, each way
-	swells func() bool   // when set and true, a verified line gets everything of 1452 bytes
+	// needsHandshake makes every line deaf that has not begun with a rehearsal.
+	needsHandshake bool
+	lift           time.Duration // the limit ends this long after the first datagram instead
+	loss           int           // percent of the datagrams of the direct lines, each way
+	swells         func() bool   // when set and true, a verified line gets everything of 1452 bytes
 
 	// The rehearsals of the direct lines are past the limit: a server verifies the
 	// address for each connection apart.
@@ -46,6 +48,7 @@ type limitedConn struct {
 
 	access sync.Mutex
 	peers  map[string]*limitedPeer
+	shaken map[string]bool // the addresses of the rehearsals
 }
 
 type limitedPeer struct {
@@ -63,7 +66,7 @@ func (c *limitedConn) peer(address string) *limitedPeer {
 	}
 	peer := c.peers[address]
 	if peer == nil {
-		peer = &limitedPeer{deaf: len(c.peers) < c.deaf, first: time.Now()}
+		peer = &limitedPeer{deaf: len(c.peers) < c.deaf || c.needsHandshake && !c.shaken[address], first: time.Now()}
 		c.peers[address] = peer
 	}
 	if c.lift > 0 && time.Since(peer.first) >= c.lift {
@@ -77,11 +80,16 @@ func (c *limitedConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	if err != nil {
 		return n, address, err
 	}
-	if !c.server.isExit(address.String()) && c.rehearsals.note(p[:n]) {
-		return n, address, nil
-	}
+	isRehearsal := !c.server.isExit(address.String()) && c.rehearsals.note(p[:n])
 	c.access.Lock()
 	defer c.access.Unlock()
+	if isRehearsal {
+		if c.shaken == nil {
+			c.shaken = make(map[string]bool)
+		}
+		c.shaken[address.String()] = true
+		return n, address, nil
+	}
 	if peer := c.peer(address.String()); peer != nil {
 		if rand.IntN(100) < c.loss {
 			return 0, address, nil
