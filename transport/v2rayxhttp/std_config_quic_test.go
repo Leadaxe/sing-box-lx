@@ -111,6 +111,9 @@ func TestSTDConfigForQUICDisableSNI(t *testing.T) {
 	if err = converted.VerifyPeerCertificate(own.Certificate, nil); err != nil {
 		t.Fatal("disable_sni rejects the pinned key: ", err)
 	}
+	if other, _ := testCertificate(t); converted.VerifyPeerCertificate(other.Certificate, nil) == nil {
+		t.Fatal("disable_sni takes a foreign key for the pinned one")
+	}
 	// The Chrome profile of QUIC stays.
 	var warnings []string
 	newConn, err := newHTTP3Transport(N.SystemDialer, M.ParseSocksaddr("127.0.0.1:443"), newTestTLSClient(t, options), 0, func(message string) { warnings = append(warnings, message) }, nil, nil)

@@ -112,6 +112,12 @@ func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName s
 		}
 		recorder.UpdateNetworkType(networkType)
 	}
+	// lx:begin SPEC 184, a stop may release the network manager while this call runs
+	networkManager := m.networkManagerLx()
+	if networkManager == nil {
+		return
+	}
+	// lx:end
 	m.defaultInterfaceAccess.Lock()
 	m.networkPath = platformNetworkPath{
 		interfaceIndex: interfaceIndex32,
@@ -119,12 +125,6 @@ func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName s
 		isConstrained:  isConstrained,
 	}
 	m.defaultInterfaceAccess.Unlock()
-	// lx:begin SPEC 184, a stop may release the network manager while this call runs
-	networkManager := m.networkManagerLx()
-	if networkManager == nil {
-		return
-	}
-	// lx:end
 	err := networkManager.UpdateInterfaces() // lx
 	if err != nil {
 		m.logger.Error(E.Cause(err, "update interfaces"))

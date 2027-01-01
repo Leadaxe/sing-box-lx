@@ -5,7 +5,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
@@ -157,5 +159,56 @@ func TestStartAfterSkipsMissingAndLoop(t *testing.T) {
 	}
 	if _, err = stageManager(t, newStageNode(&events, "strict", []string{"absent"})); err == nil {
 		t.Error("a missing dependency is accepted")
+	}
+}
+
+// meetingEndpoint closes only once every other one is closing too.
+type meetingEndpoint struct {
+	stageEndpoint
+	arrived *sync.WaitGroup
+	missed  *atomic.Bool
+}
+
+func (e meetingEndpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+	if stage == adapter.StartStateInitialize {
+		scope.Add(func() error {
+			e.arrived.Done()
+			met := make(chan struct{})
+			go func() { e.arrived.Wait(); close(met) }()
+			select {
+			case <-met:
+			case <-time.After(10 * time.Second):
+				e.missed.Store(true)
+			}
+			return nil
+		})
+	}
+	return nil
+}
+
+func TestManagerClosesEndpointsTogether(t *testing.T) {
+	var (
+		events  []string
+		arrived sync.WaitGroup
+		missed  atomic.Bool
+	)
+	arrived.Add(3)
+	var nodes []adapter.Outbound
+	for _, tag := range []string{"a", "b", "c"} {
+		nodes = append(nodes, meetingEndpoint{stageEndpoint{newStageNode(&events, tag, nil)}, &arrived, &missed})
+	}
+	manager, err := stageManager(t, append(nodes, newStageNode(&events, "out", nil))...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := adapter.NewScope(t.Context(), log.NewNOPFactory().Logger())
+	if err = manager.Start(adapter.StartStateInitialize, scope); err != nil {
+		t.Fatal(err)
+	}
+	if err = scope.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if missed.Load() {
+		t.Fatal("the endpoints close one after another")
 	}
 }
