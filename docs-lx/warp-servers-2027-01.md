@@ -17,6 +17,7 @@ MASQUE, that is, inside HTTP/3 or HTTP/2. They use different sets of addresses, 
 - **`162.159.198.1` and `162.159.199.1` are HTTP/3 only.**
 - **WARP has no tunnel over HTTP/1.1.**
 - **`162.159.193.0/24` for WireGuard depends on the network:** it answers in one and stays silent in another. Put it last.
+- **WireGuard does not get through every network.** In one of the three almost no address answered, while MASQUE worked there.
 
 ## How to read the tables
 
@@ -104,6 +105,20 @@ Plain WireGuard, without obfuscation; networks 2 and 3.
 - Ports 2408, 500, 1701 and 4500 are named by Cloudflare itself in the registration reply. The other ports in the table were
   found by trial.
 
+### Network 1: WireGuard did not get through
+
+On this wired line the addresses did not answer, although at the same minute they were alive from network 2. The AmneziaWG
+masquerade did not help.
+
+| Tested with | Masquerade | Network 1 | Network 2, same addresses |
+|---|---|---|---|
+| the AmneziaWG library of sing-box-lx, 6 addresses, ports 2408 and 500 | yes | 0 of 54 | 18 of 18 |
+| our own client program, the whole list of addresses | yes | 1 of 271 | — |
+| our own client program, the whole list of addresses | no | 0 of 207 | see the table above |
+
+MASQUE worked in this network over both HTTP versions. If WireGuard to WARP is silent on several addresses in a row, there is no point in
+trying more of them: switch to MASQUE.
+
 ## What registration returns
 
 The official client keeps no list of addresses: the registration server sends the address and the ports.
@@ -163,7 +178,8 @@ the client gets its addresses and ports. We checked the format against live serv
 
 - MASQUE: a separate program on quic-go 0.67.0 with the handshake parameters of sing-box-lx 1.15, server name `www.apple.com`,
   up to 4 seconds per attempt, one connection at a time.
-- WireGuard: our own client program; `reserved` taken from the registration.
+- WireGuard in networks 2 and 3: our own client program; `reserved` taken from the registration. In network 1 also the AmneziaWG
+  library of sing-box-lx with the masquerade `ip=quic`, names `www.google.com` and `www.microsoft.com`.
 - One short request went through each tunnel. Speed and behavior under load are outside this measurement.
 
 See also: [how MASQUE works](masque-explained.md), [AmneziaWG and obfuscation](amneziawg-explained.md),
