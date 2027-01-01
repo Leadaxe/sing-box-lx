@@ -50,10 +50,10 @@ func (e *Endpoint) mayBeUp(wgDevice *device.Device) bool {
 }
 
 // mayBeUpLocked reports whether wgDevice is still the device of the endpoint
-// and nothing holds it down: a paused network (the wake brings it up), the idle
-// sleep (SPEC 020), the shutdown pre-pass (SPEC 030).
+// and nothing holds it down: a network paused after the start (the wake brings it
+// up; SPEC 226), the idle sleep (SPEC 020), the shutdown pre-pass (SPEC 030).
 func (e *Endpoint) mayBeUpLocked(wgDevice *device.Device) bool {
 	return e.loadDevice() == wgDevice &&
-		(e.pause == nil || !e.pause.IsNetworkPaused()) &&
+		!e.heldByPause() &&
 		!e.suspended.Load() && !e.quiesced.Load()
 }

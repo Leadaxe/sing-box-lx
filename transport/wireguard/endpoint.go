@@ -70,6 +70,8 @@ type Endpoint struct {
 	ipv4First    *ipv4First                 // lx: SPEC 212 — nil without a detour; ipv4_first_lx.go
 	up           sync.WaitGroup             // lx: the background Up, endpoint_up_lx.go
 	configErr    error                      // lx: SPEC 207 — a lazy endpoint the device would refuse; endpoint_check_lx.go
+	// lx: SPEC 226 — started while the network was paused, and the pause goes on; endpoint_no_route_lx.go
+	startedPaused atomic.Bool
 }
 
 func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
@@ -346,6 +348,7 @@ func (e *Endpoint) Start() error {
 	e.storeAllowedIPs(wgDevice.AllowedIPs()) // lx: issue #75
 	e.storeDevice(wgDevice)                  // lx: issue #75
 	e.pause = service.FromContext[pause.Manager](e.options.Context)
+	e.noteStartPause() // lx: SPEC 226
 	if e.pause != nil {
 		e.pauseCallback = e.pause.RegisterCallback(e.onPauseUpdated)
 	}
@@ -412,6 +415,7 @@ func (e *Endpoint) BindUpdate() error {
 func (e *Endpoint) onPauseUpdated(event int) {
 	switch event {
 	case pause.EventNetworkPause, pause.EventNetworkWake:
+		e.startedPaused.Store(false) // lx: SPEC 226
 		go e.updateNetworkPause(event == pause.EventNetworkPause)
 	}
 }
