@@ -399,7 +399,9 @@ func TestRRHeal_networkChangeFreezesWithoutRun(t *testing.T) {
 	p.nodes["a"].siteDown.Store(true)
 	p.g.pause = service.FromContext[pause.Manager](pause.WithDefaultManager(p.g.ctx))
 	p.g.pause.DevicePause()
+	p.g.started.Store(true) // upstream skips a group that has not started; off again, for no ticks
 	p.s.InterfaceUpdated(context.Background())
+	p.g.started.Store(false)
 	assertFrozen(t, p, "network change on a paused device")
 	if p.probes("b") != 0 || p.probes("c") != 0 {
 		t.Fatal("precondition: no run probes on a paused device")
@@ -409,7 +411,9 @@ func TestRRHeal_networkChangeFreezesWithoutRun(t *testing.T) {
 	c.nodes["a"].siteDown.Store(true)
 	c.g.pause = service.FromContext[pause.Manager](pause.WithDefaultManager(c.g.ctx))
 	c.g.checking.Store(true)
+	c.g.started.Store(true) // upstream skips a group that has not started; off again, for no ticks
 	c.s.InterfaceUpdated(context.Background())
+	c.g.started.Store(false)
 	time.Sleep(50 * time.Millisecond)
 	if c.probes("b") != 0 {
 		t.Fatal("precondition: a busy health-check makes the run return at once")

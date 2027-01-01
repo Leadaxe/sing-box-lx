@@ -421,7 +421,6 @@ func routerService(t *testing.T) (*StartedService, func()) {
 			ctx:                   ctx,
 			urlTestHistoryStorage: urltest.NewHistoryStorage(),
 			outboundManager:       service.FromContext[adapter.OutboundManager](ctx),
-			endpointManager:       service.FromContext[adapter.EndpointManager](ctx),
 			router:                service.FromContext[adapter.Router](ctx),
 		},
 	}

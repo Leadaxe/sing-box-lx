@@ -1,4 +1,4 @@
-package endpoint
+package outbound
 
 // lx: SPEC 030 — close endpoints concurrently instead of one at a time.
 //
@@ -26,6 +26,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/lxclosewatch"
+	"github.com/sagernet/sing-box/log"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/task"
 )
@@ -40,12 +41,31 @@ type endpointCloser struct {
 	scope *adapter.Scope
 }
 
-// endpointScope returns the endpoint's own scope, creating it under the
-// manager's scope on first use. Called with m.access held.
-func (m *Manager) endpointScope(endpoint adapter.Endpoint) *adapter.Scope {
+// lxEndpointClose is the part of Manager kept for it. The closers carry the
+// tag so the close watchdog can name the endpoints that have not returned.
+type lxEndpointClose struct {
+	logger          log.ContextLogger
+	endpointAccess  sync.Mutex
+	endpointScopes  map[adapter.Endpoint]*adapter.Scope
+	endpointClosers []endpointCloser
+}
+
+// nodeScope returns the scope a node starts in: an endpoint has its own,
+// created under the manager's scope on first use, an outbound runs in the
+// manager's.
+func (m *Manager) nodeScope(scope *adapter.Scope, outbound adapter.Outbound) *adapter.Scope {
+	endpoint, isEndpoint := outbound.(adapter.Endpoint)
+	if !isEndpoint {
+		return scope
+	}
+	m.endpointAccess.Lock()
+	defer m.endpointAccess.Unlock()
 	endpointScope, loaded := m.endpointScopes[endpoint]
 	if !loaded {
-		endpointScope = adapter.NewScope(m.scope.Context(), m.logger)
+		if m.endpointScopes == nil {
+			m.endpointScopes = make(map[adapter.Endpoint]*adapter.Scope)
+		}
+		endpointScope = adapter.NewScope(scope.Context(), m.logger)
 		m.endpointScopes[endpoint] = endpointScope
 		m.endpointClosers = append(m.endpointClosers, endpointCloser{tag: endpoint.Tag(), scope: endpointScope})
 	}
@@ -53,11 +73,11 @@ func (m *Manager) endpointScope(endpoint adapter.Endpoint) *adapter.Scope {
 }
 
 func (m *Manager) closeEndpoints() error {
-	m.access.Lock()
+	m.endpointAccess.Lock()
 	closers := m.endpointClosers
 	m.endpointClosers = nil
-	m.endpointScopes = make(map[adapter.Endpoint]*adapter.Scope)
-	m.access.Unlock()
+	m.endpointScopes = nil
+	m.endpointAccess.Unlock()
 	if len(closers) == 0 {
 		return nil
 	}

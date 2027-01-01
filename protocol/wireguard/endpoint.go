@@ -236,12 +236,10 @@ func (w *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	// bounded work (peer domain resolution is a deferred callback), so a Close
 	// waiting here is waiting microseconds, not on the network.
 	//
-	// lx: SPEC 097 — the Started stage has no work here, so it takes no lock.
-	// The endpoint manager runs the stage under its own lock, and by then a
-	// lazy endpoint may be waiting on the build budget under resumeMu, ranking
-	// victims through the router's walk, which resolves tags in that manager:
-	// locking here deadlocked the start (field: 50 lazy endpoints, build_max 5),
-	// and without the cycle still stalled it for the whole budget wait.
+	// lx: SPEC 097 — the Started stage has no work here, so it takes no lock: by
+	// then a lazy endpoint may be waiting on the build budget under resumeMu, and
+	// locking here would stall the start for the whole wait (field: 50 lazy
+	// endpoints, build_max 5).
 	if stage == adapter.StartStateStarted {
 		if w.closing.Load() {
 			return os.ErrClosed
@@ -266,9 +264,6 @@ func (w *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	// lx:end lazy-build
 	switch stage {
 	case adapter.StartStateStart:
-		if err := w.endpoint.Start(false); err != nil {
-			return err
-		}
 		// lx: SPEC 029 — resolve the detour now, not lazily at first dial. The
 		// outbound manager's dependency topo-sort guarantees the detour provider
 		// (declared as this endpoint's Dependency) has already started at this
@@ -280,7 +275,7 @@ func (w *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		// built once and its resolution is memoised.
 		return w.startDetourLx()
 	case adapter.StartStatePostStart:
-		err := w.endpoint.Start(true)
+		err := w.endpoint.Start()
 		if err != nil {
 			return err
 		}

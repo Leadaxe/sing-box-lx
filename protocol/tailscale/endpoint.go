@@ -140,8 +140,9 @@ type Endpoint struct {
 	// lx:end tailscale-taildrop
 	// lx:begin SPEC 175
 	// A failed start fails this endpoint only; logic in start_failure_lx.go.
-	startFailure atomic.Pointer[startFailureLx]
-	startScope   *adapter.Scope
+	startFailure   atomic.Pointer[startFailureLx]
+	startScope     *adapter.Scope
+	noDependencies bool // the detour is missing or leads back here
 	// lx:end SPEC 175
 	refusedSSH error // lx: SPEC 219, see security_lx.go
 }
@@ -206,7 +207,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 	taildropDirectory = filemanager.BasePath(ctx, os.ExpandEnv(taildropDirectory))
 	taildropDirectory, _ = filepath.Abs(taildropDirectory)
 	return &Endpoint{
-		Adapter:           endpoint.NewAdapter(C.TypeTailscale, tag, []string{N.NetworkTCP, N.NetworkUDP, N.NetworkICMP}, nil),
+		Adapter:           endpoint.NewAdapterWithDialerOptions(C.TypeTailscale, tag, []string{N.NetworkTCP, N.NetworkUDP, N.NetworkICMP}, options.DialerOptions),
 		ctx:               ctx,
 		router:            router,
 		logger:            logger,
@@ -300,9 +301,11 @@ func (t *Endpoint) startStage(stage adapter.StartStage, scope *adapter.Scope) er
 			}
 		}
 		t.server.PeerDNSQueryHandler = (*peerDNSQueryHandler)(t)
-	case adapter.StartStateStart:
-		return t.start(scope)
 	case adapter.StartStatePostStart:
+		err := t.start(scope)
+		if err != nil {
+			return err
+		}
 		return t.postStart(scope)
 	}
 	return nil

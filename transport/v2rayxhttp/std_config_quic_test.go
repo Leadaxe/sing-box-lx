@@ -95,10 +95,14 @@ func TestSTDConfigForQUICDisableSNI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if converted.ServerName != "" || converted.VerifyConnection == nil || !converted.InsecureSkipVerify {
-		t.Fatalf("disable_sni: ServerName=%q VerifyConnection=%v InsecureSkipVerify=%v", converted.ServerName, converted.VerifyConnection != nil, converted.InsecureSkipVerify)
+	if converted.ServerName != "" || converted.VerifyPeerCertificate == nil || !converted.InsecureSkipVerify {
+		t.Fatalf("disable_sni: ServerName=%q VerifyPeerCertificate=%v InsecureSkipVerify=%v", converted.ServerName, converted.VerifyPeerCertificate != nil, converted.InsecureSkipVerify)
 	}
-	// The pool then runs this server without the Chrome profile, with a warning.
+	// quic-go refuses VerifyConnection with the Chrome profile; the check goes
+	// through VerifyPeerCertificate since v1.14.13, so the profile stays.
+	if converted.VerifyConnection != nil {
+		t.Fatal("disable_sni sets VerifyConnection")
+	}
 	var warnings []string
 	newConn, err := newHTTP3Transport(N.SystemDialer, M.ParseSocksaddr("127.0.0.1:443"), newTestTLSClient(t, options), 0, func(message string) { warnings = append(warnings, message) }, nil, nil)
 	if err != nil {
@@ -106,10 +110,10 @@ func TestSTDConfigForQUICDisableSNI(t *testing.T) {
 	}
 	conn := newConn().(*http3XmuxConn)
 	defer conn.Close()
-	if conn.transport.QUICConfig.ChromeParrot {
-		t.Fatal("ChromeParrot left on with VerifyConnection")
+	if !conn.transport.QUICConfig.ChromeParrot {
+		t.Fatal("disable_sni turned the Chrome profile off")
 	}
-	if strings.Join(warnings, "\n") != "utls fingerprint is not applied over HTTP/3, the QUIC handshake uses the Chrome profile\ndisable_sni turns off the Chrome QUIC profile for this server" {
+	if strings.Join(warnings, "\n") != "utls fingerprint is not applied over HTTP/3, the QUIC handshake uses the Chrome profile" {
 		t.Fatalf("warnings = %q", warnings)
 	}
 }

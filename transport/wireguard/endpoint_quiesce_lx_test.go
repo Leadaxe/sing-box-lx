@@ -54,13 +54,11 @@ func newQuiesceTestEndpoint(t *testing.T) (*Endpoint, pause.Manager, uint16) {
 		t.Fatalf("endpoint construction failed: %v", err)
 	}
 	t.Cleanup(func() { _ = e.Close() })
-	for _, postStart := range []bool{false, true} {
-		if err = e.Start(postStart); err != nil {
-			t.Fatal(err)
-		}
+	if err = e.Start(); err != nil {
+		t.Fatal(err)
 	}
-	// device.Up runs off the tun device's EventUp, so the socket appears a beat
-	// after Start returns.
+	// The first Up runs in the background (endpoint_up_lx.go), so the socket
+	// appears a beat after Start returns.
 	if !waitUDPPort(port, true, 2*time.Second) {
 		t.Fatalf("precondition: a started endpoint must hold its listen_port %d", port)
 	}

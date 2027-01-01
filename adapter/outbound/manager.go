@@ -3,7 +3,6 @@ package outbound
 import (
 	"context"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 
@@ -16,45 +15,52 @@ import (
 var _ adapter.OutboundManager = (*Manager)(nil)
 
 type Manager struct {
-	registry        adapter.OutboundRegistry
-	endpoint        adapter.EndpointManager
-	defaultTag      string
-	access          sync.RWMutex
-	outbounds       []adapter.Outbound
-	outboundByTag   map[string]adapter.Outbound
-	defaultOutbound adapter.Outbound
-	sortedOutbounds []adapter.Outbound
+	registry         adapter.OutboundRegistry
+	endpointRegistry adapter.EndpointRegistry
+	defaultTag       string
+	access           sync.RWMutex
+	outbounds        []adapter.Outbound
+	outboundByTag    map[string]adapter.Outbound
+	firstOutbound    adapter.Outbound
+	defaultOutbound  adapter.Outbound
+	sortedOutbounds  []adapter.Outbound
+	lxEndpointClose  // lx: SPEC 030 — endpoint_close_lx.go
 }
 
-func NewManager(registry adapter.OutboundRegistry, endpoint adapter.EndpointManager, defaultTag string) *Manager {
+func NewManager(logger log.ContextLogger, registry adapter.OutboundRegistry, endpointRegistry adapter.EndpointRegistry, defaultTag string) *Manager {
 	return &Manager{
-		registry:      registry,
-		endpoint:      endpoint,
-		defaultTag:    defaultTag,
-		outboundByTag: make(map[string]adapter.Outbound),
+		registry:         registry,
+		endpointRegistry: endpointRegistry,
+		defaultTag:       defaultTag,
+		outboundByTag:    make(map[string]adapter.Outbound),
+		lxEndpointClose:  lxEndpointClose{logger: logger}, // lx: SPEC 030
 	}
 }
 
 func (m *Manager) Initialize(defaultOutboundFallback func() (adapter.Outbound, error)) error {
 	m.access.Lock()
 	defer m.access.Unlock()
-	if m.defaultTag != "" && m.defaultOutbound == nil {
-		defaultEndpoint, loaded := m.endpoint.Get(m.defaultTag)
+	if m.defaultTag != "" {
+		defaultOutbound, loaded := m.outboundByTag[m.defaultTag]
 		if !loaded {
 			return E.New("default outbound not found: ", m.defaultTag)
 		}
-		m.defaultOutbound = defaultEndpoint
-	}
-	if m.defaultOutbound == nil {
+		m.defaultOutbound = defaultOutbound
+	} else if m.firstOutbound != nil {
+		m.defaultOutbound = m.firstOutbound
+	} else {
 		directOutbound, err := defaultOutboundFallback()
 		if err != nil {
 			return E.Cause(err, "create direct outbound for fallback")
+		}
+		if _, loaded := m.outboundByTag[directOutbound.Tag()]; loaded {
+			return E.New("duplicate outbound tag: ", directOutbound.Tag())
 		}
 		m.outbounds = append(m.outbounds, directOutbound)
 		m.outboundByTag[directOutbound.Tag()] = directOutbound
 		m.defaultOutbound = directOutbound
 	}
-	sortedOutbounds, err := sortOutbounds(slices.Concat(m.outbounds, common.Map(m.endpoint.Endpoints(), func(it adapter.Endpoint) adapter.Outbound { return it })))
+	sortedOutbounds, err := sortOutboundsLx(m.outbounds) // lx: SPEC 175 — soft_dependencies_lx.go
 	if err != nil {
 		return err
 	}
@@ -66,22 +72,22 @@ func (m *Manager) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	m.access.RLock()
 	sortedOutbounds := m.sortedOutbounds
 	m.access.RUnlock()
+	// lx: SPEC 030 — added last, so the endpoints close before the outbounds do;
+	// deferred, so a failed initialize closes the ones it has reached.
+	if stage == adapter.StartStateInitialize {
+		defer scope.Add(m.closeEndpoints)
+	}
 	for _, outbound := range sortedOutbounds {
-		if endpoint, isEndpoint := outbound.(adapter.Endpoint); isEndpoint {
-			if stage == adapter.StartStateStart {
-				err := m.endpoint.StartEndpoint(endpoint)
-				if err != nil {
-					return err
-				}
-			}
-			continue
-		}
 		lifecycle, isLifecycle := outbound.(adapter.Lifecycle)
 		if !isLifecycle {
 			continue
 		}
-		name := "outbound/" + outbound.Type() + "[" + outbound.Tag() + "]"
-		err := scope.Start(name, lifecycle, stage)
+		prefix := "outbound/"
+		if _, isEndpoint := outbound.(adapter.Endpoint); isEndpoint {
+			prefix = "endpoint/"
+		}
+		name := prefix + outbound.Type() + "[" + outbound.Tag() + "]"
+		err := m.nodeScope(scope, outbound).Start(name, lifecycle, stage) // lx: SPEC 030 — upstream: scope.Start
 		if err != nil {
 			return err
 		}
@@ -148,12 +154,9 @@ func (m *Manager) Outbounds() []adapter.Outbound {
 
 func (m *Manager) Outbound(tag string) (adapter.Outbound, bool) {
 	m.access.RLock()
+	defer m.access.RUnlock()
 	outbound, found := m.outboundByTag[tag]
-	m.access.RUnlock()
-	if found {
-		return outbound, true
-	}
-	return m.endpoint.Get(tag)
+	return outbound, found
 }
 
 func (m *Manager) Default() adapter.Outbound {
@@ -162,25 +165,43 @@ func (m *Manager) Default() adapter.Outbound {
 	return m.defaultOutbound
 }
 
-func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, inboundType string, options any) error {
+func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, outboundType string, options any) error {
 	if tag == "" {
 		return os.ErrInvalid
 	}
-	outbound, err := m.registry.CreateOutbound(ctx, router, logger, tag, inboundType, options)
-	outbound, err = keepRefusedOutboundLx(logger, tag, inboundType, outbound, err) // lx: SPEC 219
+	outbound, err := m.registry.CreateOutbound(ctx, router, logger, tag, outboundType, options)
+	outbound, err = keepRefusedOutboundLx(logger, tag, outboundType, outbound, err) // lx: SPEC 219
 	if err != nil {
 		return err
 	}
+	return m.add(tag, outbound, false)
+}
+
+func (m *Manager) CreateEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, endpointType string, options any) error {
+	if tag == "" {
+		return os.ErrInvalid
+	}
+	endpoint, err := m.endpointRegistry.Create(ctx, router, logger, tag, endpointType, options)
+	endpoint, err = keepRefusedEndpointLx(logger, tag, endpointType, endpoint, err) // lx: SPEC 219
+	if err != nil {
+		return err
+	}
+	return m.add(tag, endpoint, true)
+}
+
+func (m *Manager) add(tag string, outbound adapter.Outbound, isEndpoint bool) error {
 	m.access.Lock()
 	defer m.access.Unlock()
-	_, loaded := m.outboundByTag[tag]
-	if loaded {
+	if _, loaded := m.outboundByTag[tag]; loaded {
+		if isEndpoint {
+			return E.New("duplicate endpoint tag: ", tag)
+		}
 		return E.New("duplicate outbound tag: ", tag)
 	}
 	m.outbounds = append(m.outbounds, outbound)
 	m.outboundByTag[tag] = outbound
-	if tag == m.defaultTag || (m.defaultTag == "" && m.defaultOutbound == nil) {
-		m.defaultOutbound = outbound
+	if !isEndpoint && m.firstOutbound == nil {
+		m.firstOutbound = outbound
 	}
 	return nil
 }

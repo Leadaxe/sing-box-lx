@@ -15,9 +15,8 @@
 | Связано | [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) (её триггеры give-up/early/nudge умножают подверженность этому багу), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) (тот же файл, оба пути bind), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) (предыдущий хотфикс в `conn/`, с тех пор удалён) |
 
 **Touches (код):** только форк-сабмодуль `submodules/wireguard-go` —
-`conn/bind_std.go` (`Open`, маркер `// lx: SPEC 069`), новые
-`conn/lx_family_default.go` + `conn/lx_family_windows.go` (платформенный
-предикат), тесты `conn/lx_family_test.go`,
+`conn/bind_std.go` (`Open`, маркер `// lx: SPEC 069`) и строка в
+апстримном `conn/errors_family_windows.go` (платформенный предикат), тесты `conn/lx_family_test.go`,
 `conn/lx_family_default_test.go`, `conn/lx_family_windows_test.go`.
 Дерево sing-box и сабмодуль `sing` не затрагиваются.
 
@@ -135,9 +134,11 @@ ERROR endpoint/wireguard[ansi-sweden-awg]: peer(CCF8…30V0) - failed to send ha
 адресов здесь недоступно», применяемый симметрично к обоим семействам.
 
 ```
-conn/lx_family_default.go   (!windows)  EAFNOSUPPORT               — бит-в-бит upstream
-conn/lx_family_windows.go   (windows)   EAFNOSUPPORT | WSAEINVAL | WSAEADDRNOTAVAIL
+conn/errors_family_default.go   (!windows)  EAFNOSUPPORT
+conn/errors_family_windows.go   (windows)   WSAEAFNOSUPPORT | WSAEINVAL | WSAEADDRNOTAVAIL (lx)
 ```
+
+Предикат апстримный с 2027-01-01 (`fe59096`, [синк v1.14.13](../051-UPSTREAM_MERGES/HISTORY.md#sync-2027-01-01)); наши в нём `WSAEADDRNOTAVAIL` и проверки `v4conn` на nil в `Open`.
 
 - `WSAEINVAL` — случай из отчёта: контроль привязки к интерфейсу на адаптере
   вне v6-стека.
@@ -148,7 +149,7 @@ conn/lx_family_windows.go   (windows)   EAFNOSUPPORT | WSAEINVAL | WSAEADDRNOTAV
 
 Изменения в `Open` (`// lx: SPEC 069`):
 
-- оба фильтра семейств идут через `bindFamilyUnavailable(err)`;
+- оба фильтра семейств идут через `isFamilyUnavailable(err)`;
 - `v4conn.Close()` в обеих ветках ошибок защищён проверкой на nil;
 - порт выжившего v4 запоминается до v6-listen и восстанавливается, когда
   v6-listen проваливается на пути деградации (затирание, описанное выше);

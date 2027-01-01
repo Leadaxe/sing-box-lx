@@ -68,9 +68,9 @@ func TestCloseRace_deviceAndAllowedIPsAgainstTeardown(t *testing.T) {
 	address := netip.MustParseAddr("192.0.2.9")
 	for range closeRaceRounds {
 		e := newBuiltFakeEndpoint(t)
-		// The fake tun device never reports EventUp, so the wireguard device
-		// stays down and opens no socket.
-		if err := e.Start(true); err != nil {
+		// The first Up runs in the background (endpoint_up_lx.go) and takes part
+		// in the race; the dialer of the endpoint refuses, so no socket opens.
+		if err := e.Start(); err != nil {
 			t.Fatal(err)
 		}
 		raceTogether(

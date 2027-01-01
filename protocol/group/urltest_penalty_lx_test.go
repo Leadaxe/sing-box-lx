@@ -134,15 +134,13 @@ func penaltyURLTest(g *URLTestGroup) (*URLTest, *reselectCloser) {
 	return &URLTest{outbound: g.outbound, logger: log.NewNOPFactory().NewLogger("test"), group: g}, closer
 }
 
-// fakeEndpoints is an EndpointManager that knows the listed tags.
-type fakeEndpoints struct {
-	adapter.EndpointManager
-	tags map[string]bool
+// penaltyEndpointNode is a node that is an endpoint.
+type penaltyEndpointNode struct {
+	*penaltyDialNode
+	adapter.Lifecycle
 }
 
-func (m *fakeEndpoints) Get(tag string) (adapter.Endpoint, bool) {
-	return nil, m.tags[tag]
-}
+func (penaltyEndpointNode) IsEndpoint() {}
 
 // siteOnOpenLx (kept for the self-heal of SPEC 138): direct and endpoint leaves go
 // to the destination themselves on open; a proxy leaf does not; a group is
@@ -152,7 +150,7 @@ func TestSiteOnOpen(t *testing.T) {
 	proxy := &penaltyDialNode{tag: "proxy", typ: C.TypeVLESS}
 	wg := &penaltyDialNode{tag: "wg", typ: C.TypeWireGuard}
 	g := newPenaltyTestGroup(t, []*penaltyDialNode{direct, proxy, wg}, nil)
-	g.ctx = service.ContextWith[adapter.EndpointManager](context.Background(), &fakeEndpoints{tags: map[string]bool{"wg": true}})
+	g.outbound.(*fakeManager).byTag["wg"] = penaltyEndpointNode{penaltyDialNode: wg}
 	for _, c := range []struct {
 		node adapter.Outbound
 		want bool
@@ -163,7 +161,7 @@ func TestSiteOnOpen(t *testing.T) {
 		{&penaltyGroupNode{penaltyDialNode: penaltyDialNode{tag: "nested", typ: C.TypeURLTest}, selected: proxy}, false},
 		{&penaltyGroupNode{penaltyDialNode: penaltyDialNode{tag: "nested", typ: C.TypeURLTest}, selected: direct}, true},
 	} {
-		if got := siteOnOpenLx(g.ctx, g.outbound, c.node); got != c.want {
+		if got := siteOnOpenLx(g.outbound, c.node); got != c.want {
 			t.Fatalf("%s: got %v, want %v", c.node.Tag(), got, c.want)
 		}
 	}
@@ -289,6 +287,7 @@ func TestPenalty_N3_networkChangeResets(t *testing.T) {
 	g := newPenaltyTestGroup(t, nil, nil)
 	manager := service.FromContext[pause.Manager](pause.WithDefaultManager(context.Background()))
 	g.pause = manager
+	g.started.Store(true)
 	manager.DevicePause()
 	s, _ := penaltyURLTest(g)
 	g.penaltyAddAt("a", time.Now())

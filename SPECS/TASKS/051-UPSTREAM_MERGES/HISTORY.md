@@ -10,6 +10,7 @@
 
 | Дата | Мерж | Апстрим | Запись |
 |---|---|---|---|
+| 2027-01-01 | `09123b438` | `stable` `e154af25a` = v1.14.13 | [2027-01-01](#sync-2027-01-01) |
 | 2026-12-28 | `842e1400d` | `stable` `68c269c0f` = v1.14.12 | [2026-12-28](#sync-2026-12-28) |
 | 2026-12-24 | `2d6273d73` | `stable` `404d5d746` = v1.14.11 + 7 | [2026-12-24](#sync-2026-12-24) |
 | 2026-12-19 | `f5bd99fde` | `stable` `b66874723` = v1.14.10 | [2026-12-19](#sync-2026-12-19) |
@@ -49,6 +50,50 @@
 Последний мерж `upstream/testing` в `lx` — `422fa1a18` (2026-08-07, апстрим вёл 1.14 в `testing`); дальше только `upstream/stable`.
 
 ---
+
+<a id="sync-2027-01-01"></a>
+
+## 2027-01-01 — v1.14.13
+
+Мерж `09123b438`, 2027-01-01, в ветке `lx-sync-11413`.
+
+| Поле | Значение |
+|------|----------|
+| База | до: `68c269c0f` (v1.14.12); после: `upstream/stable` = `e154af25a` = тег `v1.14.13`, дрейф 0. `upstream.version` → `1.14.13` |
+
+**Что принёс апстрим** (18 коммитов):
+
+| Коммит | Суть | Наш слой |
+|---|---|---|
+| `8cd910fbe` | менеджер endpoint'ов убран: их создаёт, запускает и закрывает менеджер outbound'ов, `Outbounds()` отдаёт и их; внутренние службы разделены на базовые и рабочие; WireGuard, Tailscale и сервер OpenVPN поднимаются на `PostStart` | перенос, см. ниже |
+| `1608c8d43` | сниффер UDP: срок чтения ставится через `deadline.PacketConn`, новое соединение возвращается из `matchRule` | `route/route.go`, `route/match_route_lx.go` |
+| `61b7c687d` | WireGuard на интерфейсе Windows без IPv6 | форк `wireguard-go`: наш предикат [069](../069-WG_V6_BIND_FAIL_KILLS_V4/SPEC.ru.md) уступил апстримному |
+| `36f6b2e7d` | `disable_sni`: проверка через `VerifyPeerCertificate`, QUIC не подставляет имя в SNI | `common/tls/std_client.go` с пином [217](../217-CERTIFICATE_SHA256_114/SPEC.ru.md); то же сделано в uTLS |
+| `0aaf842ad` | пустые UDP-датаграммы сохраняются, короткий буфер даёт `io.ErrShortBuffer` | через форки `sing-tun`, `sing-quic`; `common/lxdatagram` читает в буфер 65535 и усекает сам |
+| `b5555c4ea`, `6faf323a4` | libbox: взаимная блокировка при обновлении интерфейсов; признаки платной и ограниченной сети | `experimental/libbox/monitor.go` с [184](../184-CORE_RESTART_RETAINS_INSTANCE/SPEC.ru.md) |
+| `b12372cff` | `onClose` inbound'ов вызывается один раз и не раньше времени | файлы апстрима |
+| `ae32a57a9`, `3fb8ed852`, `4b93d9bd4` | Clash API: замена веб-панели, подписка на журнал, отмена загрузки | автослияние в `experimental/clashapi/server.go` |
+| `dfbeffdc3`, `30ee775e8`, `274a5aeb2`, `c2c7e1d65`, `dff808f2d` | kTLS; yamux; `su` на Android; имя правила в журнале; OpenVPN | файлы апстрима и бампы |
+| `5a4c8d32b`, `e154af25a` | выпуск в App Store, номер версии | файлы апстрима |
+
+**Сабмодули.** `sing-tun`: `643e4a7` = мерж пина `f1802ede657b`; `sing-quic`: `1419bc1` = мерж пина `f9ebbd469c9a`; наша дельта в обоих до и после мержа совпала построчно. `wireguard-go`: `d170f79` = мерж пина `fe59096fca7c`, конфликт в `conn/bind_std.go`: взят апстримный `isFamilyUnavailable`, в нём одной строкой остался `WSAEADDRNOTAVAIL`; повторы по занятому порту идут через апстримный `errAddrInUse` (`syscall.EADDRINUSE` на Windows не совпадает никогда); проверки `v4conn` на nil наши. `gvisor`, `utls` — пины не сдвинулись.
+
+**Перенос жизненного цикла.**
+
+- Параллельное закрытие endpoint'ов, сторож и свой scope у каждого ([030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md)) — `adapter/outbound/endpoint_close_lx.go`; там же стадии для `tools` ([198](../198-TOOLS_ENDPOINT_START/SPEC.ru.md)) и узел-заглушка ([219](../219-SECURITY_FEATURES/SPEC.ru.md)). Без переноса endpoint'ы закрывались бы по одному.
+- Обходы «endpoint'ы, затем outbound'ы» сведены к одному: idle-тик, сброс сети, `GetOutbounds`, тесты соединения. Сброс сети по-прежнему доходит до endpoint'ов раньше групп: группа начинает проверку сразу, и туннель, сброшенный под ней, считался бы мёртвым.
+- Первый подъём устройства WireGuard остался в фоне (`transport/wireguard/endpoint_up_lx.go`): у апстрима он стал частью старта, и занятый `listen_port` останавливал бы ядро, а медленный DNS или `detour` держал бы запуск. Решение AI PM.
+- Отсутствующий или кольцевой `detour` у Tailscale пропускается в порядке запуска с предупреждением ([175](../175-TAILSCALE_STATE_RECOVERY/SPEC.ru.md)). Решение AI PM.
+
+**Конфликты ядра.** `adapter/outbound/manager.go`, `box.go`, `common/tls/std_client.go`, `daemon/instance.go`, `experimental/libbox/monitor.go`, `go.sum`, `protocol/tailscale/certificate_provider.go`, `protocol/wireguard/endpoint.go`, `route/network.go`, `route/route.go`, `transport/wireguard/endpoint.go`; `adapter/endpoint/manager.go` удалён вслед за апстримом.
+
+**Аудит автослияния.** Молча сломались бы: `common/tls/utls_client_std_lx.go` (проверка имени затёрла бы пин), `daemon/conntest_lx.go` (вход с тегом endpoint'а перестал бы находиться), обходы из списка выше.
+
+**Принятые изменения поведения.** Перечислены в [SPEC §4](SPEC.ru.md#4-действующие-изменения-поведения-от-апстрима).
+
+**Зависимости (раннбук §2a).** Вслед за апстримом: `sing`, `sing-mux`, `sing-openvpn`, `sing-quic`, `sing-shadowtls`, `sing-tun`, `wireguard-go`. Прочие отличия `require` — прежние `lx:`-пины. `CRONET_GO_VERSION`, NDK, JDK — без изменений.
+
+**Проверки.** lx-ci на ветке. Новые стражи: `adapter/outbound/lifecycle_lx_test.go`, `route/reset_order_lx_test.go`, `transport/wireguard/endpoint_up_lx_test.go`, случаи `disable_sni` в `common/tls/pinned_certificate_lx_test.go`.
 
 <a id="sync-2026-12-28"></a>
 

@@ -51,6 +51,9 @@ func TestLxCertificateSHA256(t *testing.T) {
 		{"string", `{"enabled": true, "server_name": "localhost", "certificate_sha256": "` + right + `"}`, ""},
 		{"list", `{"enabled": true, "server_name": "localhost", "certificate_sha256": ["` + wrong + `", "` + right + `"]}`, ""},
 		{"other name", `{"enabled": true, "server_name": "other.invalid", "certificate_sha256": "` + right + `"}`, ""},
+		{"disable_sni", `{"enabled": true, "server_name": "localhost", "disable_sni": true, "certificate_sha256": "` + right + `"}`, ""},
+		{"disable_sni wrong", `{"enabled": true, "server_name": "localhost", "disable_sni": true, "certificate_sha256": "` + wrong + `"}`, "unrecognized peer certificate: sha256 " + right},
+		{"disable_sni no pin", `{"enabled": true, "server_name": "localhost", "disable_sni": true}`, "certificate"},
 		{"wrong", `{"enabled": true, "server_name": "localhost", "certificate_sha256": "` + wrong + `"}`, "unrecognized peer certificate: sha256 " + right},
 		{"no pin", `{"enabled": true, "server_name": "localhost"}`, "certificate"},
 	} {

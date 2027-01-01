@@ -72,7 +72,7 @@ func startTightChains(t *testing.T, chains int, overflow string) *box.Box {
 }
 
 func tightEndpoint(t *testing.T, instance *box.Box, tag string) chainEndpoint {
-	endpoint, loaded := instance.Endpoint().Get(tag)
+	endpoint, loaded := instance.Outbound().Outbound(tag)
 	require.True(t, loaded)
 	return endpoint.(chainEndpoint)
 }

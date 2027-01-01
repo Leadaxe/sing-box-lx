@@ -15,9 +15,8 @@
 | Related | [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (its give-up/early/nudge triggers multiply the exposure of this bug), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) (same file, both bind paths), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) (prior `conn/` hotfix, since removed) |
 
 **Touches (code):** fork submodule `submodules/wireguard-go` only —
-`conn/bind_std.go` (`Open`, marker `// lx: SPEC 069`), new
-`conn/lx_family_default.go` + `conn/lx_family_windows.go` (platform
-predicate), tests `conn/lx_family_test.go`,
+`conn/bind_std.go` (`Open`, marker `// lx: SPEC 069`) and a line in upstream's
+`conn/errors_family_windows.go` (platform predicate), tests `conn/lx_family_test.go`,
 `conn/lx_family_default_test.go`, `conn/lx_family_windows_test.go`.
 The sing-box tree and the `sing` submodule are not touched.
 
@@ -138,9 +137,11 @@ One mechanism: a platform predicate deciding "this error means the address
 family is unavailable here", used symmetrically for both families.
 
 ```
-conn/lx_family_default.go   (!windows)  EAFNOSUPPORT               — bit-for-bit upstream
-conn/lx_family_windows.go   (windows)   EAFNOSUPPORT | WSAEINVAL | WSAEADDRNOTAVAIL
+conn/errors_family_default.go   (!windows)  EAFNOSUPPORT
+conn/errors_family_windows.go   (windows)   WSAEAFNOSUPPORT | WSAEINVAL | WSAEADDRNOTAVAIL (lx)
 ```
+
+The predicate is upstream's since 2027-01-01 (`fe59096`, [sync v1.14.13](../051-UPSTREAM_MERGES/HISTORY.md#sync-2027-01-01)); ours in it are `WSAEADDRNOTAVAIL` and the nil guards on `v4conn` in `Open`.
 
 - `WSAEINVAL` — the reported case: interface-bind control on an adapter
   outside the v6 stack.
@@ -152,7 +153,7 @@ conn/lx_family_windows.go   (windows)   EAFNOSUPPORT | WSAEINVAL | WSAEADDRNOTAV
 
 `Open` changes (`// lx: SPEC 069`):
 
-- both family filters go through `bindFamilyUnavailable(err)`;
+- both family filters go through `isFamilyUnavailable(err)`;
 - `v4conn.Close()` in both error branches is nil-guarded;
 - the surviving v4 port is captured before the v6 listen and restored when
   the v6 listen fails on the degradation path (the clobber above);

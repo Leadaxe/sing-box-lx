@@ -72,7 +72,7 @@ func TestDefaultStreamSniffersLX(t *testing.T) {
 		go client.Write(tc.data)
 		router := &Router{logger: log.NewNOPFactory().NewLogger("router")}
 		var metadata adapter.InboundContext
-		buffer, _, err := router.actionSniff(context.Background(), &metadata, &R.RuleActionSniff{Timeout: time.Second}, server, nil, nil, nil)
+		buffer, _, _, err := router.actionSniff(context.Background(), &metadata, &R.RuleActionSniff{Timeout: time.Second}, server, nil, nil, nil)
 		client.Close()
 		server.Close()
 		if err != nil {

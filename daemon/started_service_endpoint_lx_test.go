@@ -39,26 +39,13 @@ func (e *toggleEndpoint) SetEnabled(enabled bool) error {
 	return nil
 }
 
-type gettingEndpointManager struct {
-	listingEndpointManager
-}
-
-func (m *gettingEndpointManager) Get(tag string) (adapter.Endpoint, bool) {
-	for _, endpoint := range m.endpoints {
-		if endpoint.Tag() == tag {
-			return endpoint, true
-		}
-	}
-	return nil, false
-}
-
-func newToggleService(endpoints ...adapter.Endpoint) *StartedService {
+func newToggleService(endpoints ...adapter.Outbound) *StartedService {
 	return &StartedService{
 		serviceStatus: &ServiceStatus{Status: ServiceStatus_STARTED},
 		instance: &Instance{
 			ctx:                   context.Background(),
 			urlTestHistoryStorage: urltest.NewHistoryStorage(),
-			endpointManager:       &gettingEndpointManager{listingEndpointManager{endpoints: endpoints}},
+			outboundManager:       &listingOutboundManager{outbounds: endpoints},
 		},
 	}
 }

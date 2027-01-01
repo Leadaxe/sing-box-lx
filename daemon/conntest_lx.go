@@ -220,17 +220,12 @@ func newConnectionTest(instance *Instance, request *ConnectionTestRequest) (*con
 	t.metadata = metadata
 
 	if request.OutboundTag != "" {
-		// Both managers, as GetURLViaOutbound (058): a WG/AWG endpoint embeds
+		// The manager lists the endpoints too: a WG/AWG endpoint embeds
 		// adapter.Outbound and dials like a plain outbound.
 		tag := request.OutboundTag
 		if instance.outboundManager != nil {
 			if outbound, loaded := instance.outboundManager.Outbound(tag); loaded {
 				t.detour = outbound
-			}
-		}
-		if t.detour == nil && instance.endpointManager != nil {
-			if endpoint, loaded := instance.endpointManager.Get(tag); loaded {
-				t.detour = endpoint
 			}
 		}
 		if t.detour == nil {
@@ -266,7 +261,12 @@ func connectionTestMetadata(instance *Instance, source *ConnectionTestSource, ne
 	}
 	if source.Inbound != "" {
 		if inboundManager := service.FromContext[adapter.InboundManager](instance.ctx); inboundManager != nil {
-			if _, loaded := inboundManager.Get(source.Inbound); !loaded {
+			_, loaded := inboundManager.Get(source.Inbound)
+			if !loaded {
+				// An endpoint is an inbound of its own traffic.
+				_, loaded = adapter.EndpointLx(instance.outboundManager, source.Inbound)
+			}
+			if !loaded {
 				return metadata, E.New("inbound not found: ", source.Inbound)
 			}
 		}
@@ -351,11 +351,6 @@ func (t *connectionTest) resolveNode(tag string) (string, string) {
 		if t.instance.outboundManager != nil {
 			if loaded, isLoaded := t.instance.outboundManager.Outbound(tag); isLoaded {
 				outbound = loaded
-			}
-		}
-		if outbound == nil && t.instance.endpointManager != nil {
-			if endpoint, loaded := t.instance.endpointManager.Get(tag); loaded {
-				return tag, endpoint.Type()
 			}
 		}
 		if outbound == nil {

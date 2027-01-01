@@ -6,10 +6,13 @@ package tailscale
 // box, and a tailscaled.state that does not parse is set aside instead of
 // failing the start.
 //
+// A detour that is missing or leads back to the endpoint does not stop the box
+// either: DropDependenciesLx.
+//
 // tsnet reads Dir/tailscaled.state in Server.Start; a file that does not
 // decode is a start error, and upstream returns it from Start, which stops the
 // whole box. The file is checked here at the Initialize stage, before anything
-// can start tsnet (the certificate provider starts it from the Start stage):
+// can start tsnet:
 // a file that does not decode the way the FileStore decodes it is renamed to
 // tailscaled.state.corrupt-<unix>, and tsnet starts unregistered.
 //
@@ -71,6 +74,25 @@ func (t *Endpoint) startStageLx(stage adapter.StartStage, scope *adapter.Scope) 
 		t.failStartLx(stage, err)
 	}
 	return nil
+}
+
+var _ adapter.SoftDependenciesLx = (*Endpoint)(nil)
+
+// Dependencies is the detour, for the start order, unless it is broken.
+func (t *Endpoint) Dependencies() []string {
+	if t.noDependencies {
+		return nil
+	}
+	return t.Adapter.Dependencies()
+}
+
+// DropDependenciesLx implements adapter.SoftDependenciesLx. The outbound
+// manager calls it once, before the start. The endpoint then starts as it did
+// before its detour counted as a dependency: the dialer looks the detour up at
+// the first dial.
+func (t *Endpoint) DropDependenciesLx(reason error) {
+	t.noDependencies = true
+	t.logger.Warn("endpoint/tailscale[", t.Tag(), "]: detour ", t.detour, " is not counted in the start order: ", reason)
 }
 
 // failStartLx records the first start failure and closes what the endpoint

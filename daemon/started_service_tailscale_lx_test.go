@@ -46,13 +46,13 @@ func TestGetTailscaleStatus_LX(t *testing.T) {
 		},
 	}
 	wg := &listedEndpoint{tag: "wg"}
-	endpointManager := &gettingEndpointManager{listingEndpointManager{endpoints: []adapter.Endpoint{ts, wg}}}
+	outboundManager := &listingOutboundManager{outbounds: []adapter.Outbound{ts, wg}}
 	service := &StartedService{
 		serviceStatus: &ServiceStatus{Status: ServiceStatus_STARTED},
 		instance: &Instance{
-			ctx:                   service.ContextWith[adapter.EndpointManager](context.Background(), endpointManager),
+			ctx:                   service.ContextWith[adapter.OutboundManager](context.Background(), outboundManager),
 			urlTestHistoryStorage: urltest.NewHistoryStorage(),
-			endpointManager:       endpointManager,
+			outboundManager:       outboundManager,
 		},
 	}
 
@@ -120,12 +120,12 @@ func (e *tailscaleLoginEndpoint) TailscaleLogin(ctx context.Context, authKey str
 func TestTailscaleLogin_LX(t *testing.T) {
 	ts := &tailscaleLoginEndpoint{tailscaleListedEndpoint: tailscaleListedEndpoint{listedEndpoint: listedEndpoint{tag: "ts"}}}
 	wg := &listedEndpoint{tag: "wg"}
-	endpointManager := &gettingEndpointManager{listingEndpointManager{endpoints: []adapter.Endpoint{ts, wg}}}
+	outboundManager := &listingOutboundManager{outbounds: []adapter.Outbound{ts, wg}}
 	service := &StartedService{
 		serviceStatus: &ServiceStatus{Status: ServiceStatus_STARTED},
 		instance: &Instance{
-			ctx:             service.ContextWith[adapter.EndpointManager](context.Background(), endpointManager),
-			endpointManager: endpointManager,
+			ctx:             service.ContextWith[adapter.OutboundManager](context.Background(), outboundManager),
+			outboundManager: outboundManager,
 		},
 	}
 

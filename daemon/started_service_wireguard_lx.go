@@ -28,7 +28,7 @@ func (s *StartedService) GetWireGuardStatus(ctx context.Context, request *WireGu
 	boxService := s.instance
 	s.serviceAccess.RUnlock()
 
-	endpoint, loaded := boxService.endpointManager.Get(request.Tag)
+	endpoint, loaded := adapter.EndpointLx(boxService.outboundManager, request.Tag)
 	if !loaded {
 		return nil, status.Error(codes.NotFound, "endpoint not found: "+request.Tag)
 	}

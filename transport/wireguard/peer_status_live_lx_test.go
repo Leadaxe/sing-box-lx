@@ -68,10 +68,8 @@ func startPeerStatusEndpoint(t *testing.T, options EndpointOptions) *Endpoint {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = endpoint.Close() })
-	for _, postStart := range []bool{false, true} {
-		if err = endpoint.Start(postStart); err != nil {
-			t.Fatal(err)
-		}
+	if err = endpoint.Start(); err != nil {
+		t.Fatal(err)
 	}
 	return endpoint
 }

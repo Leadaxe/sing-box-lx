@@ -1,4 +1,4 @@
-package endpoint
+package outbound
 
 // lx: SPEC 030 §8 (issue #50) — the close watchdog over closeEndpoints.
 
@@ -69,8 +69,8 @@ func TestCloseEndpointsWatchdogDumpsStuckTag(t *testing.T) {
 	stuck := &blockingEndpoint{tag: "wg-stuck", release: make(chan struct{})}
 	quick := &blockingEndpoint{tag: "wg-quick", release: make(chan struct{})}
 	close(quick.release)
-	manager := NewManager(logger, nil)
-	manager.endpoints = []adapter.Endpoint{stuck, quick}
+	manager := NewManager(logger, nil, nil, "")
+	manager.sortedOutbounds = []adapter.Outbound{stuck, quick}
 	root := adapter.NewScope(context.Background(), logger)
 	if err := manager.Start(adapter.StartStateInitialize, root); err != nil {
 		t.Fatal(err)
@@ -121,8 +121,8 @@ func TestCloseEndpointsWatchdogSilentOnFastClose(t *testing.T) {
 	logger := factory.NewLogger("endpoint")
 	quick := &blockingEndpoint{tag: "wg-quick", release: make(chan struct{})}
 	close(quick.release)
-	manager := NewManager(logger, nil)
-	manager.endpoints = []adapter.Endpoint{quick}
+	manager := NewManager(logger, nil, nil, "")
+	manager.sortedOutbounds = []adapter.Outbound{quick}
 	root := adapter.NewScope(context.Background(), logger)
 	if err := manager.Start(adapter.StartStateInitialize, root); err != nil {
 		t.Fatal(err)
