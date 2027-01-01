@@ -46,11 +46,17 @@ HTTP/3 и HTTP/2 шли рядом, и гонка версий отдавала 
 `open tunnel to <сервер>: <чем кончился HTTP/3>; HTTP/2 <шаг>: context deadline exceeded`.
 Шаг — `TCP connection`, `TLS handshake`, `SETTINGS` или `tunnel request`; его отмечает
 HTTP-клиент в записи, которую открытие кладёт в контекст (`tunnel_step_lx.go`). Ошибка с
-собственным текстом (например, `dial tcp …: i/o timeout`) получает только адрес. Сроки,
+собственным текстом получает тот же префикс, а текст остаётся в конце. Сроки,
 повторы и порядок попыток не менялись; `errors.Is(err, context.DeadlineExceeded)` работает
 как раньше, обёртка стоит выше `lx.sniff_guard`.
 
 HTTP/3 кончает своё ожидание в тот же момент, что и срок попытки, поэтому его половина
 текста — либо `no answer in 3s`, либо `context deadline exceeded`.
 
-Тесты: `TestStatusSilentServerNamesAddress`, `TestStatusSilentTLSNamesStep`.
+Приёмка вернула правку: при `disable_version_fallback` текст называл HTTP/2, которого не
+пробовали, а ожидание ответа по HTTP/1.1 — `HTTP/2 TLS handshake`. Теперь клиент отмечает и
+версию, а без отметки текст её не называет. Там же нашлось, что у WARP ошибка TLS приходит в
+обёртке и шаг мог теряться. Ошибки `handshake_detour` обёртку не получают: начало их текста
+описано в документации; адрес добавлен в `the server … did not answer in time`.
+
+Тесты: `TestStatusSilentServerNamesAddress`, `TestStatusTimeoutNamesStep`.
