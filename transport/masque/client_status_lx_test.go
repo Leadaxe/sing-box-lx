@@ -182,5 +182,54 @@ func TestStatusSilentServerNamesAddress(t *testing.T) {
 	}, 2*C.TCPTimeout, 50*time.Millisecond)
 	server := client.httpClient.ServerLx()
 	require.Contains(t, server, "127.0.0.1:")
-	require.Equal(t, "open tunnel to "+server+": HTTP/3 unavailable: no answer in "+http3FallbackTimeoutLx.String()+"; HTTP/2: context deadline exceeded", status.LastError)
+	// HTTP/3 ends with its own time at the same moment: either of its two
+	// errors may be the last one.
+	require.Contains(t, status.LastError, "open tunnel to "+server+": HTTP/3 unavailable: ")
+	require.Contains(t, status.LastError, "; HTTP/2 TCP connection: context deadline exceeded")
+}
+
+// A server that accepts TCP and says nothing more: the error names the TLS
+// handshake as the step the time ran out at.
+func TestStatusSilentTLSNamesStep(t *testing.T) {
+	t.Parallel()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { conn.Close() })
+		}
+	}()
+	address := M.SocksaddrFromNet(listener.Addr())
+	dialer := &statusDialer{Dialer: N.SystemDialer}
+	dialer.udpBlocked.Store(true)
+	httpClient, err := transportHTTP.NewClientWithTLS(t.Context(), log.NewNOPFactory().Logger(), dialer,
+		option.ServerOptions{Server: address.AddrString(), ServerPort: address.Port},
+		option.OutboundTLSOptions{Enabled: true, ServerName: "example.com", Insecure: true},
+		nil, transportHTTP.ClientOptions{Version: 3})
+	require.NoError(t, err)
+	client, err := NewClient(ClientOptions{
+		Context:          t.Context(),
+		Logger:           logger.NOP(),
+		HTTPClient:       httpClient,
+		Path:             "/",
+		HTTP2ConnectMode: "plain",
+		Address:          []netip.Prefix{netip.MustParsePrefix("172.16.0.2/32")},
+		Handler:          newTestClientHandler(),
+	})
+	require.NoError(t, err)
+	client.Start()
+	t.Cleanup(func() { client.Close() })
+	var status adapter.MASQUEStatus
+	require.Eventually(t, func() bool {
+		status = client.StatusLx()
+		return status.LastError != ""
+	}, 2*C.TCPTimeout, 50*time.Millisecond)
+	t.Log(status.LastError)
+	require.Contains(t, status.LastError, "open tunnel to "+address.String()+": ")
+	require.Contains(t, status.LastError, "udp blocked; HTTP/2 TLS handshake: context deadline exceeded")
 }

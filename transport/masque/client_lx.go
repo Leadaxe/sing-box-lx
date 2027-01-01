@@ -70,28 +70,35 @@ func (c *Client) openTunnelLx(ctx context.Context) (io.ReadWriteCloser, error) {
 		guardLower = c.guardLowerLx
 	}
 	ctx = c.httpClient.WithTunnelRaceLx(ctx, http3FallbackTimeoutLx, guardLower) // lx: SPEC 110 §15, G9, G12
+	ctx, lowerStep := c.httpClient.WithTunnelStepLx(ctx)                         // lx: SPEC 203
 	stream, err := c.openGuardedLx(ctx)
 	if err != nil {
 		c.openFailedLx() // lx: SPEC 203
-		err = c.openTimeoutLx(err)
+		err = c.openTimeoutLx(err, lowerStep())
 	}
 	return stream, err
 }
 
 // openTimeoutLx names the server in the error of an opening that ran out of
-// time, and what HTTP/3 ended with when the time ran out on a lower version:
-// the bare end of the context tells neither.
-func (c *Client) openTimeoutLx(err error) error {
+// time. The bare end of the context is the time running out below HTTP/3: the
+// error then tells what HTTP/3 ended with and the step the lower version was
+// waiting at.
+func (c *Client) openTimeoutLx(err error, lowerStep string) error {
 	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, os.ErrDeadlineExceeded) {
 		return err
 	}
 	server := c.httpClient.ServerLx()
-	if err == context.DeadlineExceeded {
-		if failure := c.httpClient.HTTP3FailureLx(); failure != nil {
-			return E.Cause(err, "open tunnel to ", server, ": ", failure.Err, "; HTTP/2")
-		}
+	if err != context.DeadlineExceeded {
+		return E.Cause(err, "open tunnel to ", server)
 	}
-	return E.Cause(err, "open tunnel to ", server)
+	lower := "HTTP/2"
+	if lowerStep != "" {
+		lower += " " + lowerStep
+	}
+	if failure := c.httpClient.HTTP3FailureLx(); failure != nil {
+		return E.Cause(err, "open tunnel to ", server, ": ", failure.Err, "; ", lower)
+	}
+	return E.Cause(err, "open tunnel to ", server, ": ", lower)
 }
 
 func (c *Client) openGuardedLx(ctx context.Context) (io.ReadWriteCloser, error) {
