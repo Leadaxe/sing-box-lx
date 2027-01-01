@@ -39,6 +39,7 @@ core supports it.
 |---|---|
 | [amneziawg-explained.md](amneziawg-explained.md) | AmneziaWG: WireGuard with a changed packet shape; padding, decoys, the price in MTU. |
 | [masque-explained.md](masque-explained.md) | MASQUE and Cloudflare WARP: IP packets inside HTTP/3 or HTTP/2, the packet size. |
+| [warp-servers-2027-01.md](warp-servers-2027-01.md) | WARP servers: which addresses and ports answer over WireGuard, HTTP/3 and HTTP/2, measured from three networks. |
 | [mtu-ipv6-quic.md](mtu-ipv6-quic.md) | Packet size in a tunnel: MTU, the IPv6 and QUIC floors, every node type, an index of symptoms. |
 | [xray-protocols-explained.md](xray-protocols-explained.md) | REALITY, Vision, XHTTP and VLESS `encryption`. |
 | [trusttunnel-protocols-explained.md](trusttunnel-protocols-explained.md) | TrustTunnel, the AdGuard VPN protocol. |
