@@ -196,6 +196,7 @@ type nodeOptions struct {
 	// lookup, if set, resolves the name of the server; ipv4First is LinkOptions.IPv4First.
 	lookup    func(context.Context, string) ([]netip.Addr, error)
 	ipv4First func() bool
+	carrier   func() *Link // LinkOptions.Carrier
 }
 
 type secondPeer struct {
@@ -235,10 +236,14 @@ func newLinkNode(t *testing.T, own keyPair, remote [32]byte, o nodeOptions) *lin
 	}
 	n.link = NewLink(n.device, mtu, LinkOptions{
 		Context: o.context, Logger: logger, Tag: "awg", AmneziaWG: layer, Port: o.port, Detour: o.detour, WARP: o.warp,
-		IPv4First: o.ipv4First,
-		UDP:       udp.Options{Logger: logger, Lookup: o.lookup},
+		IPv4First: o.ipv4First, Carrier: o.carrier,
+		UDP: udp.Options{Logger: logger, Lookup: o.lookup},
 	})
-	t.Cleanup(func() { n.link.Close() })
+	t.Cleanup(func() {
+		if !n.link.heal.closed.Load() { // the module closes once
+			n.link.Close()
+		}
+	})
 	peers := []wg.PeerOptions{{
 		PublicKey:           remote,
 		AllowedIPs:          []netip.Prefix{netip.PrefixFrom(testRemoteIP, 128)},

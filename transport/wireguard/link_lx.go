@@ -281,8 +281,8 @@ func (l *Link) DropSessions() {
 
 func (l *Link) Suspend() {
 	l.suspended.Store(true)
-	l.dropHeld()
 	l.Link.Suspend()
+	l.dropHeld()
 	if l.detour != nil {
 		l.detour.reset()
 	}
@@ -290,8 +290,8 @@ func (l *Link) Suspend() {
 
 func (l *Link) Close() error {
 	l.heal.closed.Store(true)
-	l.dropHeld()
 	err := l.Link.Close()
+	l.dropHeld()
 	if l.detour != nil {
 		l.detour.reset()
 	}
@@ -402,6 +402,10 @@ func (p *linkPeer) sendInitiation(packet *buf.Buffer) error {
 	if p.holdForCarrier(packet) {
 		return nil
 	}
+	return p.sendInitiationNow(packet)
+}
+
+func (p *linkPeer) sendInitiationNow(packet *buf.Buffer) error {
 	p.port.Store(p.link.heal.ports.Load())
 	p.initiation.Store(binary.LittleEndian.Uint32(packet.Bytes()[4:]))
 	p.cookie.Store(0)
@@ -431,6 +435,7 @@ func (p *linkPeer) sendInitiation(packet *buf.Buffer) error {
 	if p.ipv4First != nil {
 		p.ipv4First.end(err)
 	}
+	p.noteQueued()
 	if err == nil {
 		p.tx.Add(uint64(size))
 	}
@@ -643,12 +648,7 @@ func (l *Link) burstDestination(ctx context.Context) M.Socksaddr {
 	if len(l.peers) == 0 {
 		return M.Socksaddr{Addr: netip.IPv4Unspecified()}
 	}
-	return l.peers[0].destination(ctx)
-}
-
-// destination is where the next initiation of the peer goes, the unspecified
-// address where that is not known.
-func (p *linkPeer) destination(ctx context.Context) M.Socksaddr {
+	p := l.peers[0]
 	if remote := p.remote.Load(); remote != nil && !p.ipv4First.passes(remote) {
 		return M.SocksaddrFromNetIP(*remote)
 	}
