@@ -365,12 +365,13 @@ jobs:
           go test -count=1 -v -run 'TestReleaseHandshakeState|TestChrome155|TestChrome133Cap' . 2>&1 | tee "$RUNNER_TEMP/run.log"
           if grep -q 'no tests to run' "$RUNNER_TEMP/run.log"; then exit 1; fi
 
-      # The gvisor fork: SPEC 048, a segment that arrives before the handshake exists.
-      - name: go test (gvisor fork, SPEC 048)
+      # The gvisor fork: SPEC 048, a segment that arrives before the handshake exists;
+      # SPEC 225, a new connection over a 4-tuple in TIME_WAIT.
+      - name: go test (gvisor fork, SPEC 048 + 225)
         working-directory: submodules/gvisor
         run: |
           set -o pipefail
-          go test -count=1 -v -run 'TestHandleConnectingWithNilHandshake' ./pkg/tcpip/transport/tcp/ 2>&1 | tee "$RUNNER_TEMP/run.log"
+          go test -count=1 -v -run 'TestHandleConnectingWithNilHandshake|TestTimeWaitReuse' ./pkg/tcpip/transport/tcp/ 2>&1 | tee "$RUNNER_TEMP/run.log"
           if grep -q 'no tests to run' "$RUNNER_TEMP/run.log"; then exit 1; fi
 
   # SPEC 103 §4.2 p. 9: the Windows service code runs its tests on Windows —
