@@ -29,7 +29,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
   - Правило, которое отклоняет `bittorrent`, теперь отклоняет и DHT. Отдельного имени `dht` нет: DHT и данные должны идти одним маршрутом, иначе пиры получают не тот адрес.
 - 🔧 **Ошибка недоступного сервера WARP (MASQUE) называет адрес**. Для узлов `masque-client`.
   - Было: когда сервер не отвечал, в журнале и в проверке узла стояло `context deadline exceeded` — без адреса и без того, что именно не ответило.
-  - Стало: `open tunnel to 162.159.198.2:443: HTTP/3 unavailable: no answer in 3s; HTTP/2: context deadline exceeded` — адрес сервера, чем кончилась попытка по HTTP/3 и на какой версии истёк срок. Сроки и порядок попыток прежние.
+  - Стало: `open tunnel to 162.159.198.2:443: HTTP/3 unavailable: no answer in 3s; HTTP/2 TCP connection: context deadline exceeded` — адрес сервера, чем кончилась попытка по HTTP/3 и на каком шаге HTTP/2 истёк срок: `TCP connection` (сервер не принял соединение), `TLS handshake`, `SETTINGS` или `tunnel request` (сервер не ответил на запрос туннеля). Сроки и порядок попыток прежние.
 
 #### v1.15.0-lx.1-rc.18
 

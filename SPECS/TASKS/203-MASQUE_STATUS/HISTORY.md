@@ -35,3 +35,22 @@ AI-помощь в L×Box разбирает узлы через API ядра; �
 `SetEndpointEnabled` на `masque-client` отвечает `InvalidArgument`: выключателя у него нет,
 поэтому нет и `disabled`. Атомарное сложение на плате — 40 нс, это цена счётчика трафика на
 пакет в одну сторону.
+
+## 2027-01-01 — ошибка истёкшего срока называет адрес и шаг
+
+Жалоба проверяющего L×Box (28.12): у мёртвого узла `lastError` и строка журнала —
+`context deadline exceeded`, без адреса и без шага. Срок попытки (15 с) истекал, пока
+HTTP/3 и HTTP/2 шли рядом, и гонка версий отдавала голый конец контекста.
+
+Теперь открытие туннеля оборачивает такую ошибку:
+`open tunnel to <сервер>: <чем кончился HTTP/3>; HTTP/2 <шаг>: context deadline exceeded`.
+Шаг — `TCP connection`, `TLS handshake`, `SETTINGS` или `tunnel request`; его отмечает
+HTTP-клиент в записи, которую открытие кладёт в контекст (`tunnel_step_lx.go`). Ошибка с
+собственным текстом (например, `dial tcp …: i/o timeout`) получает только адрес. Сроки,
+повторы и порядок попыток не менялись; `errors.Is(err, context.DeadlineExceeded)` работает
+как раньше, обёртка стоит выше `lx.sniff_guard`.
+
+HTTP/3 кончает своё ожидание в тот же момент, что и срок попытки, поэтому его половина
+текста — либо `no answer in 3s`, либо `context deadline exceeded`.
+
+Тесты: `TestStatusSilentServerNamesAddress`, `TestStatusSilentTLSNamesStep`.
