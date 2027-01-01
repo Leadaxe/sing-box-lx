@@ -293,38 +293,147 @@ func TestHandshakeDetourRehearsalNeeded(t *testing.T) {
 	})
 }
 
-// O17: the attempt after a failed move goes the other way; the first one after a
-// network change goes as the last tunnel that worked did.
+// O17 in a network the handshake spoils the port in: the attempt after a failed move
+// goes the other way, and a break of the tunnel does not change what has worked. After
+// a network change and after a sleep of the device nothing is known: one attempt is
+// lost again, and then the memory holds.
 func TestHandshakeDetourRehearsalTurns(t *testing.T) {
 	t.Parallel()
 	stand := newDetourStand(t, detourOptions{probe: true, lifeTime: time.Second, prepare: func(stand *detourStand) {
 		stand.server.measured.setNetwork(knowsBeginnings)
 	}})
+	// requireNext waits for the openings that follow what has happened.
+	requireNext := func(openings int, made, turned, byDefault int) {
+		t.Helper()
+		stand.waitConns(t, stand.direct.count()+openings)
+		stand.requireUp(t)
+		stand.requireRehearsals(t, made, turned, byDefault)
+		require.Equal(t, made, stand.journal.count(detourMoveError))
+		port, _ := stand.direct.last()
+		require.Zero(t, stand.server.kinds(port)[0]&0x80, "the flow begins with the main connection")
+		stand.waitLived(t)
+	}
 	require.Equal(t, detourMoveError, stand.requireFailed(t))
 	stand.requireUp(t)
 	stand.requireRehearsals(t, 1, 1, 0)
-	reopen := func() {
-		stand.waitLived(t)
-		conns := stand.server.connCount()
-		stand.endpoint.InterfaceUpdated(t.Context())
-		stand.waitConns(t, conns+1)
-	}
-	reopen()
-	stand.requireUp(t)
-	stand.requireRehearsals(t, 1, 1, 1)
-	port, _ := stand.direct.last()
-	require.Zero(t, stand.server.kinds(port)[0]&0x80, "the flow begins with the main connection")
-	require.Equal(t, 1, stand.journal.count("ERROR"))
+	stand.waitLived(t)
+	stand.breakConn(t)
+	requireNext(1, 1, 1, 1)
 
-	stand.server.measured.setNetwork(needsBeginnings(0))
-	reopen()
-	require.Eventually(t, func() bool { return stand.journal.count("ERROR") == 2 }, 10*time.Second, time.Millisecond)
+	changed := time.Now()
+	stand.endpoint.InterfaceUpdated(t.Context())
+	requireNext(2, 2, 2, 1)
+	require.Less(t, stand.endpoint.MASQUEStatus().ConnectedSince.Sub(changed), 9*time.Second)
+	stand.breakConn(t)
+	requireNext(1, 2, 2, 2)
+
+	stand.slept.Add(int64(time.Minute))
+	stand.breakConn(t)
+	requireNext(2, 3, 3, 2)
+	stand.breakConn(t)
+	requireNext(1, 3, 3, 3)
+}
+
+// The same when the network that needs no handshake is left for one that does: the
+// first opening there makes it.
+func TestHandshakeDetourRehearsalOtherNetwork(t *testing.T) {
+	t.Parallel()
+	for name, leave := range map[string]func(t *testing.T, stand *detourStand){
+		"network change": func(t *testing.T, stand *detourStand) { stand.endpoint.InterfaceUpdated(t.Context()) },
+		"sleep": func(t *testing.T, stand *detourStand) {
+			stand.slept.Store(int64(time.Minute))
+			stand.breakConn(t)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			stand := newDetourStand(t, detourOptions{probe: true, lifeTime: time.Second, prepare: func(stand *detourStand) {
+				stand.server.measured.setNetwork(knowsBeginnings)
+			}})
+			stand.requireFailed(t)
+			stand.requireUp(t)
+			stand.waitLived(t)
+			stand.server.measured.setNetwork(needsBeginnings(0))
+			conns := stand.server.connCount()
+			leave(t, stand)
+			stand.waitConns(t, conns+1)
+			stand.requireUp(t)
+			stand.requireRehearsals(t, 2, 1, 0)
+			require.Equal(t, 1, stand.journal.count(detourMoveError))
+		})
+	}
+}
+
+// O16 and O17 on a mobile network: it spoils some flows, and the server never verifies
+// the address of a flow without the handshake. No tunnel is taken that carries nothing.
+func TestHandshakeDetourSpoiledFlow(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{probe: true, limited: &limitedConn{needsHandshake: true}, prepare: func(stand *detourStand) {
+		stand.server.measured.setNetwork(func(flow *directFlow, _ []byte, _ bool) bool { return flow.number > 1 })
+	}})
+	require.Equal(t, detourMoveError, stand.requireFailed(t))
 	stand.requireUp(t)
-	stand.requireRehearsals(t, 2, 1, 2)
-	reopen()
+	stand.requireRehearsals(t, 2, 1, 0)
+	require.Equal(t, 3, stand.server.connCount())
+	require.Equal(t, 1, stand.journal.count("INFO "+unverifiedReopenLx))
+	require.Equal(t, 1, stand.journal.count("ERROR"))
+	require.Less(t, stand.endpoint.MASQUEStatus().ConnectedSince.Sub(stand.begun), 9*time.Second)
+}
+
+// The whole way of a sleep: a connection notices it, the tunnel lives through it, and
+// the opening after a later break knows nothing any more (O17).
+func TestHandshakeDetourSleptTunnelLives(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{probe: true, lifeTime: time.Second, prepare: func(stand *detourStand) {
+		stand.server.measured.setNetwork(knowsBeginnings)
+	}})
+	stand.requireFailed(t)
 	stand.requireUp(t)
-	stand.requireRehearsals(t, 3, 1, 2)
-	require.Equal(t, 2, stand.journal.count("ERROR"))
+	stand.waitLived(t)
+	stand.slept.Store(int64(time.Minute))
+	stand.requireEcho(t) // it has looked at the clocks
+	time.Sleep(time.Second)
+	stand.requireEcho(t)
+	require.Equal(t, 2, stand.server.connCount())
+	stand.breakConn(t)
+	stand.waitConns(t, 4)
+	stand.requireUp(t)
+	stand.requireRehearsals(t, 2, 2, 0)
+}
+
+// F5: neither way is verified. The openings of a series follow one another at once, the
+// pauses between the series grow; a network change and a sleep begin them anew.
+func TestHandshakeDetourUnverifiedPauses(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{probe: true, limited: &limitedConn{deaf: 1000}})
+	var series int
+	// requireSeries waits for the end of a series and returns when it came.
+	requireSeries := func() time.Time {
+		t.Helper()
+		series++
+		require.Eventually(t, func() bool { return stand.journal.count("ERROR") == series }, 15*time.Second, time.Millisecond)
+		ended := time.Now()
+		require.Equal(t, int64(3*series), stand.helper.dials.Load())
+		require.Equal(t, 2*series, stand.journal.count("INFO "+unverifiedReopenLx))
+		return ended
+	}
+	requirePause := func(ended time.Time, seconds float64) {
+		t.Helper()
+		require.Eventually(t, func() bool { return stand.helper.dials.Load() > int64(3*series) }, 10*time.Second, time.Millisecond)
+		require.InDelta(t, seconds, time.Since(ended).Seconds(), 0.5)
+	}
+	for _, seconds := range []float64{1, 2} {
+		requirePause(requireSeries(), seconds)
+	}
+	ended := requireSeries() // and 4 s would follow
+	stand.endpoint.InterfaceUpdated(t.Context())
+	requirePause(ended, 0)
+	requirePause(requireSeries(), 1)
+	ended = requireSeries()
+	stand.slept.Store(int64(time.Minute))
+	requirePause(ended, 2)
+	requirePause(requireSeries(), 1)
+	require.Zero(t, stand.journal.count("tunnel established"))
 }
 
 // waitLived waits until the open tunnel is a good attempt.
@@ -340,7 +449,8 @@ func (s *detourStand) waitLived(t *testing.T) {
 }
 
 // A tunnel that ends by itself before the server has answered for lifeTime gives the
-// next attempt its turn; after that the next one, and the one after a pause, go as this one did.
+// next attempt its turn; after that the next one, and the one after a pause, go as this
+// one did, and a tunnel that ends too soon is tried the same way once more.
 func TestHandshakeDetourRehearsalLife(t *testing.T) {
 	t.Parallel()
 	stand := newDetourStand(t, detourOptions{probe: true, lifeTime: 3 * time.Second, node: `, "connection_rotation_interval": "1ms"`, prepare: func(stand *detourStand) {
@@ -373,10 +483,14 @@ func TestHandshakeDetourRehearsalLife(t *testing.T) {
 	stand.requireRehearsals(t, 2, 2, 2)
 	stand.server.endTunnel() // the connection is past its rotation
 	next()
-	require.Eventually(t, func() bool { return stand.direct.count() == 7 }, 5*time.Second, time.Millisecond)
+	stand.requireUp(t)
+	stand.requireRehearsals(t, 2, 2, 3)
+	stand.breakConn(t)
+	next()
+	require.Eventually(t, func() bool { return stand.direct.count() == 8 }, 5*time.Second, time.Millisecond)
 	next()
 	stand.requireUp(t)
-	stand.requireRehearsals(t, 3, 3, 2)
+	stand.requireRehearsals(t, 3, 3, 3)
 }
 
 // The same for a tunnel opened with the handshake. One without it that has opened and
@@ -541,8 +655,8 @@ func TestLearnRehearsal(t *testing.T) {
 }
 
 // The count over several attempts. The steps: F a failed move, O an open tunnel, B its
-// break by itself, L the server has answered for long enough, C a pause or a
-// network change. The modes of the attempts: W with the handshake, w without it.
+// break by itself, L the server has answered for long enough, C a pause, N a
+// network change or a sleep. The modes of the attempts: W with the handshake, w without it.
 func TestRehearsalTurn(t *testing.T) {
 	t.Parallel()
 	for steps, want := range map[string]string{
@@ -561,6 +675,15 @@ func TestRehearsalTurn(t *testing.T) {
 		"OCB":      "WW",   // a quick pause brings both
 		"OBB":      "Ww",   // two tunnels of one connection
 		"OBLB":     "WW",   // the second one of them has lived
+		"OLBOB":    "WWW",  // what has worked is tried once more
+		"OLBOBOB":  "WWWw",
+		"FOLBOB":   "Wwww",
+		"FOLBOBOB": "WwwwW",
+		"OLBF":     "WWw",
+		"FOLN":     "WwW", // all is forgotten
+		"FOLBN":    "WwW",
+		"FOLNB":    "WwW", // and the end of the old tunnel comes late
+		"FOLNOB":   "WwWw",
 	} {
 		t.Run(steps, func(t *testing.T) {
 			t.Parallel()
@@ -587,6 +710,8 @@ func TestRehearsalTurn(t *testing.T) {
 					turn.life.proven.Store(true)
 				case 'C':
 					turn.cut()
+				case 'N':
+					turn.forget()
 				}
 			}
 			attempt()

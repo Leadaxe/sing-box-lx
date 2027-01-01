@@ -59,20 +59,25 @@ func (l *lineLifeLx) noteReceived(size int) {
 
 // rehearsalTurnLx is the mode of the next attempt: a network that knows the
 // beginning of QUIC spoils the port with the handshake, one that keeps the state of
-// flows needs it. An attempt goes the other way than the one before, whether that
-// one has opened the tunnel or not. After a good one, a pause or a network change
-// the next is by the default, and only a good one sets the default. A mode is why to go
-// without the handshake, empty to go with it.
+// flows needs it. A mode that has worked in this network is the default and begins
+// every attempt; one that has not is followed by the other. A network change and a
+// sleep of the device make it another network: all is forgotten, and the next attempt
+// makes the handshake. A mode is why to go without it, empty to go with it.
 type rehearsalTurnLx struct {
 	next      string
 	byDefault string
+	hasWorked bool // byDefault is the mode of a good attempt
+	// isRepeated tells that a tunnel by default has ended too soon and the default was
+	// tried once more. Without an end to that a tunnel that opens and goes silent would
+	// come again and again.
+	isRepeated bool
 
 	// Of the tunnel opened last.
 	mode       string
 	life       *lineLifeLx
 	cutsAtOpen int
 
-	cuts int // counts the pauses and the network changes
+	cuts int // counts the pauses, the network changes and the sleeps
 }
 
 func (r *rehearsalTurnLx) opened(life *lineLifeLx) {
@@ -95,18 +100,26 @@ func (r *rehearsalTurnLx) ended() {
 	if r.life == nil || r.cuts != r.cutsAtOpen {
 		return
 	}
-	if r.settle() {
+	switch {
+	case r.settle():
 		r.next = r.byDefault
-	} else {
+	case r.hasWorked && !r.isRepeated && (r.mode == "") == (r.byDefault == ""):
+		r.next, r.isRepeated = r.byDefault, true
+	default:
 		r.turn(r.mode)
 	}
 }
 
-// cut is a pause or a network change.
+// cut is a pause: the network is the same.
 func (r *rehearsalTurnLx) cut() {
 	r.settleLast()
 	r.cuts++
 	r.next = r.byDefault
+}
+
+// forget is a network change or a sleep of the device.
+func (r *rehearsalTurnLx) forget() {
+	*r = rehearsalTurnLx{cuts: r.cuts + 1}
 }
 
 func (r *rehearsalTurnLx) settleLast() {
@@ -120,7 +133,7 @@ func (r *rehearsalTurnLx) settle() (isGood bool) {
 	if !r.life.proven.Load() {
 		return false
 	}
-	r.byDefault = ""
+	r.byDefault, r.hasWorked, r.isRepeated = "", true, false
 	if r.mode != "" {
 		r.byDefault = rehearsalDefaultLx
 	}
@@ -148,7 +161,8 @@ func (d *handshakeDetourLx) rehearses() bool {
 }
 
 // learnRehearsal takes the end of an opening. It is an attempt when it has come to
-// the direct line and nothing has cut it; ErrReopenLx goes on with the same one.
+// the direct line and nothing has cut it; ErrReopenLx goes on with the same one, see
+// turnInSeries.
 func (d *handshakeDetourLx) learnRehearsal(ctx context.Context, opening *detourOpeningLx, err error) {
 	if d.warmup != option.HandshakeDetourWarmupAuto || opening.conn.line.Load() == nil || err == masque.ErrReopenLx {
 		return
@@ -169,14 +183,43 @@ func (d *handshakeDetourLx) learnRehearsal(ctx context.Context, opening *detourO
 	opening.conn.life.begin(d.lifeTime)
 }
 
-// broken and paused are those of masque.ClientLXOptions of the endpoint, nil
-// without the key.
+// turnInSeries makes the next opening of a series go the other way than this one,
+// which the server has not verified (O16).
+func (d *handshakeDetourLx) turnInSeries(opening *detourOpeningLx) {
+	if d.warmup != option.HandshakeDetourWarmupAuto {
+		return
+	}
+	d.access.Lock()
+	defer d.access.Unlock()
+	if d.rehearsal.cuts == opening.cuts {
+		d.rehearsal.turn(d.rehearsal.next)
+	}
+}
+
+// broken, paused, slept and wallNow are those of masque.ClientLXOptions of the
+// endpoint, nil without the key.
 func (d *handshakeDetourLx) broken() func() {
 	return d.onRehearsal((*rehearsalTurnLx).ended)
 }
 
 func (d *handshakeDetourLx) paused() func() {
 	return d.onRehearsal((*rehearsalTurnLx).cut)
+}
+
+func (d *handshakeDetourLx) slept() func() {
+	return d.onRehearsal((*rehearsalTurnLx).forget)
+}
+
+func (d *handshakeDetourLx) wallNow() func() time.Time {
+	if d == nil {
+		return nil
+	}
+	return func() time.Time {
+		d.access.Lock()
+		now := d.now
+		d.access.Unlock()
+		return now()
+	}
 }
 
 func (d *handshakeDetourLx) onRehearsal(do func(*rehearsalTurnLx)) func() {

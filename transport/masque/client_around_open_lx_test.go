@@ -3,6 +3,7 @@ package masque
 import (
 	"context"
 	"io"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -106,36 +107,61 @@ func TestAroundOpenReopen(t *testing.T) {
 	}
 }
 
-// lx: SPEC 204, O18 — an opening that asks for another order begins at once, and
-// the pauses between the failed ones around it grow as without it.
+// lx: SPEC 204, F5 — an opening that asks for one more begins it at once, and the
+// pauses between the failed ones around it grow as without it. A network change and a
+// sleep of the device during a pause begin them anew; the sleep is told before the
+// opening that follows, once.
 func TestAroundOpenReopenPaced(t *testing.T) {
 	t.Parallel()
 	httpClient, err := transportHTTP.NewClient(transportHTTP.ClientOptions{Server: M.ParseSocksaddr("127.0.0.1:1"), Version: 1})
 	require.NoError(t, err)
 	begun := make(chan time.Time, 16)
-	var opening int
+	var (
+		opening int
+		clock   atomic.Int64
+		slept   atomic.Int64
+	)
 	client, err := NewClient(ClientOptions{
 		Context:    t.Context(),
 		Logger:     logger.NOP(),
 		HTTPClient: httpClient,
-		LX: ClientLXOptions{AroundOpen: func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
-			begun <- time.Now()
-			opening++
-			if opening%2 == 1 {
-				return nil, ErrReopenPacedLx
-			}
-			return nil, io.EOF
-		}},
+		LX: ClientLXOptions{
+			AroundOpen: func(ctx context.Context, open func(ctx context.Context) (io.ReadWriteCloser, error)) (io.ReadWriteCloser, error) {
+				begun <- time.Now()
+				opening++
+				if opening%2 == 1 {
+					return nil, ErrReopenLx
+				}
+				return nil, io.EOF
+			},
+			Slept:   func() { slept.Add(1) },
+			WallNow: func() time.Time { return time.Now().Add(time.Duration(clock.Load())) },
+		},
 	})
 	require.NoError(t, err)
 	client.Start()
 	defer client.Close()
 	last := <-begun
-	for _, pause := range []time.Duration{0, reconnectBackoffInitial, 0, 2 * reconnectBackoffInitial, 0} {
-		next := <-begun
-		require.InDelta(t, pause.Seconds(), next.Sub(last).Seconds(), 0.5)
-		last = next
+	requirePauses := func(seconds ...float64) {
+		t.Helper()
+		for _, pause := range seconds {
+			next := <-begun
+			require.InDelta(t, pause, next.Sub(last).Seconds(), 0.5)
+			last = next
+		}
 	}
+	requirePauses(0, 1, 0, 2, 0)
+	require.Zero(t, slept.Load())
+	time.Sleep(100 * time.Millisecond) // the pause of 4 s has begun
+	client.RestartSession()
+	requirePauses(0.1, 0, 1, 0, 2, 0)
+	require.Zero(t, slept.Load())
+	time.Sleep(100 * time.Millisecond)
+	clock.Store(int64(wakeDriftLx))
+	requirePauses(4, 0)
+	require.EqualValues(t, 1, slept.Load())
+	requirePauses(1, 0, 2, 0)
+	require.EqualValues(t, 1, slept.Load())
 }
 
 // lx: SPEC 204, O17 — which ends of an attempt are those of an open tunnel by

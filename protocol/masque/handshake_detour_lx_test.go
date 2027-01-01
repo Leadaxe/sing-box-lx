@@ -802,6 +802,7 @@ type detourStand struct {
 	direct  *directLines
 	journal *detourJournal
 	begun   time.Time
+	slept   atomic.Int64 // how far the wall clock of the endpoint has outrun the monotonic one
 }
 
 type detourOptions struct {
@@ -871,6 +872,7 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	stand.widthStand = &widthStand{endpoint: created.(*ClientEndpoint), packets: stand.server.packets}
 	stand.direct.Dialer = stand.endpoint.handshakeDetour.direct
 	stand.endpoint.handshakeDetour.direct = stand.direct
+	stand.endpoint.handshakeDetour.now = func() time.Time { return time.Now().Add(time.Duration(stand.slept.Load())) }
 	if options.lifeTime > 0 {
 		stand.endpoint.handshakeDetour.lifeTime = options.lifeTime
 	}

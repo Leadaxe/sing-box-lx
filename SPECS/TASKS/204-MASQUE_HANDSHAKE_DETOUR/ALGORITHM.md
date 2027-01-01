@@ -208,11 +208,13 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
     while one more of the same length fits into 15 s from the start of the first: an estimate, and it is
     taken for 5 s when it was shorter. The next opening gets what is left of the 15 s for its deadline, so 5 s or
     more.
-  - After the 2, and when the deadline of the opening comes during the check, the tunnel is reported as open as
-    it is, without O9: under the limit the server does not send the large datagram, and its absence says nothing.
+  - The next opening of the series makes the handshake of O17 when this one has not, and goes without it when this one has made it.
+    With `handshake_detour_warmup` set by hand it goes the same way again.
+  - After the 2, and when the deadline of the opening comes during the check, the opening has failed: F3, a pause by F5, and the next one goes
+    the other way again. The tunnel is not taken as it is: it would look open and carry next to nothing.
   - More questions do not make the server repeat the challenge: under the limit it answered up to 49 datagrams
     in 25 s and sent no new one. A new local port is ruled out by O8.
-  - The count of the 2 ends with the proof, with a tunnel reported as open, with a failure (F1–F3) and with a
+  - The count of the 2 ends with the proof, with a failure (F1–F3) and with a
     network change; an opening begun on the network before does not count. In the status it is as in O9: `state`
     is `connecting` through all the openings.
 
@@ -236,19 +238,24 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
       server came 30 s after that or later. The time of the datagram counts, not of the break: the core sees a break 30 s and
       more after the server has gone silent. A network of the first kind may let a tunnel without the handshake open and lose
       it a second later.
-    - The **default** is the mode of the last good attempt; when the core starts, with the handshake. It only puts the mode more
-      likely to pass first. A tunnel that has merely opened does not change it.
-    - After a good attempt the next one goes by the default. After any other, whether it has opened the tunnel or not, the next one goes
-      the other way: with the handshake, without it, with it again.
-    - After a pause, a network change or the close of the endpoint the next attempt goes by the default, whatever they cut: an
-      opening, the time between two of them or an open tunnel. A tunnel good by then has set the default.
+    - The **default** is the mode of the last good attempt in this network; until there is one, with the handshake. A tunnel that has merely
+      opened does not change it.
+    - **The network has changed, or the device has slept**: all of it is forgotten, the default too, and the next attempt makes the handshake. What is known
+      about one network says nothing about another, and a phone that wakes up may be in another one. A sleep is seen as in
+      [221](../221-MASQUE_PAUSE_CUT/SPEC.md): the wall clock has gone 10 s or more further than the monotonic one since the last look.
+    - **The same network, no sleep, the tunnel has broken**: the memory stays. After a good attempt the next one goes by the default. A tunnel by the
+      default that has ended sooner than a good one is followed by one more by the default; if that one ends too soon as well, by the other way. Without this
+      bound a tunnel that opens and goes silent would come again and again. In a network where nothing has worked yet every such tunnel is followed by the other way.
+    - After an attempt that has failed the next one goes the other way: with the handshake, without it, with it again.
+    - After a pause of the endpoint without a sleep of the device, and after its close, the next attempt goes by the default. A tunnel good by then has set it.
     - No attempts, the turn stays: F1, F2, a direct line that could not be bound, a refusal of the registration. An opening that goes on
-      by O8, O9 or O16 is the same attempt and keeps its mode.
-    - The default and the turn live in memory until the core restarts; a network change does not reset the default. The number
-      of attempts, the pauses (F5) and the times are the same.
-    - Known limits. A tunnel used for less than 30 s at a time never sets the default: in the second kind of network every such use
-      begins with an attempt that fails. After a move from a network of the second kind to one of the first the default is "without"; it changes
-      after a tunnel is used for about 40 s without a pause, the time the core takes to see the silence.
+      by O8, O9 or O16 is the same attempt. After O8 and O9 it keeps the mode, after O16 it goes the other way, and the mode of the attempt is the one of
+      its last opening.
+    - The default and the turn live in memory until the core restarts. The number of attempts, the pauses (F5) and the times are the same.
+    - Known limits. In the second kind of network every change of the network and every sleep costs one attempt that fails, about 6.5 s. So does every
+      use, when a tunnel is used for less than 30 s at a time: it never sets the default. On Windows the clocks do not part in a sleep, so a sleep alone is not seen there.
+      A change of the network the core has not noticed: the way that has worked is tried once more, and when it is silent in the new network, the silence lasts
+      one tunnel longer, about 40 s. A sleep the tunnel has lived through ends the memory too: in the second kind of network the next opening costs one attempt more.
     - The outcome of the handshake itself is not looked at: in the second kind of network it may well be done, with
       a server that is not WARP.
     - An opening without the handshake writes one INFO line with the reason.
@@ -289,7 +296,8 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   `handshake through <tag>: <cause>`.
 - **F3.** Move. The main connection is closed, the opening fails with
   `move to the direct line: no answer; UDP to the server may be blocked`, with
-  `move to the direct line: the server went silent after the first answer` (the silence of O8), or with
+  `move to the direct line: the server went silent after the first answer` (the silence of O8), with
+  `move to the direct line: the server has not verified the address, smallest datagram N bytes` (O16), or with
   `move to the direct line: <cause>` when the socket could not be bound or the connection broke,
   during O9 too.
 - **F4.** In every failure the carrier and the main connection are closed, and **the endpoint
@@ -299,8 +307,8 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   request leaves from the direct line, on a connection that was opened through the helper.
 - **F5.** After a failure the endpoint retries by its usual rule: 1 s, doubling, at most 1 min,
   from the start of section 4. A network change and a wake start at once, as today. A narrow line
-  found by O9 and an address not verified by O16 are not failures: the next opening starts at once and has 15 s
-  of its own.
+  found by O9 and an address not verified by O16 are not failures while the series lasts, and they leave the pauses between failures as long as they have grown: the next opening starts at once and has 15 s
+  of its own. The pauses begin anew after a tunnel that has opened, a network change and a sleep of the device, also when that came during a pause.
 - **F6.** A main connection that reached `direct` and broke later is an ordinary break: F5.
 - **F7.** F1–F3 are failed attempts in the terms of 203: `down` between attempts, the text in
   `lastError`. An opening ended by O9 or O16 leaves nothing there, `state` stays `connecting`.
@@ -555,6 +563,17 @@ builds, more than 100 openings; the build with the rules as they are now is at t
   - A move at the moment of the break: 0 of 4, the server is silent on the direct line.
   - The early move: 3 of 3, 10 answers of 10, the exit stays that of the helper.
   - Ordinary WARP works inside its own tunnel and inside the one of Zero Trust; `handshake_detour` with it went in the usual order on the same build.
+- **A mobile network that spoils some flows**, a phone, 2027-01-02, IPv4, `rc.15`, a tunnel opened again and again by hand.
+  - With the handshake 7 moves of 62 got nothing from the direct line in 5 s; on Wi-Fi 0 of 17. It does not depend on the handshake: 3 of 32 where it was
+    done, 4 of 30 where it did not end in 0.4 s. A live line answered in 64–272 ms.
+  - Without the handshake the server did not verify the address in 19 moves of 21.
+  - In that build a series kept its mode and a tunnel not verified was taken as it is: one move lost cost 46 s without a connection.
+  - The rules as they are now have been checked on the loopback stand, not on the phone.
+- **Why a tunnel not verified is not taken**, by the series above with 20% of losses. Of 60 openings by O16 one was taken as it is, and it came alive
+  sooner than in 9 s. Now it is a pause of 1 s and another opening, about 2.2 s at the median. In the build without O16 2 openings of 30 under the
+  limit were silent for 10.5 and 33.5 s. So about one opening in 60 pays 3–4 s, and a silent tunnel does not come. No series has been run with the
+  new rule on a line with losses.
+- The series of 2026-12-28 above were run with a default that outlived a change of the network; it no longer does (O17).
 - Not checked: hours of work on a network with a filter, other providers; the handshake on a narrow line; `lx.sniff_guard` on.
 
 ## 9. Scenarios
@@ -581,12 +600,13 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 17 | The helper died between the two openings of a narrow line | F1, no tunnel, nothing leaves the direct line (F4); the memory stays |
 | 18 | The move in the narrow mode is not confirmed | F3 after 5 s, then F5; the tunnel is up in about 10 s (3 openings of 210) |
 | 19 | The server stops answering after a confirmed move | an ordinary break (F6): the core notices after about 30 s and opens the tunnel again |
-| 20 | The server has not verified the address of the direct line: its question or our answer to it was lost | the tunnel is opened again at once, at most twice (O16): 1–2 s of the check and a whole opening each time. No opening begins with less than 5 s left of the 15 s; the tunnel is then taken as it is. An opening of the series that fails is F1–F3, then F5 |
+| 20 | The server has not verified the address of the direct line: its question or our answer to it was lost | the tunnel is opened again at once, at most twice (O16), each time the other way (O17): 1–2 s of the check and a whole opening each time. No opening begins with less than 5 s left of the 15 s. Then it is F3, a pause by F5 and the other way again |
+| 20b | A mobile network spoils some flows, and the server never verifies a flow without the handshake there | F3 after 5 s, a pause, an opening without the handshake is not verified, the next one at once makes the handshake and opens the tunnel |
 | 20a | A wide connection, nothing comes to the direct line for 1 s after the move, and the line is an ordinary one: Wi-Fi dropped out | taken for a narrow line (O16): one more opening and an hour without large packets. An accepted price, as № 15: the endpoint cannot tell the two apart |
 | 21 | The move is late | the large datagram waits for it (O5, O6); later than 0.9 s TCP over IPv6 uses small segments |
 | 22 | A server on IPv6 goes silent during the move | the next opening begins after about 1.8 s (O8), at most twice; the third silence is F3 |
 | 23 | The network of the direct line loses a flow whose beginning it has not seen | the handshake of O17 is that beginning, the tunnel works |
-| 24 | The network knows the beginning of QUIC or the name in it, and drops the flow or sends it elsewhere | the handshake spoils the port: F3 after 5 s. The next opening goes without it and opens the tunnel, and once that tunnel has worked for 30 s the default is without it (O17) |
+| 24 | The network knows the beginning of QUIC or the name in it, and drops the flow or sends it elsewhere | the handshake spoils the port: F3 after 5 s. The next opening goes without it and opens the tunnel, and once that tunnel has worked for 30 s the default is without it, until the network changes or the device sleeps (O17) |
 | 25 | The network of № 23, and the handshake was lost | the line has no beginning: F3 after 5 s. The next opening goes without the handshake and may fail too, the one after that makes it (O17). If the tunnel without it opens and goes silent, the core notices after about 30 s, and the next opening makes the handshake |
 | 26 | The server closes the carrier at the tunnel request, as Cloudflare Zero Trust does | the first opening after the core has started is two openings in a row, the next ones go in the early order at once (O18); TCP over IPv6 uses small segments |
 | 27 | The same, and UDP to the server is blocked on the direct line | a usual opening, an early one right after it, F3 5 s after the start of the move, a pause by F5; the next pair is the same (O18) |
