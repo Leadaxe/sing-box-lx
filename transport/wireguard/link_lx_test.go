@@ -744,6 +744,7 @@ func TestDetourHastensAfterNetworkChange(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(*Link) error{
 		"none":   func(*Link) error { return nil },
+		"wake":   func(l *Link) error { l.Suspend(); return l.Start() },
 		"rebind": (*Link).Rebind,
 		"same":   (*Link).RebindSameNetwork,
 		"return": func(l *Link) error { l.Suspend(); l.DropSessions(); return l.Start() },
@@ -759,7 +760,7 @@ func TestDetourHastensAfterNetworkChange(t *testing.T) {
 				node.write(t, ip6Packet(testLocalIP, testRemoteIP, 1))
 				time.Sleep(4 * time.Second)
 				sent := server.sent()
-				if name == "none" {
+				if name == "none" || name == "wake" {
 					require.Len(t, sent, 1)
 					return
 				}
