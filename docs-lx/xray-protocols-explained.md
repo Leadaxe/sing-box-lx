@@ -476,7 +476,7 @@ Key mapping:
 
 ### Certificate fingerprint: `pinnedPeerCertSha256`
 
-Panels put this field into the config when the server has a self-signed certificate, most often for XHTTP and Hysteria2. In our core it is `tls.certificate_sha256`. If the SHA-256 of the server's certificate equals the value, the core accepts the server and does not check the name, the expiry or the certificate authority; `insecure` is not needed. If it does not, the connection does not open.
+Panels put this field into the config when the server has a self-signed certificate, most often for XHTTP and Hysteria2. In our core it is `tls.certificate_sha256`. If the SHA-256 of the server's certificate equals the value, the core accepts the server and does not check the name, the expiry or the certificate authority; `insecure` is not needed. If it does not, the connection does not open. The `naive` outbound checks the certificate inside Chromium's network stack and cannot apply a fingerprint: with `certificate_sha256` or `certificate_public_key_sha256` in it the config does not load.
 
 The number is the same, the notation differs: hex in Xray, sometimes with colons, base64 in our core. To convert:
 

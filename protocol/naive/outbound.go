@@ -84,6 +84,14 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	if len(options.TLS.ClientKey) > 0 || options.TLS.ClientKeyPath != "" {
 		return nil, E.New("client_key is not supported on naive outbound")
 	}
+	// lx: Chromium's network stack checks the certificate, a pin of ours is never applied
+	if len(options.TLS.CertificateSHA256) > 0 {
+		return nil, E.New("certificate_sha256 is not supported on naive outbound")
+	}
+	if len(options.TLS.CertificatePublicKeySHA256) > 0 {
+		return nil, E.New("certificate_public_key_sha256 is not supported on naive outbound")
+	}
+	// lx: end
 	if options.TLS.Fragment != "" {
 		return nil, E.New("fragment is not supported on naive outbound")
 	}
