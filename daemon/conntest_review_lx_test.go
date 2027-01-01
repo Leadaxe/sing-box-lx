@@ -13,6 +13,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/urltest"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing/service"
 )
 
 // lx: SPECS/TASKS/139-CONNECTION_TEST — regression tests for the review
@@ -197,5 +198,30 @@ func TestStartConnectionTest_ClassAttrReachesStream_LX(t *testing.T) {
 	}
 	if result := stream.result(); result == nil || result.RootCause != dial.Id {
 		t.Fatalf("result = %v, want rootCause = dial %d", result, dial.Id)
+	}
+}
+
+type noInboundManager struct{ adapter.InboundManager }
+
+func (noInboundManager) Get(string) (adapter.Inbound, bool) { return nil, false }
+
+// An endpoint is an inbound of its own traffic. The inbound manager stopped
+// finding it in v1.14.13, the test still takes its tag.
+func TestConnectionTestMetadata_endpointInbound_LX(t *testing.T) {
+	instance := &Instance{
+		ctx: service.ContextWith[adapter.InboundManager](context.Background(), noInboundManager{}),
+		outboundManager: &probeOutboundManager{byTag: map[string]adapter.Outbound{
+			"node": &probeOutbound{tag: "node"},
+			"wg":   &probeEndpoint{tag: "wg"},
+		}},
+	}
+	metadata, err := connectionTestMetadata(instance, &ConnectionTestSource{Inbound: "wg"}, "tcp")
+	if err != nil || metadata.Inbound != "wg" {
+		t.Fatalf("inbound %q, err %v", metadata.Inbound, err)
+	}
+	for _, tag := range []string{"node", "absent"} {
+		if _, err = connectionTestMetadata(instance, &ConnectionTestSource{Inbound: tag}, "tcp"); err == nil {
+			t.Fatalf("%s is taken for an inbound", tag)
+		}
 	}
 }
