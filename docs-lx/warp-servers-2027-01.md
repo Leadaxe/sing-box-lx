@@ -42,7 +42,24 @@ MASQUE, that is, inside HTTP/3 or HTTP/2. They use different sets of addresses, 
 | `162.159.198.200` | 0 | 0 | 0 | 6 | 6 | 6 |
 | `162.159.199.77` | 0 | 0 | 0 | 6 | 6 | 6 |
 
-All three networks show the same picture, so this is a property of the addresses, not of the network.
+All three networks show the same picture, so this is a property of the addresses, not of the network. The rule for the blocks
+`162.159.198.0/24` and `162.159.199.0/24`:
+
+| Last number of the address | HTTP/3 | HTTP/2 |
+|---|---|---|
+| `.1` | yes | no |
+| `.2` | yes | yes |
+| any other | no | yes |
+
+What it rests on:
+
+- **HTTP/2:** 43 different addresses of the two blocks accepted the tunnel, only the two `.1` refused. This is a sample, not a full
+  sweep.
+- **HTTP/3:** three addresses with other numbers refused in all three networks, and 20 more random ones in network 2.
+- **"6 (3)" at `162.159.199.2`:** the tunnel was accepted 6 times out of 6. Replies were lost only in network 1, which is a feature
+  of that line, not of the address.
+
+Details:
 
 - **Random addresses of the two blocks over HTTP/2:** all 45 accepted the tunnel, one attempt each: 20 in network 1, 20 in
   network 2, 5 in network 3. Data came through 42 of them.
