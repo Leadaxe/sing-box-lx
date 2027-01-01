@@ -75,6 +75,10 @@ type movableConnLx struct {
 	heldOver   bool // released: by bind, by the timer, or with the conn; or never held
 	ackCarried bool // QUIC may have sent the ACK into the carrier
 	replied    bool // the server has opened the tunnel
+	// carriedAt is when QUIC got the carrier, carriedTrip the time from then to the
+	// first datagram of the server.
+	carriedAt   time.Time
+	carriedTrip time.Duration
 	// narrow is an opening for a line known to be narrow (O13): QUIC sees no
 	// large datagram of the carrier at all.
 	narrow bool
@@ -108,6 +112,7 @@ type movableConnLx struct {
 
 	life      *lineLifeLx                 // set before the first read (O17)
 	boundAt   time.Time                   // set by bind
+	lineTrip  time.Duration               // of the handshake before the move (O17), 0 when it is not done; set before bind
 	watch     atomic.Pointer[pathWatchLx] // O16; nil but from bind to the end of the opening
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -154,6 +159,9 @@ func isClosedLx(done <-chan struct{}) bool {
 // carry hands the conn an open temporary tunnel.
 func (c *movableConnLx) carry(carrier *masque.Client, httpClient *transportHTTP.Client) {
 	c.carrier, c.carrierHTTP = carrier, httpClient
+	c.heldAccess.Lock()
+	c.carriedAt = time.Now()
+	c.heldAccess.Unlock()
 	go c.loopUpward()
 }
 
@@ -236,6 +244,9 @@ func (c *movableConnLx) takeCarried(payload []byte) {
 	isLarge := len(payload) >= lxmss.WideDatagram
 	c.heldAccess.Lock()
 	defer c.heldAccess.Unlock()
+	if c.carriedTrip == 0 && !c.carriedAt.IsZero() {
+		c.carriedTrip = time.Since(c.carriedAt)
+	}
 	if isLarge && (c.narrow || c.heldOver && !c.ackCarried) {
 		return
 	}
@@ -255,6 +266,18 @@ func (c *movableConnLx) takeCarried(payload []byte) {
 		// A server may have put more than a probe into it.
 		c.heldTimer = time.AfterFunc(largeHoldLx, func() { c.releaseHeld(true) })
 	}
+}
+
+// silentTime is how long the direct line may bring nothing at all after the bind
+// (O8). The way through the carrier is another one, so it counts for less than the
+// line's own time.
+func (c *movableConnLx) silentTime() time.Duration {
+	if c.lineTrip > 0 {
+		return max(silentMoveTimeLx, silentMoveRoundsLx*c.lineTrip)
+	}
+	c.heldAccess.Lock()
+	defer c.heldAccess.Unlock()
+	return max(silentMoveTimeLx, silentCarriedRoundsLx*c.carriedTrip)
 }
 
 // noteReply tells that the server has opened the tunnel.

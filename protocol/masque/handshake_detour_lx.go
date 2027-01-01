@@ -95,6 +95,8 @@ type handshakeDetourLx struct {
 	warmup          option.HandshakeDetourWarmup // C8
 	rehearsal       rehearsalTurnLx              // of O17, under access
 	lifeTime        time.Duration                // lineLifeTimeLx
+	openedAt        time.Time                    // when the last tunnel opened, under access
+	openedWall      time.Time                    // the same by now
 }
 
 // remembered tells whether the direct line is known to be narrow, and on which
@@ -614,9 +616,12 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 		var answered bool
 		answered, err = question.ask(moveCtx, conn, datagrams)
 		if err == errSilentMoveLx {
-			if d.reopenUnverified(opening) {
-				d.logger.Info(silentMoveLx)
+			if d.reopenSeries(opening) {
+				d.logger.Info(silentMoveLx, conn.watch.Load().seen())
 				return nil, masque.ErrReopenLx
+			}
+			if conn.watch.Load().isEmpty() {
+				return nil, errNoMoveAnswerLx
 			}
 			return nil, E.New("move to the direct line: the server went silent after the first answer")
 		}
@@ -654,7 +659,7 @@ func (d *handshakeDetourLx) dialDirect(ctx context.Context, conn *movableConnLx)
 		return nil, err
 	}
 	if d.rehearses() {
-		line = d.rehearse(ctx, line)
+		line, conn.lineTrip = d.rehearse(ctx, line)
 	}
 	return line, nil
 }
@@ -702,10 +707,10 @@ func (c *movableConnLx) waitLarge(ctx context.Context, timeout time.Duration) bo
 // socket: a new local port is a new address for the server (O8). The answer
 // counts when the last datagram before it that could hold one came to the
 // direct line (O7); otherwise the next question decides. An error is the end of
-// the connection, or errSilentMoveLx.
+// the connection, or errSilentMoveLx: the line has brought nothing for too long.
 func (q *pathQuestionLx) ask(ctx context.Context, conn *movableConnLx, stream transportHTTP.DatagramStream) (answered bool, err error) {
 	for ctx.Err() == nil {
-		if q.local.Addr().Is6() && conn.watch.Load().wentSilent(conn.boundAt) {
+		if conn.watch.Load().wentSilent(conn.boundAt, conn.silentTime()) {
 			return false, errSilentMoveLx
 		}
 		err = stream.SendDatagram(q.datagram)

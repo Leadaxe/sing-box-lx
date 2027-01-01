@@ -61,7 +61,8 @@ func (l *lineLifeLx) noteReceived(size int) {
 // beginning of QUIC spoils the port with the handshake, one that keeps the state of
 // flows needs it. An attempt goes the other way than the one before, whether that
 // one has opened the tunnel or not. After a good one, a pause or a network change
-// the next is by the default, and only a good one sets the default. A mode is why to go
+// the next is by the default, and only a good one sets the default. Openings that follow
+// one another without a pause are one attempt; turnInSeries may change its mode. A mode is why to go
 // without the handshake, empty to go with it.
 type rehearsalTurnLx struct {
 	next      string
@@ -148,7 +149,8 @@ func (d *handshakeDetourLx) rehearses() bool {
 }
 
 // learnRehearsal takes the end of an opening. It is an attempt when it has come to
-// the direct line and nothing has cut it; ErrReopenLx goes on with the same one.
+// the direct line and nothing has cut it; ErrReopenLx goes on with the same one, see
+// turnInSeries.
 func (d *handshakeDetourLx) learnRehearsal(ctx context.Context, opening *detourOpeningLx, err error) {
 	if d.warmup != option.HandshakeDetourWarmupAuto || opening.conn.line.Load() == nil || err == masque.ErrReopenLx {
 		return
@@ -166,13 +168,44 @@ func (d *handshakeDetourLx) learnRehearsal(ctx context.Context, opening *detourO
 		return
 	}
 	d.rehearsal.opened(opening.conn.life)
+	d.openedAt, d.openedWall = time.Now(), d.now()
 	opening.conn.life.begin(d.lifeTime)
+}
+
+// turnInSeries sets the mode of the next opening of a series after one the server
+// has not verified (O16) or that went silent (O8). With a datagram on the line the
+// handshake has not spoiled the port and is kept. Without the handshake some networks
+// let no more than the first answers pass, so the next opening makes it; but where a
+// tunnel without it has worked a loss by chance is likelier, once. A line that has
+// brought nothing changes the mode either way.
+func (d *handshakeDetourLx) turnInSeries(opening *detourOpeningLx) {
+	if d.warmup != option.HandshakeDetourWarmupAuto {
+		return
+	}
+	isDead := opening.conn.watch.Load().isEmpty()
+	d.access.Lock()
+	defer d.access.Unlock()
+	if d.rehearsal.cuts != opening.cuts {
+		return
+	}
+	isMade := d.rehearsal.next == ""
+	isByChance := d.rehearsal.byDefault != "" && d.unverified == 1
+	if isDead || !isMade && !isByChance {
+		d.rehearsal.turn(d.rehearsal.next)
+	}
 }
 
 // broken and paused are those of masque.ClientLXOptions of the endpoint, nil
 // without the key.
 func (d *handshakeDetourLx) broken() func() {
-	return d.onRehearsal((*rehearsalTurnLx).ended)
+	return d.onRehearsal(func(r *rehearsalTurnLx) {
+		// A server forgets a tunnel that sleeps in any network: as after a pause.
+		if masque.SleptSinceLx(d.openedAt, d.openedWall, d.now()) {
+			r.cut()
+		} else {
+			r.ended()
+		}
+	})
 }
 
 func (d *handshakeDetourLx) paused() func() {
@@ -192,17 +225,19 @@ func (d *handshakeDetourLx) onRehearsal(do func(*rehearsalTurnLx)) func() {
 
 // rehearse makes that handshake on conn. Whatever its end, the move goes on with
 // the line it returns, on the same port. The line drops the late datagrams of the
-// handshake: they prove nothing about the main connection (O7, O8, O9, O16).
-func (d *handshakeDetourLx) rehearse(ctx context.Context, conn net.Conn) net.Conn {
+// handshake: they prove nothing about the main connection (O7, O8, O9, O16). trip is
+// the time of a handshake that is done, about one round trip.
+func (d *handshakeDetourLx) rehearse(ctx context.Context, conn net.Conn) (line net.Conn, trip time.Duration) {
 	if d.client == nil {
 		d.logger.Debug(rehearsalNameLx, "not made: no client")
-		return conn
+		return conn, 0
 	}
 	begun := time.Now()
 	ctx, cancel := context.WithTimeoutCause(ctx, rehearseTimeLx, E.New("no end of it in ", rehearseTimeLx))
 	defer cancel()
 	line, certificateErr, err := d.client.RehearseHTTP3Lx(ctx, conn)
-	took := time.Since(begun).Milliseconds()
+	trip = time.Since(begun)
+	took := trip.Milliseconds()
 	switch {
 	case errors.Is(err, transportHTTP.ErrNotRehearsedLx):
 		d.logger.Debug(rehearsalNameLx, err)
@@ -213,5 +248,8 @@ func (d *handshakeDetourLx) rehearse(ctx context.Context, conn net.Conn) net.Con
 	default:
 		d.logger.Info(rehearsalNameLx, "done in ", took, " ms")
 	}
-	return line
+	if err != nil {
+		trip = 0
+	}
+	return line, trip
 }

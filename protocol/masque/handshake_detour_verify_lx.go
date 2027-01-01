@@ -37,10 +37,12 @@ const (
 	// limit, 88 bytes and more: it pads every datagram to all it may send.
 	smallDatagramLx = 60
 
-	// silentMoveTimeLx is the time without a datagram that ends a move over IPv6
-	// (O8), silentMoveRoundsLx times the one of the first datagram if that is more.
-	silentMoveTimeLx   = 1500 * time.Millisecond
-	silentMoveRoundsLx = 10
+	// silentMoveTimeLx is the time without a datagram that ends a move (O8),
+	// silentMoveRoundsLx times the one of the first datagram if that is more, or
+	// what silentTime says before it.
+	silentMoveTimeLx      = 1500 * time.Millisecond
+	silentMoveRoundsLx    = 10
+	silentCarriedRoundsLx = 3
 
 	unverifiedReopenLx = "the server has not verified the address of the direct line, reopening"
 	unverifiedAcceptLx = "the server has not verified the address of the direct line, the tunnel is opened as it is"
@@ -93,12 +95,25 @@ func (w *pathWatchLx) silentSince(from time.Time) bool {
 	return !w.last.After(from)
 }
 
-// wentSilent tells that the server has answered on the line bound at boundAt and
-// then stopped.
-func (w *pathWatchLx) wentSilent(boundAt time.Time) bool {
+// isEmpty tells that no datagram has come; false once the opening is over.
+func (w *pathWatchLx) isEmpty() bool {
+	if w == nil {
+		return false
+	}
 	w.access.Lock()
 	defer w.access.Unlock()
-	return !w.first.IsZero() && time.Since(w.last) > max(silentMoveTimeLx, silentMoveRoundsLx*w.first.Sub(boundAt))
+	return w.first.IsZero()
+}
+
+// wentSilent tells that the line bound at boundAt has brought nothing for the time
+// of silence, or has brought something and then stopped.
+func (w *pathWatchLx) wentSilent(boundAt time.Time, silence time.Duration) bool {
+	w.access.Lock()
+	defer w.access.Unlock()
+	if w.first.IsZero() {
+		return time.Since(boundAt) > silence
+	}
+	return time.Since(w.last) > max(silentMoveTimeLx, silentMoveRoundsLx*w.first.Sub(boundAt))
 }
 
 // seen is for the log.
@@ -218,13 +233,22 @@ func (d *handshakeDetourLx) proveAddress(ctx context.Context, opening *detourOpe
 	case verdict == pathSilentLx && conn.wide && !isClosedLx(conn.directProven):
 		d.remember(opening.network) // what O9 would find
 		return false, masque.ErrReopenLx
-	case verdict != pathExpiredLx && d.reopenUnverified(opening):
+	case verdict != pathExpiredLx && d.reopenSeries(opening):
 		d.logger.Info(unverifiedReopenLx, conn.watch.Load().seen())
 		return false, masque.ErrReopenLx
 	default:
 		d.logger.Warn(unverifiedAcceptLx, conn.watch.Load().seen())
 		return false, nil
 	}
+}
+
+// reopenSeries is reopenUnverified with the mode of the next opening (O17).
+func (d *handshakeDetourLx) reopenSeries(opening *detourOpeningLx) bool {
+	if !d.reopenUnverified(opening) {
+		return false
+	}
+	d.turnInSeries(opening)
+	return true
 }
 
 // reopenUnverified counts an opening that ended with an address the server has

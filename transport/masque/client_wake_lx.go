@@ -27,6 +27,12 @@ const (
 
 var wakeClockBaseLx = time.Now()
 
+// SleptSinceLx tells that the device has slept since a moment, which is given by the
+// monotonic clock and by the wall one. wall is the wall clock now (lx: SPEC 204, O17).
+func SleptSinceLx(from time.Time, fromWall time.Time, wall time.Time) bool {
+	return wall.Round(0).Sub(fromWall.Round(0))-time.Since(from) >= wakeDriftLx
+}
+
 type wakeLx struct {
 	access   sync.Mutex
 	known    bool

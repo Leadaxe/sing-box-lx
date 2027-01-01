@@ -109,23 +109,43 @@ func TestPathWatchWentSilent(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		watch, boundAt := newPathWatchLx(), time.Now()
-		time.Sleep(4 * time.Second)
-		require.False(t, watch.wentSilent(boundAt), "nothing has come: UDP may be blocked")
+		require.True(t, watch.isEmpty())
+		time.Sleep(3 * time.Second)
+		require.False(t, watch.wentSilent(boundAt, 3*time.Second))
+		time.Sleep(time.Millisecond)
+		require.True(t, watch.wentSilent(boundAt, 3*time.Second), "nothing has come")
 		watch, boundAt = newPathWatchLx(), time.Now()
 		time.Sleep(60 * time.Millisecond)
 		watch.noteReceived(366)
+		require.False(t, watch.isEmpty())
 		time.Sleep(silentMoveTimeLx)
-		require.False(t, watch.wentSilent(boundAt))
+		require.False(t, watch.wentSilent(boundAt, 0))
 		time.Sleep(time.Millisecond)
-		require.True(t, watch.wentSilent(boundAt))
+		require.True(t, watch.wentSilent(boundAt, 0))
 		watch.noteReceived(1200)
-		require.False(t, watch.wentSilent(boundAt))
+		require.False(t, watch.wentSilent(boundAt, 0))
 		watch, boundAt = newPathWatchLx(), time.Now()
 		time.Sleep(300 * time.Millisecond) // a slow line
 		watch.noteReceived(366)
 		time.Sleep(3 * time.Second)
-		require.False(t, watch.wentSilent(boundAt))
+		require.False(t, watch.wentSilent(boundAt, 0))
 	})
+}
+
+// How long a line may bring nothing: by its own time, else by the one of the carrier.
+func TestMovableConnSilentTime(t *testing.T) {
+	t.Parallel()
+	const ms = time.Millisecond
+	for want, trips := range map[time.Duration][2]time.Duration{
+		1500 * ms: {0, 500 * ms},
+		1800 * ms: {0, 600 * ms},
+		1501 * ms: {0, 1501 * ms / 3},
+		2700 * ms: {270 * ms, 2 * time.Second},
+	} {
+		conn := &movableConnLx{lineTrip: trips[0], carriedTrip: trips[1]}
+		require.InDelta(t, want, conn.silentTime(), float64(ms))
+	}
+	require.Equal(t, silentMoveTimeLx, (&movableConnLx{lineTrip: 65 * ms, carriedTrip: 3 * time.Second}).silentTime())
 }
 
 // O5: the large datagram comes before the reply. It holds nothing back, the move

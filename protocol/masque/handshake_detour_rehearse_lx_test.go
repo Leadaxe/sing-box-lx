@@ -18,6 +18,7 @@ import (
 
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/transport/masque"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
@@ -606,7 +607,7 @@ func TestLearnRehearsal(t *testing.T) {
 				ctx = t.Context()
 			}
 			for before, want := range map[string]string{"": test.made, rehearsalTurnedLx: test.skipped} {
-				detour := &handshakeDetourLx{logger: log.NewNOPFactory().Logger()}
+				detour := &handshakeDetourLx{logger: log.NewNOPFactory().Logger(), now: time.Now}
 				detour.rehearsal.next = before
 				opening := &detourOpeningLx{conn: &movableConnLx{life: new(lineLifeLx)}}
 				if !test.carried {
@@ -618,6 +619,46 @@ func TestLearnRehearsal(t *testing.T) {
 				detour.learnRehearsal(ctx, opening, test.err)
 				require.Equal(t, want, detour.rehearsal.next)
 				require.Equal(t, test.err == nil, detour.rehearsal.life != nil)
+			}
+		})
+	}
+}
+
+// The mode of the next opening of a series.
+func TestTurnInSeries(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		warmup     option.HandshakeDetourWarmup
+		byDefault  string
+		unverified int
+		isDead     bool
+		isCut      bool
+		// The mode after an opening with the handshake, and without it.
+		made, skipped string
+	}{
+		"datagrams come":               {unverified: 1},
+		"nothing comes":                {unverified: 1, isDead: true, made: rehearsalTurnedLx},
+		"by default without, first":    {byDefault: rehearsalDefaultLx, unverified: 1, skipped: rehearsalDefaultLx},
+		"by default without, second":   {byDefault: rehearsalDefaultLx, unverified: 2},
+		"by default without, and dead": {byDefault: rehearsalDefaultLx, unverified: 1, isDead: true, made: rehearsalTurnedLx},
+		"cut":                          {unverified: 1, isDead: true, isCut: true, skipped: rehearsalDefaultLx},
+		"always":                       {warmup: option.HandshakeDetourWarmupAlways, unverified: 1, isDead: true, skipped: rehearsalDefaultLx},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for before, want := range map[string]string{"": test.made, rehearsalDefaultLx: test.skipped} {
+				detour := &handshakeDetourLx{warmup: test.warmup, unverified: test.unverified}
+				detour.rehearsal.next, detour.rehearsal.byDefault = before, test.byDefault
+				opening := &detourOpeningLx{conn: &movableConnLx{}}
+				opening.conn.watch.Store(newPathWatchLx())
+				if !test.isDead {
+					opening.conn.watch.Load().noteReceived(366)
+				}
+				if test.isCut {
+					detour.rehearsal.cuts++
+				}
+				detour.turnInSeries(opening)
+				require.Equal(t, want, detour.rehearsal.next)
 			}
 		})
 	}
@@ -814,8 +855,9 @@ func TestRehearseWithoutClient(t *testing.T) {
 	t.Parallel()
 	journal := &detourJournal{ContextLogger: log.NewNOPFactory().Logger()}
 	conn := &countedLine{}
-	line := (&handshakeDetourLx{logger: journal}).rehearse(t.Context(), conn)
+	line, trip := (&handshakeDetourLx{logger: journal}).rehearse(t.Context(), conn)
 	require.Same(t, conn, line)
+	require.Zero(t, trip)
 	require.Empty(t, conn.sizes)
 	require.Equal(t, "DEBUG handshake on the direct line before the move not made: no client", journal.all())
 }
