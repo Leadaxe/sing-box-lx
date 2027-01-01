@@ -98,6 +98,9 @@ type LinkOptions struct {
 	// IPv4First, if set, is asked ahead of every handshake with a server given by
 	// name whether it starts with the IPv4 addresses (SPEC 212).
 	IPv4First func() bool
+	// Carrier, if set, returns the link of the WireGuard endpoint the detour leads
+	// to now, nil where it leads to something else (SPEC 223).
+	Carrier func() *Link
 }
 
 // Link is udp.Link with the layer in between.
@@ -115,7 +118,8 @@ type Link struct {
 	byKey      map[[32]byte]*linkPeer
 	byName     map[string]*linkPeer // the ones under ipv4First
 	ipv4First  func() bool
-	reserved   []*linkPeer // the ones with reserved bytes of Cloudflare WARP
+	carrier    func() *Link // SPEC 223
+	reserved   []*linkPeer  // the ones with reserved bytes of Cloudflare WARP
 	heal       healState
 	cyclePause time.Duration
 	session    atomic.Pointer[time.Time] // start of the current session (SPEC 145)
@@ -152,6 +156,7 @@ func NewLink(device *wg.Device[struct{}], mtu int, options LinkOptions) *Link {
 		mtu:        mtu,
 		byKey:      make(map[[32]byte]*linkPeer),
 		ipv4First:  options.IPv4First,
+		carrier:    options.Carrier,
 		cyclePause: max(cyclePause, 3*options.AmneziaWG.longestRekeyTimeout()),
 	}
 	l.session.Store(new(time.Time))
@@ -212,6 +217,7 @@ func (l *Link) OnSession(publicKey [32]byte) func() *buf.Buffer {
 	p := l.byKey[publicKey]
 	return func() *buf.Buffer {
 		p.handshake.Store(time.Now().UnixNano())
+		p.sessionUp.notify()
 		p.ipv4First.restart()
 		return nil
 	}
@@ -275,6 +281,7 @@ func (l *Link) DropSessions() {
 
 func (l *Link) Suspend() {
 	l.suspended.Store(true)
+	l.dropHeld()
 	l.Link.Suspend()
 	if l.detour != nil {
 		l.detour.reset()
@@ -283,6 +290,7 @@ func (l *Link) Suspend() {
 
 func (l *Link) Close() error {
 	l.heal.closed.Store(true)
+	l.dropHeld()
 	err := l.Link.Close()
 	if l.detour != nil {
 		l.detour.reset()
@@ -348,8 +356,10 @@ type linkPeer struct {
 	initiation           atomic.Uint32 // the index of the last initiation
 	cookie               atomic.Int64  // when a cookie came for it, unix nanoseconds
 	refusal              refusalState
-	format               *warpFormat // nil without `profile` (SPEC 211)
-	ipv4First            *ipv4First  // nil without a detour (SPEC 212)
+	format               *warpFormat      // nil without `profile` (SPEC 211)
+	ipv4First            *ipv4First       // nil without a detour (SPEC 212)
+	queued               queuedInitiation // SPEC 223
+	sessionUp            sessionSignal    // SPEC 223, for the links above
 }
 
 func (p *linkPeer) active() bool {
@@ -389,6 +399,9 @@ func (p *linkPeer) SendInitiation(packet *buf.Buffer) error {
 }
 
 func (p *linkPeer) sendInitiation(packet *buf.Buffer) error {
+	if p.holdForCarrier(packet) {
+		return nil
+	}
 	p.port.Store(p.link.heal.ports.Load())
 	p.initiation.Store(binary.LittleEndian.Uint32(packet.Bytes()[4:]))
 	p.cookie.Store(0)
@@ -630,7 +643,12 @@ func (l *Link) burstDestination(ctx context.Context) M.Socksaddr {
 	if len(l.peers) == 0 {
 		return M.Socksaddr{Addr: netip.IPv4Unspecified()}
 	}
-	p := l.peers[0]
+	return l.peers[0].destination(ctx)
+}
+
+// destination is where the next initiation of the peer goes, the unspecified
+// address where that is not known.
+func (p *linkPeer) destination(ctx context.Context) M.Socksaddr {
 	if remote := p.remote.Load(); remote != nil && !p.ipv4First.passes(remote) {
 		return M.SocksaddrFromNetIP(*remote)
 	}

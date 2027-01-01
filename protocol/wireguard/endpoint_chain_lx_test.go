@@ -66,16 +66,18 @@ func startChainBox(t *testing.T, content string) *box.Box {
 }
 
 func newWGChain(t *testing.T, detour string) *wgChain {
-	return newWGChainTo(t, detour, "10.90.0.1")
+	return newWGChainTo(t, detour, "10.90.0.1", nil)
 }
 
 // newNamedWGChain gives the server of `inner` by a name with an address of each
 // family (SPEC 212).
 func newNamedWGChain(t *testing.T, detour string) *wgChain {
-	return newWGChainTo(t, detour, "server.test")
+	return newWGChainTo(t, detour, "server.test", nil)
 }
 
-func newWGChainTo(t *testing.T, detour string, server string) *wgChain {
+// relay, if set, stands between `outer` and its server, and `outer` is a plain
+// WireGuard endpoint then.
+func newWGChainTo(t *testing.T, detour string, server string, relay *initiationRelay) *wgChain {
 	echo, err := net.Listen("tcp4", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { echo.Close() })
@@ -92,8 +94,13 @@ func newWGChainTo(t *testing.T, detour string, server string) *wgChain {
 		}
 	}()
 
-	const awg = `"jc":2,"jmin":8,"jmax":16,"s1":11,"s2":13,"h1":223456701,"h2":223456702,"h3":223456703,"h4":223456704,`
+	awg := `"jc":2,"jmin":8,"jmax":16,"s1":11,"s2":13,"h1":223456701,"h2":223456702,"h3":223456703,"h4":223456704,`
 	outerPort, innerPort := chainUDPPort(t), chainUDPPort(t)
+	outerServerPort := outerPort
+	if relay != nil {
+		awg = ""
+		outerPort = relay.start(t, outerServerPort)
+	}
 	outerKey, outerPublic := chainKeyPair(t)
 	innerKey, innerPublic := chainKeyPair(t)
 	outerServerKey, outerServerPublic := chainKeyPair(t)
@@ -105,7 +112,7 @@ func newWGChainTo(t *testing.T, detour string, server string) *wgChain {
 	 {"type":"wireguard","tag":"inner-server","mtu":1280,"address":["10.91.0.1/24"],"private_key":%q,"listen_port":%d,"peers":[{"public_key":%q,"allowed_ips":["10.91.0.2/32"]}]}],
 	"outbounds":[{"type":"direct","tag":"direct"}],
 	"route":{"rules":[{"action":"route-options","override_address":"127.0.0.1"},{"action":"route","outbound":"direct"}]}}`,
-		outerServerKey, outerPort, awg, outerPublic, innerServerKey, innerPort, innerPublic))
+		outerServerKey, outerServerPort, awg, outerPublic, innerServerKey, innerPort, innerPublic))
 	client := startChainBox(t, fmt.Sprintf(`{
 	"log":{"disabled":true},
 	"dns":{"servers":[{"type":"hosts","tag":"hosts","predefined":{"server.test":["10.90.0.1","fd90::1"]}}]},

@@ -80,8 +80,7 @@ the port is impossible, would never let a slow dial through the lower node end, 
 
 1. **Early (`early`, v2).** Three initiations of the cycle are unanswered and the session is
    dead (the predicate is below): the fourth, about 15 s into the cycle, leaves from the new
-   socket. On 1.15 it is about 7 s for a node with a `detour` after a change of the network
-   ([SPEC 223](../223-WG_CHAIN_FAST_RETRY/SPEC.md)). The retry cycle keeps going.
+   socket. The retry cycle keeps going.
 2. **Late (`late`, v1, the safety net).** The session still has valid keys, but initiations
    have stayed unanswered for 75 s: the next one leaves from the new socket, before the
    module ends the cycle at about the 90th second. Covers the path dying under a live

@@ -30,9 +30,6 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 - 🐛 **XHTTP: короткий диапазон `session_length` принимается так же, как в Xray** ([проверка полей XHTTP](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/220-OPTION_LIMITS/SPEC.ru.md)). Для узлов XHTTP с `session_table`.
   - Было: конфиг с `"session_table": "Base62"` и `"session_length": "4-8"` не загружался, хотя Xray такой узел принимает.
   - Стало: считаются идентификаторы всех длин диапазона, а не только самой короткой. Слишком малый набор, например `4-5`, по-прежнему ошибка, как и в Xray.
-- 🔧 **Цепочка из двух узлов WireGuard быстрее оживает после смены сети** ([быстрые повторы в цепочке](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/223-WG_CHAIN_FAST_RETRY/SPEC.ru.md)). Для узлов WireGuard и AmneziaWG с `detour`, например WARP через WARP.
-  - Было: при частых переходах между Wi-Fi и мобильной сетью связь иногда пропадала на 7 секунд. Первые рукопожатия терялись, а следующее ждало 5 секунд.
-  - Стало: после смены сети первые два повтора идут через секунду. По расчёту худшая пауза — около 3 секунд. Узлы без `detour` работают как раньше.
 
 #### v1.15.0-lx.1-rc.18
 

@@ -91,6 +91,7 @@ func (w *Endpoint) newLinkLx(wgDevice *wireguard.Device[struct{}], options udp.O
 		WARP:      w.warp,
 		Dials:     &w.socketDials,
 		IPv4First: w.ipv4FirstLx(), // SPEC 212
+		Carrier:   w.carrierLx,     // SPEC 223
 	})
 }
 

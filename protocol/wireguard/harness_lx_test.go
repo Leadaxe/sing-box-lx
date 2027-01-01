@@ -11,6 +11,7 @@ import (
 	"github.com/sagernet/sing-box/transport/device"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service/pause"
 )
 
 // newBareTestEndpoint is an endpoint without a tunnel.
@@ -57,4 +58,9 @@ func (t tunnelOpsLx) SetResumeErrHookForTest(hook func() error) {
 // IPv4FirstForTest reports whether a handshake begins with IPv4 now (SPEC 212).
 func (w *Endpoint) IPv4FirstForTest() bool {
 	return w.overWireGuardLx()
+}
+
+// PauseForTest is the pause manager of the box.
+func (w *Endpoint) PauseForTest() pause.Manager {
+	return w.pause
 }

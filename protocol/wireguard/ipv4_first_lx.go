@@ -21,7 +21,7 @@ func (w *Endpoint) startDetourLx() error {
 		return err
 	}
 	outbounds := service.FromContext[adapter.OutboundManager](w.ctx)
-	if outbounds == nil || len(w.Dependencies()) == 0 || w.prefersIPv6Lx() {
+	if outbounds == nil || len(w.Dependencies()) == 0 {
 		return nil
 	}
 	nodes := make(map[string]adapter.Outbound)
@@ -43,6 +43,7 @@ func (w *Endpoint) startDetourLx() error {
 		}
 	}
 	visit(w.Dependencies())
+	w.prefersIPv6 = w.prefersIPv6Lx()
 	w.detourNodes.Store(&nodes)
 	return nil
 }
@@ -79,7 +80,7 @@ func (w *Endpoint) ipv4FirstLx() func() bool {
 // now. A group counts by the member it has picked.
 func (w *Endpoint) overWireGuardLx() bool {
 	stored := w.detourNodes.Load()
-	if stored == nil {
+	if stored == nil || w.prefersIPv6 {
 		return false
 	}
 	nodes := *stored
