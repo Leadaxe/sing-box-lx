@@ -1065,6 +1065,13 @@ stays. `--keep-copy` removes only the service and rewrites the sidecar with `ser
 `--purge` also deletes the whole `<ProgramData>\sing-box-lxd`, the launcher's `classic.log`
 included. `--dry-run` prints the same decisions with `would`.
 
+The command works from any copy of the program, the installed one included. Windows does not
+delete the file of a running program, so in that case the file stays until the restart as
+`sing-box-lxd.exe.old`, together with the default program folder
+(`lxd: <path> is in use: parked as <path>.old, removed at the next restart`). Everything else,
+the `--purge` data included, goes at once, and the exit code is 0. You can install the service
+again without restarting.
+
 **Logs.** The daemon writes `logs\lxd.log` and rotates it by copying, as section
 [6](#6-logs) describes.
 Events of the service itself (start, stop, exit code) are in the System event log, written
