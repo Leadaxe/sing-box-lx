@@ -78,8 +78,19 @@ message MasqueStatusRequest {
   и остановка ядра.
 - **У HTTP/3 своя пара полей.** Без `version` попытка идёт по HTTP/3, а если он не прошёл —
   по HTTP/2. У туннеля, который поднялся по HTTP/2, неудачной попытки не было, `lastError`
-  пуст, и причина видна только в `http3Error`. Когда не прошли обе версии, в `lastError`
-  ошибка HTTP/2, в `http3Error` — HTTP/3.
+  пуст, и причина видна только в `http3Error`. Когда не прошли обе версии, в `http3Error`
+  ошибка HTTP/3, в `lastError` — HTTP/2; если у попытки вышел срок, `lastError` называет обе.
+- **Попытка, у которой вышел срок,** называет сервер, версию HTTP и шаг:
+  `open tunnel to <сервер>: <ошибка HTTP/3>; HTTP/2 <шаг>: context deadline exceeded`.
+  Шаг — `TCP connection`, `TLS handshake`, `SETTINGS` или `tunnel request`; после отката на
+  HTTP/1.1 в тексте стоит `HTTP/1.1`. У одного HTTP/3 шагов нет:
+  `open tunnel to <сервер>: HTTP/3: context deadline exceeded`. Когда версия неизвестна, в
+  тексте только сервер.
+- **Сервер назван не в каждой ошибке.** Ошибка с собственным текстом, которая не означает
+  истёкший срок, например `unexpected status: 403 Forbidden`, остаётся как есть. Ошибки
+  `handshake_detour` тоже: они начинаются с тега jump-сервера, а адрес стоит в
+  `handshake through <тег>: the server <адрес> did not answer in time`
+  ([204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)).
 - С `disable_version_fallback` ошибка HTTP/3 и есть ошибка попытки: она в `lastError`,
   `http3Error` пуст.
 - Отказ WARP в регистрации — в `lastError`, какая бы версия его ни принесла; пришедший по HTTP/3

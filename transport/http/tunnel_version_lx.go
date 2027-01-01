@@ -34,6 +34,12 @@ func (c *Client) HTTP3FailureLx() *HTTP3FailureLx {
 	return c.http3FailureLx.last.Load()
 }
 
+// ServerLx returns the address the client connects to, for the errors of its
+// callers.
+func (c *Client) ServerLx() string {
+	return c.server.String()
+}
+
 // TunnelFallbackLx is a version a tunnel was not opened on, and the reason.
 type TunnelFallbackLx struct {
 	Version string

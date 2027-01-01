@@ -113,12 +113,13 @@ func NewClientWithTLS(ctx context.Context, logger logger.ContextLogger, outbound
 		return nil, err
 	}
 	options.Dialer = outboundDialer
+	stepDialerLx := &tunnelStepDialerLx{Dialer: outboundDialer} // lx: SPEC 203
 	if baseTLSConfig != nil {
-		options.Dialer = tls.NewDialer(outboundDialer, baseTLSConfig)
+		options.Dialer = tls.NewDialer(stepDialerLx, baseTLSConfig) // lx: SPEC 203 — upstream: outboundDialer
 		if options.Version >= 2 && (alpnIsDefault || slices.Contains(tlsOptions.ALPN, "http/1.1")) {
 			http1TLSConfig := baseTLSConfig.Clone()
 			http1TLSConfig.SetNextProtos([]string{"http/1.1"})
-			options.HTTP1Dialer = tls.NewDialer(outboundDialer, http1TLSConfig)
+			options.HTTP1Dialer = tls.NewDialer(stepDialerLx, http1TLSConfig) // lx: SPEC 203 — upstream: outboundDialer
 		}
 		if options.Version == 3 {
 			http3TLSConfig := baseTLSConfig.Clone()
@@ -141,7 +142,9 @@ func NewClientWithTLS(ctx context.Context, logger logger.ContextLogger, outbound
 		}
 		options.Authority = badhttp.FormatHostPort(host, options.Server.Port, defaultPort)
 	}
-	return NewClient(options)
+	client, err := NewClient(options)
+	stepDialerLx.owner.Store(client) // lx: SPEC 203
+	return client, err
 }
 
 func NewClient(options ClientOptions) (*Client, error) {

@@ -322,7 +322,7 @@ func (d *handshakeDetourLx) openError(ctx context.Context, opening *detourOpenin
 		if !errors.Is(cause, context.DeadlineExceeded) {
 			return cause // the carrier broke (F1), or the opening is cut (O10)
 		}
-		err = E.New("the server did not answer in time")
+		err = E.New("the server ", d.options.ServerOptions.Build(), " did not answer in time")
 	}
 	if opening.conn == nil {
 		return err

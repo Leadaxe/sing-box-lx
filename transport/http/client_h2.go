@@ -44,6 +44,7 @@ func (c *Client) dialHTTP2(ctx context.Context, dialer tlsDialer) (net.Conn, boo
 		c.http2Unsupported.Store(true)
 		return conn, false, nil
 	}
+	c.markTunnelStepLx(ctx, tunnelStepSettingsLx) // lx: SPEC 203
 	return conn, true, nil
 }
 
@@ -67,6 +68,8 @@ func (c *Client) openHTTP2(ctx context.Context, request http2client.Request) (*h
 	if err != nil || fallback != nil {
 		return nil, fallback, err
 	}
+	// lx: SPEC 203
+	c.markTunnelStepLx(ctx, tunnelStepRequestLx)
 	ctx, cancelHandshake := handshakeContextLx(ctx) // lx: SPEC 161 — upstream dropped its bound of the CONNECT exchange
 	defer cancelHandshake()
 	err = stream.WaitResponse(ctx)

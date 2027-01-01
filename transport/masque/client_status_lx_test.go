@@ -5,12 +5,14 @@ package masque
 import (
 	"context"
 	"net"
+	"net/http"
 	"net/netip"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
@@ -166,4 +168,97 @@ func TestStatusBrokenTunnel(t *testing.T) {
 	status := requireState(t, client, adapter.EndpointStateDown)
 	require.Equal(t, "peer gone", status.LastError)
 	require.False(t, status.LastErrorTime.Before(opened.ConnectedSince))
+}
+
+// A server that does not answer at all: the failed attempt names the address
+// and both versions, not the bare end of the context.
+func TestStatusSilentServerNamesAddress(t *testing.T) {
+	t.Parallel()
+	dialer := &statusDialer{hold: make(chan struct{})}
+	client := newStatusClient(t, dialer)
+	var status adapter.MASQUEStatus
+	require.Eventually(t, func() bool {
+		status = client.StatusLx()
+		return status.LastError != ""
+	}, 2*C.TCPTimeout, 50*time.Millisecond)
+	server := client.httpClient.ServerLx()
+	require.Contains(t, server, "127.0.0.1:")
+	// HTTP/3 ends with its own time at the same moment: either of its two
+	// errors may be the last one.
+	require.Contains(t, status.LastError, "open tunnel to "+server+": HTTP/3 unavailable: ")
+	require.Contains(t, status.LastError, "; HTTP/2 TCP connection: context deadline exceeded")
+}
+
+// The error of an opening that ran out of time names the HTTP version the client
+// was trying and the step it was waiting at, never a version it did not try.
+func TestStatusTimeoutNamesStep(t *testing.T) {
+	t.Parallel()
+	silentTLS := func(t *testing.T) M.Socksaddr {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		t.Cleanup(func() { listener.Close() })
+		go func() {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				t.Cleanup(func() { conn.Close() })
+			}
+		}()
+		return M.SocksaddrFromNet(listener.Addr())
+	}
+	// Every version connects, and no request for a tunnel is answered.
+	silentRequest := func(http2 bool) func(t *testing.T) M.Socksaddr {
+		return func(t *testing.T) M.Socksaddr {
+			return startVersionServerWith(t, http2, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				<-t.Context().Done()
+			}))
+		}
+	}
+	for _, test := range []struct {
+		name       string
+		server     func(t *testing.T) M.Socksaddr
+		udpBlocked bool
+		noFallback bool
+		warp       bool
+		reason     string
+	}{
+		{"TLS", silentTLS, true, false, false, "HTTP/3 unavailable: udp blocked; HTTP/2 TLS handshake: "},
+		{"TLS of WARP", silentTLS, true, false, true, "HTTP/3 unavailable: udp blocked; HTTP/2 TLS handshake: "},
+		{"HTTP/2 request", silentRequest(true), true, false, false, "HTTP/3 unavailable: udp blocked; HTTP/2 tunnel request: "},
+		{"HTTP/1.1 request", silentRequest(false), true, false, false, "HTTP/3 unavailable: udp blocked; HTTP/1.1 tunnel request: "},
+		{"HTTP/3 without fallback", silentRequest(true), false, true, false, "HTTP/3: "},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			address := test.server(t)
+			dialer := &statusDialer{Dialer: N.SystemDialer}
+			dialer.udpBlocked.Store(test.udpBlocked)
+			httpClient, err := transportHTTP.NewClientWithTLS(t.Context(), log.NewNOPFactory().Logger(), dialer,
+				option.ServerOptions{Server: address.AddrString(), ServerPort: address.Port},
+				option.OutboundTLSOptions{Enabled: true, ServerName: "example.com", Insecure: true},
+				nil, transportHTTP.ClientOptions{Version: 3, DisableVersionFallback: test.noFallback})
+			require.NoError(t, err)
+			httpClient.SetWARPLx(test.warp)
+			client, err := NewClient(ClientOptions{
+				Context:          t.Context(),
+				Logger:           logger.NOP(),
+				HTTPClient:       httpClient,
+				Path:             "/",
+				HTTP2ConnectMode: "plain",
+				Address:          []netip.Prefix{netip.MustParsePrefix("172.16.0.2/32")},
+				Handler:          newTestClientHandler(),
+			})
+			require.NoError(t, err)
+			client.Start()
+			t.Cleanup(func() { client.Close() })
+			var status adapter.MASQUEStatus
+			require.Eventually(t, func() bool {
+				status = client.StatusLx()
+				return status.LastError != ""
+			}, 2*C.TCPTimeout, 50*time.Millisecond)
+			require.Equal(t, "open tunnel to "+address.String()+": "+test.reason+"context deadline exceeded", status.LastError)
+		})
+	}
 }

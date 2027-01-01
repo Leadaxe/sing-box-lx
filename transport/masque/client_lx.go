@@ -9,11 +9,13 @@ import (
 	"errors"
 	"io"
 	"net/netip"
+	"os"
 	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/lxsniffguard"
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
+	E "github.com/sagernet/sing/common/exceptions"
 )
 
 // ClientLXOptions are set by the masque-client endpoint.
@@ -68,11 +70,46 @@ func (c *Client) openTunnelLx(ctx context.Context) (io.ReadWriteCloser, error) {
 		guardLower = c.guardLowerLx
 	}
 	ctx = c.httpClient.WithTunnelRaceLx(ctx, http3FallbackTimeoutLx, guardLower) // lx: SPEC 110 §15, G9, G12
+	ctx, reached := c.httpClient.WithTunnelStepLx(ctx)                           // lx: SPEC 203
 	stream, err := c.openGuardedLx(ctx)
 	if err != nil {
-		c.openFailedLx() // lx: SPEC 203
+		c.openFailedLx()            // lx: SPEC 203
+		if c.lx.AroundOpen == nil { // its errors name the path themselves
+			err = c.openTimeoutLx(err, reached)
+		}
 	}
 	return stream, err
+}
+
+// openTimeoutLx names the server in the error of an opening that ran out of
+// time, and the HTTP version with the step it was waiting at, when they are
+// known. With a version below HTTP/3 the error tells what HTTP/3 ended with too.
+func (c *Client) openTimeoutLx(err error, reached func() (version string, step string)) error {
+	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, os.ErrDeadlineExceeded) {
+		return err
+	}
+	where := "open tunnel to " + c.httpClient.ServerLx()
+	version, step := reached()
+	switch version {
+	case "":
+		return E.Cause(err, where)
+	case "HTTP/3":
+		if err != context.DeadlineExceeded { // it names HTTP/3 itself
+			return E.Cause(err, where)
+		}
+	default:
+		if failure := c.httpClient.HTTP3FailureLx(); failure != nil {
+			where += ": " + failure.Err.Error() + "; " + version
+			version = ""
+		}
+	}
+	if version != "" {
+		where += ": " + version
+	}
+	if step != "" {
+		where += " " + step
+	}
+	return E.Cause(err, where)
 }
 
 func (c *Client) openGuardedLx(ctx context.Context) (io.ReadWriteCloser, error) {
