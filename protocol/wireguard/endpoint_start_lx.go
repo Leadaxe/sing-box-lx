@@ -109,11 +109,10 @@ type lifecycleLx struct {
 // at once. A stage is bounded work, so a Close waiting here is waiting
 // microseconds, not on the network.
 //
-// SPEC 097 — the Started stage has no work here, so it takes no lock. The
-// endpoint manager runs the stage under its own lock, and by then a lazy
-// endpoint may be waiting on the build budget under resumeMu, ranking victims
-// through the router's walk, which resolves tags in that manager: locking here
-// deadlocked the start (field: 50 lazy endpoints, build_max 5).
+// SPEC 097 — the Started stage has no work here, so it takes no lock. By
+// then a lazy endpoint may be waiting on the build budget under resumeMu, and
+// the start of the box would wait with it. With a manager that ran the stage
+// under its own lock it was a deadlock (field: 50 lazy endpoints, build_max 5).
 func (w *Endpoint) beginStartLx(stage adapter.StartStage, scope *adapter.Scope) (release func(), done bool, err error) {
 	if stage == adapter.StartStateStarted {
 		if w.closing.Load() {

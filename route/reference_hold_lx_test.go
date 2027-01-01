@@ -50,7 +50,6 @@ func runHold(t *testing.T, test func(t *testing.T, s *holdStand)) {
 		s.managers = &refManagers{endpoints: []adapter.Endpoint{s.node}}
 		ctx := pause.WithDefaultManager(newReferenceTestContext())
 		ctx = service.ContextWith[adapter.OutboundManager](ctx, refOutboundManager{managers: s.managers})
-		ctx = service.ContextWith[adapter.EndpointManager](ctx, refEndpointManager{managers: s.managers})
 		s.pause = service.FromContext[pause.Manager](ctx)
 		logger := log.NewNOPFactory().NewLogger("test")
 		s.manager = NewReferenceManager(ctx, logger, option.Options{})
@@ -134,7 +133,6 @@ func TestHold_canceled(t *testing.T) {
 	node := &refOnDemand{refEndpoint: refEndpoint{tag: "node"}}
 	managers := &refManagers{endpoints: []adapter.Endpoint{node}}
 	ctx := service.ContextWith[adapter.OutboundManager](newReferenceTestContext(), refOutboundManager{managers: managers})
-	ctx = service.ContextWith[adapter.EndpointManager](ctx, refEndpointManager{managers: managers})
 	manager := NewReferenceManager(ctx, log.NewNOPFactory().NewLogger("test"), option.Options{}) // no loop yet
 	call, cancel := context.WithCancel(t.Context())
 	cancel()

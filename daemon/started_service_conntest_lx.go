@@ -1027,12 +1027,6 @@ func (t *connectionTest) nodeTypes(summary lxtrace.Summary) map[string]string {
 		if t.instance.outboundManager != nil {
 			if outbound, loaded := t.instance.outboundManager.Outbound(stage.Subject); loaded {
 				types[stage.Subject] = outbound.Type()
-				continue
-			}
-		}
-		if t.instance.endpointManager != nil {
-			if endpoint, loaded := t.instance.endpointManager.Get(stage.Subject); loaded {
-				types[stage.Subject] = endpoint.Type()
 			}
 		}
 	}

@@ -48,7 +48,7 @@ env:
   # with_tailscale: desktop + router binaries since 2026-09-04 (owner decision); the
   # Android AAR carries it too since 2026-09-14 (Makefile.lx LX_FFI_TAGS_ADD over ffi.json, + ts_omit_*).
   # with_netbird: every build since 2026-12-25 (owner decision).
-  BASE_TAGS: with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,with_naive_outbound,with_purego,badlinkname,tfogo_checklinkname0,with_openvpn,with_openconnect,with_ikev2,with_tailscale,with_netbird
+  BASE_TAGS: with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,with_naive_outbound,with_purego,badlinkname,tfogo_checklinkname0,grpcnotrace,with_openvpn,with_openconnect,with_ikev2,with_tailscale,with_netbird
 
 jobs:
   # ---- Cheap (runs on every push / PR) -------------------------------------
@@ -296,7 +296,7 @@ jobs:
       # with_lx_idle_suspend compiles the SPEC 020/030 tests that are tag-gated
       # like the code. The stands run without -race on purpose (see the header
       # of wireguard_start_close_race_lx_test.go).
-      # adapter/endpoint + common/lxclosewatch: the SPEC 030 §8 close watchdog.
+      # adapter/outbound + common/lxclosewatch: the SPEC 030 §8 close watchdog.
       # experimental/cachefile: the SPEC 147 cache.db takeover from a Box still
       # stuck in Close.
       # service/oomkiller + common/lxmemory: the SPEC 148 runtime_limit mode and
@@ -307,7 +307,7 @@ jobs:
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_awg,with_lx_idle_suspend" \
             ./transport/wireguard/ ./protocol/wireguard/ ./transport/device/ ./route/ \
-            ./adapter/endpoint/ ./common/lxclosewatch/ ./experimental/cachefile/ \
+            ./adapter/outbound/ ./common/lxclosewatch/ ./experimental/cachefile/ \
             ./service/oomkiller/ ./common/lxmemory/
           go test -count=1 \
             -ldflags "-checklinkname=0" \

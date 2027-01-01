@@ -17,7 +17,7 @@ import (
 
 func startsWithIPv4(t *testing.T, instance *box.Box, tag string) bool {
 	t.Helper()
-	endpoint, loaded := instance.Endpoint().Get(tag)
+	endpoint, loaded := instance.Outbound().Outbound(tag)
 	require.True(t, loaded, tag)
 	return endpoint.(interface{ IPv4FirstForTest() bool }).IPv4FirstForTest()
 }

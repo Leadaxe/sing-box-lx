@@ -9,7 +9,7 @@
 | Type | R (sync) — moving the fork base from the 1.14 line (`upstream/stable`) to the 1.15 line (`upstream/testing`) |
 | Status | I (implemented) — 2026-11-05: `lx-1.15` contains `upstream/testing` (alpha.13 + 2), from then on the branch is synced slice by slice (the current one — in the row below, the progress — §5a); build and tests are green, live run on the NanoPi, prereleases `v1.15.0-lx.1-rc.N`, the first one 2026-11-05; not merged into `lx` (§5); the tails of §5a and a run on Android remain |
 | Branch | `lx-1.15` from `lx` = `ec4b85566` (v1.14.4-lx.31), worktree `../sing-box-lx-1.15` with its own copies of the four fork submodules (no symlinks) |
-| Upstream slice | `upstream/testing` = `1914b7044e` (`v1.15.0-beta.7`, 2026-12-28), the twelfth sync, in the branch `lx-sync-beta7`; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
+| Upstream slice | `upstream/testing` = `6ce13cc068` (`v1.15.0-beta.8`, 2026-12-31), the thirteenth sync, in the branch `lx-1.15-sync-beta8`; the first pass went on `9f1cd1ef7` (alpha.13 + 2, 2026-11-03). The branch is refilled by force-push: the hashes in §2–§4 are valid for the slice of the first pass |
 | Related | [107](../107-MASQUE_UPSTREAM_1_15_COMPARISON/SPEC.md), [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (MASQUE), [048](../048-GVISOR_HANDSHAKE_NIL_CRASH/SPEC.md) (gvisor patch), [064](../064-SELECTOR_INTERRUPT_DEAD_ON_INBOUND/SPEC.md) (is removed), [117](../051-UPSTREAM_MERGES/HISTORY.md#sync-117) (scope is already ours); the 1.14 migration went in the `lx-1.14` branch |
 
 Owner's decision, 2026-11-05: "let's make a 1.15 branch and start preparing in it". At that moment upstream
@@ -518,6 +518,20 @@ The build after resolving the conflicts will not pass without the work of §4: `
     `transport/masque/client.go` and `common/tls` seams adapted to the new types.
   - Checked: `lx-ci` on the branch.
   - Not checked: a device, the AAR, live WARP, AWG and Tailscale, the cost per packet on a router.
+
+- **2027-01-01, the thirteenth sync with `testing`** (`1914b7044e` → `6ce13cc068`, `v1.15.0-beta.8`; 80 files, +836/−665;
+  refilled again, explicit base), in the branch `lx-1.15-sync-beta8` from `225b9a080`.
+  - Upstream removed the endpoint manager: the outbound manager creates, sorts, starts and lists the endpoints. Our
+    layer moved there: the parallel close with its watchdog ([030](../030-FAST_BOX_SHUTDOWN/SPEC.md)), the single stage
+    of `tools` ([198](../198-TOOLS_ENDPOINT_START/SPEC.md)), the stand-in of a refused node
+    ([219](../219-SECURITY_FEATURES/SPEC.md)). Every walk over "the endpoints, then the outbounds" became one.
+  - Upstream declares the detours of Tailscale and NetBird as dependencies, and a missing one or a loop stops the
+    box. With us they only order the start (`adapter.StartAfterLx`): such a detour is skipped with a warning.
+  - A change of the network reaches the endpoints ahead of the groups, as before the merge: a group starts a run on it.
+  - sing-wireguard: a failed rebind leaves the device running, so that its next initiation opens the socket
+    ([041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md)); upstream suspends it until the next change of the network.
+  - sing-tailscale: a failed Tailnet Lock check no longer stops the node, and the state `NeedsTailnetLock` is gone.
+    The reason stays in `health` with us, upstream only logs it.
 
 - **2026-12-28, the twelfth sync with `testing`** (`c2884a85c` → `1914b7044e`, `v1.15.0-beta.7`; 70 files, +396/−3088;
   refilled again, explicit base), in the branch `lx-sync-beta7` from `2155ef322`.

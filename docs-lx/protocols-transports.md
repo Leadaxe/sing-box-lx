@@ -169,8 +169,7 @@ version.
 - **HTTP/3** needs a build with `with_quic` (all shipped builds have it); without it a config with
   `alpn: ["h3"]` fails to load ([§1.12](#112-validation-errors-verbatim)). The QUIC handshake uses
   the Chrome profile. `utls.fingerprint` does not apply over HTTP/3: loading prints a warning and
-  the config still loads, as in Xray. With `disable_sni` the Chrome profile is turned off for that
-  server, also with a warning. ECH is not supported over HTTP/3: the config loads, dials of that
+  the config still loads, as in Xray. ECH is not supported over HTTP/3: the config loads, dials of that
   server fail. HTTP/3 traffic goes over UDP through the same `detour`.
 - **HTTP/1.1**: long requests (the download GET, a streamed POST) each get their
   own connection with `Connection: close`. `packet-up` upload POSTs reuse
@@ -968,10 +967,9 @@ Go-duration string — `"30s"`, `"5m"`, `"1h30m"`. Empty = the default.
 ## 3.6 SNI strategy
 
 With the profile the SNI is `www.cloudflare.com`, not the endpoint name; the endpoint is checked by the key pin from
-`public_key`. `tls.server_name` is overridden per node. `tls.disable_sni: true` works
-with WARP only together with `tls.insecure: true`: without a name, upstream also checks the certificate
-chain, and WARP does not pass it; the server key is still checked against `public_key`. Why it is
-so: [masque-explained §2.1](masque-explained.md#21-sni-is-a-neutral-popular-host).
+`public_key`. `tls.server_name` is overridden per node. `tls.disable_sni: true` sends
+no name at all; the server key is still checked against `public_key`. Cores before rc.19 and a node with `tls.utls`
+need `tls.insecure: true` next to it. Why the name can be changed: [masque-explained §2.1](masque-explained.md#21-sni-is-a-neutral-popular-host).
 
 ## 3.7 HTTP version
 

@@ -131,7 +131,7 @@ func newWGChainTo(t *testing.T, detour string, server string, relays *chainRelay
 		outerKey, outerOptions, outerPort, outerServerPublic, detour, innerKey, server, innerPort, innerServerPublic, outbounds))
 
 	endpoint := func(tag string) chainEndpoint {
-		found, loaded := client.Endpoint().Get(tag)
+		found, loaded := client.Outbound().Outbound(tag)
 		require.True(t, loaded)
 		return found.(chainEndpoint)
 	}

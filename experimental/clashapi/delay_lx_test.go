@@ -34,7 +34,8 @@ type delayTestOutbound struct {
 	dial func(context.Context, string, M.Socksaddr) (net.Conn, error)
 }
 
-func (o *delayTestOutbound) Tag() string { return "direct" }
+func (o *delayTestOutbound) Tag() string            { return "direct" }
+func (o *delayTestOutbound) Dependencies() []string { return nil }
 func (o *delayTestOutbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	return o.dial(ctx, network, destination)
 }

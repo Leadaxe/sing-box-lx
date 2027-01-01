@@ -462,6 +462,7 @@ Set the `chrome`, `firefox` or `safari` fingerprint and leave `key_share` empty;
 | How AmneziaWG works | [docs-lx/amneziawg-explained.md](docs-lx/amneziawg-explained.md) ([RU](docs-lx/amneziawg-explained.ru.md)) — three obfuscation layers, the MTU budget, `awg.conf` ↔ endpoint |
 | Packet size in a tunnel | [docs-lx/mtu-ipv6-quic.md](docs-lx/mtu-ipv6-quic.md) ([RU](docs-lx/mtu-ipv6-quic.ru.md)) — MTU, IPv6 and QUIC: one rule for every node type, what the core adjusts itself, an index of symptoms |
 | How MASQUE works | [docs-lx/masque-explained.md](docs-lx/masque-explained.md) ([RU](docs-lx/masque-explained.ru.md)) — the path of a packet, HTTP/3 and HTTP/2, the WARP profile, packet size, idle and wake, typical failures |
+| Which WARP servers answer | [docs-lx/warp-servers-2027-01.md](docs-lx/warp-servers-2027-01.md) ([RU](docs-lx/warp-servers-2027-01.ru.md)) — addresses and ports for WireGuard, HTTP/3 and HTTP/2, measured from three networks |
 | How TrustTunnel works | [docs-lx/trusttunnel-protocols-explained.md](docs-lx/trusttunnel-protocols-explained.md) ([RU](docs-lx/trusttunnel-protocols-explained.ru.md)) — the wire format, the session model, outbound and inbound |
 | Energy guide | [docs-lx/lx-energy.md](docs-lx/lx-energy.md) ([RU](docs-lx/lx-energy.ru.md)) — sleep levels, `tolerance: false`, a mobile config |
 | Sniffers | [docs-lx/lx-sniff.md](docs-lx/lx-sniff.md) ([RU](docs-lx/lx-sniff.ru.md)) |

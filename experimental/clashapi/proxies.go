@@ -100,11 +100,6 @@ func getProxies(server *Server) func(w http.ResponseWriter, r *http.Request) {
 		outbounds := common.Filter(server.outbound.Outbounds(), func(detour adapter.Outbound) bool {
 			return detour.Tag() != ""
 		})
-		outbounds = append(outbounds, common.Map(common.Filter(server.endpoint.Endpoints(), func(detour adapter.Endpoint) bool {
-			return detour.Tag() != ""
-		}), func(it adapter.Endpoint) adapter.Outbound {
-			return it
-		})...)
 
 		allProxies := make([]string, 0, len(outbounds))
 
@@ -242,7 +237,7 @@ func getProxyDelay(server *Server) func(w http.ResponseWriter, r *http.Request) 
 		waitCtx, cancelWait := context.WithCancel(ctx)
 		defer cancelWait()
 		stopWait := context.AfterFunc(r.Context(), cancelWait)
-		probe, err := lxprobe.Core{Context: server.ctx, Outbounds: server.outbound, Endpoints: server.endpoint}.Prepare(waitCtx, proxy.Tag())
+		probe, err := lxprobe.Core{Context: server.ctx, Outbounds: server.outbound}.Prepare(waitCtx, proxy.Tag())
 		stopWait()
 		defer probe.Release()
 		if err != nil && r.Context().Err() != nil && ctx.Err() == nil {

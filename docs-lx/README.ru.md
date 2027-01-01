@@ -40,6 +40,7 @@
 |---|---|
 | [amneziawg-explained.ru.md](amneziawg-explained.ru.md) | AmneziaWG: WireGuard с изменённой формой пакетов; паддинг, декои, цена в MTU. |
 | [masque-explained.ru.md](masque-explained.ru.md) | MASQUE и Cloudflare WARP: IP-пакеты внутри HTTP/3 или HTTP/2, размер пакета. |
+| [warp-servers-2027-01.ru.md](warp-servers-2027-01.ru.md) | Серверы WARP: какие адреса и порты отвечают по WireGuard, HTTP/3 и HTTP/2, замер из трёх сетей. |
 | [mtu-ipv6-quic.ru.md](mtu-ipv6-quic.ru.md) | Размер пакета в туннеле: MTU, пороги IPv6 и QUIC, все типы узлов, указатель по симптомам. |
 | [xray-protocols-explained.ru.md](xray-protocols-explained.ru.md) | REALITY, Vision, XHTTP и VLESS `encryption`. |
 | [trusttunnel-protocols-explained.ru.md](trusttunnel-protocols-explained.ru.md) | TrustTunnel, протокол AdGuard VPN. |

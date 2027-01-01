@@ -66,7 +66,7 @@
 
 | Условие | Результат |
 |---|---|
-| узел залогинен: состояние `Running`, `NeedsMachineAuth` или `NeedsTailnetLock`, либо у клиента есть карта сети и входа он не ждёт (`Stopped`, `Starting`) | отказ `Tailscale is already logged in, log out first`; ключ не применяется |
+| узел залогинен: состояние `Running` или `NeedsMachineAuth`, либо у клиента есть карта сети и входа он не ждёт (`Stopped`, `Starting`) | отказ `Tailscale is already logged in, log out first`; ключ не применяется |
 | узел выключен (§2) | отказ `Tailscale endpoint is disabled` |
 | endpoint не запущен | `os.ErrClosed` |
 | иначе (`NeedsLogin`, `Starting` без карты сети) | вход по §3.1–2 |

@@ -58,6 +58,8 @@ func (m *trapOutbounds) Outbound(tag string) (adapter.Outbound, bool) {
 	return trap, loaded
 }
 
+func (m *trapOutbounds) Outbounds() []adapter.Outbound { return nil }
+
 func (m *trapOutbounds) BindReference(reference option.OutboundReference, tag *string) error {
 	if tag != nil {
 		*tag = reference.Tag
@@ -79,10 +81,6 @@ func (trapNetwork) DefaultOptions() adapter.NetworkOptions                   { r
 
 func (trapNetwork) InterfaceMonitor() tun.DefaultInterfaceMonitor { return nil }
 func (trapNetwork) UpdateInterfaces() error                       { return nil }
-
-type trapEndpoints struct{ adapter.EndpointManager }
-
-func (trapEndpoints) Endpoints() []adapter.Endpoint { return nil }
 
 type trapTransports struct{ adapter.DNSTransportManager }
 
@@ -106,7 +104,6 @@ func TestDetourCarriesControlAndDERP_LX(t *testing.T) {
 			outbounds := &trapOutbounds{traps: map[string]*trapOutbound{"trap": {}, "other": {}}}
 			ctx := service.ContextWith[adapter.OutboundManager](t.Context(), outbounds)
 			ctx = service.ContextWith[adapter.NetworkManager](ctx, trapNetwork{})
-			ctx = service.ContextWith[adapter.EndpointManager](ctx, trapEndpoints{})
 			ctx = service.ContextWith[adapter.DNSRouter](ctx, trapDNS{})
 			ctx = service.ContextWith[adapter.DNSTransportManager](ctx, trapTransports{})
 			options := option.TailscaleEndpointOptions{StateDirectory: t.TempDir(), TaildropDirectory: t.TempDir(), DERPDialer: derpDialer}

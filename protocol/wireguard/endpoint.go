@@ -72,7 +72,6 @@ type Endpoint struct {
 	workers        int
 	peers          []peerConfig
 	legacyRouting  bool
-	hasDomainPeer  bool
 	deviceOptions  device.Options
 	// lx:begin tunnel (SPECS/TASKS/155) — the device, its stack and the link are
 	// built, released and rebuilt at run time (SPEC 020, 097): upstream's fields
@@ -219,9 +218,6 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 				return nil, E.New("invalid reserved value for peer ", peerIndex, ", required 3 bytes, got ", len(rawPeer.Reserved))
 			}
 			peer.reserved = [3]byte(rawPeer.Reserved)
-		}
-		if peer.address.IsDomain() {
-			ep.hasDomainPeer = true
 		}
 		ep.peers = append(ep.peers, peer)
 	}
@@ -384,15 +380,10 @@ func (w *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		if err := w.startDetourLx(); err != nil {
 			return err
 		}
-		if w.system && !w.hasDomainPeer {
-			return w.start()
-		}
 	case adapter.StartStatePostStart:
-		if !w.system || w.hasDomainPeer {
-			err := w.start()
-			if err != nil {
-				return err
-			}
+		err := w.start() // lx: upstream: w.start(scope), see watchBindUpdates
+		if err != nil {
+			return err
 		}
 		w.started.Store(true)
 		w.stampActivity()  // lx: SPEC 020 — idle since start, not since for ever
