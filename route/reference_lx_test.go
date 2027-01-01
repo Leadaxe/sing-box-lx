@@ -59,8 +59,15 @@ type refManagers struct {
 	defaultOutbond string
 }
 
-func (m *refManagers) Outbounds() []adapter.Outbound { return m.outbounds }
-func (m *refManagers) Endpoints() []adapter.Endpoint { return m.endpoints }
+// Outbounds lists the endpoints too, behind the outbounds.
+func (m *refManagers) Outbounds() []adapter.Outbound {
+	nodes := slices.Clone(m.outbounds)
+	for _, endpoint := range m.endpoints {
+		nodes = append(nodes, endpoint)
+	}
+	return nodes
+}
+
 func (m *refManagers) Default() adapter.Outbound {
 	outbound, _ := m.Outbound(m.defaultOutbond)
 	return outbound

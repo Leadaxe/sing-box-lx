@@ -30,7 +30,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 - 🐛 **XHTTP: короткий диапазон `session_length` принимается так же, как в Xray** ([проверка полей XHTTP](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/220-OPTION_LIMITS/SPEC.ru.md)). Для узлов XHTTP с `session_table`.
   - Было: конфиг с `"session_table": "Base62"` и `"session_length": "4-8"` не загружался, хотя Xray такой узел принимает.
   - Стало: считаются идентификаторы всех длин диапазона, а не только самой короткой. Слишком малый набор, например `4-5`, по-прежнему ошибка, как и в Xray.
-- 🔄 **Перенос апстрима v1.15.0-beta.8** ([что в нём](https://sing-box.sagernet.org/changelog/)). Что заметно:
+- 🔄 **Перенос апстрима v1.15.0-beta.8** ([коммиты апстрима](https://github.com/SagerNet/sing-box/commits/v1.15.0-beta.8/)). Что заметно:
   - WireGuard и AmneziaWG работают, когда открыть порт удалось только для IPv4 или только для IPv6, например порт занят для одного из них. Раньше ядро с таким узлом не запускалось.
   - Tailscale: узлы находят друг друга через peer relay; трафик, DNS и SSH больше не теряются из-за проверок, которых нет в официальном клиенте.
   - Tailscale с Tailnet Lock: неудачная проверка подписи больше не останавливает весь узел. Не проходят только неподписанные соседи, а причина видна в поле `health` статуса.
