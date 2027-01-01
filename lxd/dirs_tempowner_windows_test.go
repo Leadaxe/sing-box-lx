@@ -19,6 +19,10 @@ func TestPrepareTaildropDirForeignOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	temp = filepath.Join(temp, "Ivan Petrov")
+	if err = os.Mkdir(temp, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("TMP", temp)
 	t.Setenv("TEMP", temp)
 	path := DefaultTaildropDir()
@@ -26,11 +30,11 @@ func TestPrepareTaildropDirForeignOwner(t *testing.T) {
 		t.Skip("the temporary directory does not follow TMP: " + path)
 	}
 
-	if problem := prepareTaildropDir(path); problem != "" {
+	if _, problem := prepareTaildropDir(path); problem != "" {
 		t.Fatal(problem)
 	}
 	// What the daemon created itself passes again.
-	if problem := prepareTaildropDir(path); problem != "" {
+	if _, problem := prepareTaildropDir(path); problem != "" {
 		t.Fatal(problem)
 	}
 
@@ -55,9 +59,14 @@ func TestPrepareTaildropDirForeignOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	problem := prepareTaildropDir(path)
-	if !strings.HasPrefix(problem, planted+" belongs to ") {
-		t.Fatalf("problem %q", problem)
+	// The advice names the whole path of the foreign directory, the space in
+	// it included, for the daemon's folder and for a node's own one.
+	root := prepareTaildropRoot(t.TempDir(), nil, path, true, taildropOwner{})
+	node := new(controller).checkTaildropFolder("ts", path)
+	for _, warning := range []string{root.off, node} {
+		if !strings.Contains(warning, ": "+planted+" belongs to ") || !strings.Contains(warning, ". Remove "+planted+" or set another ") {
+			t.Errorf("warning %q", warning)
+		}
 	}
 	if _, err = os.Lstat(path); !os.IsNotExist(err) {
 		t.Fatalf("%s was created under a foreign directory: %v", path, err)
