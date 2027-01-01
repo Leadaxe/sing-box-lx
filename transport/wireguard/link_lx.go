@@ -226,6 +226,7 @@ func (l *Link) Start() error {
 		now := time.Now()
 		l.session.Store(&now)
 		l.newSocket()
+		l.hastenOverDetour()
 	}
 	return l.Link.Start()
 }
@@ -245,10 +246,24 @@ func (l *Link) rebindWith(rebind func() error) error {
 		l.detour.reset()
 	}
 	l.newSocket()
+	l.hastenOverDetour()
 	for _, p := range l.peers {
 		p.cycle.answered() // those sent into the network before do not prove a dead path in this one (SPEC 041)
 	}
 	return rebind()
+}
+
+// detourRetries is how many repetitions of an initiation come a second apart
+// after a change of the network, where the link goes through a detour.
+const detourRetries = 2
+
+// hastenOverDetour: the network has changed, and what carries the link makes its
+// own way into the new one. An initiation sent before that is done is lost, and
+// the next one would wait for five seconds.
+func (l *Link) hastenOverDetour() {
+	if l.detour != nil {
+		l.device.HastenRetries(detourRetries)
+	}
 }
 
 // newSocket: what was lost with the last one says nothing about the machine of
