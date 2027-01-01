@@ -17,7 +17,8 @@ MASQUE, that is, inside HTTP/3 or HTTP/2. They use different sets of addresses, 
 - **`162.159.198.1` and `162.159.199.1` are HTTP/3 only.**
 - **WARP has no tunnel over HTTP/1.1.**
 - **`162.159.193.0/24` for WireGuard depends on the network:** it answers in one and stays silent in another. Put it last.
-- **WireGuard does not get through every network.** In one of the three almost no address answered, while MASQUE worked there.
+- **WireGuard in network 1: the result is disputed.** The test programs opened almost nothing there, while a sing-box-lx node on
+  the same line works. The cause of the difference has not been found.
 
 ## How to read the tables
 
@@ -105,10 +106,11 @@ Plain WireGuard, without obfuscation; networks 2 and 3.
 - Ports 2408, 500, 1701 and 4500 are named by Cloudflare itself in the registration reply. The other ports in the table were
   found by trial.
 
-### Network 1: WireGuard did not get through
+### Network 1: the test programs and a working node disagree
 
-On this wired line the addresses did not answer, although at the same minute they were alive from network 2. The AmneziaWG
-masquerade did not help.
+On this wired line the test programs got almost no answers, although at the same minute the addresses were alive from network 2.
+Yet a WARP node of sing-box-lx on the same line works: WireGuard with the AmneziaWG masquerade, `162.159.192.1`, port 2408, 86 ms
+on January 2, 2027. This address and port are in the table too.
 
 | Tested with | Masquerade | Network 1 | Network 2, same addresses |
 |---|---|---|---|
@@ -116,8 +118,8 @@ masquerade did not help.
 | our own client program, the whole list of addresses | yes | 1 of 271 | — |
 | our own client program, the whole list of addresses | no | 0 of 207 | see the table above |
 
-MASQUE worked in this network over both HTTP versions. If WireGuard to WARP is silent on several addresses in a row, there is no point in
-trying more of them: switch to MASQUE.
+Why the programs and the node disagree is not known, so the table says nothing about the network itself. MASQUE worked here over
+both HTTP versions.
 
 ## What registration returns
 
