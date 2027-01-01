@@ -19,6 +19,15 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
 [`releases/`](releases/) двуязычные.
 
+#### v1.15.0-lx.1-rc.19
+
+Готовится.
+
+- ✨ **Правило `bittorrent` ловит и DHT** ([сниффер DHT](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/222-DHT_SNIFFER/SPEC.ru.md)). Для роутеров и правил `protocol`. Автор — [megapro17](https://github.com/megapro17).
+  - Было: Mainline DHT, через который торрент-клиенты ищут пиров, ядро не узнавало. Его пакеты проходили мимо правила `{"protocol": "bittorrent"}` и шли по маршруту по умолчанию.
+  - Стало: пакеты DHT получают то же имя `bittorrent`, что и остальной трафик торрент-клиента. Менять конфиг не нужно.
+  - Правило, которое отклоняет `bittorrent`, теперь отклоняет и DHT. Отдельного имени `dht` нет: DHT и данные должны идти одним маршрутом, иначе пиры получают не тот адрес.
+
 #### v1.15.0-lx.1-rc.18
 
 2026-12-30. Пререлиз линии 1.15, база v1.15.0-beta.7: исправления безопасности, WARP (MASQUE) с Zero Trust и после сна телефона.

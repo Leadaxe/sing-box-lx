@@ -47,6 +47,10 @@ var defaultPacketSniffers = []sniff.PacketSniffer{
 	sniff.OpenVPN,
 	sniff.IKE,
 	sniff.SIP,
+	// Mainline DHT is named bittorrent, like UTP and UDPTracker below. It
+	// starts with 'd' (0x64): uTP needs the low nibble 1 and UDPTracker the
+	// 8-byte magic, so neither claims it (SPEC 222).
+	sniff.DHT,
 	// lx:end sniff-lx
 	sniff.UTP,
 	sniff.UDPTracker,

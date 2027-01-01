@@ -281,7 +281,7 @@ No build tag · [feature](SPECS/FEATURES/013-DNS_GROUP/FEATURE.md) · [guide](do
 
 A router can send the VPN tunnels and SIP calls of the devices on its network by different rules: tunnels through one outbound, calls direct. For this the `sniff` action and `protocol` rules have the names `wireguard`, `openvpn`, `ike`, `tailscale-disco` and `sip`. The protocol is recognised by the first packet of a flow. These sniffers run before the bittorrent sniffer, so WireGuard is not labelled `bittorrent`.
 
-The fork added the `openvpn`, `ike` and `sip` sniffers; `wireguard` and `tailscale-disco` are in upstream. The fork also recognises WireGuard packets with a non-zero `reserved`, as WARP sends them.
+The fork added the `openvpn`, `ike` and `sip` sniffers; `wireguard` and `tailscale-disco` are in upstream. The fork also recognises WireGuard packets with a non-zero `reserved`, as WARP sends them, and under the name `bittorrent` it recognises Mainline DHT, the peer search of torrent clients.
 
 Limits: obfuscated tunnels (AmneziaWG with changed headers) and RTP are not recognised. Route them by the server's `ip_cidr`.
 

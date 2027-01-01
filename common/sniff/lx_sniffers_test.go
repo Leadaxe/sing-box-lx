@@ -342,7 +342,7 @@ func TestSniffSIPStream(t *testing.T) {
 // Mirrors route.defaultPacketSniffers (route/route.go) — keep in sync.
 var defaultPacketOrder = []sniff.PacketSniffer{
 	sniff.DomainNameQuery, sniff.QUICClientHello, sniff.STUNMessage,
-	sniff.WireGuard, sniff.WireGuardLx, sniff.OpenVPN, sniff.IKE, sniff.TailscaleDisco, sniff.SIP,
+	sniff.WireGuard, sniff.WireGuardLx, sniff.OpenVPN, sniff.IKE, sniff.TailscaleDisco, sniff.SIP, sniff.DHT,
 	sniff.UTP, sniff.UDPTracker, sniff.DTLSRecord, sniff.NTP,
 }
 
@@ -363,6 +363,8 @@ func TestDefaultPacketOrderLX(t *testing.T) {
 		"ike":       {ikeV2Init(true), C.ProtocolIKE},
 		"tailscale": {tsDisco(), C.ProtocolTailscaleDisco},
 		"sip":       {[]byte(sipInvite), C.ProtocolSIP},
+		"dht":       {dhtPingQuery(), C.ProtocolBitTorrent},
+		"dht-found": {dhtGetPeersResponseValues(), C.ProtocolBitTorrent},
 		"utp":       {utpSYN, C.ProtocolBitTorrent},
 		"stun":      {stunBinding, C.ProtocolSTUN},
 		"dns":       {dnsQueryA, C.ProtocolDNS},

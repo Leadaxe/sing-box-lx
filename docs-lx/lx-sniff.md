@@ -4,7 +4,8 @@
 
 The fork adds protocol sniffers for what a home router sees from devices on the LAN, VPN tunnels
 and voice calls: `openvpn`, `ike`, `sip`, and the `wireguard` packets upstream does not name,
-Cloudflare WARP among them. A sniffer runs when a connection matches a rule with the `sniff`
+Cloudflare WARP among them. Under the upstream name `bittorrent` it also recognises Mainline DHT,
+the peer search of torrent clients. A sniffer runs when a connection matches a rule with the `sniff`
 action: it reads the first bytes the client sent and gives the connection a protocol name
 that the rules below can match. Without a `sniff` rule nothing is sniffed. Upstream sing-box has
 twelve names: `http`, `tls`, `quic`, `stun`, `dns`, `bittorrent`, `dtls`, `ssh`, `rdp`, `ntp`,
@@ -18,6 +19,7 @@ twelve names: `http`, `tls`, `quic`, `stun`, `dns`, `bittorrent`, `dtls`, `ssh`,
 
 - [The core recognises VPN tunnels and calls](#the-core-recognises-vpn-tunnels-and-calls)
 - [Fork sniffers run before bittorrent](#fork-sniffers-run-before-bittorrent)
+- [DHT goes under the name bittorrent](#dht-goes-under-the-name-bittorrent)
 - [A sniffer sees only the first packet of a flow](#a-sniffer-sees-only-the-first-packet-of-a-flow)
 - [Router example](#router-example)
 - [Obfuscated transports and RTP are not recognised](#obfuscated-transports-and-rtp-are-not-recognised)
@@ -34,6 +36,7 @@ twelve names: `http`, `tls`, `quic`, `stun`, `dns`, `bittorrent`, `dtls`, `ssh`,
 | `ike` | UDP | — | ISAKMP header: initiator SPI set, responder SPI zero, message id 0, length equal to the datagram; IKEv2 `IKE_SA_INIT` with the Initiator flag, or IKEv1 Main / Aggressive mode. On UDP 4500 the non-ESP marker is skipped |
 | `tailscale-disco` | UDP | — | disco ping: magic `TS💬`, 32-byte disco key, 24-byte nonce, box; inside a peer relay too. Sets `client: tailscale`. The tunnel itself is WireGuard and shows up as `wireguard` |
 | `sip` | UDP, TCP | host of the Request-URI | request-line `METHOD sip:… SIP/2.0` (INVITE, REGISTER, OPTIONS, …). `sip:user@host` → `domain: host`; IP literals and `tel:` URIs set no domain |
+| `bittorrent` | UDP | — | From the fork: a Mainline DHT message (KRPC, BEP 5). The whole datagram is one bencode dictionary with a non-empty `t` and `y` = `q` / `r` / `e`; a request has a method name `q` and `a` with a 20-byte `id`, a response has `r` with a 20-byte `id`, an error has a list `e` of an integer code and a message. Upstream's part of the name: the TCP handshake, uTP and the UDP tracker |
 
 All names work in both places: the `sniffer` list of a `sniff` rule action, and the
 `protocol` matcher of a routing rule. A rule without `sniffer` runs all of them.
@@ -45,7 +48,7 @@ All names work in both places: the `sniffer` list of a `sniff` rule action, and 
 ## Fork sniffers run before bittorrent
 
 Packet (UDP) sniffers, in order: `dns`, `quic`, `stun`, `wireguard`, `tailscale-disco`,
-`openvpn`, `ike`, `sip`, `bittorrent` (uTP, tracker), `dtls`, `ntp`.
+`openvpn`, `ike`, `sip`, `bittorrent` (DHT, uTP, tracker), `dtls`, `ntp`.
 Stream (TCP): `tls`, `http`, `dns`, `bittorrent`, `ssh`, `rdp`, `sip`, `openvpn`.
 
 In the UDP list the fork's sniffers run before `bittorrent` because upstream's uTP
@@ -56,6 +59,27 @@ a LAN device would be routed by the torrent rule.
 
 The fork does not change upstream's sniffers: every fork sniffer is a separate `*_lx.go`
 with its own, stricter check of the packet shape.
+
+## DHT goes under the name bittorrent
+
+Mainline DHT is how torrent clients find peers without a tracker. Upstream's `bittorrent` names the
+TCP handshake, uTP and the UDP tracker and leaves DHT without a name: on a router these packets
+missed the `protocol: bittorrent` rule and went by the default route. The fork gives them the same
+name `bittorrent`. There is no separate name `dht`, for two reasons:
+
+- A DHT node remembers the address a packet came from and gives it to other peers as the address
+  to download from. If DHT went direct and the data through a VPN, peers would get the home
+  address. DHT and the data have to go the same way.
+- A torrent client usually sends DHT and uTP from one UDP port. By default
+  (`udp_mapping: endpoint_independent`) the `tun` inbound keeps everything from one port as one
+  flow and routes it by its first packet. With two names the route would depend on which packet
+  came first.
+
+A `protocol: bittorrent` rule that was in a config before now catches DHT too: a rule that sends
+torrents direct sends DHT direct, and a rule that rejects torrents rejects DHT.
+
+The check is strict: a bencoded tracker response (`d8:interval…`), random bytes that start with
+`d`, a truncated packet, a wrong length prefix or bytes after the dictionary do not get the name.
 
 ## A sniffer sees only the first packet of a flow
 

@@ -295,13 +295,14 @@ ARCHMAP.layers.push(
       },
       {
         id: "sniff.lx", title: "Снифферы VPN и телефонии", lx: true,
-        brief: "OpenVPN, IKE, SIP и дополнения к WireGuard.",
+        brief: "OpenVPN, IKE, SIP и дополнения к WireGuard и BitTorrent.",
         what: [
           "Из VPN апстрим узнаёт WireGuard и Tailscale. Мы добавили OpenVPN, IKE и телефонию SIP, чтобы правилами можно было отправить их отдельным путём: например, не заворачивать чужой VPN в свой туннель. Из SIP сниффер берёт и домен.",
-          "Наш сниффер WireGuard закрывает то, что апстрим пропускает: пакеты с ненулевыми зарезервированными байтами, как у WARP, и пакеты данных туннеля, который уже работал, когда ядро запустилось."
+          "Наш сниффер WireGuard закрывает то, что апстрим пропускает: пакеты с ненулевыми зарезервированными байтами, как у WARP, и пакеты данных туннеля, который уже работал, когда ядро запустилось.",
+          "Апстримный сниффер bittorrent знает TCP-хендшейк, uTP и UDP-трекер. Мы добавили Mainline DHT, поиск пиров торрент-клиентов, под тем же именем bittorrent, чтобы одно правило ловило весь трафик торрент-клиента."
         ],
         iface: "sniff.StreamSniffer, sniff.PacketSniffer",
-        src: ["core:common/sniff/wireguard_lx.go#WireGuardLx", "core:common/sniff/openvpn_lx.go#OpenVPN", "core:common/sniff/ike_lx.go#IKE", "core:common/sniff/sip_lx.go#SIP", "core:common/sniff/wireguard.go#WireGuard", "core:common/sniff/tailscale.go#TailscaleDisco"]
+        src: ["core:common/sniff/wireguard_lx.go#WireGuardLx", "core:common/sniff/openvpn_lx.go#OpenVPN", "core:common/sniff/ike_lx.go#IKE", "core:common/sniff/sip_lx.go#SIP", "core:common/sniff/dht_lx.go#DHT", "core:common/sniff/wireguard.go#WireGuard", "core:common/sniff/tailscale.go#TailscaleDisco"]
       },
       {
         id: "sniff.guard", title: "sniff_guard", lx: true,

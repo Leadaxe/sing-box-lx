@@ -251,6 +251,7 @@ Build-tag нет.
 
 - [078 сниффер пакетов WireGuard](../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.ru.md) — пакеты `wireguard`, которые апстримный сниффер оставляет (Cloudflare WARP с ненулевыми резервными байтами, transport-пакеты), получают имя раньше, чем апстримный uTP-сниффер примет их за `bittorrent`.
 - [079 снифферы VPN и VoIP](../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.ru.md) — снифферы `openvpn`, `ike` и `sip`; `tailscale-disco` — апстримный; RTP, L2TP, PPTP, KCP и VNC отвергнуты.
+- [222 сниффер DHT](../TASKS/222-DHT_SNIFFER/SPEC.ru.md) — Mainline DHT (KRPC, BEP 5), поиск пиров торрент-клиентов, получает апстримное имя `bittorrent`; отдельного имени `dht` нет.
 
 ### [017 REALITY](017-REALITY/FEATURE.ru.md)
 

@@ -253,6 +253,7 @@ No build tag.
 
 - [078 WireGuard packet sniffer](../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.md) — the `wireguard` packets that the upstream sniffer leaves (Cloudflare WARP with non-zero reserved bytes, transport data), named before the upstream uTP sniffer takes them for `bittorrent`.
 - [079 VPN and VoIP sniffers](../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.md) — the `openvpn`, `ike` and `sip` sniffers; `tailscale-disco` is upstream's; RTP, L2TP, PPTP, KCP and VNC were rejected.
+- [222 DHT sniffer](../TASKS/222-DHT_SNIFFER/SPEC.md) — Mainline DHT (KRPC, BEP 5), the peer search of torrent clients, gets the upstream name `bittorrent`; there is no separate name `dht`.
 
 ### [017 REALITY](017-REALITY/FEATURE.md)
 
