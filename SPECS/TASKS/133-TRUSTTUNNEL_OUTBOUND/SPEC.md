@@ -155,6 +155,12 @@ The official client keeps an H3 session alive by sending ACK-eliciting packets e
 `timeout` (30 s) while idle. On H2 it relies on the event-driven health check. Our outbound
 does neither (§4, R3): the session is allowed to die while idle and is rebuilt on demand.
 
+The client bounds what it takes from the endpoint's answer. Response headers of a session are
+limited to 262144 bytes on both H2 and H3, the value the H2 session advertises as
+`MAX_HEADER_LIST_SIZE`; a larger answer fails the request. The text of a refusal the error keeps
+(`X-Warning`, `X-Adguard-Vpn-Error`) is cut to 256 bytes each, on a character boundary, so a
+refusal takes one short line in the log.
+
 ## 3. Config contract
 
 ```json
