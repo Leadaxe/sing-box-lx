@@ -280,6 +280,16 @@ copy is then started by the launcher itself.
    `… sidecar … belongs to …`). After the set, the sidecar and the `.old` leftovers are deleted; the default directory
    `<ProgramFiles>\sing-box-lxd` is deleted if empty (it is ours, unlike
    `/Library/PrivilegedHelperTools`); a directory from `--exec-dir` stays.
+   A file of the set that cannot be deleted because its image is running (uninstall started from the
+   installed copy) is renamed to `<name>.old` — or to `.<name>.tmp-<hex>` when another process holds
+   that name — and queued for deletion at the next restart (`MoveFileEx` with
+   `MOVEFILE_DELAY_UNTIL_REBOOT`); the line
+   `lxd: <path> is in use: parked as <new path>, removed at the next restart`. If the queue refuses,
+   the line ends with `removed by the next install`: install clears both names, a later uninstall
+   finds no sidecar and does not. The default directory is queued after the files, with the line
+   `lxd: <directory> is removed at the next restart`, only when nothing but files queued by this run
+   is left in it: the restart deletes empty directories only. Uninstall goes on to item 4 and exits 0;
+   it fails only when the file can be neither deleted nor renamed.
 3. `--keep-copy`: the service is removed, the set and sidecar stay, the sidecar is rewritten with the same checks
    with `service: ""` (copy only); the line
    `lxd: copy kept for non-service use: <path>; remove with --service=uninstall without --keep-copy`.

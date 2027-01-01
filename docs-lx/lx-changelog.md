@@ -26,6 +26,9 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 - 🐛 **XHTTP: короткий диапазон `session_length` принимается так же, как в Xray** ([проверка полей XHTTP](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/220-OPTION_LIMITS/SPEC.ru.md)). Для узлов XHTTP с `session_table`.
   - Было: конфиг с `"session_table": "Base62"` и `"session_length": "4-8"` не загружался, хотя Xray такой узел принимает.
   - Стало: считаются идентификаторы всех длин диапазона, а не только самой короткой. Слишком малый набор, например `4-5`, по-прежнему ошибка, как и в Xray.
+- 🐛 **Windows: служба `lxd` снимается и из установленной копии** ([снятие службы на Windows](https://github.com/Leadaxe/sing-box-lx/blob/lx/docs-lx/lxd-daemon.ru.md#7a-windows--автоматическая-установка)). Для тех, кто снимает службу командой из `C:\Program Files\sing-box-lxd`.
+  - Было: `sing-box-lxd.exe lxd --service=uninstall --purge` снимала службу, но завершалась ошибкой, а ключи и список клиентов оставались в `C:\ProgramData\sing-box-lxd`.
+  - Стало: команда завершается успешно, ключи удаляются сразу. Сам запущенный файл Windows удалить не даёт, поэтому он остаётся под именем `sing-box-lxd.exe.old` и исчезает вместе с папкой программы после перезагрузки. Поставить службу снова можно, не перезагружаясь.
 
 #### v1.14.12-lx.65
 
