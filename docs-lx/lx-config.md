@@ -595,11 +595,11 @@ them.
 
 ## 11. Protocol sniffers for LAN traffic
 
-A router recognises VPN tunnels, calls and Mainline DHT of LAN devices by their first packet and
-routes them by rules. The names below go into the `sniffer` list of the `sniff` action and into the `protocol`
-matcher. `wireguard` and `tailscale-disco` are upstream's; the fork adds `openvpn`, `ike`, `sip`
-and `dht`, and extends `wireguard` to packets with non-zero reserved bytes (Cloudflare WARP) and to data
-packets. The fork's sniffers run before the upstream uTP sniffer,
+A router recognises VPN tunnels and calls of LAN devices by their first packet and routes them by
+rules. The names below go into the `sniffer` list of the `sniff` action and into the `protocol`
+matcher. `wireguard` and `tailscale-disco` are upstream's; the fork adds `openvpn`, `ike` and `sip`
+and extends `wireguard` to packets with non-zero reserved bytes (Cloudflare WARP) and to data
+packets, and `bittorrent` to Mainline DHT. The fork's sniffers run before the upstream uTP sniffer,
 which would otherwise label WireGuard as `bittorrent`. Only the first packet is looked at, so
 obfuscated tunnels and RTP are not recognised.
 
@@ -610,7 +610,7 @@ obfuscated tunnels and RTP are not recognised.
 | `ike` | UDP | the first IKE (IPsec) packet, IKEv2 and IKEv1 |
 | `tailscale-disco` | UDP | the Tailscale disco ping; the tunnel itself shows as `wireguard` |
 | `sip` | UDP, TCP | a SIP request; sets `domain` from the Request-URI |
-| `dht` | UDP | Mainline DHT KRPC (BEP 5): a strict bencode dictionary with `t`, `y` and a 20-byte `id` |
+| `bittorrent` | UDP | Mainline DHT (KRPC, BEP 5), the peer search of torrent clients; the TCP handshake, uTP and the UDP tracker are upstream's |
 
 ```jsonc
 { "protocol": ["wireguard", "openvpn", "ike", "tailscale-disco"], "outbound": "warp" }

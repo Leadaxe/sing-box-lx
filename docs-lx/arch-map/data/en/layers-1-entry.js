@@ -294,12 +294,12 @@ ARCHMAP.layers.push(
         src: ["core:common/sniff/sniff.go#PeekPacket", "core:common/sniff/quic.go", "core:route/route.go#defaultPacketSniffers", "core:route/route.go#maxSniffPacketBuffers"]
       },
       {
-        id: "sniff.lx", title: "VPN, telephony and DHT sniffers", lx: true,
-        brief: "OpenVPN, IKE, SIP, DHT and additions to WireGuard.",
+        id: "sniff.lx", title: "VPN and telephony sniffers", lx: true,
+        brief: "OpenVPN, IKE, SIP and additions to WireGuard and BitTorrent.",
         what: [
           "Upstream recognizes WireGuard and Tailscale among VPNs. We added OpenVPN, IKE and SIP telephony so that rules can send them along a separate path: for example, to keep a third-party VPN out of our own tunnel. From SIP the sniffer also takes the domain.",
           "Our WireGuard sniffer covers what upstream misses: packets with non-zero reserved bytes, as in WARP, and data packets of a tunnel that was already running when the core started.",
-          "The DHT sniffer recognises Mainline DHT KRPC over UDP by its bencode envelope, so torrent discovery packets can be routed by protocol separately from other bencoded UDP such as tracker responses."
+          "Upstream's bittorrent sniffer knows the TCP handshake, uTP and the UDP tracker. We added Mainline DHT, the peer search of torrent clients, under the same name bittorrent, so that one rule catches all the traffic of a torrent client."
         ],
         iface: "sniff.StreamSniffer, sniff.PacketSniffer",
         src: ["core:common/sniff/wireguard_lx.go#WireGuardLx", "core:common/sniff/openvpn_lx.go#OpenVPN", "core:common/sniff/ike_lx.go#IKE", "core:common/sniff/sip_lx.go#SIP", "core:common/sniff/dht_lx.go#DHT", "core:common/sniff/wireguard.go#WireGuard", "core:common/sniff/tailscale.go#TailscaleDisco"]

@@ -593,10 +593,10 @@ Outbound `chain` строит многохоповый путь из сущес�
 
 ## 11. Снифферы протоколов для трафика из LAN
 
-Роутер узнаёт по первому пакету VPN-туннели, звонки и Mainline DHT устройств в LAN и маршрутизирует их правилами.
+Роутер узнаёт по первому пакету VPN-туннели и звонки устройств в LAN и маршрутизирует их правилами.
 Имена из таблицы пишутся в список `sniffer` действия `sniff` и в матчер `protocol`. `wireguard` и
-`tailscale-disco` — апстримные; форк добавляет `openvpn`, `ike`, `sip` и `dht` и расширяет `wireguard` на
-пакеты с ненулевыми reserved-байтами (Cloudflare WARP) и на data-пакеты. Снифферы форка стоят перед апстримным сниффером uTP, иначе тот помечал бы WireGuard как
+`tailscale-disco` — апстримные; форк добавляет `openvpn`, `ike` и `sip` и расширяет `wireguard` на
+пакеты с ненулевыми reserved-байтами (Cloudflare WARP) и на data-пакеты, а `bittorrent` — на Mainline DHT. Снифферы форка стоят перед апстримным сниффером uTP, иначе тот помечал бы WireGuard как
 `bittorrent`. Смотрится только первый пакет, поэтому обфусцированные туннели и RTP не распознаются.
 
 | Имя | Сеть | Что узнаёт |
@@ -606,7 +606,7 @@ Outbound `chain` строит многохоповый путь из сущес�
 | `ike` | UDP | первый пакет IKE (IPsec), IKEv2 и IKEv1 |
 | `tailscale-disco` | UDP | disco-пинг Tailscale; сам туннель виден как `wireguard` |
 | `sip` | UDP, TCP | запрос SIP; ставит `domain` из Request-URI |
-| `dht` | UDP | Mainline DHT KRPC (BEP 5): строгий bencode-словарь с `t`, `y` и 20-байтным `id` |
+| `bittorrent` | UDP | Mainline DHT (KRPC, BEP 5), поиск пиров торрент-клиентов; TCP-хендшейк, uTP и UDP-трекер — апстримные |
 
 ```jsonc
 { "protocol": ["wireguard", "openvpn", "ike", "tailscale-disco"], "outbound": "warp" }

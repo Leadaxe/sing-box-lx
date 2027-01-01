@@ -6,13 +6,13 @@
 |------|----------|
 | Тип | Продуктовая фича |
 | Build-tag | — (снифферы встроены в ядро: `wireguard` и `tailscale-disco` — апстримные, файлы форка — `common/sniff/*_lx.go`; маркеры `lx:begin sniff-lx` в трёх апстримных файлах) |
-| Состояние | ✅ В релизах с `v1.14.0-lx.33`; проверено юнит-тестами и живыми прогонами бинаря, прогона на роутере нет. Сниффер `dht` задачи 222 реализован в дереве, ещё не выпущен |
+| Состояние | ✅ В релизах с `v1.14.0-lx.33`; проверено юнит-тестами и живыми прогонами бинаря, прогона на роутере нет. Mainline DHT под именем `bittorrent` ([222](../../TASKS/222-DHT_SNIFFER/SPEC.ru.md)) лежит в дереве линии 1.15, не выпущен |
 
 ## Назначение
 
-Фича добавляет к снифферам ядра четыре протокола — `openvpn`, `ike`, `sip` и Mainline DHT
-(`dht`) — и расширяет `wireguard`, чтобы правила маршрутизации узнавали чужие туннели, звонки и
-DHT-трафик по имени протокола.
+Фича добавляет к снифферам ядра три протокола — `openvpn`, `ike` и `sip` — и расширяет `wireguard`
+и `bittorrent`, чтобы правила маршрутизации узнавали чужие туннели, звонки и торрент-клиенты по
+имени протокола.
 
 На роутере или в tun-режиме ядро видит трафик других устройств как байты. Апстримные снифферы
 покрывают web-протоколы, bittorrent, обычный WireGuard (`wireguard`) и служебный обмен Tailscale
@@ -37,12 +37,12 @@ bittorrent.
 | `ike` | UDP | — | — | [079](../../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.ru.md) |
 | `tailscale-disco` | UDP | — | `tailscale` | апстрим |
 | `sip` | UDP, TCP | host из Request-URI | — | [079](../../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.ru.md) |
-| `dht` | UDP | — | — | [222](../../TASKS/222-DHT_SNIFFER/SPEC.ru.md) |
+| `bittorrent` | UDP, TCP | — | — | апстрим (TCP-хендшейк, uTP, UDP-трекер) и [222](../../TASKS/222-DHT_SNIFFER/SPEC.ru.md) (Mainline DHT) |
 
 Каждый сниффер форка — это файл `*_lx.go` в `common/sniff`, имя протокола в `constant/protocol.go`, место в
 порядке по умолчанию в `route/route.go` и ветка по имени в `route/rule/rule_action.go`.
-Для имени, которое у апстрима уже есть (`wireguard`), сниффер форка стоит рядом с апстримным и берёт то,
-что тот оставил.
+Для имени, которое у апстрима уже есть (`wireguard`, `bittorrent`), сниффер форка стоит рядом с
+апстримным и берёт то, что тот оставил; своего имени в `constant/protocol.go` у такого сниффера нет.
 
 ## Отличие от апстрима по умолчанию
 
@@ -50,9 +50,10 @@ bittorrent.
 `sniffer: [...]` работает не как в апстриме, даже если в конфиге нет lx-полей:
 
 - **Пакеты:** `dns`, `quic`, `stun`, `wireguard`, `tailscale-disco`, `openvpn`, `ike`, `sip`,
-  `dht`, `bittorrent` (uTP, tracker), `dtls`, `ntp`. Снифферы форка стоят после `tailscale-disco`
-  и до uTP. Handshake initiation WARP получает `wireguard`, а не `bittorrent`, и правила `protocol: bittorrent`
-  ловят меньше.
+  `bittorrent` (DHT, uTP, tracker), `dtls`, `ntp`. Снифферы форка стоят после `tailscale-disco` и до uTP.
+  Handshake initiation WARP получает `wireguard`, а не `bittorrent`. Датаграмма Mainline DHT, которую
+  апстрим оставляет без имени, получает `bittorrent`, так что правила `protocol: bittorrent` теряют
+  WARP и получают DHT.
 - **Потоки:** `sip` и `openvpn` идут после `rdp`. Апстримные снифферы стоят раньше и своих потоков не
   теряют; потоки, которых апстрим не узнавал, получают имя.
 - **Домены:** `sip` пишет host из Request-URI в `Domain`, и SIP-поток могут поймать доменные правила.
@@ -78,15 +79,17 @@ bittorrent.
   протокол по ним. Эвристики — энтропия, тайминги, «похоже на» — в фичу не входят. Свидетель: у
   каждого сниффера есть отрицательный вектор чужого протокола с тем же первым байтом. Мутация:
   сниффер без условия, которое отличает его от произвольных данных той же длины.
-- **P5. Mainline DHT распознаётся по конверту KRPC, а не по одному bencode.** Датаграмма KRPC
-  получает `protocol: dht`, только если весь UDP-пакет — bencode-словарь с непустым `t`, `y` из
-  `q`/`r`/`e`, и для запроса/ответа словарь аргументов/результата с 20-байтным `id` (плюс метод
-  `q` для запроса или список ошибки `e` из двух элементов `[целое число, строка]` для ошибки). Хвостовые байты, обрезка и неверные
-  length-prefix'ы отвергаются. Bencode-ответ трекера (`d8:interval...`), случайный UDP с `'d'`,
-  QUIC и DNS не получают имя `dht`. Свидетель: `TestSniffDHT`, `TestSniffNotDHT`,
-  `TestDefaultPacketOrderLX` и живой прогон через `direct` inbound
-  [222](../../TASKS/222-DHT_SNIFFER/SPEC.ru.md). Мутация: убрать проверку `t`/`y`/`id` или
-  принимать хвост, и совпадёт ответ трекера или произвольный словарь.
+- **P5. Mainline DHT получает имя `bittorrent` по конверту KRPC.** UDP-датаграмма получает
+  `protocol: bittorrent`, когда вся она — один bencode-словарь с непустым `t`, `y` равен `q`, `r`
+  или `e`, и при этом: у запроса есть имя метода `q` и словарь `a` с 20-байтным `id`; у ответа —
+  словарь `r` с 20-байтным `id`; у ошибки — список `e` из целого кода и сообщения. Байты после
+  словаря, обрезанный пакет и неверный префикс длины отвергаются, поэтому bencode-ответ трекера
+  (`d8:interval…`) и случайный UDP, который начинается с `d`, имени не получают. Отдельного имени
+  `dht` нет: узел DHT отдаёт другим пирам адрес, с которого пришёл пакет, поэтому DHT и данные
+  должны идти одним маршрутом, а торрент-клиент шлёт их с одного UDP-порта, и ядро держит это
+  одним потоком с маршрутом по первому пакету. Свидетель: `TestSniffDHT`, `TestSniffNotDHT`,
+  `TestDefaultPacketOrderLX`, `TestDefaultPacketSniffersLX`. Мутация: убрать проверку `t`, `y`
+  или `id` либо принимать байты после словаря — тогда совпадёт ответ трекера.
 
 ## Границы
 
@@ -99,7 +102,7 @@ RTP и RTCP, L2TP и PPTP, KCP, VNC и обфусцированные транс
 |---|--------|--------|
 | [078 — WIREGUARD_PACKET_SNIFFER](../../TASKS/078-WIREGUARD_PACKET_SNIFFER/SPEC.ru.md) | `wireguard` с ненулевыми резервными байтами (WARP) и transport-пакетами, рядом с апстримным сниффером и до uTP; имя в `sniffer` и `protocol` | D |
 | [079 — VPN_VOIP_PACKET_SNIFFERS](../../TASKS/079-VPN_VOIP_PACKET_SNIFFERS/SPEC.ru.md) | `openvpn` (UDP и TCP), `ike` (IKEv2 и IKEv1, порты 500 и 4500), `sip` (UDP и TCP, домен из Request-URI); disco-сниффер задачи заменён апстримным `tailscale-disco` | D |
-| [222 — DHT_SNIFFER](../../TASKS/222-DHT_SNIFFER/SPEC.ru.md) | `dht` для Mainline DHT KRPC (BEP 5) по строгому bencode-конверту на UDP, до uTP и bittorrent; имя в `sniffer` и `protocol` | I |
+| [222 — DHT_SNIFFER](../../TASKS/222-DHT_SNIFFER/SPEC.ru.md) | Mainline DHT (KRPC, BEP 5) по UDP под апстримным именем `bittorrent`, по строгой проверке всей датаграммы; нового имени протокола нет | I |
 
 ## Документация
 
@@ -109,9 +112,10 @@ RTP и RTCP, L2TP и PPTP, KCP, VNC и обфусцированные транс
 ## Особенности сопровождения
 
 - **Порядок снифферов по умолчанию на мерже:** `sniff.WireGuardLx` стоит после `sniff.WireGuard` и до
-  `sniff.UTP`; `sniff.DHT` стоит после `sniff.SIP` и до `sniff.UTP`.
-- **Сниффер Mainline DHT** (`common/sniff/dht_lx.go`, SPEC 222): протокол поиска пиров поверх
-  UDP; если апстрим добавит свой сниффер DHT, наш снимается.
+  `sniff.UTP`; `sniff.DHT` стоит в блоке `sniff-lx` до `sniff.UTP`.
+- **Сниффер DHT** (`common/sniff/dht_lx.go`) подключён по имени одной помеченной строкой в апстримном
+  `case C.ProtocolBitTorrent` файла `route/rule/rule_action.go`. Если апстрим сам начнёт называть
+  Mainline DHT именем `bittorrent`, `sniff.DHT` и эта строка снимаются, а конфиги не меняются.
 - **Апстримная проверка uTP** (`common/sniff/bittorrent.go`) пропускает handshake WireGuard с нулевыми
   резервными байтами и по-прежнему принимает его с ненулевыми. Если апстрим закроет и это, P1 останется
   нужен ради имени протокола в правилах.

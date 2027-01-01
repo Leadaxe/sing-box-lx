@@ -277,11 +277,11 @@ MASQUE подключает WARP там, где не отвечает его Wir
 
 Без build-тега · [фича](SPECS/FEATURES/013-DNS_GROUP/FEATURE.ru.md) · [руководство](docs-lx/lx-dns-group.ru.md)
 
-### Снифферы узнают WireGuard, OpenVPN, IKE, Tailscale, SIP и DHT за роутером
+### Снифферы узнают WireGuard, OpenVPN, IKE, Tailscale и SIP за роутером
 
-Роутер может отправлять VPN-туннели, SIP-звонки и Mainline DHT устройств своей сети по разным правилам: туннели — через один outbound, звонки и DHT — напрямую. Для этого в действии `sniff` и в правилах `protocol` есть имена `wireguard`, `openvpn`, `ike`, `tailscale-disco`, `sip` и `dht`. Протокол определяется по первому пакету потока. Эти снифферы стоят перед сниффером bittorrent, поэтому WireGuard не получает лейбл `bittorrent`, а KRPC-пакет DHT не путается с ответом трекера.
+Роутер может отправлять VPN-туннели и SIP-звонки устройств своей сети по разным правилам: туннели — через один outbound, звонки — напрямую. Для этого в действии `sniff` и в правилах `protocol` есть имена `wireguard`, `openvpn`, `ike`, `tailscale-disco` и `sip`. Протокол определяется по первому пакету потока. Эти снифферы стоят перед сниффером bittorrent, поэтому WireGuard не получает лейбл `bittorrent`.
 
-Снифферы `openvpn`, `ike`, `sip` и `dht` добавил форк, `wireguard` и `tailscale-disco` есть в апстриме. Форк узнаёт ещё и пакеты WireGuard с ненулевым `reserved`, какие отправляет WARP.
+Снифферы `openvpn`, `ike` и `sip` добавил форк, `wireguard` и `tailscale-disco` есть в апстриме. Форк узнаёт ещё и пакеты WireGuard с ненулевым `reserved`, какие отправляет WARP, а под именем `bittorrent` — Mainline DHT, поиск пиров торрент-клиентов.
 
 Ограничения: обфусцированные туннели (AmneziaWG с изменёнными заголовками) и RTP не распознаются. Направляйте их по `ip_cidr` сервера.
 

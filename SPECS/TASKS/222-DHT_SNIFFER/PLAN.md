@@ -5,8 +5,10 @@
 ## Decision
 
 Do not edit upstream `common/sniff/bittorrent.go` (P2 of FEATURE 016). Add a separate
-`common/sniff/dht_lx.go` with a strict KRPC envelope check and place `sniff.DHT` in the
-default UDP list after `sniff.SIP` and before `sniff.UTP`.
+`common/sniff/dht_lx.go` with a strict KRPC envelope check that sets the upstream name
+`bittorrent`, and run it next to upstream's `UTP` and `UDPTracker`: in the default UDP list before
+`sniff.UTP` and under the explicit sniffer name `bittorrent`. No protocol name is added; the
+reasons are in the [SPEC](SPEC.md#why).
 
 ## Parser
 
@@ -39,19 +41,22 @@ DHT starts with `'d'` (0x64):
 - DNS is earlier in the default order (a DNS ID may start with 0x64) and QUIC is earlier too;
 - a bencoded tracker response starts with `'d'` as well, but lacks `t`/`y` and is rejected by DHT.
 
-## Upstream touch points (all under `lx:begin sniff-lx`)
+DHT, uTP and UDPTracker set the same name, so their order among themselves does not change a
+route.
 
-| File | What | Why it cannot be done otherwise |
-|------|------|---------------------------------|
-| `constant/protocol.go` | `ProtocolDHT` | list of protocol names |
-| `route/route.go` | `sniff.DHT` in `defaultPacketSniffers` before `UTP` | order dispatcher |
-| `route/rule/rule_action.go` | `case C.ProtocolDHT` | dispatcher by sniffer name |
-| `docs/configuration/route/sniff{,.zh}.md` | table row `dht` | upstream user documentation |
+## Upstream touch points
+
+| File | What | Why it cannot be elsewhere |
+|------|------|----------------------------|
+| `route/route.go` | `sniff.DHT` in `defaultPacketSniffers` before `UTP`, inside `lx:begin sniff-lx` | the dispatcher of the default order |
+| `route/rule/rule_action.go` | `sniff.DHT` in `case C.ProtocolBitTorrent`, one line with a `// lx:` marker | the dispatcher by sniffer name |
 
 ## Risks
 
-- A valid bencoded non-DHT UDP dictionary with `t`, `y` and a 20-byte `id` in `a`/`r` would be
-  named `dht`; other bencoded UDP (tracker response) does not have the KRPC envelope. The check
-  is still intentionally strict about the whole packet and the id length.
-- An upstream merge may reorder `defaultPacketSniffers`; the marked block and its comment in
-  `route.go` hold the position (before `UTP`).
+- A valid non-DHT bencode dictionary over UDP with `t`, `y` and a 20-byte `id` in `a`/`r` would be
+  named `bittorrent`; other bencoded UDP (a tracker response) has no KRPC envelope. The check is
+  deliberately strict about the whole packet and the id length.
+- A config that rejects `bittorrent` begins to reject DHT too. This is the intended meaning of the
+  name and is written in the changelog.
+- An upstream merge may reorder `defaultPacketSniffers` or rewrite `case C.ProtocolBitTorrent`; the
+  marked block, the marked line and `TestSniffActionBitTorrentRunsDHT` hold both places.

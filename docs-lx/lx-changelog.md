@@ -23,10 +23,10 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 Готовится.
 
-- ✨ **DHT узнаётся отдельным протоколом `dht`** ([сниффер DHT](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/222-DHT_SNIFFER/SPEC.ru.md)). Для роутеров и правил `protocol`.
-  - Было: Mainline DHT (KRPC, BEP 5) по UDP не распознавался и уходил в финальный outbound вместо правила `{"protocol": "dht"}`; апстримный `bittorrent` знает только TCP-хендшейк, uTP и UDP tracker.
-  - Стало: KRPC-запрос, ответ и ошибка получают `protocol: dht` по строгому bencode-конверту (весь пакет, `t`, `y`, 20-байтный `id` в `a`/`r`, метод `q` или список `e`). Bencode-ответ трекера `d8:interval...`, случайный UDP с `d`, обрезанные пакеты и хвостовые байты не совпадают.
-  - Имя работает в `sniffer: ["dht"]` и в правиле `{"protocol": "dht"}`; в дефолтном UDP-порядке сниффер стоит после `sip` и до `bittorrent`.
+- ✨ **Правило `bittorrent` ловит и DHT** ([сниффер DHT](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/222-DHT_SNIFFER/SPEC.ru.md)). Для роутеров и правил `protocol`. Автор — [megapro17](https://github.com/megapro17).
+  - Было: Mainline DHT, через который торрент-клиенты ищут пиров, ядро не узнавало. Его пакеты проходили мимо правила `{"protocol": "bittorrent"}` и шли по маршруту по умолчанию.
+  - Стало: пакеты DHT получают то же имя `bittorrent`, что и остальной трафик торрент-клиента. Менять конфиг не нужно.
+  - Правило, которое отклоняет `bittorrent`, теперь отклоняет и DHT. Отдельного имени `dht` нет: DHT и данные должны идти одним маршрутом, иначе пиры получают не тот адрес.
 
 #### v1.15.0-lx.1-rc.18
 

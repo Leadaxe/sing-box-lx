@@ -4,9 +4,11 @@
 
 ## Decision
 
-Не трогать апстримный `common/sniff/bittorrent.go` (P2 FEATURE 016). Добавить отдельный
-`common/sniff/dht_lx.go` со строгой проверкой конверта KRPC и поставить `sniff.DHT` в дефолтный
-UDP-список после `sniff.SIP` и до `sniff.UTP`.
+Апстримный `common/sniff/bittorrent.go` не править (P2 FEATURE 016). Добавить отдельный
+`common/sniff/dht_lx.go` со строгой проверкой конверта KRPC, который ставит апстримное имя
+`bittorrent`, и запускать его рядом с апстримными `UTP` и `UDPTracker`: в дефолтном UDP-списке до
+`sniff.UTP` и под явным именем сниффера `bittorrent`. Имя протокола не добавляется; причины — в
+[SPEC](SPEC.ru.md#why).
 
 ## Parser
 
@@ -39,19 +41,22 @@ DHT начинается с `'d'` (0x64):
 - DNS в дефолтном порядке раньше (ID DNS может начинаться с 0x64), QUIC тоже раньше;
 - bencode-ответ трекера тоже начинается с `'d'`, но в нём нет `t`/`y`, и DHT его отвергает.
 
-## Upstream touch points (all under `lx:begin sniff-lx`)
+DHT, uTP и UDPTracker ставят одно имя, поэтому их порядок между собой маршрут не меняет.
+
+## Upstream touch points
 
 | Файл | Что | Почему иначе нельзя |
 |------|-----|---------------------|
-| `constant/protocol.go` | `ProtocolDHT` | список имён протоколов |
-| `route/route.go` | `sniff.DHT` в `defaultPacketSniffers` до `UTP` | диспетчер порядка |
-| `route/rule/rule_action.go` | `case C.ProtocolDHT` | диспетчер по имени сниффера |
-| `docs/configuration/route/sniff{,.zh}.md` | строка таблицы `dht` | апстримная документация пользователя |
+| `route/route.go` | `sniff.DHT` в `defaultPacketSniffers` до `UTP`, внутри `lx:begin sniff-lx` | диспетчер порядка |
+| `route/rule/rule_action.go` | `sniff.DHT` в `case C.ProtocolBitTorrent`, одна строка с маркером `// lx:` | диспетчер по имени сниффера |
 
 ## Risks
 
 - Валидный bencode-словарь не-DHT по UDP с `t`, `y` и 20-байтным `id` в `a`/`r` получил бы имя
-  `dht`; у другого bencode по UDP (ответ трекера) конверта KRPC нет. Проверка намеренно строгая
-  к пакету целиком и длине id.
-- Мерж апстрима может переставить `defaultPacketSniffers`; маркированный блок и комментарий в
-  `route.go` держат позицию (до `UTP`).
+  `bittorrent`; у другого bencode по UDP (ответ трекера) конверта KRPC нет. Проверка намеренно
+  строгая к пакету целиком и длине id.
+- Конфиг, который отклоняет `bittorrent`, начинает отклонять и DHT. Это задуманный смысл имени, он
+  записан в changelog.
+- Мерж апстрима может переставить `defaultPacketSniffers` или переписать
+  `case C.ProtocolBitTorrent`; оба места держат маркированный блок, помеченная строка и
+  `TestSniffActionBitTorrentRunsDHT`.
