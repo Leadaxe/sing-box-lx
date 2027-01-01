@@ -8,6 +8,9 @@ Status: the rules of sections 3–7 are in the code of `lx-1.15` (`protocol/masq
 checked on the board against a live WARP on 2026-12-24, O17 on 2026-12-27 and its turns on 2026-12-28; the early order of O18 with a trial
 build against a live Cloudflare Zero Trust on 2026-12-30 (section 8).
 
+The rules M8, C9, O19, F8, F9 and S7 (the opening over UDP through the helper) are not in the code: they wait for the owner's
+approval. A trial build with a switch was checked on the board on 2027-01-02 (section 8).
+
 ## 1. Model
 
 - **M1.** The endpoint is a `masque-client` with `profile: cloudflare` and the key
@@ -37,6 +40,10 @@ build against a live Cloudflare Zero Trust on 2026-12-30 (section 8).
   first second of a connection. A connection moved before the first of them stays on small
   packets until its end. Some of those that have acknowledged it before the move stay
   on them too (section 8); what decides it at WARP is not known.
+- **M8.** The **UDP path** is the second way to bring the main connection to the server through the helper: its datagrams go
+  through the helper as plain UDP to the address and port of the server. There is no carrier, and WARP sees the helper's
+  address. The stage `carried` (M5) on this path is "every datagram goes through the helper over UDP". Whatever sections 4–6
+  say of datagrams that came through the carrier holds on this path for datagrams that came through the helper.
 
 ## 2. Values
 
@@ -65,6 +72,8 @@ build against a live Cloudflare Zero Trust on 2026-12-30 (section 8).
 | Wait for the reply to the tunnel request after the early move (O18) | 5 s from the start of the move | as the time of the move |
 | QUIC packets held until the early move (O18) | 32 | more than QUIC sends without a single answer; it repeats the rest |
 | Full MSS (W2) | one large datagram from the direct line | stand: 42 of 42 on a line that passes everything, 0 of 276 on a narrow one |
+| Wait for the first datagram of the server on the UDP path (O19) | 2 s from the first one sent | board: the handshake through a helper in Amsterdam takes about 0.3 s; not checked with a distant helper |
+| Memory "the helper carries no UDP" (O19) | 1 hour or until the network changes | as O14 |
 
 ## 3. Config
 
@@ -97,6 +106,11 @@ build against a live Cloudflare Zero Trust on 2026-12-30 (section 8).
 - **C8.** `handshake_detour_warmup`, a key next to `handshake_detour`, is for O17: absent or `"auto"`, the handshake is made by turns, as O17 says;
   `true`, it is made in every attempt and nothing is remembered; `false`, it is never made, and the move is as before O17, on the first socket and without one datagram more. Without
   `handshake_detour` it means nothing and is no load error. Absent, `"auto"` and `false` stay apart in the config the core prints. Any other value is a load error.
+- **C9.** `handshake_detour_tcp`, a key next to `handshake_detour`, is for O19: absent or `"auto"`, the UDP path first and the
+  carrier when it fails; `false`, the UDP path alone: the endpoint does not go over to the carrier, a path that fails is a
+  failed opening (F1), and nothing is remembered; `true`, the carrier at once, the UDP path is not tried, as before O19 (owner,
+  2027-01-02). Without `handshake_detour` it means nothing and is no load error. Absent, `"auto"`, `true` and `false` stay
+  apart in the config the core prints. Any other value is a load error.
 
 ## 4. One opening
 
@@ -282,6 +296,32 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   - A known limit. When the helper itself breaks the connection between the handshake and the reply to the request, ordinary WARP gets the early order too. The tunnel
     works, but TCP over IPv6 uses small segments until the endpoint is created again or an early opening fails.
 
+- **O19.** **Which path to take through the helper.** The UDP path (M8) first; the carrier (M4) is the fallback.
+  - The helper does not name UDP among the networks it carries, the memory of this rule is in force, or
+    `handshake_detour_tcp: true` is set (C9): the opening goes through the carrier, from O1, as before this rule. With `false`
+    and a helper that does not name UDP it is F1 with the text `the helper carries no UDP`.
+  - With `handshake_detour_tcp: false` a path that does not work is F1 with its cause: there is no next opening through the
+    carrier, no memory is set, the retries follow F5.
+  - Otherwise, instead of O1–O3, open UDP through the helper to the address and port of the server and start the main
+    connection by O4. From there the opening follows O5–O9, O16 and O17 unchanged; in O7 the UDP through the helper is closed
+    instead of the carrier.
+  - **The path does not work** when UDP through the helper did not open, when no datagram came through the helper within 2 s
+    of the first one sent, or when the main connection got no 2xx reply for any other reason: a server that is not WARP
+    answered the handshake, the connection broke. The endpoint then remembers it, writes one INFO line with the cause and
+    starts the next opening at once, through the carrier: with no pause and with its own 15 s. In the status this is not a
+    failure: `state` stays `connecting`, `lastError` does not change.
+  - Not counted: an opening cut by O10 and a registration refused by WARP (110, G13): they say nothing of the path.
+  - After the 2xx reply the path works. A failed move (F3) says nothing of the path, and no memory is set.
+  - The **memory** "the helper carries no UDP" lasts 1 hour or until the network changes, whichever comes first; sleep does
+    not end it. Then the next opening starts with the UDP path again. It belongs to the endpoint, not to the helper: a group
+    as the helper may pick another member.
+  - The **early order (O18)** belongs to the carrier alone. On the UDP path the server has nothing to close, and the opening
+    takes the usual order, with the wait of O5; the memory of O18 is neither read nor changed on this path.
+  - `lx.sniff_guard` does not act on the UDP path: there is no decoy datagram. A jump server that reads the server name from
+    the QUIC packet and follows it gives silence or a server that is not WARP: the opening goes over to the carrier, where
+    O15 acts.
+  - Both paths failed: F8.
+
 ## 5. Failures
 
 - **F1.** Helper or carrier. The opening fails with `handshake detour <tag>: <cause>`.
@@ -304,6 +344,11 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **F6.** A main connection that reached `direct` and broke later is an ordinary break: F5.
 - **F7.** F1–F3 are failed attempts in the terms of 203: `down` between attempts, the text in
   `lastError`. An opening ended by O9 or O16 leaves nothing there, `state` stays `connecting`.
+- **F8.** When the UDP path did not work and the carrier did not open after it, the text of F1 names both causes:
+  `handshake detour <tag>: over UDP: <cause>; temporary tunnel: <cause>`. When UDP was not tried, the text is as before.
+- **F9.** When every try of the carrier ended with a server that is not WARP (O2), the cause gets
+  `; the server address may not serve WARP over HTTP/2`: this is how the addresses that take HTTP/3 only answer, such as
+  `162.159.198.1` and `162.159.199.1`.
 
 ## 6. The size of TCP segments over IPv6
 
@@ -343,6 +388,15 @@ more, of 1403), on a narrow line none did (0 of 276 sent). So for a connection o
   after 5, 15 and 30 s ([019](../019-URLTEST/ALGORITHM.md)): nothing changes. `lx.fast_fail`
   ([187](../187-FAST_FAIL/ALGORITHM.md)) reads the addresses of the endpoint and never dials:
   it does not apply to the dial through the helper.
+- **S7.** **What is seen from outside.** Every opening writes at INFO which path it takes, and the change to the carrier, with
+  its cause, as a line of its own. The status (203) gets three fields about the last opening; they stay until the next
+  opening, in any `state`:
+  - `handshakeDetourUDP` — the UDP path: empty (not tried), `ok` (the 2xx reply came) or `failed`;
+  - `handshakeDetourTunnel` — the carrier over HTTP/2: empty (not opened), `failed` (did not open), `open` (opened, no 2xx reply
+    through it) or `ok` (the 2xx reply came);
+  - `handshakeDetourMoved` — the connection has moved to the direct line (O7).
+
+  The field `handshakeDetour` is as before.
 
 ## 8. Measurements
 
@@ -555,6 +609,20 @@ builds, more than 100 openings; the build with the rules as they are now is at t
   - A move at the moment of the break: 0 of 4, the server is silent on the direct line.
   - The early move: 3 of 3, 10 answers of 10, the exit stays that of the helper.
   - Ordinary WARP works inside its own tunnel and inside the one of Zero Trust; `handshake_detour` with it went in the usual order on the same build.
+- **The UDP path (O19)**, board, 2027-01-02, a trial build from `40fbcd2b51` with a switch of the path, the helper is AdGuard
+  (TrustTunnel) in Amsterdam.
+  - `162.159.198.2:443`: the carrier 3 of 3, the UDP path 3 of 3, exit AMS/NL in both.
+  - `162.159.198.1:443`: the carrier 0 of 3 (a server that is not WARP, 6 tries), the UDP path 3 of 3, exit AMS/NL; the same
+    country in 5 checks of 5 over 2 minutes.
+  - The large datagram of O5 came on the UDP path in every opening, after 0.30–0.37 s.
+  - From the start of the process to the answer of a site, 10 openings each, median: without the key 0.85 s, the carrier
+    2.12 s, the UDP path 2.07 s.
+  - The carrier over HTTP/3 instead of HTTP/2: 0 of 6, `QUIC connection is unable to carry 1280 bytes packets`.
+  - Cloudflare Zero Trust, `162.159.197.2:8443`, 3 openings each, every one a new process. The carrier: two openings in a row,
+    the second in the early order, 3.2 s, the connection is narrow. The UDP path: the usual order at the first try, 1.85 s, the
+    large datagram came in 3 of 3.
+  - Not checked on the UDP path: other helpers, a narrow line, losses, a server on IPv6, networks with a filter, a jump server
+    that follows the name. The trial build could not go over to the carrier.
 - Not checked: hours of work on a network with a filter, other providers; the handshake on a narrow line; `lx.sniff_guard` on.
 
 ## 9. Scenarios
@@ -590,3 +658,12 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 25 | The network of № 23, and the handshake was lost | the line has no beginning: F3 after 5 s. The next opening goes without the handshake and may fail too, the one after that makes it (O17). If the tunnel without it opens and goes silent, the core notices after about 30 s, and the next opening makes the handshake |
 | 26 | The server closes the carrier at the tunnel request, as Cloudflare Zero Trust does | the first opening after the core has started is two openings in a row, the next ones go in the early order at once (O18); TCP over IPv6 uses small segments |
 | 27 | The same, and UDP to the server is blocked on the direct line | a usual opening, an early one right after it, F3 5 s after the start of the move, a pause by F5; the next pair is the same (O18) |
+| 28 | The helper carries UDP | the opening goes over UDP through the helper, no carrier is opened (O19) |
+| 29 | The helper does not name UDP | the opening goes through the carrier, as before O19 |
+| 30 | The helper names UDP but does not carry it | the first opening is 2 s longer: the wait, then the carrier; for the next hour the openings start with it (O19) |
+| 31 | The server address takes HTTP/3 only, the helper carries UDP | the tunnel is opened over UDP through the helper |
+| 32 | The same, the helper carries no UDP | F1 with the hint about HTTP/2 (F9) |
+| 33 | Cloudflare Zero Trust, the helper carries UDP | the usual order from the first opening, the connection is wide; no early order is needed (O19) |
+| 34 | Cloudflare Zero Trust, the helper carries no UDP | as No. 26: the early order (O18) |
+| 35 | `handshake_detour_tcp: true` | the opening goes through the carrier, as before O19; UDP through the helper is not tried (C9) |
+| 36 | `handshake_detour_tcp: false`, the helper carries no UDP | F1, no tunnel; the endpoint does not go over to the carrier (C9) |
