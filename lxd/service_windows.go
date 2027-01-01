@@ -534,12 +534,15 @@ func (env *windowsServiceEnv) uninstall(purge bool, keepCopy bool, dryRun bool) 
 			}
 			continue
 		}
-		if err = removeInstalledSet(out, dir, windowsServiceName, dryRun); err != nil {
+		queued, err := removeInstalledSet(out, dir, windowsServiceName, dryRun)
+		if err != nil {
 			return err
 		}
 		if !dryRun && env.defaultExecDir && samePathFold(dir, env.execDir) {
 			if removeErr := os.Remove(dir); removeErr == nil {
 				fmt.Fprintln(out, "lxd: removed", dir)
+			} else {
+				removeDirAtRestart(out, dir, queued)
 			}
 		}
 	}
