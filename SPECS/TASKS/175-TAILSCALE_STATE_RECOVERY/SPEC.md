@@ -24,7 +24,7 @@ The whole box is taken down in the same way by any other start error of the tail
 
 ### 2.1. A corrupt state file is set aside
 
-At the Initialize stage, right after creating the directory, the endpoint reads `tailscaled.state` and parses it the same way as `NewFileStore`: into `map[ipn.StateKey][]byte`. The check goes before everything that can start tsnet. The `tailscale` certificate provider brings tsnet up already at the Start stage, and a late check would cure nothing: tsnet remembers the first error.
+At the Initialize stage, right after creating the directory, the endpoint reads `tailscaled.state` and parses it the same way as `NewFileStore`: into `map[ipn.StateKey][]byte`. The check goes before everything that can start tsnet. tsnet remembers its first error, so a late check would cure nothing.
 
 | File | What the core does |
 |---|---|
@@ -64,7 +64,9 @@ The endpoint stays not started until the next box start. How this looks from out
 
 Without these checks the status stream would reach for a tsnet server that was never started, and a panic would take down the whole process. The daemon subscribes to the status of every tailscale endpoint by itself.
 
-A tsnet error that the `tailscale` certificate provider got at its Start stage belongs to the endpoint: they share the tsnet server. The provider marks the endpoint as failed and starts without a client itself. `GetCertificate` answers `Tailscale is not ready yet`, like upstream before the start.
+The `tailscale` certificate provider takes the tsnet client at the first request for a certificate. With a failed endpoint `GetCertificate` answers the same error, `Tailscale failed to start: <error>`.
+
+The `detour` of the endpoint counts in the start order: the node Tailscale goes through starts first. If there is no such node, or it depends on this endpoint itself (through a group, for example), the dependency is left out with a `WARN` that names the endpoint and the `detour`. The box starts, and the endpoint works as it would without the order.
 
 Routes, the `tailscale` DNS server and groups that refer to the failed endpoint get a connection error and carry on, as with any dead node.
 

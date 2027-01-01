@@ -52,7 +52,7 @@ endpoint'ам.
 
 - `box.Close` → `Router.QuiesceForShutdown()` → `stopIdleSuspend()` +
   `pauseManager.DevicePause()` (только ради остановки pause-тикеров —
-  urltest health-check, idle-тик) + обход `EndpointManager.Endpoints()`:
+  urltest health-check, idle-тик) + обход `adapter.EndpointsLx`:
   у каждого endpoint'а, реализующего `adapter.ShutdownQuiescer`
   (`adapter/shutdown_quiesce_lx.go`), вызывается `QuiesceForShutdown()`.
 - Протокольный WG/AWG-endpoint (`protocol/wireguard/endpoint_quiesce_lx.go`):
@@ -186,9 +186,9 @@ teardown и не пропускает ни одного шага закрыти�
 | `box.go` (`Close`) | 1 | Вызов `s.router.QuiesceForShutdown()` в начале `Close`, до менеджеров. |
 | `protocol/wireguard/endpoint.go` | 2 | Поле `closing atomic.Bool`; ставится в `Close()` до `resumeMu.Lock()` |
 | `protocol/wireguard/endpoint_idle_lx.go` | 2 | `resumeOnDial` проверяет `closing` на fast-path и под lock, возвращает `false` (не будить). |
-| `adapter/endpoint/manager_close_lx.go` (с SPEC 117 — per-endpoint scope) | 4 | Последовательный цикл → `task.Group` с `Concurrency(8)`, `Run` (без FastFail: все closes джойнятся). |
+| `adapter/outbound/endpoint_close_lx.go` (с SPEC 117 — per-endpoint scope) | 4 | Последовательный цикл → `task.Group` с `Concurrency(8)`, `Run` (без FastFail: все closes джойнятся). |
 | `common/lxclosewatch/watchdog.go` | 5 | Сторож: таймер на порог, коллбэк «кто ещё не вернулся», дамп `runtime.Stack(all)` кусками ≤ 3 КиБ по границам строк, запись `completed after`, процессный кулдаун. |
-| `adapter/endpoint/manager_close_lx.go`, `manager.go` (lx-блок `fast-close`) | 5 | Сторож вокруг `task.Group.Run`; `endpointClosers` несут тег рядом со scope'ом, чтобы назвать незакрытые endpoint'ы. |
+| `adapter/outbound/endpoint_close_lx.go`, `manager.go` (lx-блок `fast-close`) | 5 | Сторож вокруг `task.Group.Run`; `endpointClosers` несут тег рядом со scope'ом, чтобы назвать незакрытые endpoint'ы. |
 | `box_close_watchdog_lx.go` + одна строка в `box.go` | 5 | Сторож уровня Box вокруг `scope.Close()` — ловит зависание до прохода endpoint'ов. |
 
 Шаг 3 — следствие шага 1 (сокеты закрыты вперёд), отдельного кода не требует.
@@ -217,7 +217,7 @@ drain, `stopping.Wait()` джойны, зануление ключей (`peer.St
 - **Регресс:** [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) idle-suspend юниты (protocol/wireguard + route) PASS;
   [SPEC 028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.ru.md) AWG-over-AWG + [SPEC 029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.ru.md) detour-order стенды PASS (Close/manager
   тронуты — detour не сломан).
-- **Сторож (шаг 5):** `adapter/endpoint/manager_close_watchdog_lx_test.go` и
+- **Сторож (шаг 5):** `adapter/outbound/endpoint_close_watchdog_lx_test.go` и
   `common/lxclosewatch/watchdog_test.go` — см. §8.3; `-race` зелёные, оба пакета
   в шаге `go test -race` lx-ci.
 - Обе сборки (`with_lx_idle_suspend` и без) + `gofmt`/`go vet` — чисто.
@@ -298,7 +298,7 @@ skipped (dumped X s ago)` — состояние горутин с тех пор
 
 **Где взведён.**
 
-- **`adapter/endpoint/manager_close_lx.go`, `closeEndpoints`** — вокруг
+- **`adapter/outbound/endpoint_close_lx.go`, `closeEndpoints`** — вокруг
   `task.Group.Run` (шаг 4). Коллбэк `pending` отдаёт отсортированные теги
   endpoint'ов, чей `Close` ещё не вернулся; для этого `endpointClosers` в
   lx-блоке `manager.go` несёт тег рядом со scope'ом. Порог — переменная пакета
@@ -325,7 +325,7 @@ Tailscale, [SPEC 111](../111-TAILSCALE_CONTROL_NOISE_443/SPEC.ru.md)), а у г�
 
 ### 8.3 Проверка
 
-- `adapter/endpoint/manager_close_watchdog_lx_test.go`,
+- `adapter/outbound/endpoint_close_watchdog_lx_test.go`,
   `TestCloseEndpointsWatchdogDumpsStuckTag`: два фейковых endpoint'а, один с
   блокирующимся `Close`; порог 100 мс; в логе появляются заголовок
   `close endpoints: still running after 0.10s; not returned yet: [wg-stuck]`
