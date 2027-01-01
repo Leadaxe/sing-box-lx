@@ -387,7 +387,7 @@ func (t tunnelOpsLx) Resume() error {
 	if w.resumeErrHook != nil {
 		return w.resumeErrHook()
 	}
-	if w.active && (w.pause == nil || !w.pause.IsNetworkPaused()) {
+	if w.active && !w.heldByPauseLx() {
 		err := w.openLinkLx()
 		if err != nil {
 			return err
