@@ -422,6 +422,14 @@ jobs:
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" \
             ./lxd/ ./cmd/sing-box/
+      # The firewall rule of the system stack needs the real path of the core:
+      # short names, junctions and links exist on Windows only.
+      - name: go test (sing-tun fork, SPEC 224 firewall path)
+        working-directory: submodules/sing-tun
+        run: |
+          set -o pipefail
+          go test -count=1 -v -run 'TestFirewallRealPath' . 2>&1 | tee "$RUNNER_TEMP/run.log"
+          if grep -q 'no tests to run' "$RUNNER_TEMP/run.log"; then exit 1; fi
       # SPEC 208: the real commands on a clean machine, each started from Git
       # Bash: there Windows gives new files to the account, while from
       # PowerShell and cmd they go to Administrators.
