@@ -1505,8 +1505,24 @@ message MasqueEndpointStatus {
   string http3Error = 7;
   int64 http3ErrorUnix = 8;
   // SPEC 204 — tag of the node the current tunnel was opened through
-  // (handshake_detour); empty without the key and unless state is up.
+  // (handshake.detour); empty without the key and unless state is up.
   string handshakeDetour = 9;
+  // SPEC 204 — how the last opening went through that node, in any state; an
+  // opening that goes on at once after UDP has failed keeps its "failed".
+  // Over its UDP: empty (not tried), ok (the server opened the tunnel), failed.
+  string handshakeDetourUDP = 10;
+  // Through a temporary tunnel over HTTP/2: empty (not opened), failed (did not
+  // open), open (opened, the server has not opened the main tunnel through it), ok.
+  string handshakeDetourTunnel = 11;
+  // The connection has moved to the direct line.
+  bool handshakeDetourMoved = 12;
+  // Why that opening failed; empty while it runs and after one that succeeded.
+  // helper: nothing opened through the node. no_udp: handshake.mode is h3 and UDP
+  // through the node does not work. server_no_http2, server_no_http3: the address
+  // of the server may not serve WARP over that version. handshake: the server has
+  // not opened the tunnel for another reason. direct_line: the move to the direct
+  // line.
+  string handshakeDetourFailure = 13;
 }
 
 // SPEC 115 — the same TailscaleEndpointStatus SubscribeTailscaleStatus streams,

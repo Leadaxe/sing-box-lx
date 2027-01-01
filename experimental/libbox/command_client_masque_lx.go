@@ -29,9 +29,21 @@ type MasqueEndpointStatus struct {
 	HTTP3Error     string
 	HTTP3ErrorUnix int64
 	// HandshakeDetour is the tag of the node the current tunnel was opened
-	// through (the key handshake_detour); empty without the key and unless
+	// through (the key handshake.detour); empty without the key and unless
 	// State is up.
 	HandshakeDetour string
+	// How the last opening went through that node, in any State. UDP: empty (not
+	// tried), ok or failed. Tunnel, the temporary one over HTTP/2 that is opened
+	// when UDP does not work: empty (not opened), failed (did not open), open
+	// (opened, the server has not opened the main tunnel through it) or ok. Moved:
+	// the connection has moved to the direct line.
+	HandshakeDetourUDP    string
+	HandshakeDetourTunnel string
+	HandshakeDetourMoved  bool
+	// HandshakeDetourFailure is why that opening failed: helper, no_udp,
+	// server_no_http2, server_no_http3, handshake or direct_line; empty while it
+	// runs and after one that succeeded.
+	HandshakeDetourFailure string
 }
 
 // GetMasqueStatus returns the status snapshot of one masque-client endpoint
@@ -54,6 +66,11 @@ func (c *CommandClient) GetMasqueStatus(tag string) (MasqueEndpointStatus, error
 			HTTP3Error:         response.Http3Error,
 			HTTP3ErrorUnix:     response.Http3ErrorUnix,
 			HandshakeDetour:    response.HandshakeDetour,
+
+			HandshakeDetourUDP:     response.HandshakeDetourUDP,
+			HandshakeDetourTunnel:  response.HandshakeDetourTunnel,
+			HandshakeDetourMoved:   response.HandshakeDetourMoved,
+			HandshakeDetourFailure: response.HandshakeDetourFailure,
 		}, nil
 	})
 }

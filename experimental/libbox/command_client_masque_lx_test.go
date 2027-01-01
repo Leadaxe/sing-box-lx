@@ -30,6 +30,7 @@ func TestCommandClientGetMasqueStatus_LX(t *testing.T) {
 	fake := &masqueStatusClient{response: &daemon.MasqueEndpointStatus{
 		EndpointTag: "warp", State: "up", Transport: "h2", ConnectedSinceUnix: 3,
 		LastError: "a", LastErrorUnix: 1, Http3Error: "b", Http3ErrorUnix: 2, HandshakeDetour: "de",
+		HandshakeDetourUDP: "failed", HandshakeDetourTunnel: "ok", HandshakeDetourMoved: true, HandshakeDetourFailure: "direct_line",
 	}}
 	client := NewCommandClient(nil, CommandClientOptions{})
 	client.grpcClient = &commandServiceClient{StartedServiceClient: fake}
@@ -39,6 +40,7 @@ func TestCommandClientGetMasqueStatus_LX(t *testing.T) {
 	require.Equal(t, MasqueEndpointStatus{
 		EndpointTag: "warp", State: "up", Transport: "h2", ConnectedSinceUnix: 3,
 		LastError: "a", LastErrorUnix: 1, HTTP3Error: "b", HTTP3ErrorUnix: 2, HandshakeDetour: "de",
+		HandshakeDetourUDP: "failed", HandshakeDetourTunnel: "ok", HandshakeDetourMoved: true, HandshakeDetourFailure: "direct_line",
 	}, result)
 
 	fake.response, fake.err = nil, status.Error(codes.InvalidArgument, "endpoint is not masque-client: ts")

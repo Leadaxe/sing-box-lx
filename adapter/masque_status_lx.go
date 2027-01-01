@@ -28,7 +28,33 @@ type MASQUEStatus struct {
 	// HandshakeDetour is the tag of the node the current tunnel was opened
 	// through (lx: SPEC 204); only in EndpointStateUp.
 	HandshakeDetour string
+	// How the last connection was opened through that node (lx: SPEC 204 S7), in
+	// any State: over its UDP (empty: not tried, HandshakeDetourOK or
+	// HandshakeDetourFailed), through a temporary tunnel over HTTP/2 (empty: not
+	// opened, or any of the three), and whether it moved to the direct line.
+	HandshakeDetourUDP    string
+	HandshakeDetourTunnel string
+	HandshakeDetourMoved  bool
+	// HandshakeDetourFailure is why that opening failed, one of the codes below;
+	// empty while it runs and after one that succeeded.
+	HandshakeDetourFailure string
 }
+
+const (
+	HandshakeDetourOK     = "ok"     // the server has opened the tunnel
+	HandshakeDetourOpen   = "open"   // the temporary tunnel is open, the other one is not
+	HandshakeDetourFailed = "failed" // no tunnel over UDP, or no temporary one
+)
+
+// The values of MASQUEStatus.HandshakeDetourFailure.
+const (
+	HandshakeDetourFailureHelper     = "helper"          // nothing opened through the node
+	HandshakeDetourFailureNoUDP      = "no_udp"          // handshake.mode is h3, and UDP through the node does not work
+	HandshakeDetourFailureNoHTTP2    = "server_no_http2" // the address of the server may not serve WARP over HTTP/2
+	HandshakeDetourFailureNoHTTP3    = "server_no_http3" // and over HTTP/3
+	HandshakeDetourFailureHandshake  = "handshake"       // the server has not opened the tunnel for another reason
+	HandshakeDetourFailureDirectLine = "direct_line"     // the move to the direct line
+)
 
 // MASQUEStatusReporter is implemented by the masque-client endpoint. The call
 // neither opens nor wakes the tunnel.
