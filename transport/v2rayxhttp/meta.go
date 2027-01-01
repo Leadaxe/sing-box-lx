@@ -203,7 +203,8 @@ var predefinedSessionTables = map[string]string{
 	"number":   "0123456789",
 }
 
-// minSessionIDSpace is the smallest acceptable id space (len(table)^min). Xray
+// minSessionIDSpace is the smallest acceptable id space: the ids of every
+// length of the range together, as roomSize of Xray counts them. Xray
 // requires "more than 2.1 billion" combinations so two independent clients do not
 // draw the same id and get merged into one server-side session. It is int64: 2^31
 // does not fit in a 32-bit int, and this builds for 386/armv7/mips too.
@@ -238,24 +239,28 @@ func resolveSessionID(table, length string) (string, intRange, error) {
 	if r.min <= 0 {
 		return "", intRange{}, E.New("v2ray-xhttp: session_length floor must be above 0")
 	}
-	if !sessionIDSpaceSufficient(len(table), r.min) {
+	if !sessionIDSpaceSufficient(len(table), r) {
 		return "", intRange{}, E.New("v2ray-xhttp: session_table/session_length yield fewer than ", minSessionIDSpace,
-			" possible ids (alphabet ", len(table), " chars ^ min length ", r.min, "); widen either to avoid session collisions")
+			" possible ids (alphabet ", len(table), " chars, length ", r.min, "-", r.max, "); widen either to avoid session collisions")
 	}
 	return table, r, nil
 }
 
-// sessionIDSpaceSufficient reports whether size^length >= minSessionIDSpace without
-// overflowing: it multiplies up in int64 (a 32-bit int cannot even hold the
-// threshold) and stops as soon as the threshold is cleared.
-func sessionIDSpaceSufficient(size, length int) bool {
+// sessionIDSpaceSufficient reports whether the sum of size^k over the lengths k of
+// the range is at least minSessionIDSpace, without overflowing: it counts in int64
+// (a 32-bit int cannot even hold the threshold) and stops as soon as the threshold
+// is cleared. A power that clears it below the range does so inside it too.
+func sessionIDSpaceSufficient(size int, length intRange) bool {
 	if size <= 1 {
 		return false
 	}
-	space := int64(1)
-	for i := 0; i < length; i++ {
-		space *= int64(size)
-		if space >= minSessionIDSpace {
+	space, power := int64(0), int64(1)
+	for k := 1; k <= length.max; k++ {
+		power *= int64(size)
+		if k >= length.min {
+			space += power
+		}
+		if max(space, power) >= minSessionIDSpace {
 			return true
 		}
 	}
