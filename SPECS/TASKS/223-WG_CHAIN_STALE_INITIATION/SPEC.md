@@ -27,7 +27,7 @@ It holds for a node whose `detour` leads to a WireGuard or AmneziaWG node, direc
 2. A repetition waits if the initiation before it still lies in the queue of the lower node and the lower handshake is under way.
 3. When the lower node has its session, the repetition leaves 100 ms later: by then the first one is out of the way.
 4. Only the latest repetition is kept. A newer one takes its place.
-5. If the lower handshake has given up, its queue is gone. The next repetition of the upper node, by its own timer, does not wait and starts a new one. A repetition that waits already stays until then, 5 s at most.
+5. If the lower handshake has given up, its queue is gone. The next repetition of the upper node, by its own timer, does not wait and starts a new one. A repetition that waits already stays until then: about 5 s, or `rekey_timeout` of AmneziaWG on the upper node. If the upper handshake has given up as well, it stays until the lower node has a session, the upper one starts a new handshake or stops.
 6. A repetition that waits is not sent, so the count of tagged initiations (211) and the count of those to IPv4 (212) do not include it. The same one counts when it leaves.
 7. A stop of the node drops the repetition, and nothing is kept after it.
 
@@ -45,9 +45,16 @@ The timers do not change: an initiation is made when WireGuard would make it. A 
 
 The upper node comes up 100 ms later in the rounds that went well before: 1.57 s instead of 1.46 s. Nothing changes where the lower node has a session or answers before the first repetition.
 
-## The window that is left
+## Limits
 
-Two initiations may still leave together if the upper node makes the second while the first is being sent: the name of the server is being resolved, or the lower node is being built. What the first one did is known only when its send has ended. The cost is the old one, 5 s.
+The rule does not see the lower node where the `detour` names an outbound `chain` itself, or a group that has picked a `chain`. Such a node behaves as before the rule. A node that is a position of a `chain` is covered.
+
+Two initiations may still come together in two cases:
+
+- the upper node makes the second while the first is being sent: the name of the server is being resolved, or the lower node is being built. What the first one did is known only when its send has ended;
+- a repetition that has waited leaves less than 20 ms before the next one by the timer.
+
+The cost is the old one, 5 s.
 
 ## Not solved
 
