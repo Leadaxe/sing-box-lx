@@ -42,8 +42,8 @@ The same phone, 2027-01-01: the node is `up`, and the first check after the slee
 The monotonic clock of Go stands still while the phone sleeps, and the keep-alive and the idle timeout of QUIC stand with it. The server gets nothing for minutes and forgets the connection. After the wake-up the core takes the tunnel for an open one for the rest of the idle timeout, up to 30 s, and loses every connection in it.
 
 1. Every new connection through the node, a forwarded flow and a delay measurement too, compares how far the wall clock and the monotonic one have gone since the last look. A difference of 10 s or more is a sleep.
-2. After a sleep the packets of that connection are the question. Any QUIC packet of the server is the answer, and nothing changes.
-3. Packets have been sent and for 3 s the server has not sent one: the tunnel is opened again, as after a change of the network. The journal has `no answer from the server after a sleep of 5m0s, reopening the tunnel`.
+2. After a sleep the packets of that connection are the question. Any QUIC packet of the server is the answer, and nothing changes. The count begins 250 ms after the connection: a packet that has waited in the socket since before the sleep is no answer. A sleep during the check begins it anew.
+3. Packets have been sent and for 3 s the server has not sent one: the tunnel is opened again, as after a change of the network. The journal has `no answer from the server after a sleep of the device, reopening the tunnel`.
 4. The connection is not held for the check, and the check sends no packets of its own.
 5. Without a sleep everything is as before: a server that has gone silent is noticed by the idle timeout.
 
@@ -61,6 +61,9 @@ The pause manager of upstream is not the sign: the application reports the sleep
 
 - The check after a sleep is for HTTP/3. Over HTTP/2 a dead tunnel is noticed by its own ping, as before.
 - Connections that were open before the sleep do not begin the check; the first new one does.
+- The first connection after the sleep is not made faster and is not moved to the new tunnel. Its packets sent into the dead one are lost, and it comes alive with its next retransmission.
+- A wall clock set forward by 10 s or more is taken for a sleep and begins the check too. With a live server nothing changes.
+- On Windows the clocks do not part: Go reads the interrupt time of the system there, and it goes on during a sleep. The check does not begin, and the idle timeout of QUIC runs out in the sleep itself, as before.
 - Checked by tests, not on a phone.
 - If the network does not carry UDP to the server, the tunnel does not come up. The rule shortens the wait after the network is back.
 - Why the attempts failed on the owner's phone is not established.

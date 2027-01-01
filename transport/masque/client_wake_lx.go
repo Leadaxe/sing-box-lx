@@ -33,6 +33,7 @@ type wakeLx struct {
 	wall     int64
 	mono     time.Duration
 	watching atomic.Bool
+	again    atomic.Bool // a sleep during the check
 }
 
 // look returns by how much the wall clock has outrun the monotonic one since
@@ -58,26 +59,32 @@ func (w *wakeLx) look(wallNow func() time.Time) time.Duration {
 // question, and any packet of the server is the answer. Without one the tunnel is
 // opened again. Nothing is sent for the check, and nothing happens without a sleep.
 func (c *Client) CheckAfterSleepLx() {
-	slept := c.lxWake.look(c.lx.WallNow)
-	if slept < wakeDriftLx {
+	if c.lxWake.look(c.lx.WallNow) < wakeDriftLx {
 		return
 	}
 	current := c.activeSession()
 	if current == nil {
 		return
 	}
-	before, isHTTP3 := c.httpClient.HTTP3PacketsLx()
-	if !isHTTP3 || !c.lxWake.watching.CompareAndSwap(false, true) {
+	if !c.lxWake.watching.CompareAndSwap(false, true) {
+		c.lxWake.again.Store(true)
 		return
 	}
-	go c.watchAfterSleepLx(current, before, slept)
+	go c.watchAfterSleepLx(current)
 }
 
-func (c *Client) watchAfterSleepLx(current *clientSession, before transportHTTP.PacketsLx, slept time.Duration) {
+// watchAfterSleepLx counts from its first look, not from the wake-up: what the
+// server sent before the sleep may have waited in the socket, and by then QUIC
+// has read it. A question lost before that look is repeated by QUIC itself. A
+// sleep during the check begins it anew.
+func (c *Client) watchAfterSleepLx(current *clientSession) {
 	defer c.lxWake.watching.Store(false)
 	ticker := time.NewTicker(wakeLookLx)
 	defer ticker.Stop()
-	var askedAt time.Time // the first look that saw a packet sent
+	var (
+		before  transportHTTP.PacketsLx
+		askedAt time.Time // the first look that saw a packet sent
+	)
 	for askedAt.IsZero() || time.Since(askedAt) < wakeAnswerLx {
 		select {
 		case <-ticker.C:
@@ -85,16 +92,26 @@ func (c *Client) watchAfterSleepLx(current *clientSession, before transportHTTP.
 			return
 		}
 		packets, isHTTP3 := c.httpClient.HTTP3PacketsLx()
-		if !isHTTP3 || packets.Conn != before.Conn || packets.Received != before.Received {
+		if !isHTTP3 {
 			return
 		}
-		if askedAt.IsZero() && packets.Sent != before.Sent {
+		slept := c.lxWake.look(c.lx.WallNow) >= wakeDriftLx
+		if c.lxWake.again.Swap(false) || slept {
+			before, askedAt = transportHTTP.PacketsLx{}, time.Time{}
+			continue
+		}
+		switch {
+		case before.Conn == nil:
+			before = packets
+		case packets.Conn != before.Conn || packets.Received != before.Received:
+			return
+		case askedAt.IsZero() && packets.Sent != before.Sent:
 			askedAt = time.Now()
 		}
 	}
 	if c.activeSession() != current {
 		return
 	}
-	c.logger.Info("no answer from the server after a sleep of ", slept.Round(time.Second), ", reopening the tunnel")
+	c.logger.Info("no answer from the server after a sleep of the device, reopening the tunnel")
 	c.RestartSession()
 }
