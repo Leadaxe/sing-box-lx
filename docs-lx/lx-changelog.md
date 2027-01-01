@@ -23,6 +23,10 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 Готовится.
 
+- ⚠️ **Узел `naive` с отпечатком сертификата не загружается** ([отпечаток сертификата](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/217-CERTIFICATE_SHA256_114/SPEC.ru.md)). Для конфигов, где отпечаток вписан в узел `naive`.
+  - Было: `tls.certificate_sha256` и `tls.certificate_public_key_sha256` в узле `naive` ядро молча пропускало: подмена сертификата по отпечатку не отвергалась.
+  - Стало: конфиг не загружается, ошибка `certificate_sha256 is not supported on naive outbound` или то же с `certificate_public_key_sha256`.
+  - Что делать: убрать отпечаток из узла `naive`. Для самоподписанного сертификата укажите его самого в `tls.certificate` или `tls.certificate_path`.
 - ✨ **Правило `bittorrent` ловит и DHT** ([сниффер DHT](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/222-DHT_SNIFFER/SPEC.ru.md)). Для роутеров и правил `protocol`. Автор — [megapro17](https://github.com/megapro17).
   - Было: Mainline DHT, через который торрент-клиенты ищут пиров, ядро не узнавало. Его пакеты проходили мимо правила `{"protocol": "bittorrent"}` и шли по маршруту по умолчанию.
   - Стало: пакеты DHT получают то же имя `bittorrent`, что и остальной трафик торрент-клиента. Менять конфиг не нужно.
