@@ -70,35 +70,46 @@ func (c *Client) openTunnelLx(ctx context.Context) (io.ReadWriteCloser, error) {
 		guardLower = c.guardLowerLx
 	}
 	ctx = c.httpClient.WithTunnelRaceLx(ctx, http3FallbackTimeoutLx, guardLower) // lx: SPEC 110 §15, G9, G12
-	ctx, lowerStep := c.httpClient.WithTunnelStepLx(ctx)                         // lx: SPEC 203
+	ctx, reached := c.httpClient.WithTunnelStepLx(ctx)                           // lx: SPEC 203
 	stream, err := c.openGuardedLx(ctx)
 	if err != nil {
-		c.openFailedLx() // lx: SPEC 203
-		err = c.openTimeoutLx(err, lowerStep())
+		c.openFailedLx()            // lx: SPEC 203
+		if c.lx.AroundOpen == nil { // its errors name the path themselves
+			err = c.openTimeoutLx(err, reached)
+		}
 	}
 	return stream, err
 }
 
 // openTimeoutLx names the server in the error of an opening that ran out of
-// time. The bare end of the context is the time running out below HTTP/3: the
-// error then tells what HTTP/3 ended with and the step the lower version was
-// waiting at.
-func (c *Client) openTimeoutLx(err error, lowerStep string) error {
+// time, and the HTTP version with the step it was waiting at, when they are
+// known. With a version below HTTP/3 the error tells what HTTP/3 ended with too.
+func (c *Client) openTimeoutLx(err error, reached func() (version string, step string)) error {
 	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, os.ErrDeadlineExceeded) {
 		return err
 	}
-	server := c.httpClient.ServerLx()
-	if err != context.DeadlineExceeded {
-		return E.Cause(err, "open tunnel to ", server)
+	where := "open tunnel to " + c.httpClient.ServerLx()
+	version, step := reached()
+	switch version {
+	case "":
+		return E.Cause(err, where)
+	case "HTTP/3":
+		if err != context.DeadlineExceeded { // it names HTTP/3 itself
+			return E.Cause(err, where)
+		}
+	default:
+		if failure := c.httpClient.HTTP3FailureLx(); failure != nil {
+			where += ": " + failure.Err.Error() + "; " + version
+			version = ""
+		}
 	}
-	lower := "HTTP/2"
-	if lowerStep != "" {
-		lower += " " + lowerStep
+	if version != "" {
+		where += ": " + version
 	}
-	if failure := c.httpClient.HTTP3FailureLx(); failure != nil {
-		return E.Cause(err, "open tunnel to ", server, ": ", failure.Err, "; ", lower)
+	if step != "" {
+		where += " " + step
 	}
-	return E.Cause(err, "open tunnel to ", server, ": ", lower)
+	return E.Cause(err, where)
 }
 
 func (c *Client) openGuardedLx(ctx context.Context) (io.ReadWriteCloser, error) {

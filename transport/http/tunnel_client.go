@@ -63,6 +63,7 @@ func (c *Client) openTunnel(ctx context.Context, request *ClientTunnelRequest) (
 		return c.openTunnelRaceLx(ctx, request)
 	}
 	if !c.skipsHTTP3Lx(ctx) && c.http3Available() && !c.http3ExtendedConnectUnsupported.Load() { // lx: SPEC 110
+		c.beginTunnelVersionLx(ctx, "HTTP/3", "")        // lx: SPEC 203
 		stream, err := c.openTunnelHTTP3Lx(ctx, request) // lx: SPEC 110
 		if err == nil {
 			c.clearHTTP3Broken()
@@ -82,6 +83,7 @@ func (c *Client) openTunnel(ctx context.Context, request *ClientTunnelRequest) (
 	}
 	http2Available := c.http2 != nil && !c.http2Unsupported.Load()
 	if http2Available && (request.http2PlainConnect || !c.http2ExtendedConnectUnsupported.Load()) {
+		c.beginTunnelVersionLx(ctx, "HTTP/2", "") // lx: SPEC 203
 		stream, fallback, err := c.openTunnelHTTP2(ctx, request)
 		err = c.RefusalLx(err) // lx: SPEC 110
 		if fallback != nil {
@@ -95,6 +97,7 @@ func (c *Client) openTunnel(ctx context.Context, request *ClientTunnelRequest) (
 		}
 		c.http2ExtendedConnectUnsupported.Store(true)
 	}
+	c.beginTunnelVersionLx(ctx, "HTTP/1.1", tunnelStepConnectLx) // lx: SPEC 203
 	conn, err := c.http1Dialer.DialContext(ctx, N.NetworkTCP, c.server)
 	if err != nil {
 		return nil, nil, err
@@ -103,6 +106,8 @@ func (c *Client) openTunnel(ctx context.Context, request *ClientTunnelRequest) (
 }
 
 func (c *Client) openTunnelHTTP1AndClose(ctx context.Context, conn net.Conn, request *ClientTunnelRequest) (net.Conn, DatagramStream, error) {
+	// lx: SPEC 203
+	c.beginTunnelVersionLx(ctx, "HTTP/1.1", tunnelStepRequestLx)
 	ctx, cancel := handshakeContextLx(ctx) // lx: SPEC 161 — upstream dropped its bound of the CONNECT exchange
 	defer cancel()
 	tunnelConn, err := c.openTunnelHTTP1(ctx, conn, request)

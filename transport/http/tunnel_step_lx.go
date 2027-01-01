@@ -1,12 +1,14 @@
 package http
 
-// lx: SPEC 203 — the step an opening below HTTP/3 has reached, for the error
-// of an opening that ran out of time: the end of the context does not tell
-// whether the server was silent to TCP, to the TLS handshake or to the request.
+// lx: SPEC 203 — the HTTP version an opening of a tunnel was trying and the step
+// it has reached, for the error of an opening that ran out of time: the end of
+// the context does not tell whether the server was silent to TCP, to the TLS
+// handshake or to the request.
 
 import (
 	"context"
 	"net"
+	"sync"
 	"sync/atomic"
 
 	M "github.com/sagernet/sing/common/metadata"
@@ -14,11 +16,10 @@ import (
 )
 
 const (
-	tunnelStepNoneLx int32 = iota
-	tunnelStepConnectLx
-	tunnelStepTLSLx
-	tunnelStepSettingsLx
-	tunnelStepRequestLx
+	tunnelStepConnectLx  = "TCP connection"
+	tunnelStepTLSLx      = "TLS handshake"
+	tunnelStepSettingsLx = "SETTINGS"
+	tunnelStepRequestLx  = "tunnel request"
 )
 
 type tunnelStepKeyLx struct{}
@@ -26,37 +27,48 @@ type tunnelStepKeyLx struct{}
 // tunnelStepLx names its client: through a detour the context of an opening
 // reaches other HTTP clients.
 type tunnelStepLx struct {
-	owner *Client
-	step  atomic.Int32
+	owner  *Client
+	access sync.Mutex
+	// version is empty while HTTP/3 and the lower versions race: HTTP/3 runs
+	// beside them and is not the one the opening waits for last.
+	version string
+	step    string
 }
 
 // WithTunnelStepLx makes the openings of this client under the context record
-// the step they have reached. step reports it, empty before the first one.
-func (c *Client) WithTunnelStepLx(ctx context.Context) (stepCtx context.Context, step func() string) {
+// what they are trying. reached reports the HTTP version and its step; either is
+// empty when it is not known. HTTP/3 has no steps.
+func (c *Client) WithTunnelStepLx(ctx context.Context) (stepCtx context.Context, reached func() (version string, step string)) {
 	record := &tunnelStepLx{owner: c}
-	return context.WithValue(ctx, tunnelStepKeyLx{}, record), func() string {
-		switch record.step.Load() {
-		case tunnelStepConnectLx:
-			return "TCP connection"
-		case tunnelStepTLSLx:
-			return "TLS handshake"
-		case tunnelStepSettingsLx:
-			return "SETTINGS"
-		case tunnelStepRequestLx:
-			return "tunnel request"
-		default:
-			return ""
-		}
+	return context.WithValue(ctx, tunnelStepKeyLx{}, record), func() (string, string) {
+		record.access.Lock()
+		defer record.access.Unlock()
+		return record.version, record.step
 	}
 }
 
-func (c *Client) markTunnelStepLx(ctx context.Context, step int32) {
-	if c == nil {
-		return
-	}
+func (c *Client) tunnelStepLx(ctx context.Context) *tunnelStepLx {
 	record, isSet := ctx.Value(tunnelStepKeyLx{}).(*tunnelStepLx)
-	if isSet && record.owner == c {
-		record.step.Store(step)
+	if !isSet || c == nil || record.owner != c {
+		return nil
+	}
+	return record
+}
+
+// beginTunnelVersionLx records that the opening goes over to version.
+func (c *Client) beginTunnelVersionLx(ctx context.Context, version string, step string) {
+	if record := c.tunnelStepLx(ctx); record != nil {
+		record.access.Lock()
+		record.version, record.step = version, step
+		record.access.Unlock()
+	}
+}
+
+func (c *Client) markTunnelStepLx(ctx context.Context, step string) {
+	if record := c.tunnelStepLx(ctx); record != nil {
+		record.access.Lock()
+		record.step = step
+		record.access.Unlock()
 	}
 }
 
