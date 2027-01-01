@@ -222,9 +222,7 @@ func newFamilyNode(t *testing.T, awg option.AmneziaWGOptions, applies func() boo
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { client.Close() })
-	for _, postStart := range []bool{false, true} {
-		require.NoError(t, client.Start(postStart))
-	}
+	require.NoError(t, client.Start())
 	node := &familyNode{Endpoint: client, detour: detour}
 	key, err := base64.StdEncoding.DecodeString(serverPublic)
 	require.NoError(t, err)
