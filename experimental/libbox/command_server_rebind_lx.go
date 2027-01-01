@@ -17,12 +17,9 @@ func (s *CommandServer) RebindStaleEndpoints() {
 	if instance == nil || instance.Box() == nil {
 		return
 	}
-	endpointManager := instance.Box().Endpoint()
-	if endpointManager == nil {
-		return
-	}
+	outboundManager := instance.Box().Outbound()
 	go func() {
-		for _, ep := range endpointManager.Endpoints() {
+		for _, ep := range adapter.EndpointsLx(outboundManager) {
 			if rebindable, ok := ep.(adapter.StaleRebindable); ok {
 				rebindable.RebindStale()
 			}

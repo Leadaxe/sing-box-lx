@@ -24,7 +24,7 @@ func (m *countingConnectionManager) CloseAll() {
 //
 // ResetNetwork приходит по command-протоколу (смена WiFi↔LTE) в окно между
 // созданием box и стадией StartStateInitialize, на которой присваиваются
-// router/endpoint/inbound/outbound. До фикса это SIGSEGV на r.router.
+// router/inbound/outbound. До фикса это SIGSEGV на r.router.
 func TestResetNetworkBeforeInitializeDoesNotPanic(t *testing.T) {
 	t.Parallel()
 

@@ -18,6 +18,18 @@ import (
 	wgTun "github.com/sagernet/wireguard-go/tun"
 )
 
+// refusingDialer opens nothing: the device of these tests comes up, but has no
+// network under it.
+type refusingDialer struct{}
+
+func (refusingDialer) DialContext(context.Context, string, M.Socksaddr) (net.Conn, error) {
+	return nil, net.ErrClosed
+}
+
+func (refusingDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
+	return nil, net.ErrClosed
+}
+
 func newLazyTransportEndpoint(t *testing.T, system bool, addresses ...string) *Endpoint {
 	t.Helper()
 	var prefixes []netip.Prefix
@@ -27,6 +39,7 @@ func newLazyTransportEndpoint(t *testing.T, system bool, addresses ...string) *E
 	e, err := NewEndpoint(EndpointOptions{
 		Context:    context.Background(),
 		Logger:     logger.NOP(),
+		Dialer:     refusingDialer{},
 		System:     system,
 		Name:       "wg-lazy",
 		MTU:        1408,

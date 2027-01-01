@@ -183,7 +183,7 @@ func (w *Endpoint) resumeOnDial(ctx context.Context) bool {
 	}
 	defer w.wakeLx(ctx)() // lx: SPEC 139 — `wake` stage around the wake below
 	// lx: SPEC 020 level 3 — a torn-down endpoint needs a full rebuild (new tun
-	// device + netstack) and both Start stages, not just device.Up(). Concurrent
+	// device + netstack) and a Start, not just device.Up(). Concurrent
 	// dials serialise on resumeMu, so only the first one rebuilds.
 	if w.torndown.Load() {
 		// SPEC 207 — the device would refuse the config: no build, so no slot of
@@ -202,9 +202,8 @@ func (w *Endpoint) resumeOnDial(ctx context.Context) bool {
 		}
 		// Any failure below rolls back to a CLEAN torn-down state via Teardown()
 		// (idempotent). Leaving a half-rebuilt endpoint would be worse than the
-		// error itself: the tun device's events channel holds one buffered EventUp,
-		// so re-running Start over a device that already sent it would block
-		// forever on that channel — under resumeMu, hanging every dial.
+		// error itself: re-running Start over a device that has started already would
+		// wire a second bind and wireguard device to the same tun device.
 		rebuildFailed := func(stage string, err error) bool {
 			w.logger.Error("lx idle: rebuild ", w.Tag(), " ", stage, " failed: ", err)
 			w.endpoint.Teardown()
@@ -214,13 +213,9 @@ func (w *Endpoint) resumeOnDial(ctx context.Context) bool {
 		if err := w.endpoint.Rebuild(); err != nil {
 			return rebuildFailed("device", err)
 		}
-		// Stage 1 wires the bind/device, stage 2 resolves peer domains and brings
-		// the device up. Both are what a cold start runs.
-		if err := w.endpoint.Start(false); err != nil {
+		// What a cold start runs: the bind, the device, the peers, then Up.
+		if err := w.endpoint.Start(); err != nil {
 			return rebuildFailed("start", err)
-		}
-		if err := w.endpoint.Start(true); err != nil {
-			return rebuildFailed("post-start", err)
 		}
 		w.torndown.Store(false)
 		w.started.Store(true)

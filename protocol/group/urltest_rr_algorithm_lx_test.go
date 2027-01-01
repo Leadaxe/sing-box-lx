@@ -541,7 +541,7 @@ func (n *destinationNode) Network() []string        { return []string{N.NetworkT
 func TestSiteOnOpen_destinationDialer(t *testing.T) {
 	node := &destinationNode{tag: "m"}
 	manager := &fakeManager{byTag: map[string]adapter.Outbound{"m": node}}
-	if !siteOnOpenLx(context.Background(), manager, node) {
+	if !siteOnOpenLx(manager, node) {
 		t.Fatal("an outbound that dials the destination itself goes to the site on open")
 	}
 	g := &URLTestGroup{ctx: context.Background(), outbound: manager}
@@ -551,7 +551,7 @@ func TestSiteOnOpen_destinationDialer(t *testing.T) {
 	}
 	proxy := &cycleNode{tag: "p"}
 	manager.byTag["p"] = proxy
-	if siteOnOpenLx(context.Background(), manager, proxy) || s.rrOutcome(proxy, syscall.ECONNREFUSED) != rrFailActive {
+	if siteOnOpenLx(manager, proxy) || s.rrOutcome(proxy, syscall.ECONNREFUSED) != rrFailActive {
 		t.Fatal("a proxy's refused open is a dead path, FAIL_NODE")
 	}
 	if s.rrOutcome(proxy, os.NewSyscallError("connect", syscall.EHOSTUNREACH)) != rrLocal || s.rrOutcome(proxy, os.ErrDeadlineExceeded) != rrFailTimeout ||

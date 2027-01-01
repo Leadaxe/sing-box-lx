@@ -205,7 +205,6 @@ type stand struct {
 	t        *testing.T
 	ctx      context.Context
 	outbound *outbound.Manager
-	endpoint *endpoint.Manager
 	scope    *adapter.Scope
 	registry *outbound.Registry
 	options  option.Options
@@ -265,11 +264,9 @@ func newStand(t *testing.T) *stand {
 	ctx = service.ContextWith[option.EndpointOptionsRegistry](ctx, epRegistry)
 	ctx = service.ContextWith[adapter.EndpointRegistry](ctx, epRegistry)
 	ctx = service.ContextWith[log.Factory](ctx, logFactory)
-	epManager := endpoint.NewManager(logFactory.NewLogger("endpoint"), epRegistry)
-	manager := outbound.NewManager(registry, epManager, "")
+	manager := outbound.NewManager(logFactory.NewLogger("endpoint"), registry, epRegistry, "")
 	ctx = service.ContextWith[adapter.OutboundManager](ctx, manager)
-	ctx = service.ContextWith[adapter.EndpointManager](ctx, epManager)
-	s.ctx, s.outbound, s.endpoint, s.registry = ctx, manager, epManager, registry
+	s.ctx, s.outbound, s.registry = ctx, manager, registry
 	s.scope = adapter.NewScope(ctx, logFactory.Logger())
 	return s
 }
@@ -346,9 +343,6 @@ func (s *stand) build() {
 		s.t.Fatalf("initialize: %v", err)
 	}
 	for _, stage := range adapter.ListStartStages {
-		if err := s.scope.Start("endpoint", s.endpoint, stage); err != nil {
-			s.t.Fatalf("start: %v", err)
-		}
 		if err := s.scope.Start("outbound", s.outbound, stage); err != nil {
 			s.t.Fatalf("start: %v", err)
 		}

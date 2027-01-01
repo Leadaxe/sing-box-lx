@@ -147,7 +147,7 @@ func (s *urStand) run(attempt urAttempt) (err error, dialed bool, conn *urConn) 
 		conn.packets = append(conn.packets, urPacket(s.T, packet))
 	}
 	before := s.connections.dialed
-	err = s.router.routePacketConnection(attempt.ctx, conn, adapter.InboundContext{
+	_, err = s.router.routePacketConnection(attempt.ctx, conn, adapter.InboundContext{
 		Inbound:     attempt.inbound,
 		InboundType: C.TypeTun,
 		Source:      M.ParseSocksaddr(attempt.source),

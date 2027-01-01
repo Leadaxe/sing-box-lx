@@ -57,22 +57,22 @@ require (
 	github.com/sagernet/netlink v0.0.0-20261125120807-b006b90aa077
 	github.com/sagernet/nftables v0.3.0-mod.4.0.20261114074246-0b310c3e010b
 	github.com/sagernet/quic-go v0.61.0-sing-box-mod.16
-	github.com/sagernet/sing v0.9.7-0.20261215065025-7151e5119da6
+	github.com/sagernet/sing v0.9.7-0.20261230095658-58e6c43ce4bb
 	github.com/sagernet/sing-cloudflared v0.1.4-0.20261215151234-52a3a5dde868
-	github.com/sagernet/sing-mux v0.3.10-0.20261222105445-e0956bd0503b
+	github.com/sagernet/sing-mux v0.3.10-0.20261230102415-5a3948a84c7e
 	github.com/sagernet/sing-openconnect v0.1.1-0.20261219010209-89c742e08215
-	github.com/sagernet/sing-openvpn v0.1.1-0.20261215040643-541f0c235023
-	github.com/sagernet/sing-quic v0.7.2-0.20261225235405-bde8d2c8158b
+	github.com/sagernet/sing-openvpn v0.1.1-0.20261230131937-e84c1c5b34cb
+	github.com/sagernet/sing-quic v0.7.2-0.20261230081637-f9ebbd469c9a
 	github.com/sagernet/sing-shadowsocks v0.2.9-0.20261222105445-c2a6315dad87
 	github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261222105445-5a07ac6276e6
-	github.com/sagernet/sing-shadowtls v0.2.2-0.20261130041900-48a23e99c5db
+	github.com/sagernet/sing-shadowtls v0.2.2-0.20261230081606-84bf1aa59bd2
 	github.com/sagernet/sing-snell v0.0.0-20261130040758-408285b2f496
-	github.com/sagernet/sing-tun v0.9.7-0.20261226025414-09853d2cb194
+	github.com/sagernet/sing-tun v0.9.7-0.20261230124841-f1802ede657b
 	github.com/sagernet/sing-usbip v0.0.0-20261215065319-9b98aa2e5327
 	github.com/sagernet/sing-vmess v0.2.9-0.20261222105445-389585b06e6f
 	github.com/sagernet/smux v1.5.50-sing-box-mod.1
 	github.com/sagernet/tailscale v1.102.1-sing-box-1.14-mod.5.0.20261224081547-4fb5ace8dccd
-	github.com/sagernet/wireguard-go v0.0.8-0.20261213132849-e688beddfd07
+	github.com/sagernet/wireguard-go v0.0.8-0.20261230030348-fe59096fca7c
 	github.com/sagernet/ws v0.0.0-20231204124109-acfe8907c854
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
@@ -221,7 +221,7 @@ replace github.com/sagernet/wireguard-go => ./submodules/wireguard-go
 // lx:end awg
 
 // lx:begin singtun-selfheal (SPECS/TASKS/040)
-// Fork of sing-tun merged with upstream 09853d2cb194 (the go.mod revision, kept
+// Fork of sing-tun merged with upstream f1802ede657b (the go.mod revision, kept
 // current by merging the stable pin) plus the three post-base fixes cherry-picked from sagernet/main (2ce8e08, ac90f98,
 // a95f1ae), with a single-file patch: system-stack acceptLoop self-heal — on an
 // unexpected Accept error the listener is logged (errno names the killer) and
@@ -269,7 +269,7 @@ replace github.com/metacubex/utls => ./submodules/utls
 // lx:end utls-firefox148
 
 // lx:begin sing-quic-order (SPECS/TASKS/193)
-// Fork of sagernet/sing-quic merged with the pinned bde8d2c8158b (the exact `require` above,
+// Fork of sagernet/sing-quic merged with the pinned f9ebbd469c9a (the exact `require` above,
 // identical to upstream's pin) plus two commits: the hysteria2 client dispatches received
 // QUIC datagrams on the reader goroutine instead of a goroutine per datagram (Grey0808,
 // sing-box-lx#97, offered upstream as SagerNet/sing-quic#28), and the same for the tuic and

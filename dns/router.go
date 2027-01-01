@@ -147,6 +147,10 @@ func (r *Router) Rules() []adapter.DNSRule {
 func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	monitor := taskmonitor.New(r.logger, C.StartTimeout)
 	switch stage {
+	case adapter.StartStateInitialize:
+		monitor.Start("initialize DNS client")
+		r.client.Start()
+		monitor.Finish()
 	case adapter.StartStateStart:
 		scope.Add(func() error {
 			r.rulesAccess.Lock()
@@ -157,9 +161,6 @@ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 			closeRules(runtimeRules)
 			return nil
 		})
-		monitor.Start("initialize DNS client")
-		r.client.Start()
-		monitor.Finish()
 
 		monitor.Start("initialize DNS rules")
 		newRules, legacyDNSMode, modeFlags, err := r.buildRules(true)

@@ -68,6 +68,7 @@ type Endpoint struct {
 	deviceAccess sync.RWMutex
 	clientBind   atomic.Pointer[ClientBind] // lx: SPEC 210 — nil without a detour; client_bind_stop_lx.go
 	ipv4First    *ipv4First                 // lx: SPEC 212 — nil without a detour; ipv4_first_lx.go
+	up           sync.WaitGroup             // lx: the background Up, endpoint_up_lx.go
 	configErr    error                      // lx: SPEC 207 — a lazy endpoint the device would refuse; endpoint_check_lx.go
 }
 
@@ -198,13 +199,7 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 	}, nil
 }
 
-func (e *Endpoint) Start(postStart bool) error {
-	hasDomainPeer := common.Any(e.peers, func(peer peerConfig) bool {
-		return peer.destination.IsDomain()
-	})
-	if postStart != (!e.options.System || hasDomainPeer) {
-		return nil
-	}
+func (e *Endpoint) Start() error {
 	var bind conn.Bind
 	// lx: SPEC 060 — how the sniff guard learns which path the burst is on.
 	var burstPath func() (lxsniffguard.Path, any, error)
@@ -348,12 +343,13 @@ func (e *Endpoint) Start(postStart bool) error {
 		wgDevice.Close()
 		return E.Cause(err, "setup wireguard: \n", ipcConf.String())
 	}
-	e.storeDevice(wgDevice) // lx: issue #75
+	e.storeAllowedIPs(wgDevice.AllowedIPs()) // lx: issue #75
+	e.storeDevice(wgDevice)                  // lx: issue #75
 	e.pause = service.FromContext[pause.Manager](e.options.Context)
 	if e.pause != nil {
 		e.pauseCallback = e.pause.RegisterCallback(e.onPauseUpdated)
 	}
-	e.storeAllowedIPs(wgDevice.AllowedIPs()) // lx: issue #75
+	e.startBringUp(wgDevice) // lx: upstream calls wgDevice.Up() here and fails the start with its error, see endpoint_up_lx.go
 	return nil
 }
 
@@ -380,6 +376,7 @@ func (e *Endpoint) Close() error {
 		e.egressPool.Close()
 		e.egressPool = nil
 	}
+	defer e.up.Wait() // lx: endpoint_up_lx.go — runs after stateAccess is released
 	e.stateAccess.Lock()
 	defer e.stateAccess.Unlock()
 	if e.device != nil {

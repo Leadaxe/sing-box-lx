@@ -166,7 +166,7 @@ func (s *URLTest) PerformUpdateCheck() {
 func (s *URLTest) InterfaceUpdated(ctx context.Context) {
 	s.networkChangedLx() // lx: SPEC 138 — a network change freezes the self-heal, run or not; SPEC 168, N3 — it resets the penalties, run or not
 	group := s.group
-	if group == nil {
+	if group == nil || !group.started.Load() {
 		return
 	}
 	if group.pause.IsDevicePaused() || group.pause.IsNetworkPaused() {

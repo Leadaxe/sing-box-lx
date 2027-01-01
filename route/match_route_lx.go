@@ -65,7 +65,7 @@ func (r *Router) MatchRouteLx(ctx context.Context, metadata adapter.InboundConte
 	} else {
 		conn = silent
 	}
-	selectedRule, _, buffers, packetBuffers, err := r.matchRule(ctx, &metadata, conn, packetConn)
+	selectedRule, _, buffers, packetBuffers, _, err := r.matchRule(ctx, &metadata, conn, packetConn)
 	buf.ReleaseMulti(buffers)
 	N.ReleaseMultiPacketBuffer(packetBuffers)
 

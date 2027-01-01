@@ -1,0 +1,163 @@
+//go:build with_gvisor
+
+package wireguard
+
+// lx: the first Up of a device runs off the start path (endpoint_up_lx.go).
+
+import (
+	"context"
+	"net"
+	"net/netip"
+	"testing"
+	"time"
+
+	"github.com/sagernet/sing-box/common/dialer"
+	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/logger"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service/pause"
+)
+
+func newUpTestEndpoint(t *testing.T, ctx context.Context, endpointDialer N.Dialer, listenPort uint16) *Endpoint {
+	t.Helper()
+	t.Cleanup(SetNewDeviceFnForTest(func(DeviceOptions) (Device, error) { return newFakeDevice(), nil }))
+	e, err := NewEndpoint(EndpointOptions{
+		Context:    ctx,
+		Logger:     logger.NOP(),
+		Dialer:     endpointDialer,
+		Name:       "wg-up",
+		MTU:        1408,
+		ListenPort: listenPort,
+		Address:    []netip.Prefix{netip.MustParsePrefix("10.0.0.2/32")},
+		PrivateKey: "iOx8sYFBnQjKMkTfTBaLZ5+DEHU4S3vzcSLp+HDaOWc=",
+		Peers: []PeerOptions{{
+			Endpoint:   M.ParseSocksaddr("127.0.0.1:9"),
+			PublicKey:  "eBpqZlJmSVBGNW9BOEZ4S3lRZTNQd0RhbWFnZTBTNTA=",
+			AllowedIPs: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")},
+		}},
+		LazyDevice: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first handshake goes out of Up itself.
+	e.peers[0].keepalive = "25"
+	if err = e.Rebuild(); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func within(t *testing.T, limit time.Duration, what string, run func() error) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	case <-time.After(limit):
+		t.Fatalf("%s did not return within %s", what, limit)
+	}
+}
+
+// hangingDialer is a detour that never answers.
+type hangingDialer struct {
+	entered chan struct{}
+}
+
+func (d hangingDialer) DialContext(ctx context.Context, _ string, destination M.Socksaddr) (net.Conn, error) {
+	return nil, net.ErrClosed
+}
+
+func (d hangingDialer) ListenPacket(ctx context.Context, _ M.Socksaddr) (net.PacketConn, error) {
+	select {
+	case d.entered <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// Start does not wait for the dial of the detour; Close and Teardown end it and
+// wait for the Up.
+func TestBringUp_closeMidway(t *testing.T) {
+	for name, stop := range map[string]func(e *Endpoint) error{
+		"close":    (*Endpoint).Close,
+		"teardown": func(e *Endpoint) error { e.Teardown(); return nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			detour := hangingDialer{entered: make(chan struct{}, 1)}
+			e := newUpTestEndpoint(t, context.Background(), detour, 0)
+			within(t, 2*time.Second, "start", e.Start)
+			select {
+			case <-detour.entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the device never came up")
+			}
+			within(t, 8*time.Second, name, func() error { return stop(e) })
+			within(t, time.Second, "the wait for the up", func() error { e.up.Wait(); return nil })
+			if e.loadDevice() != nil {
+				t.Fatal("the device is still there")
+			}
+			_ = e.Close()
+		})
+	}
+}
+
+// A busy listen_port leaves the node down and the start goes on.
+func TestBringUp_busyPort(t *testing.T) {
+	busy, err := net.ListenPacket("udp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	endpointDialer, err := dialer.NewDefault(context.Background(), option.DialerOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newUpTestEndpoint(t, context.Background(), endpointDialer, uint16(busy.LocalAddr().(*net.UDPAddr).Port))
+	within(t, 2*time.Second, "start", e.Start)
+	within(t, 5*time.Second, "the up", func() error { e.up.Wait(); return nil })
+	within(t, 5*time.Second, "close", e.Close)
+}
+
+// On a paused network the device waits for the wake; after the shutdown
+// pre-pass it stays down.
+func TestBringUp_pausedAndQuiesced(t *testing.T) {
+	ctx := pause.WithDefaultManager(context.Background())
+	manager := pause.ManagerFromContext(ctx)
+	endpointDialer, err := dialer.NewDefault(ctx, option.DialerOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.NetworkPause()
+	port := freeUDPPort(t)
+	e := newUpTestEndpoint(t, ctx, endpointDialer, port)
+	defer e.Close()
+	if err = e.Start(); err != nil {
+		t.Fatal(err)
+	}
+	e.up.Wait()
+	if udpPortHeld(port) {
+		t.Fatal("the device came up on a paused network")
+	}
+	manager.NetworkWake()
+	if !waitUDPPort(port, true, 5*time.Second) {
+		t.Fatal("the network wake did not bring the device up")
+	}
+
+	port = freeUDPPort(t)
+	quiesced := newUpTestEndpoint(t, context.Background(), endpointDialer, port)
+	defer quiesced.Close()
+	quiesced.QuiesceForShutdown()
+	if err = quiesced.Start(); err != nil {
+		t.Fatal(err)
+	}
+	quiesced.up.Wait()
+	if udpPortHeld(port) {
+		t.Fatal("the device came up after the shutdown pre-pass")
+	}
+}

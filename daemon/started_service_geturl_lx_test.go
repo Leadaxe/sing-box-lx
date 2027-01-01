@@ -118,16 +118,6 @@ func (m *probeOutboundManager) Outbound(tag string) (adapter.Outbound, bool) {
 	return outbound, loaded
 }
 
-type probeEndpointManager struct {
-	adapter.EndpointManager
-	byTag map[string]adapter.Endpoint
-}
-
-func (m *probeEndpointManager) Get(tag string) (adapter.Endpoint, bool) {
-	endpoint, loaded := m.byTag[tag]
-	return endpoint, loaded
-}
-
 // newProbeService собирает STARTED-сервис с одним outbound-узлом и одним
 // endpoint-узлом, разделяющими дайлер.
 func newProbeService(dialer *probeDialer) *StartedService {
@@ -138,15 +128,13 @@ func newProbeService(dialer *probeDialer) *StartedService {
 			urlTestHistoryStorage: urltest.NewHistoryStorage(),
 			outboundManager: &probeOutboundManager{byTag: map[string]adapter.Outbound{
 				"node": &probeOutbound{dialer: dialer, tag: "node"},
-			}},
-			endpointManager: &probeEndpointManager{byTag: map[string]adapter.Endpoint{
-				"wg": &probeEndpoint{dialer: dialer, tag: "wg"},
+				"wg":   &probeEndpoint{dialer: dialer, tag: "wg"},
 			}},
 		},
 	}
 }
 
-// Тег резолвится в ОБОИХ менеджерах: и обычный outbound, и endpoint (WG/AWG)
+// Тег резолвится у обоих видов узлов: и обычный outbound, и endpoint (WG/AWG)
 // проверяются одним вызовом. Регрессия здесь означала бы «WG-узлы не
 // продиагностировать» — ровно то, ради чего у донора резолв двойной.
 func TestGetURLViaOutbound_ResolvesOutboundAndEndpoint_LX(t *testing.T) {

@@ -108,7 +108,7 @@ func newUDPStandLx(t *testing.T, udpTimeout string) *udpStandLx {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { instance.Close() })
-	endpoint, loaded := instance.Endpoint().Get("ts")
+	endpoint, loaded := instance.Outbound().Outbound("ts")
 	if !loaded {
 		t.Fatal("no endpoint ts")
 	}

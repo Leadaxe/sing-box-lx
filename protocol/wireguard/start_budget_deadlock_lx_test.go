@@ -1,10 +1,9 @@
 package wireguard
 
-// lx: SPEC 097 — the endpoint manager's Started stage against a rebuild that
+// lx: SPEC 097 — the outbound manager's Started stage against a rebuild that
 // waits on the build budget. The waiter holds its own resumeMu and ranks
-// victims through the router's walk, which resolves tags in the endpoint
-// manager, while the manager runs the stage under its own lock: the stage
-// must not wait for that endpoint.
+// victims through the router's walk, which resolves tags in the manager that
+// runs the stage: the stage must not wait for that endpoint.
 
 import (
 	"context"
@@ -13,7 +12,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/adapter/endpoint"
+	"github.com/sagernet/sing-box/adapter/outbound"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/logger"
@@ -21,9 +20,9 @@ import (
 )
 
 // managerReporter stands in for the router: like the real walk, SelectionRefs
-// resolves the tag through the endpoint manager.
+// resolves the tag through the outbound manager.
 type managerReporter struct {
-	manager *endpoint.Manager
+	manager *outbound.Manager
 	once    sync.Once
 	ranked  chan struct{}
 }
@@ -32,7 +31,7 @@ func (r *managerReporter) OutboundReachable(tag string) bool { return true }
 
 func (r *managerReporter) SelectionRefs(tag string) (int, int) {
 	r.once.Do(func() { close(r.ranked) })
-	r.manager.Get(tag)
+	r.manager.Outbound(tag)
 	return 0, 0
 }
 
@@ -57,9 +56,12 @@ func TestManagerStart_rebuildWaitingOnBudget(t *testing.T) {
 
 	waiter := requester(budget, "waiter")
 	waiter.lazy = true
-	manager := endpoint.NewManager(log.NewNOPFactory().Logger(), fixedRegistry{endpoint: waiter})
+	manager := outbound.NewManager(log.NewNOPFactory().Logger(), nil, fixedRegistry{endpoint: waiter}, "waiter")
 	reporter.manager = manager
-	if err := manager.Create(context.Background(), nil, nil, "waiter", waiter.Type(), nil); err != nil {
+	if err := manager.CreateEndpoint(context.Background(), nil, nil, "waiter", waiter.Type(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Initialize(nil); err != nil {
 		t.Fatal(err)
 	}
 	scope := adapter.NewScope(context.Background(), logger.NOP())

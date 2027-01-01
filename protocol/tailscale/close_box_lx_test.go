@@ -86,7 +86,7 @@ func TestTailscaleBoxCloseAboveNetstackQueue_LX(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	endpoint, loaded := instance.Endpoint().Get("ts")
+	endpoint, loaded := instance.Outbound().Outbound("ts")
 	if !loaded {
 		t.Fatal("no endpoint ts")
 	}

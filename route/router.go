@@ -63,9 +63,7 @@ type Router struct {
 	// event-driven reachable set (recomputed only when reachDirty is set by
 	// InvalidateReachability — selector switch / urltest auto-switch / pool rebuild
 	// / reload); reachMu guards publishing it. reachDirty starts true so the first
-	// tick computes it. endpoint is the endpoint manager: WG/AWG endpoints live
-	// there (NOT in the outbound manager — outbound.Outbounds() never lists them),
-	// so the idle tick must iterate it to find IdleSuspendable endpoints.
+	// tick computes it.
 	// idleTeardownSet records that lx.wg.idle.teardown was present in the config,
 	// which an explicit "0" (teardown disabled) makes indistinguishable from
 	// absent in the resolved duration alone. Prerequisite checks key off this,
@@ -82,7 +80,6 @@ type Router struct {
 	reachCache           map[string]bool
 	reachRefs            map[string]selectionRefs // SPEC 097 — incoming edges per tag, same walk and dirty flag
 	reachDirty           atomic.Bool
-	endpoint             adapter.EndpointManager
 	// lx:end idle-suspend
 	ruleHits []atomic.Uint64 // lx: SPEC 167 — one match counter per route.rules entry
 	// lx: SPEC 187 — the resolved lx.fast_fail, read once
@@ -110,11 +107,10 @@ func NewRouter(ctx context.Context, logFactory log.Factory, options option.Route
 		leaseFiles:           options.DHCPLeaseFiles,
 		pauseManager:         service.FromContext[pause.Manager](ctx),
 		platformInterface:    platformInterface,
-		idleSuspend:          lxWG(ctx).IdleSuspend,                             // lx: SPEC 020/098 — lx.wg.idle.suspend (0 = off)
-		idleSuspendReachable: lxWG(ctx).IdleSuspendReachable,                    // lx: SPEC 020/098 (0 = reachable never suspends)
-		idleTeardown:         lxWG(ctx).IdleTeardown,                            // lx: SPEC 020/098 level 3 (default = reachable window, explicit "0" = off)
-		idleTeardownSet:      lxWG(ctx).IdleTeardownSet,                         // lx: SPEC 020/098 — "0" is a value, not an absence
-		endpoint:             service.FromContext[adapter.EndpointManager](ctx), // lx: SPEC 020 — idle tick iterates endpoints
+		idleSuspend:          lxWG(ctx).IdleSuspend,          // lx: SPEC 020/098 — lx.wg.idle.suspend (0 = off)
+		idleSuspendReachable: lxWG(ctx).IdleSuspendReachable, // lx: SPEC 020/098 (0 = reachable never suspends)
+		idleTeardown:         lxWG(ctx).IdleTeardown,         // lx: SPEC 020/098 level 3 (default = reachable window, explicit "0" = off)
+		idleTeardownSet:      lxWG(ctx).IdleTeardownSet,      // lx: SPEC 020/098 — "0" is a value, not an absence
 	}
 	router.reachDirty.Store(true) // lx: SPEC 020 — first tick computes the reachable set
 	// lx: SPEC 187

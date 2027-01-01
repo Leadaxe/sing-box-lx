@@ -36,36 +36,14 @@ func (e *stubSuspendable) TeardownIfSlept(threshold time.Duration) {
 	e.lastTeardown = threshold
 }
 
-// endpointManagerStub is a minimal adapter.EndpointManager exposing a fixed set of
-// endpoints; only Endpoints() is implemented (the tick's sole entry point).
-type endpointManagerStub struct {
-	adapter.EndpointManager
-	endpoints []adapter.Endpoint
-}
-
-func (m *endpointManagerStub) Endpoints() []adapter.Endpoint { return m.endpoints }
-
-// emptyOutboundManager is an OutboundManager whose Outbounds() is empty — exactly
-// the live-box reality for WG/AWG endpoints (they are NOT listed there). This is
-// the regression the bug lived in: before the fix the tick iterated ONLY this, so
-// it never touched a single endpoint.
-type emptyOutboundManager struct {
-	adapter.OutboundManager
-}
-
-func (m *emptyOutboundManager) Outbounds() []adapter.Outbound { return nil }
-
-// TestIdleTick_iteratesEndpointManager is the integration test for the seam the
-// unit tests missed: the tick must find IdleSuspendable endpoints in the ENDPOINT
-// manager, because outbound.Outbounds() never lists them. Pre-fix this asserted
-// zero calls (tick blind to endpoints); post-fix every endpoint is visited with
-// the reachable flag from the supplied set.
-func TestIdleTick_iteratesEndpointManager(t *testing.T) {
+// TestIdleTick_visitsEveryEndpointOnce: the outbound manager lists the WG/AWG
+// endpoints since v1.14.13, and the tick reaches each of them once, with the
+// reachable flag from the supplied set.
+func TestIdleTick_visitsEveryEndpointOnce(t *testing.T) {
 	wg1 := &stubSuspendable{tag: "wg-1"}
 	wg2 := &stubSuspendable{tag: "wg-2"}
 	r := &Router{
-		outbound:    &emptyOutboundManager{},
-		endpoint:    &endpointManagerStub{endpoints: []adapter.Endpoint{wg1, wg2}},
+		outbound:    &outboundManagerWith{outbounds: []adapter.Outbound{wg1, wg2}},
 		idleSuspend: 8 * time.Second,
 	}
 
@@ -83,17 +61,8 @@ func TestIdleTick_iteratesEndpointManager(t *testing.T) {
 	}
 }
 
-// TestIdleTick_nilEndpointManagerSafe guards the stub/no-endpoint-manager path:
-// suspendIdleEndpoints must not panic when r.endpoint is nil (e.g. a box with no
-// endpoints, or a unit test that omits the manager).
-func TestIdleTick_nilEndpointManagerSafe(t *testing.T) {
-	r := &Router{outbound: &emptyOutboundManager{}, idleSuspend: 8 * time.Second}
-	r.suspendIdleEndpoints(map[string]bool{}) // must not panic
-}
-
-// suspendableOutbound is an IdleSuspendable that lives in the OUTBOUND manager
-// (not the endpoint manager) — to prove the tick scans both lists, even though no
-// real outbound type is IdleSuspendable today.
+// suspendableOutbound is an IdleSuspendable that is not an endpoint, even though
+// no real outbound type is IdleSuspendable today.
 type suspendableOutbound struct {
 	adapter.Outbound
 	tag      string
@@ -116,21 +85,20 @@ type outboundManagerWith struct {
 
 func (m *outboundManagerWith) Outbounds() []adapter.Outbound { return m.outbounds }
 
-// TestIdleTick_scansBothManagers proves the tick visits IdleSuspendables in BOTH
-// the endpoint manager and the outbound manager, each with the reachable flag keyed
-// by its own tag. This locks in the both-lists contract of suspendIdleEndpoints.
-func TestIdleTick_scansBothManagers(t *testing.T) {
+// TestIdleTick_visitsBothKinds proves the tick visits IdleSuspendables that are
+// endpoints and those that are not, each with the reachable flag keyed by its
+// own tag.
+func TestIdleTick_visitsBothKinds(t *testing.T) {
 	ep := &stubSuspendable{tag: "wg-ep"}
 	ob := &suspendableOutbound{tag: "ob-susp"}
 	r := &Router{
-		endpoint:    &endpointManagerStub{endpoints: []adapter.Endpoint{ep}},
-		outbound:    &outboundManagerWith{outbounds: []adapter.Outbound{ob}},
+		outbound:    &outboundManagerWith{outbounds: []adapter.Outbound{ob, ep}},
 		idleSuspend: 8 * time.Second,
 	}
 	r.suspendIdleEndpoints(map[string]bool{"ob-susp": true}) // ob reachable, ep not
 
 	if ep.calls != 1 || ob.calls != 1 {
-		t.Fatalf("both managers must be scanned: ep=%d ob=%d", ep.calls, ob.calls)
+		t.Fatalf("both kinds must be visited: ep=%d ob=%d", ep.calls, ob.calls)
 	}
 	if ep.lastSeen {
 		t.Fatalf("wg-ep unreachable → reachable=false expected")
@@ -147,8 +115,7 @@ func TestIdleTick_scansBothManagers(t *testing.T) {
 func TestIdleTick_passesTeardownThreshold(t *testing.T) {
 	wg1 := &stubSuspendable{tag: "wg-1"}
 	r := &Router{
-		outbound:     &emptyOutboundManager{},
-		endpoint:     &endpointManagerStub{endpoints: []adapter.Endpoint{wg1}},
+		outbound:     &outboundManagerWith{outbounds: []adapter.Outbound{wg1}},
 		idleSuspend:  30 * time.Second,
 		idleTeardown: 5 * time.Minute,
 	}

@@ -85,11 +85,10 @@ func TestAndroidSecurityPolicyKeepsTheConfigLx(t *testing.T) {
 	require.EqualError(t, err, "Tor outbound is not allowed on Android")
 
 	// Real endpoints, not the stand-in of a refused one.
-	endpoints := service.FromContext[adapter.EndpointManager](ctx)
-	openConnect, loaded := endpoints.Get("oc")
+	openConnect, loaded := outbounds.Outbound("oc")
 	require.True(t, loaded)
 	require.Implements(t, (*adapter.OpenConnectEndpoint)(nil), openConnect)
-	tailscale, loaded := endpoints.Get("ts")
+	tailscale, loaded := outbounds.Outbound("ts")
 	require.True(t, loaded)
 	require.Implements(t, (*adapter.TailscaleStatusProvider)(nil), tailscale)
 }
