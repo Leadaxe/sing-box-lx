@@ -4,9 +4,13 @@ package trusttunnel
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
+	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/http3"
@@ -16,6 +20,49 @@ import (
 
 func TestHTTP3(t *testing.T) {
 	runEndToEnd(t, ProtocolHTTP3)
+}
+
+// An answer whose headers outgrow the bound of the session is refused before
+// they are kept; one under it still tells what the server said.
+func TestHTTP3ResponseHeaderBound(t *testing.T) {
+	serverTLS, clientTLS := newTestTLS(t)
+	packetConn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer packetConn.Close()
+	server := &http3.Server{
+		TLSConfig: http3.ConfigureTLSConfig(serverTLS.config),
+		Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			size := chromeMaxHeaderListSize / 2
+			if strings.HasPrefix(request.Host, "huge.") {
+				size = 2 * chromeMaxHeaderListSize
+			}
+			writer.Header().Set("X-Warning", "301 - "+strings.Repeat("w", size))
+			writer.WriteHeader(http.StatusBadGateway)
+		}),
+	}
+	go server.Serve(packetConn)
+	defer server.Close()
+
+	target := &testServer{address: M.SocksaddrFromNet(packetConn.LocalAddr()), client: clientTLS}
+	client := target.newClient(t, ProtocolHTTP3, testPassword, &testDialer{}, nil)
+	for host, answered := range map[string]bool{"fits.example": true, "huge.example": false} {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		conn, err := client.DialContext(ctx, M.ParseSocksaddrHostPort(host, 80))
+		cancel()
+		if err == nil {
+			conn.Close()
+			t.Fatalf("%s: connected", host)
+		}
+		var statusError *StatusError
+		if errors.As(err, &statusError) != answered {
+			t.Errorf("%s: %d bytes of error, a server answer: %v", host, len(err.Error()), !answered)
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
 }
 
 func TestStreamClosedErrorHTTP3(t *testing.T) {

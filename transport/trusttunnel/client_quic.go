@@ -120,7 +120,11 @@ func (c *Client) connectQUICOnce(ctx context.Context, congestionControl func(*qu
 		return nil, E.New("server negotiated ALPN ", strconv.Quote(negotiated), ", expected h3")
 	}
 	quicConn.SetCongestionControl(congestionControl(quicConn))
-	transport := &http3.Transport{DisableCompression: true}
+	transport := &http3.Transport{
+		DisableCompression: true,
+		// The same bound the HTTP/2 session advertises as MAX_HEADER_LIST_SIZE.
+		MaxResponseHeaderBytes: chromeMaxHeaderListSize,
+	}
 	clientConn := transport.NewClientConn(quicConn)
 	// quic-go does not own the socket: release it when the connection ends.
 	go func() {

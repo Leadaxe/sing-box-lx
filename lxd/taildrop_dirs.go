@@ -74,8 +74,8 @@ func prepareTaildropRoot(stateDir string, directories []daemonDirectory, path st
 	}
 	if !owner.active {
 		// Windows: the check of SPEC 180 §3.2 step 5.
-		if problem := prepareTaildropDir(path); problem != "" {
-			return turnOff("lxd: " + taildropDirKey + " " + path + ": " + problem + "; " + taildropOffTail + ". Remove " + problemPath(problem) + " or set another " + taildropDirKey)
+		if at, problem := prepareTaildropDir(path); problem != "" {
+			return turnOff("lxd: " + taildropDirKey + " " + path + ": " + problem + "; " + taildropOffTail + ". Remove " + at + " or set another " + taildropDirKey)
 		}
 		return root
 	}

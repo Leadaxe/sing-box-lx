@@ -18,6 +18,9 @@ import (
 	"github.com/sagernet/sing/common/ntp"
 )
 
+// probeMaxResponseHeaderBytes bounds the headers of one response to a probe.
+const probeMaxResponseHeaderBytes = 64 << 10
+
 // newProbeTransport is the HTTP transport of the core's own probes: GetURLViaOutbound
 // (SPEC 058) and the connection test (SPEC 139). One per call, with no keep-alive: a
 // probe must not keep a socket (or a WG tunnel) alive afterwards. release closes what
@@ -57,6 +60,9 @@ func newProbeTransport(ctx context.Context, dial func(ctx context.Context, netwo
 		DisableKeepAlives:   true,
 		DialContext:         dial,
 		TLSClientConfig:     tlsConfig,
+		// The answer carries Content-Type and the Location of every hop whole;
+		// the net/http default of 10 MiB would outgrow a gRPC message.
+		MaxResponseHeaderBytes: probeMaxResponseHeaderBytes,
 	}
 	return transport, func() {
 		transport.CloseIdleConnections()
