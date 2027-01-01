@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -20,13 +21,21 @@ type stageNode struct {
 	events  *[]string
 }
 
+var stageAccess sync.Mutex // the endpoints close at the same time
+
+func (n *stageNode) note(event string) {
+	stageAccess.Lock()
+	defer stageAccess.Unlock()
+	*n.events = append(*n.events, event+" "+n.Tag())
+}
+
 func (n *stageNode) StartAfterLx() []string { return n.after }
 
 func (n *stageNode) Start(stage adapter.StartStage, scope *adapter.Scope) error {
-	*n.events = append(*n.events, stage.String()+" "+n.Tag())
+	n.note(stage.String())
 	if stage == adapter.StartStateInitialize {
 		scope.Add(func() error {
-			*n.events = append(*n.events, "close "+n.Tag())
+			n.note("close")
 			return nil
 		})
 	}
