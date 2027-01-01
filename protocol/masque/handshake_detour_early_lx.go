@@ -38,9 +38,10 @@ func (d *handshakeDetourLx) learnOrder(ctx context.Context, opening *detourOpeni
 	if _, isClosed := err.(carrierClosedLx); isClosed {
 		d.access.Lock()
 		d.early = true
+		d.unverified = 0 // the next opening has 15 s of its own
 		d.access.Unlock()
 		d.logger.Info(earlyOrderLx)
-		return masque.ErrReopenPacedLx
+		return masque.ErrReopenLx
 	}
 	// Without a connection the helper is to blame, which says nothing of the order.
 	if err == nil || err == masque.ErrReopenLx || !opening.early || opening.conn == nil {

@@ -28,8 +28,10 @@ type connectionResetLx struct {
 	// Client.access.
 	opening context.CancelCauseFunc
 	pauses  int // counts Suspend; guarded by Client.access (SPEC 204)
-	// keepsBackoff is the mark of ErrReopenPacedLx; guarded by Client.access.
+	// keepsBackoff is the mark of ErrReopenLx, freshBackoff the one of a network change
+	// or a sleep with AroundOpen; guarded by Client.access.
 	keepsBackoff bool
+	freshBackoff bool
 }
 
 // openingLx makes the opening of a tunnel end with a network change (lx: SPEC
@@ -61,6 +63,7 @@ func (c *Client) holdReconnectLx() (release func()) {
 	c.access.Lock()
 	c.lxReset.done = done
 	c.restarting = true
+	c.lxReset.freshBackoff = c.lx.AroundOpen != nil // lx: SPEC 204
 	if c.lxReset.opening != nil {
 		c.lxReset.opening(errNetworkChangedLx)
 	}

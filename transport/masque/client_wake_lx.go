@@ -62,7 +62,13 @@ func (w *wakeLx) look(wallNow func() time.Time) time.Duration {
 // sleep since the one before, whoever has noticed it (lx: SPEC 204, O17).
 func (c *Client) openAfterSleepLx() {
 	c.lxWake.look(c.lx.WallNow)
-	if c.lxWake.slept.Swap(false) && c.lx.Slept != nil {
+	if !c.lxWake.slept.Swap(false) {
+		return
+	}
+	c.access.Lock()
+	c.lxReset.freshBackoff = true
+	c.access.Unlock()
+	if c.lx.Slept != nil {
 		c.lx.Slept()
 	}
 }

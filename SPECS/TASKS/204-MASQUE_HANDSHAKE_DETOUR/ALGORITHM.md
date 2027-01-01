@@ -254,6 +254,8 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
     - The default and the turn live in memory until the core restarts. The number of attempts, the pauses (F5) and the times are the same.
     - Known limits. In the second kind of network every change of the network and every sleep costs one attempt that fails, about 6.5 s. So does every
       use, when a tunnel is used for less than 30 s at a time: it never sets the default. On Windows the clocks do not part in a sleep, so a sleep alone is not seen there.
+      A change of the network the core has not noticed: the way that has worked is tried once more, and when it is silent in the new network, the silence lasts
+      one tunnel longer, about 40 s. A sleep the tunnel has lived through ends the memory too: in the second kind of network the next opening costs one attempt more.
     - The outcome of the handshake itself is not looked at: in the second kind of network it may well be done, with
       a server that is not WARP.
     - An opening without the handshake writes one INFO line with the reason.
@@ -305,8 +307,8 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   request leaves from the direct line, on a connection that was opened through the helper.
 - **F5.** After a failure the endpoint retries by its usual rule: 1 s, doubling, at most 1 min,
   from the start of section 4. A network change and a wake start at once, as today. A narrow line
-  found by O9 and an address not verified by O16 are not failures while the series lasts: the next opening starts at once and has 15 s
-  of its own.
+  found by O9 and an address not verified by O16 are not failures while the series lasts, and they leave the pauses between failures as long as they have grown: the next opening starts at once and has 15 s
+  of its own. The pauses begin anew after a tunnel that has opened, a network change and a sleep of the device, also when that came during a pause.
 - **F6.** A main connection that reached `direct` and broke later is an ordinary break: F5.
 - **F7.** F1–F3 are failed attempts in the terms of 203: `down` between attempts, the text in
   `lastError`. An opening ended by O9 or O16 leaves nothing there, `state` stays `connecting`.

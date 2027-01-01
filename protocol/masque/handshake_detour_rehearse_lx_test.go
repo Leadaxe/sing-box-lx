@@ -380,6 +380,62 @@ func TestHandshakeDetourSpoiledFlow(t *testing.T) {
 	require.Less(t, stand.endpoint.MASQUEStatus().ConnectedSince.Sub(stand.begun), 9*time.Second)
 }
 
+// The whole way of a sleep: a connection notices it, the tunnel lives through it, and
+// the opening after a later break knows nothing any more (O17).
+func TestHandshakeDetourSleptTunnelLives(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{probe: true, lifeTime: time.Second, prepare: func(stand *detourStand) {
+		stand.server.measured.setNetwork(knowsBeginnings)
+	}})
+	stand.requireFailed(t)
+	stand.requireUp(t)
+	stand.waitLived(t)
+	stand.slept.Store(int64(time.Minute))
+	stand.requireEcho(t) // it has looked at the clocks
+	time.Sleep(time.Second)
+	stand.requireEcho(t)
+	require.Equal(t, 2, stand.server.connCount())
+	stand.breakConn(t)
+	stand.waitConns(t, 4)
+	stand.requireUp(t)
+	stand.requireRehearsals(t, 2, 2, 0)
+}
+
+// F5: neither way is verified. The openings of a series follow one another at once, the
+// pauses between the series grow; a network change and a sleep begin them anew.
+func TestHandshakeDetourUnverifiedPauses(t *testing.T) {
+	t.Parallel()
+	stand := newDetourStand(t, detourOptions{probe: true, limited: &limitedConn{deaf: 1000}})
+	var series int
+	// requireSeries waits for the end of a series and returns when it came.
+	requireSeries := func() time.Time {
+		t.Helper()
+		series++
+		require.Eventually(t, func() bool { return stand.journal.count("ERROR") == series }, 15*time.Second, time.Millisecond)
+		ended := time.Now()
+		require.Equal(t, int64(3*series), stand.helper.dials.Load())
+		require.Equal(t, 2*series, stand.journal.count("INFO "+unverifiedReopenLx))
+		return ended
+	}
+	requirePause := func(ended time.Time, seconds float64) {
+		t.Helper()
+		require.Eventually(t, func() bool { return stand.helper.dials.Load() > int64(3*series) }, 10*time.Second, time.Millisecond)
+		require.InDelta(t, seconds, time.Since(ended).Seconds(), 0.5)
+	}
+	for _, seconds := range []float64{1, 2} {
+		requirePause(requireSeries(), seconds)
+	}
+	ended := requireSeries() // and 4 s would follow
+	stand.endpoint.InterfaceUpdated(t.Context())
+	requirePause(ended, 0)
+	requirePause(requireSeries(), 1)
+	ended = requireSeries()
+	stand.slept.Store(int64(time.Minute))
+	requirePause(ended, 2)
+	requirePause(requireSeries(), 1)
+	require.Zero(t, stand.journal.count("tunnel established"))
+}
+
 // waitLived waits until the open tunnel is a good attempt.
 func (s *detourStand) waitLived(t *testing.T) {
 	t.Helper()
