@@ -50,10 +50,6 @@ func (m *referenceOutboundManager) Outbound(tag string) (adapter.Outbound, bool)
 	return nil, false
 }
 
-type referenceEndpointManager struct{ adapter.EndpointManager }
-
-func (m *referenceEndpointManager) Endpoints() []adapter.Endpoint { return nil }
-
 type referenceInboundManager struct{ adapter.InboundManager }
 
 func (m *referenceInboundManager) Inbounds() []adapter.Inbound { return nil }
@@ -86,7 +82,6 @@ func (m *referenceCertificateProviderManager) CertificateProviders() []adapter.C
 func newReferenceTestContext(outbounds ...adapter.Outbound) context.Context {
 	ctx := context.Background()
 	ctx = service.ContextWith[adapter.OutboundManager](ctx, &referenceOutboundManager{outbounds: outbounds})
-	ctx = service.ContextWith[adapter.EndpointManager](ctx, &referenceEndpointManager{})
 	ctx = service.ContextWith[adapter.InboundManager](ctx, &referenceInboundManager{})
 	ctx = service.ContextWith[adapter.ServiceManager](ctx, &referenceServiceManager{})
 	ctx = service.ContextWith[adapter.DNSTransportManager](ctx, &referenceTransportManager{})

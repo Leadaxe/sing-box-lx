@@ -467,7 +467,7 @@ func (s *URLTest) rrDestinationRefused(member adapter.Outbound, err error) bool 
 // rrSiteOnOpen reports whether the leaf of node goes to the destination itself
 // when a connection opens (siteOnOpenLx).
 func (s *URLTest) rrSiteOnOpen(node adapter.Outbound) bool {
-	return siteOnOpenLx(s.ctx, s.outbound, node)
+	return siteOnOpenLx(s.outbound, node)
 }
 
 // --- the retry ---------------------------------------------------------------------

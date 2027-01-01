@@ -9,7 +9,7 @@ package adapter
 //
 // lx: SPEC 198 — the `tools` commands start and wait for these endpoints; SPEC
 // 015 — a measurement of one node wakes and waits for them.
-func EndpointChain(outbounds OutboundManager, endpoints EndpointManager, tag string) []Endpoint {
+func EndpointChain(outbounds OutboundManager, tag string) []Endpoint {
 	var (
 		chain   []Endpoint
 		visited = make(map[string]bool)
@@ -20,13 +20,9 @@ func EndpointChain(outbounds OutboundManager, endpoints EndpointManager, tag str
 			return
 		}
 		visited[tag] = true
-		endpoint, isEndpoint := endpoints.Get(tag)
 		node, loaded := outbounds.Outbound(tag) // endpoints included
 		if !loaded {
-			if !isEndpoint {
-				return
-			}
-			node = endpoint
+			return
 		}
 		if _, isGroup := node.(OutboundGroup); isGroup {
 			return
@@ -37,7 +33,7 @@ func EndpointChain(outbounds OutboundManager, endpoints EndpointManager, tag str
 		if detoured, isDetoured := node.(HandshakeDetourEndpoint); isDetoured && !tunnelUp(node) { // SPEC 204
 			visit(detoured.HandshakeDetour())
 		}
-		if isEndpoint {
+		if endpoint, isEndpoint := node.(Endpoint); isEndpoint {
 			chain = append(chain, endpoint)
 		}
 	}

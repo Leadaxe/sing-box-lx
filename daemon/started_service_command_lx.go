@@ -58,13 +58,10 @@ func (s *StartedService) URLTestOutbound(ctx context.Context, request *URLTestOu
 	s.serviceAccess.RUnlock()
 
 	tag := request.OutboundTag
-	// Resolve in BOTH managers: outbound first, then endpoint. adapter.Endpoint embeds
-	// adapter.Outbound, so either resolution yields an N.Dialer for urltest.URLTest.
+	// The manager knows the endpoints too: a WG/AWG node dials like a plain outbound.
 	var detour N.Dialer
 	if outbound, isLoaded := boxService.outboundManager.Outbound(tag); isLoaded {
 		detour = outbound
-	} else if endpoint, isLoaded := boxService.endpointManager.Get(tag); isLoaded {
-		detour = endpoint
 	} else {
 		return &URLTestOutboundResponse{Error: "outbound or endpoint not found: " + tag}, nil
 	}
@@ -153,14 +150,11 @@ func (s *StartedService) GetURLViaOutbound(ctx context.Context, request *GetURLV
 	boxService := s.instance
 	s.serviceAccess.RUnlock()
 
-	// Resolve in BOTH managers, exactly as URLTestOutbound does: adapter.Endpoint embeds
-	// adapter.Outbound, so a WG/AWG node yields an N.Dialer just like a plain outbound.
+	// Endpoints included, as in URLTestOutbound.
 	tag := request.OutboundTag
 	var detour N.Dialer
 	if outbound, isLoaded := boxService.outboundManager.Outbound(tag); isLoaded {
 		detour = outbound
-	} else if endpoint, isLoaded := boxService.endpointManager.Get(tag); isLoaded {
-		detour = endpoint
 	} else {
 		return &GetURLViaOutboundResponse{Error: "outbound or endpoint not found: " + tag}, nil
 	}
@@ -573,11 +567,8 @@ func (s *StartedService) GetOutbounds(ctx context.Context, empty *emptypb.Empty)
 		}
 		list.Outbounds = append(list.Outbounds, item)
 	}
-	for _, ob := range boxService.outboundManager.Outbounds() {
+	for _, ob := range boxService.outboundManager.Outbounds() { // endpoints included
 		appendItem(ob)
-	}
-	for _, ep := range boxService.endpointManager.Endpoints() {
-		appendItem(ep) // adapter.Endpoint embeds adapter.Outbound
 	}
 	return &list, nil
 }

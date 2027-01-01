@@ -38,7 +38,6 @@ func newTypedProbeService(dialer *probeDialer, typ string) *StartedService {
 			outboundManager: &probeOutboundManager{byTag: map[string]adapter.Outbound{
 				"node": &typedProbeOutbound{probeOutbound: &probeOutbound{dialer: dialer, tag: "node"}, typ: typ},
 			}},
-			endpointManager: &probeEndpointManager{byTag: map[string]adapter.Endpoint{}},
 		},
 	}
 }

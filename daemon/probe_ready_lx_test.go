@@ -72,7 +72,7 @@ func (h *countingHolder) HoldEndpoints(_ context.Context, endpoints []adapter.En
 func newWaitService(holder adapter.EndpointHolder, nodes ...*waitedEndpoint) *StartedService {
 	started := newProbeService(&probeDialer{})
 	started.instance.ctx = service.ContextWith(context.Background(), holder)
-	endpoints := make(map[string]adapter.Endpoint)
+	endpoints := make(map[string]adapter.Outbound)
 	for _, node := range nodes {
 		node.dialer = &probeDialer{}
 		if node.kind == "" {
@@ -80,7 +80,7 @@ func newWaitService(holder adapter.EndpointHolder, nodes ...*waitedEndpoint) *St
 		}
 		endpoints[node.tag] = node
 	}
-	started.instance.endpointManager = &probeEndpointManager{byTag: endpoints}
+	started.instance.outboundManager = &probeOutboundManager{byTag: endpoints}
 	return started
 }
 
@@ -256,7 +256,7 @@ func (e *loginEndpoint) ask() {
 func TestProbeReady_vpn(t *testing.T) {
 	node := &loginEndpoint{probeEndpoint: probeEndpoint{tag: "vpn", dialer: &probeDialer{}}, updated: make(chan struct{})}
 	started := newWaitService(&countingHolder{})
-	started.instance.endpointManager = &probeEndpointManager{byTag: map[string]adapter.Endpoint{"vpn": node}}
+	started.instance.outboundManager = &probeOutboundManager{byTag: map[string]adapter.Outbound{"vpn": node}}
 	response, err := started.URLTestOutbound(t.Context(), &URLTestOutboundRequest{OutboundTag: "vpn", Timeout: 200})
 	require.NoError(t, err)
 	require.Equal(t, "endpoint is not ready yet: connection refused", response.Error)

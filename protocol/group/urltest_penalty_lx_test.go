@@ -134,15 +134,11 @@ func penaltyURLTest(g *URLTestGroup) (*URLTest, *reselectCloser) {
 	return &URLTest{outbound: g.outbound, logger: log.NewNOPFactory().NewLogger("test"), group: g}, closer
 }
 
-// fakeEndpoints is an EndpointManager that knows the listed tags.
-type fakeEndpoints struct {
-	adapter.EndpointManager
-	tags map[string]bool
-}
+// penaltyEndpoint is a node that is an endpoint.
+type penaltyEndpoint struct{ *penaltyDialNode }
 
-func (m *fakeEndpoints) Get(tag string) (adapter.Endpoint, bool) {
-	return nil, m.tags[tag]
-}
+func (penaltyEndpoint) IsEndpoint()                                    {}
+func (penaltyEndpoint) Start(adapter.StartStage, *adapter.Scope) error { return nil }
 
 // siteOnOpenLx (kept for the self-heal of SPEC 138): direct and endpoint leaves go
 // to the destination themselves on open; a proxy leaf does not; a group is
@@ -150,9 +146,8 @@ func (m *fakeEndpoints) Get(tag string) (adapter.Endpoint, bool) {
 func TestSiteOnOpen(t *testing.T) {
 	direct := &penaltyDialNode{tag: "direct"}
 	proxy := &penaltyDialNode{tag: "proxy", typ: C.TypeVLESS}
-	wg := &penaltyDialNode{tag: "wg", typ: C.TypeWireGuard}
-	g := newPenaltyTestGroup(t, []*penaltyDialNode{direct, proxy, wg}, nil)
-	g.ctx = service.ContextWith[adapter.EndpointManager](context.Background(), &fakeEndpoints{tags: map[string]bool{"wg": true}})
+	wg := penaltyEndpoint{&penaltyDialNode{tag: "wg", typ: C.TypeWireGuard}}
+	g := newPenaltyTestGroup(t, []*penaltyDialNode{direct, proxy}, nil)
 	for _, c := range []struct {
 		node adapter.Outbound
 		want bool
@@ -163,7 +158,7 @@ func TestSiteOnOpen(t *testing.T) {
 		{&penaltyGroupNode{penaltyDialNode: penaltyDialNode{tag: "nested", typ: C.TypeURLTest}, selected: proxy}, false},
 		{&penaltyGroupNode{penaltyDialNode: penaltyDialNode{tag: "nested", typ: C.TypeURLTest}, selected: direct}, true},
 	} {
-		if got := siteOnOpenLx(g.ctx, g.outbound, c.node); got != c.want {
+		if got := siteOnOpenLx(g.outbound, c.node); got != c.want {
 			t.Fatalf("%s: got %v, want %v", c.node.Tag(), got, c.want)
 		}
 	}

@@ -85,11 +85,10 @@ func TestAndroidSecurityPolicyKeepsTheConfigLx(t *testing.T) {
 	require.EqualError(t, err, "Tor outbound is not allowed on Android")
 
 	// Real endpoints, not the stand-in of a refused one.
-	endpoints := service.FromContext[adapter.EndpointManager](ctx)
-	openConnect, loaded := endpoints.Get("oc")
+	openConnect, loaded := outbounds.Outbound("oc")
 	require.True(t, loaded)
 	require.Implements(t, (*adapter.VPNEndpoint)(nil), openConnect)
-	tailscale, loaded := endpoints.Get("ts")
+	tailscale, loaded := outbounds.Outbound("ts")
 	require.True(t, loaded)
 	require.Implements(t, (*adapter.TailscaleStatusProvider)(nil), tailscale)
 }
@@ -129,8 +128,7 @@ func TestAndroidSecurityPolicyStartsLx(t *testing.T) {
 			strings.Contains(messages, "ntp: NTP `write_to_system` is not allowed on Android")
 	}, 10*time.Second, 10*time.Millisecond, "%s", journal.all())
 
-	endpoints := service.FromContext[adapter.EndpointManager](ctx)
-	openConnect, _ := endpoints.Get("oc")
+	openConnect, _ := outbounds.Outbound("oc")
 	require.Eventually(t, func() bool {
 		status := openConnect.(adapter.VPNEndpoint).VPNStatus()
 		return strings.Contains(status.LastError+status.Error, "`csd.wrapper_path` is not allowed on Android")

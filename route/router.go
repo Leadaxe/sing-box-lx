@@ -75,7 +75,6 @@ type Router struct {
 	idleStop             chan struct{}
 	idlePauseCallback    *list.Element[pause.Callback]
 	referenceLx          atomic.Pointer[referenceSnapshotLx]
-	endpoint             adapter.EndpointManager
 	// lx:end idle-suspend
 	ruleHits []atomic.Uint64 // lx: SPEC 167 — one match counter per route.rules entry
 	// lx: SPEC 187 — the resolved lx.fast_fail, read once
@@ -113,12 +112,11 @@ func NewRouter(ctx context.Context, logFactory log.Factory, options option.Route
 		leaseFiles:             options.DHCPLeaseFiles,
 		pauseManager:           service.FromContext[pause.Manager](ctx),
 		platformInterface:      platformInterface,
-		idleSuspend:            lxWG(ctx).IdleSuspend,                             // lx: SPEC 020/098 — lx.wg.idle.suspend (0 = off)
-		idleSuspendReachable:   lxWG(ctx).IdleSuspendReachable,                    // lx: SPEC 020/098 (0 = reachable never suspends)
-		idleTeardown:           lxWG(ctx).IdleTeardown,                            // lx: SPEC 020/098 level 3 (default = reachable window, explicit "0" = off)
-		idleTeardownSet:        lxWG(ctx).IdleTeardownSet,                         // lx: SPEC 020/098 — "0" is a value, not an absence
-		endpoint:               service.FromContext[adapter.EndpointManager](ctx), // lx: SPEC 020 — idle tick iterates endpoints
-		fastFailLx:             fastFailFromContextLx(ctx),                        // lx: SPEC 187
+		idleSuspend:            lxWG(ctx).IdleSuspend,          // lx: SPEC 020/098 — lx.wg.idle.suspend (0 = off)
+		idleSuspendReachable:   lxWG(ctx).IdleSuspendReachable, // lx: SPEC 020/098 (0 = reachable never suspends)
+		idleTeardown:           lxWG(ctx).IdleTeardown,         // lx: SPEC 020/098 level 3 (default = reachable window, explicit "0" = off)
+		idleTeardownSet:        lxWG(ctx).IdleTeardownSet,      // lx: SPEC 020/098 — "0" is a value, not an absence
+		fastFailLx:             fastFailFromContextLx(ctx),     // lx: SPEC 187
 	}
 }
 

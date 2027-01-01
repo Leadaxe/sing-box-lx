@@ -10,7 +10,7 @@ import (
 // probeCoreLx is what a measurement of one node needs to wake it and wait for its
 // tunnel (SPEC 015 §3.8).
 func (i *Instance) probeCoreLx() lxprobe.Core {
-	return lxprobe.Core{Context: i.ctx, Outbounds: i.outboundManager, Endpoints: i.endpointManager}
+	return lxprobe.Core{Context: i.ctx, Outbounds: i.outboundManager}
 }
 
 // prepareProbeLx is lxprobe.Core.Prepare for a call: the wait ends with the call and

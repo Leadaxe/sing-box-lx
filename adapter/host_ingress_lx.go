@@ -33,11 +33,7 @@ func judgeHostIngressLx(ctx context.Context, networkName string, source netip.Ad
 	if endpointContext == nil || endpointContext.Outbound == "" {
 		return accept
 	}
-	endpointManager := service.FromContext[EndpointManager](ctx)
-	if endpointManager == nil {
-		return accept
-	}
-	endpoint, loaded := endpointManager.Get(endpointContext.Outbound)
+	endpoint, loaded := EndpointLx(service.FromContext[OutboundManager](ctx), endpointContext.Outbound)
 	if !loaded {
 		return accept
 	}
