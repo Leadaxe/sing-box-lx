@@ -51,7 +51,8 @@ type http3Conn struct {
 	*http3.ClientConn
 	streams  int
 	rotateAt time.Time
-	requests int // lx: SPEC 196 — requests opened on the connection
+	requests int        // lx: SPEC 196 — requests opened on the connection
+	quicConn *quic.Conn // lx: SPEC 221
 }
 
 func newHTTP3Client(options ClientOptions, authorization string, closeIdle *atomic.Bool) (http3Client, error) {
@@ -153,7 +154,7 @@ func (c *http3ClientImpl) dialConn(ctx context.Context, offer *dialOffer) (*http
 		quicConn.CloseWithError(0, "")
 		return nil, net.ErrClosed
 	}
-	c.conn = &http3Conn{ClientConn: c.transport.NewClientConn(quicConn), streams: 1, requests: 1} // lx: SPEC 196
+	c.conn = &http3Conn{ClientConn: c.transport.NewClientConn(quicConn), streams: 1, requests: 1, quicConn: quicConn} // lx: SPEC 196, 221
 	if c.rotationInterval > 0 {
 		c.conn.rotateAt = time.Now().Add(c.rotationInterval)
 	}
