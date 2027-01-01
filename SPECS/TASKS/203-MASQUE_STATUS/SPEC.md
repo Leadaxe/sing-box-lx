@@ -36,6 +36,14 @@ message MasqueStatusRequest {
 | `connectedSinceUnix` | int64 | Unix seconds when the current tunnel was opened; 0 unless `state` is `up` |
 | `lastError`, `lastErrorUnix` | string, int64 | the last failed attempt or the last break of an open tunnel; empty and 0 when there was none |
 | `http3Error`, `http3ErrorUnix` | string, int64 | why HTTP/3 last gave way to HTTP/2; empty and 0 when it did not |
+| `handshakeDetour` | string | the tag of the node the current tunnel was opened through, `handshake.detour` ([204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.md)); empty without the key or unless `state` is `up` |
+| `handshakeDetourUDP` | string | the last opening over the UDP of that node: empty (not tried), `ok` (the server opened the tunnel) or `failed` |
+| `handshakeDetourTunnel` | string | the last opening through a temporary tunnel over HTTP/2: empty (not opened), `failed` (did not open), `open` (opened, the server has not opened the main tunnel through it) or `ok` |
+| `handshakeDetourMoved` | bool | the connection has moved to the direct line |
+| `handshakeDetourFailure` | string | the code of why the last opening failed, see §4; empty while it runs, after one that succeeded and without the key |
+
+The last four fields are about the last opening and stay until the next one, in any `state`. When the UDP did not work and the temporary tunnel was
+opened right after it, both have a value.
 
 The call never opens or wakes the tunnel. It is allowed for a `masque-client` endpoint
 only:
@@ -49,7 +57,8 @@ only:
 
 In libbox: `CommandClient.GetMasqueStatus(tag) (MasqueEndpointStatus, error)`, an object with
 the fields `EndpointTag`, `State`, `Transport`, `ConnectedSinceUnix`, `LastError`,
-`LastErrorUnix`, `HTTP3Error`, `HTTP3ErrorUnix`.
+`LastErrorUnix`, `HTTP3Error`, `HTTP3ErrorUnix`, `HandshakeDetour`, `HandshakeDetourUDP`, `HandshakeDetourTunnel`,
+`HandshakeDetourMoved`, `HandshakeDetourFailure`.
 
 On the command line: `sing-box api masque [tag]`, without a tag — all `masque-client`
 endpoints.
@@ -89,9 +98,19 @@ Errors are not cleared by a successful attempt: `lastErrorUnix` before
   known, the text has only the server.
 - **The server is not in every error.** An error with a text of its own that is not an end of
   the time, such as `unexpected status: 403 Forbidden`, is left as it is. So are the errors
-  of `handshake_detour`: they begin with the tag of the jump server, and the address is in
+  of `handshake.detour`: they begin with the tag of the jump server, and the address is in
   `handshake through <tag>: the server <address> did not answer in time`
   ([204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.md)).
+- **The code of a failed opening through `handshake.detour`**, `handshakeDetourFailure`, so that an app does not read the English text:
+
+  | Code | What has happened |
+  |---|---|
+  | `helper` | nothing opened through the node |
+  | `no_udp` | `handshake.mode` is `h3`, and the node does not name UDP or its UDP did not work |
+  | `server_no_http2` | another server answered every try of the temporary tunnel: the address may not serve WARP over HTTP/2 |
+  | `server_no_http3` | the temporary tunnel opened, nothing came from the server inside it: the address may not serve WARP over HTTP/3 |
+  | `handshake` | the server has not opened the tunnel for another reason, a refused registration among them |
+  | `direct_line` | the move to the direct line failed |
 - With `disable_version_fallback` an HTTP/3 error is the error of the attempt: it is in
   `lastError`, `http3Error` stays empty.
 - A registration WARP has refused is in `lastError`, whichever version brought the refusal; one that came
@@ -128,3 +147,4 @@ Everything runs once per attempt or per call, nothing on the packet path.
    live WARP. The first answer takes 5 seconds: that long the core waits for HTTP/3.
 5. A pause and a network change leave no error; a break of the tunnel does. — loopback test.
 6. The error codes of §2. — daemon test.
+7. The fields of `handshake.detour` on every outcome of an opening, each code of §4. — loopback test.

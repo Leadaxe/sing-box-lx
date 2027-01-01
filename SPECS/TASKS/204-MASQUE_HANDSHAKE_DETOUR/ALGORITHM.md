@@ -8,13 +8,13 @@ Status: the rules of sections 3–7 are in the code of `lx-1.15` (`protocol/masq
 checked on the board against a live WARP on 2026-12-24, O17 on 2026-12-27 and its turns on 2026-12-28; the early order of O18 with a trial
 build against a live Cloudflare Zero Trust on 2026-12-30 (section 8).
 
-The rules M8, C9, C10, O19, F8, F9 and S7 (the opening over UDP through the helper) are not in the code: they wait for the owner's
-approval. A trial build with a switch was checked on the board on 2027-01-02 (section 8).
+The rules M8, C9, C10, O19, F8, F9, F10 and S7 (the opening over UDP through the helper) were checked on the board with a trial build on
+2027-01-02 (section 8), the code on the loopback stand alone.
 
 ## 1. Model
 
 - **M1.** The endpoint is a `masque-client` with `profile: cloudflare` and the key
-  `handshake_detour`. The key holds the tag of an outbound, a group or an endpoint of the same
+  `handshake.detour`. The key holds the tag of an outbound, a group or an endpoint of the same
   config: the **helper**.
 - **M2.** The **main tunnel** is the tunnel of the endpoint over HTTP/3, the one that carries
   the traffic. Its QUIC connection is the **main connection**.
@@ -77,8 +77,7 @@ approval. A trial build with a switch was checked on the board on 2027-01-02 (se
 
 ## 3. Config
 
-- **C1.** `handshake_detour` is a string, a key of the `masque-client` endpoint next to
-  `detour`. Absent or empty: nothing of this task applies.
+- **C1.** `handshake.detour` is a string in the block `handshake` of the `masque-client` endpoint (C10). Absent or empty: nothing of this task applies.
 - **C2.** Load errors, each with its own text:
   1. the endpoint has no `profile: cloudflare`. The same WARP keys written in full, without
      `profile`, do not count (the owner, 2026-12-24);
@@ -101,19 +100,18 @@ approval. A trial build with a switch was checked on the board on 2027-01-02 (se
   A helper that is not ready is F1.
 - **C6.** A group as the helper chooses its member at the dial, as for `detour`.
 - **C7.** A chain ([CHAIN](../../FEATURES/015-CHAIN/FEATURE.md)) does not rewrite an endpoint
-  that has `handshake_detour`: it gets no `detour` from the chain, and the list of changes of the
+  that has `handshake.detour`: it gets no `detour` from the chain, and the list of changes of the
   config names it as left out.
-- **C8.** `handshake_detour_warmup`, a key next to `handshake_detour`, is for O17: absent or `"auto"`, the handshake is made by turns, as O17 says;
+- **C8.** `handshake.warmup` is for O17: absent or `"auto"`, the handshake is made by turns, as O17 says;
   `true`, it is made in every attempt and nothing is remembered; `false`, it is never made, and the move is as before O17, on the first socket and without one datagram more. Without
-  `handshake_detour` it means nothing and is no load error. Absent, `"auto"` and `false` stay apart in the config the core prints. Any other value is a load error.
+  `handshake.detour` it means nothing and is no load error. Absent, `"auto"` and `false` stay apart in the config the core prints. Any other value is a load error.
 - **C9.** `handshake.mode` is for O19: absent or `"auto"`, the UDP path first and the carrier when it fails; `"h3"`, the UDP
   path alone: the endpoint does not go over to the carrier, a path that fails is a failed opening (F1), and nothing is
   remembered; `"h2"`, the carrier at once, the UDP path is not tried, as before O19 (owner, 2027-01-02). Without
   `handshake.detour` it means nothing and is no load error. Any other value is a load error.
 - **C10.** **The block `handshake`** (owner, 2027-01-02). The keys of this task live in one block of the endpoint:
-  `"handshake": { "detour": "<tag>", "warmup": "auto", "mode": "auto" }`. `handshake.detour` is `handshake_detour` of C1–C7,
-  `handshake.warmup` is `handshake_detour_warmup` of C8 with the same values. The rest of this task names them by the old
-  names until the block is in the code.
+  `"handshake": { "detour": "<tag>", "warmup": "auto", "mode": "auto" }`. `handshake.detour` is for C1–C7,
+  `handshake.warmup` for C8, `handshake.mode` for C9.
   - The old keys `handshake_detour` and `handshake_detour_warmup` are taken for two more pre-releases after the one that
     brings the block: the core reads them as the keys of the block and writes a WARN line with the new name at load. After
     that they are a load error, and its text names the new key. `handshake.mode` has no old name.
@@ -352,11 +350,15 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **F6.** A main connection that reached `direct` and broke later is an ordinary break: F5.
 - **F7.** F1–F3 are failed attempts in the terms of 203: `down` between attempts, the text in
   `lastError`. An opening ended by O9 or O16 leaves nothing there, `state` stays `connecting`.
-- **F8.** When the UDP path did not work and the carrier did not open after it, the text of F1 names both causes:
+- **F8.** When the UDP path did not work and the carrier did not open after it, the text of F1 names both causes, and so does that of
+  F10 after a UDP path that did not work:
   `handshake detour <tag>: over UDP: <cause>; temporary tunnel: <cause>`. When UDP was not tried, the text is as before.
 - **F9.** When every try of the carrier ended with a server that is not WARP (O2), the cause gets
   `; the server address may not serve WARP over HTTP/2`: this is how the addresses that take HTTP/3 only answer, such as
   `162.159.198.1` and `162.159.199.1`.
+- **F10.** When the carrier has opened and the main connection inside it has not got a single datagram from the server before its
+  time ran out, the cause of F2 gets `; the server address may not serve WARP over HTTP/3`: this is how the addresses that take
+  HTTP/2 only answer. When datagrams came, the text is as before.
 
 ## 6. The size of TCP segments over IPv6
 
@@ -397,14 +399,26 @@ more, of 1403), on a narrow line none did (0 of 276 sent). So for a connection o
   ([187](../187-FAST_FAIL/ALGORITHM.md)) reads the addresses of the endpoint and never dials:
   it does not apply to the dial through the helper.
 - **S7.** **What is seen from outside.** Every opening writes at INFO which path it takes, and the change to the carrier, with
-  its cause, as a line of its own. The status (203) gets three fields about the last opening; they stay until the next
+  its cause, as a line of its own. The status (203) gets four fields about the last opening; they stay until the next
   opening, in any `state`:
   - `handshakeDetourUDP` — the UDP path: empty (not tried), `ok` (the 2xx reply came) or `failed`;
   - `handshakeDetourTunnel` — the carrier over HTTP/2: empty (not opened), `failed` (did not open), `open` (opened, no 2xx reply
     through it) or `ok` (the 2xx reply came);
-  - `handshakeDetourMoved` — the connection has moved to the direct line (O7).
+  - `handshakeDetourMoved` — the connection has moved to the direct line (O7);
+  - `handshakeDetourFailure` — the code of why the opening failed; empty while it runs, after one that succeeded and without
+    `handshake.detour`:
 
-  The field `handshakeDetour` is as before.
+    | Code | When |
+    |---|---|
+    | `helper` | F1 without the hint of F9: nothing opened through the helper |
+    | `no_udp` | F1 with `handshake.mode: "h3"`: the helper does not name UDP, or the UDP path did not work |
+    | `server_no_http2` | F9 |
+    | `server_no_http3` | F10 |
+    | `handshake` | any other F2, a refused registration among them |
+    | `direct_line` | F3, any of its texts |
+
+  An opening that goes on by itself (O8, O9, O16, O18, O19) sets no code. The openings that follow a UDP path that did not work at
+  once keep its `failed` in `handshakeDetourUDP`: otherwise it would be seen for a moment only. The field `handshakeDetour` is as before.
 
 ## 8. Measurements
 
@@ -616,7 +630,7 @@ builds, more than 100 openings; the build with the rules as they are now is at t
     over QUIC begun from inside its tunnel does the same. Connections not inside one another both live.
   - A move at the moment of the break: 0 of 4, the server is silent on the direct line.
   - The early move: 3 of 3, 10 answers of 10, the exit stays that of the helper.
-  - Ordinary WARP works inside its own tunnel and inside the one of Zero Trust; `handshake_detour` with it went in the usual order on the same build.
+  - Ordinary WARP works inside its own tunnel and inside the one of Zero Trust; `handshake.detour` with it went in the usual order on the same build.
 - **The UDP path (O19)**, board, 2027-01-02, a trial build from `40fbcd2b51` with a switch of the path, the helper is AdGuard
   (TrustTunnel) in Amsterdam.
   - `162.159.198.2:443`: the carrier 3 of 3, the UDP path 3 of 3, exit AMS/NL in both.
@@ -676,3 +690,4 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 35 | `handshake.mode: "h2"` | the opening goes through the carrier, as before O19; UDP through the helper is not tried (C9) |
 | 36 | `handshake.mode: "h3"`, the helper carries no UDP | F1, no tunnel; the endpoint does not go over to the carrier (C9) |
 | 37 | The config has the old key `handshake_detour` | it works as `handshake.detour`, with a WARN line at load; after two pre-releases it is a load error (C10) |
+| 38 | The server address takes HTTP/2 only, the helper carries no UDP or its UDP path was silent | the carrier opens, the main connection inside it gets nothing: F2 with the hint about HTTP/3 (F10), after the silent UDP path with both causes (F8) |

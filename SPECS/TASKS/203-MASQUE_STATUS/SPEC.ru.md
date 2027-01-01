@@ -36,6 +36,14 @@ message MasqueStatusRequest {
 | `connectedSinceUnix` | int64 | Unix-секунды открытия текущего туннеля; 0, если `state` не `up` |
 | `lastError`, `lastErrorUnix` | string, int64 | последняя неудачная попытка или последний обрыв открытого туннеля; пусто и 0, если их не было |
 | `http3Error`, `http3ErrorUnix` | string, int64 | почему HTTP/3 в последний раз уступил HTTP/2; пусто и 0, если такого не было |
+| `handshakeDetour` | string | тег узла, через который открыт текущий туннель, `handshake.detour` ([204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)); пусто без ключа и когда `state` не `up` |
+| `handshakeDetourUDP` | string | последнее открытие по UDP этого узла: пусто (не пробовали), `ok` (сервер открыл туннель) или `failed` |
+| `handshakeDetourTunnel` | string | последнее открытие через временный туннель по HTTP/2: пусто (не открывали), `failed` (не открылся), `open` (открылся, основной туннель сервер через него не открыл) или `ok` |
+| `handshakeDetourMoved` | bool | соединение переехало на прямую линию |
+| `handshakeDetourFailure` | string | код причины, по которой последнее открытие не удалось, см. §4; пусто, пока оно идёт, после удачного и без ключа |
+
+Последние четыре поля — о последнем открытии и остаются до следующего, в любом `state`. Когда UDP не сработал и сразу за ним открывался
+временный туннель, значение есть у обоих.
 
 Вызов не открывает и не будит туннель. Он работает только для endpoint'а
 `masque-client`:
@@ -49,7 +57,8 @@ message MasqueStatusRequest {
 
 В libbox: `CommandClient.GetMasqueStatus(tag) (MasqueEndpointStatus, error)`, объект с полями
 `EndpointTag`, `State`, `Transport`, `ConnectedSinceUnix`, `LastError`, `LastErrorUnix`,
-`HTTP3Error`, `HTTP3ErrorUnix`.
+`HTTP3Error`, `HTTP3ErrorUnix`, `HandshakeDetour`, `HandshakeDetourUDP`, `HandshakeDetourTunnel`, `HandshakeDetourMoved`,
+`HandshakeDetourFailure`.
 
 В командной строке: `sing-box api masque [тег]`, без тега — все endpoint'ы
 `masque-client`.
@@ -88,9 +97,19 @@ message MasqueStatusRequest {
   тексте только сервер.
 - **Сервер назван не в каждой ошибке.** Ошибка с собственным текстом, которая не означает
   истёкший срок, например `unexpected status: 403 Forbidden`, остаётся как есть. Ошибки
-  `handshake_detour` тоже: они начинаются с тега jump-сервера, а адрес стоит в
+  `handshake.detour` тоже: они начинаются с тега jump-сервера, а адрес стоит в
   `handshake through <тег>: the server <адрес> did not answer in time`
   ([204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)).
+- **Код неудачного открытия через `handshake.detour`**, `handshakeDetourFailure`, чтобы приложение не разбирало английский текст:
+
+  | Код | Что случилось |
+  |---|---|
+  | `helper` | через узел не открылось ничего |
+  | `no_udp` | `handshake.mode` — `h3`, а узел UDP не объявляет или его UDP не сработал |
+  | `server_no_http2` | на все попытки временного туннеля ответил другой сервер: адрес может не принимать WARP по HTTP/2 |
+  | `server_no_http3` | временный туннель открылся, внутри него от сервера не пришло ничего: адрес может не принимать WARP по HTTP/3 |
+  | `handshake` | сервер не открыл туннель по другой причине, в том числе отказал в регистрации |
+  | `direct_line` | переезд на прямую линию не удался |
 - С `disable_version_fallback` ошибка HTTP/3 и есть ошибка попытки: она в `lastError`,
   `http3Error` пуст.
 - Отказ WARP в регистрации — в `lastError`, какая бы версия его ни принесла; пришедший по HTTP/3
@@ -126,3 +145,4 @@ message MasqueStatusRequest {
    живой WARP. Ответ появляется через 5 секунд: столько ядро ждёт HTTP/3.
 5. Пауза и смена сети ошибки не оставляют, обрыв туннеля оставляет. — тест на loopback.
 6. Коды ошибок из §2. — тест daemon.
+7. Поля `handshake.detour` на каждом исходе открытия, каждый код из §4. — тест на loopback.

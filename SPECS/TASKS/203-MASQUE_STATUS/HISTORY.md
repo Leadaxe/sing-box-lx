@@ -60,3 +60,9 @@ HTTP/3 кончает своё ожидание в тот же момент, ч�
 описано в документации; адрес добавлен в `the server … did not answer in time`.
 
 Тесты: `TestStatusSilentServerNamesAddress`, `TestStatusTimeoutNamesStep`.
+
+## 2027-01-02 — как открывался туннель через `handshake.detour`
+
+Добавлены `handshakeDetourUDP`, `handshakeDetourTunnel`, `handshakeDetourMoved` и код `handshakeDetourFailure`: клиент должен узнать, прошло ли
+рукопожатие через помощника, открывался ли HTTP/2 и успешно ли, переехало ли соединение
+([204](../204-MASQUE_HANDSHAKE_DETOUR/ALGORITHM.ru.md), S7).

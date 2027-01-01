@@ -7,13 +7,13 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — a WARP node over HTTP/3 opens its connection through another node and then carries the traffic directly; the exit country is the one of that other node |
-| Status | S (specified) — the code is in `lx-1.15`, released since `v1.15.0-lx.1-rc.10`, O15 since `rc.11`, O17 since `rc.14`, its turns since `rc.15`, O18 goes into `rc.18`; checked on the board against a live WARP on 2026-12-24, 2026-12-27 and 2026-12-28, the early order with a trial build against Cloudflare Zero Trust on 2026-12-30 ([ALGORITHM](ALGORITHM.md), section 8) |
+| Status | S (specified) — the code is in `lx-1.15`, released since `v1.15.0-lx.1-rc.10`, O15 since `rc.11`, O17 since `rc.14`, its turns since `rc.15`, O18 goes into `rc.18`, the UDP path and the block `handshake` are not released; checked on the board against a live WARP on 2026-12-24, 2026-12-27 and 2026-12-28, the early order with a trial build against Cloudflare Zero Trust on 2026-12-30 ([ALGORITHM](ALGORITHM.md), section 8) |
 | Source | the owner's decision of 2026-12-24 ([HISTORY](HISTORY.md)); the idea is `--handshake-via` of [Aether](https://github.com/CluvexStudio/Aether/wiki/Exit-country) |
 | Logic | [ALGORITHM.md](ALGORITHM.md) is the source of truth for the rules; this file retells them |
 | Lines | 1.15 only (the `masque-client` endpoint) |
 | Related to | [110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) (the endpoint and its sleep), [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md), [197](../197-MASQUE_PATH_PROBE/SPEC.md), [203](../203-MASQUE_STATUS/SPEC.md) (the status call) |
 
-In the texts of this task "helper" means the jump server: the node `handshake_detour` opens the tunnel through.
+In the texts of this task "helper" means the jump server: the node `handshake.detour` opens the tunnel through.
 
 ## Problem
 
@@ -39,22 +39,34 @@ and stays there (30 minutes checked).
   "tag": "warp",
   "profile": "cloudflare",
   "private_key": "…",
-  "handshake_detour": "de-node"
+  "handshake": { "detour": "de-node" }
 }
 ```
 
-`de-node` is any outbound, group or endpoint of the same config that carries TCP: vless, trojan,
-socks, http and so on. It is the helper.
+`de-node` is any outbound, group or endpoint of the same config: vless, trojan, socks, http and so on. It is the helper. One that
+carries TCP alone is enough.
+
+| Key of the block `handshake` | Values |
+|---|---|
+| `detour` | the tag of the helper |
+| `mode` | the way through the helper. Absent or `"auto"`: its UDP first, a temporary tunnel over HTTP/2 when that does not work. `"h3"`: UDP alone, a helper without it gives an error and no tunnel. `"h2"`: the temporary tunnel at once |
+| `warmup` | the handshake on the direct line before the move, below: absent or `"auto"`, `true`, `false` |
+
+`mode` and `warmup` mean nothing without `detour`. The old keys `handshake_detour` and `handshake_detour_warmup` are read as `handshake.detour` and
+`handshake.warmup`, with a WARN line for each at load, for two pre-releases after the one with the block. Together with the block they are a load error. The
+config the core prints has the block alone.
 
 On every opening of the tunnel the endpoint:
 
-1. opens a temporary tunnel to the same server over HTTP/2 through the helper, with the same
-   credentials;
-2. opens its own connection over HTTP/3 inside that temporary tunnel and asks for the tunnel;
+1. opens its own connection over HTTP/3 to the server through the UDP of the helper and asks for the tunnel. When the helper's UDP does not
+   open, brings nothing in 2 s or the server does not open the tunnel, the endpoint goes to step 2 at once and remembers it
+   for 1 hour or until the network changes. A helper that does not name UDP is not asked;
+2. only then opens a temporary tunnel to the same server over HTTP/2 through the helper, with the same
+   credentials, and its own connection over HTTP/3 inside that;
 3. waits up to 1 s for the first large packet of WARP, makes a handshake with the same server on the direct line
    (below), moves this connection there and waits for the answer to a DNS query sent through the tunnel (`cloudflare.com` to
    `1.1.1.1`);
-4. closes the temporary tunnel and checks with the same query that WARP has verified the new address of the
+4. closes the way through the helper and checks with the same query that WARP has verified the new address of the
    connection. Until then WARP sends next to nothing to it. Not verified: the tunnel is opened again at once, at
    most twice, then taken as it is;
 5. waits up to 1 s for a large packet of WARP on the direct line. It
@@ -75,7 +87,7 @@ packets the first opening after a network change, and the first after the hour, 
 after a network change and every time the endpoint wakes from sleep, so the helper has to stay
 reachable.
 
-- **No helper, no tunnel.** If the helper cannot be dialed, the temporary tunnel does not open or
+- **No helper, no tunnel.** If the helper cannot be dialed, neither way through it opens or
   the move gets no answer, the opening fails with an error. The endpoint never opens the tunnel
   directly instead: a silent exit from the person's own country is worse than a failure. It
   retries by the usual rule, 1 s doubling to 1 min. In a urltest group the other nodes are used.
@@ -91,10 +103,10 @@ reachable.
   spoils the port. So the attempts go by turns: each one that comes to the direct line goes the other way than the one before it, whether that one opened the tunnel
   or not. An attempt is a good one when the server is still answering 30 s after the opening. After it, after a sleep and after a network change
   the next attempt goes as the last good one did; when the core starts, with the handshake. The number of
-  attempts and the pauses do not change. `handshake_detour_warmup`: `false` turns the handshake off for good, and the move is as
-  it was without it; `true` makes it in every attempt; absent or `"auto"`, it is made by turns. The key means nothing without `handshake_detour`. `lx.sniff_guard` does not
+  attempts and the pauses do not change. `handshake.warmup`: `false` turns the handshake off for good, and the move is as
+  it was without it; `true` makes it in every attempt; absent or `"auto"`, it is made by turns. `lx.sniff_guard` does not
   affect the handshake ([ALGORITHM](ALGORITHM.md), C8 and O17).
-- **Cloudflare Zero Trust.** Its server closes the temporary tunnel when a tunnel is requested from inside it. The endpoint notices that,
+- **Cloudflare Zero Trust.** Over the UDP of the helper it opens as ordinary WARP does. Through the temporary tunnel it is another matter: its server closes the temporary tunnel when a tunnel is requested from inside it. The endpoint notices that,
   opens the tunnel again at once and remembers: the connection moves to the direct line right after its handshake and asks for the tunnel from
   there. So the first opening after the core has started costs two, the next ones cost one. The exit country is still that of the helper. When such an
   opening fails, the next one begins in the usual order again. There is no key for it, and ordinary WARP is not affected ([ALGORITHM](ALGORITHM.md), O18).
@@ -118,7 +130,7 @@ reachable.
 
 Load errors: the tag names nothing; the helper is the endpoint itself or goes through it;
 `detour` on the same endpoint; `version` 1 or 2; `server` is an IPv6 literal without an IPv6 address in `address`; the endpoint has
-no `profile: cloudflare`.
+no `profile: cloudflare`; an unknown value of `warmup` or `mode`; an old key together with the block.
 
 ## Limits
 
@@ -136,8 +148,11 @@ no `profile: cloudflare`.
 - **The traffic goes to the helper's country inside Cloudflare.** A far helper is slower:
   10 MB took 1.5–1.8 s without the key, 1.7–2.0 s with a helper in Europe and 3.7–4.3 s with one
   in the USA.
-- UDP to the server has to pass on the direct line, and the server has to answer over HTTP/2
-  too: `162.159.198.1` does not, `162.159.198.2` does.
+- UDP to the server has to pass on the direct line. The temporary tunnel needs a server that answers over HTTP/2
+  too: `162.159.198.1` does not, `162.159.198.2` does. Over the UDP of the helper both open.
+- **A helper that names UDP and does not carry it** costs the first opening 2 s. One that accepts the dial and says nothing costs it the whole 15 s. For the
+  next hour the openings begin with the temporary tunnel, also when the UDP failed only because the helper was down for a moment.
+- The UDP path through other helpers than one AdGuard node, on a narrow line, with losses and to a server on IPv6 is not checked on the board.
 - TCP over IPv6 uses small segments (12–14% more packets, as in
   [197](../197-MASQUE_PATH_PROBE/SPEC.md)) until two things are seen: the large packet of WARP
   before the move and a large datagram on the direct line after it. In the narrow mode, with Cloudflare Zero Trust, and when
@@ -168,12 +183,19 @@ no `profile: cloudflare`.
 
 ## Status and log
 
-`GetMasqueStatus` ([203](../203-MASQUE_STATUS/SPEC.md)) gets one field, `handshakeDetour`: the
-tag of the helper the current tunnel was opened through; empty without the key or unless `state`
-is `up`. A failed opening is in `lastError` with the texts below.
+`GetMasqueStatus` ([203](../203-MASQUE_STATUS/SPEC.md)) gets `handshakeDetour`, the
+tag of the helper the current tunnel was opened through, empty without the key or unless `state`
+is `up`, and four fields about the last opening in any `state`: `handshakeDetourUDP`, `handshakeDetourTunnel`, `handshakeDetourMoved` and
+`handshakeDetourFailure` ([ALGORITHM](ALGORITHM.md), S7). A failed opening is in `lastError` with the texts below.
 
 | Event | Level |
 |---|---|
+| `endpoint[<tag>]: handshake_detour is renamed to handshake.detour, the old name will be a load error in a later release`, the same for `handshake_detour_warmup`, at load | WARN |
+| `handshake detour <tag>: opening over UDP` | INFO |
+| `handshake detour <tag>: opening through a temporary tunnel over HTTP/2: <reason>`; the reason is `the helper carries no UDP`, `UDP through the helper has failed within the last hour` or `handshake.mode is h2` | INFO |
+| `handshake detour <tag>: UDP does not work: <cause>; reopening through the temporary tunnel, remembered for 1h` | INFO |
+| `the memory of the helper without UDP is over: 1h has passed`, at the next opening, or `the network changed` | DEBUG |
+| `handshake detour <tag>: UDP open` | DEBUG |
 | `handshake detour <tag>: carrier open` | DEBUG |
 | `handshake through <tag>: large packet of WARP before the move: <true or false>, waited <N> ms` | DEBUG |
 | `handshake through <tag>: opening for a narrow line, no wait for the large packet of WARP`, instead of the line above | DEBUG |
@@ -207,7 +229,15 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 |---|---|
 | `handshake detour <tag>: the temporary tunnel did not open in time` | the deadline of the opening ended: the helper is silent |
 | `handshake detour <tag>: the temporary tunnel broke: <error>` | it ended before the move |
-| `handshake detour <tag>: the server that answered is not WARP, 6 tries: <error>` | O2 |
+| `handshake detour <tag>: the server that answered is not WARP, 6 tries: <error>; the server address may not serve WARP over HTTP/2` | O2, F9; without the end when some of the tries broke |
+| `handshake through <tag>: <cause>; the server address may not serve WARP over HTTP/3` | F10: nothing came from the server inside the temporary tunnel |
+| `handshake detour <tag>: over UDP: <cause>; temporary tunnel: <cause>` | F8: neither way has worked |
+| `handshake detour <tag>: over UDP: <cause>` | `handshake.mode` is `h3` |
+| `handshake detour <tag>: the helper carries no UDP` | the same |
+| `over UDP: no answer in 2s` | nothing came through the helper |
+| `over UDP: UDP did not open in time` | the helper has not answered the dial in the time of the opening |
+| `over UDP: UDP through the helper broke: <error>` | it ended before the reply of the server |
+| `over UDP: the server that answered is not WARP: <error>` | the helper leads elsewhere |
 | `handshake detour <tag>: the tunnel has no IPv4 address` | O3 |
 | `handshake detour <tag>: the tunnel has no IPv6 address for the server <address>` | O3, the domain has IPv6 addresses only |
 | `handshake detour <tag>: <error>; the server address is IPv6, the jump server has to support IPv6` | the temporary tunnel to a server on IPv6 did not open |
@@ -264,6 +294,13 @@ The causes the core words itself; any other is the error of the helper, of TLS o
     before. An early opening that fails brings the usual order back, a helper that fails does not. A close, a sleep, a network change and a break of
     the temporary tunnel in the middle of the move: no socket is left open. A helper with a round trip of 1 s: the move waits for the whole of it, the
     tunnel is open.
+16. Loopback, O19: over the UDP of the helper the server sees the connection from the address of the helper, then from the direct socket, and no
+    temporary tunnel is opened. Silence, a dial that fails or hangs, a break, a server that is not WARP, a reply other than 2xx: the temporary
+    tunnel at once, no error in the status, one INFO line; the next openings begin with it for an hour or until the network
+    changes. A failed move, a refused registration and a cut opening are not remembered. `mode: "h3"`: no temporary tunnel, an
+    error. `mode: "h2"`: no UDP. A server that closes the temporary tunnel opens in the usual order over UDP. The texts F8, F9, F10 and every
+    value of the four fields of the status.
+17. The block: the old keys load with a WARN and are printed as the block; with the block they are a load error.
 
 ## Related
 
@@ -272,4 +309,4 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 - [197](../197-MASQUE_PATH_PROBE/SPEC.md) — the MSS rule; a connection opened with the key
   gets its sign by two proofs instead, one before the move and one after it; the size of a large
   datagram is the same.
-- [203](../203-MASQUE_STATUS/SPEC.md) — the status call that gets the new field.
+- [203](../203-MASQUE_STATUS/SPEC.md) — the status call that gets the new fields.
