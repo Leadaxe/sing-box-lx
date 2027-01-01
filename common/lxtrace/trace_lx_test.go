@@ -616,6 +616,10 @@ func (m *testOutboundManager) Create(context.Context, adapter.Router, log.Contex
 	return nil
 }
 
+func (m *testOutboundManager) CreateEndpoint(context.Context, adapter.Router, log.ContextLogger, string, string, any) error {
+	return nil
+}
+
 func TestRoutedAttrsAndDomainOrigin(t *testing.T) {
 	cases := []struct {
 		name     string
