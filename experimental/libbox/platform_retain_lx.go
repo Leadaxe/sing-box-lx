@@ -108,6 +108,6 @@ func (w *platformInterfaceWrapper) releaseNetworkManagerLx(networkManager adapte
 	defer w.defaultInterfaceAccess.Unlock()
 	if w.networkManager == networkManager {
 		w.networkManager = nil
-		w.defaultInterface = nil
+		w.networkPath = platformNetworkPath{}
 	}
 }
