@@ -523,7 +523,28 @@ jobs:
           Start-Sleep 3
           Lxd 'client' 'list' | Out-Null
           Check-Owners 'after the secret:'
-          Lxd '--service=uninstall' '--purge' | Out-Null
+          # SPEC 103 §2.8: uninstall started from the installed copy cannot
+          # delete its own image: it parks it for the restart and finishes.
+          $dir = "$env:ProgramFiles\sing-box-lxd"
+          foreach ($round in 1, 2) {
+            $core = "$dir\sing-box-lxd.exe"
+            $text = Lxd '--service=uninstall' '--purge'
+            $core = $current
+            if (Get-Service sing-box-lxd -ErrorAction Ignore) { throw 'the service is still there' }
+            if (Test-Path $root) { throw 'the data folder is still there' }
+            $left = (Get-ChildItem $dir -Force).Name -join ', '
+            if ($left -ne 'sing-box-lxd.exe.old') { throw "left in the program folder: $left" }
+            if ($text -match 'left in place') { throw 'the parked image is reported twice' }
+            $queue = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager').PendingFileRenameOperations
+            foreach ($path in "$dir\sing-box-lxd.exe.old", $dir) {
+              # Windows may put "*1" before the path.
+              if (-not ($queue | Where-Object { $_.EndsWith("\??\$path") })) { throw "not queued for the restart: $path" }
+            }
+            if ($round -eq 1) {
+              Lxd '--service=install' | Out-Null
+              if (Test-Path "$dir\sing-box-lxd.exe.old") { throw 'install kept the .old' }
+            }
+          }
           Set-Content "$env:RUNNER_TEMP\tun.json" '{"inbounds":[{"type":"tun","address":["172.19.0.1/30"]}]}'
           Lxd '--service=install' '-c' "$env:RUNNER_TEMP\tun.json" | Out-Null
           Check-Status 'verdict: WARNING .* the core did not start: '

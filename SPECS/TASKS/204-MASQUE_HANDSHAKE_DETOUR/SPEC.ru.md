@@ -211,7 +211,7 @@ socks, http и так далее. Это помощник.
 | `handshake detour <tag>: <error>; the server address is IPv6, the jump server has to support IPv6` | временный туннель к серверу на IPv6 не открылся |
 | `handshake detour <tag>: the server has no IPv4 or IPv6 address: <domain>` | C4 |
 | `handshake detour <tag>: resolve the server: <error>` | C4, запрос DNS не удался |
-| `handshake through <tag>: the server did not answer in time` | срок открытия вышел внутри временного туннеля |
+| `handshake through <tag>: the server <address> did not answer in time` | срок открытия вышел внутри временного туннеля |
 
 ## Приёмка
 

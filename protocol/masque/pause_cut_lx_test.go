@@ -2,6 +2,7 @@ package masque
 
 import (
 	"context"
+	"net/netip"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -129,5 +130,18 @@ func TestPauseCutNotForSuspended(t *testing.T) {
 		require.Equal(t, before, s.server.dialCount())
 		s.SetKeepIdleConnections(true)
 		synctest.Wait()
+	})
+}
+
+// Every new connection looks whether the device has slept, a forwarded flow too.
+// What follows is in transport/masque, client_wake_lx_test.go.
+func TestSleepLookedForByConnections(t *testing.T) {
+	t.Parallel()
+	runIdle(t, 0, false, func(t *testing.T, s *idleStand) {
+		looks := s.looks.Load()
+		require.NoError(t, s.waitReadyTracedLx(t.Context()))
+		require.Equal(t, looks+1, s.looks.Load())
+		s.PreMatchFlow("tcp", netip.MustParseAddr("1.1.1.1"))
+		require.Equal(t, looks+2, s.looks.Load())
 	})
 }

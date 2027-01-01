@@ -21,3 +21,15 @@ func (c *http3Conn) takeRequestLx() bool {
 	c.requests++
 	return true
 }
+
+// packetsLx is for HTTP3PacketsLx (lx: SPEC 221).
+func (c *http3ClientImpl) packetsLx() (PacketsLx, bool) {
+	c.access.Lock()
+	conn := c.conn
+	c.access.Unlock()
+	if conn == nil {
+		return PacketsLx{}, false
+	}
+	stats := conn.quicConn.ConnectionStats()
+	return PacketsLx{Conn: conn.quicConn, Sent: stats.PacketsSent, Received: stats.PacketsReceived}, true
+}

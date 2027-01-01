@@ -589,6 +589,9 @@ Facts about the core: current ones without a suffix, previous ones with `_PREV`:
 `pre_start` has only current facts, `post_stop` only `_PREV`, `post_reload`
 both; no tun inbound = all `LXD_TUN_*` empty.
 
+The values come from the config as written. Use them quoted, as data: do not
+pass them to `eval` or splice them into a command line unquoted.
+
 **Execution.** A hook runs synchronously, in the daemon process. The file is
 run directly (no shell), cwd `/`, stdin `/dev/null`, stdout and stderr
 redirected to `<event>.log`, which is overwritten on each run. The hook runs in
@@ -1077,6 +1080,13 @@ stays. `--keep-copy` removes only the service and rewrites the sidecar with `ser
 (`lxd: copy kept for non-service use: <path>; remove with --service=uninstall without --keep-copy`).
 `--purge` also deletes the whole `<ProgramData>\sing-box-lxd`, the launcher's `classic.log`
 included. `--dry-run` prints the same decisions with `would`.
+
+The command works from any copy of the program, the installed one included. Windows does not
+delete the file of a running program, so in that case the file stays until the restart as
+`sing-box-lxd.exe.old`, together with the default program folder
+(`lxd: <path> is in use: parked as <path>.old, removed at the next restart`). Everything else,
+the `--purge` data included, goes at once, and the exit code is 0. You can install the service
+again without restarting.
 
 **Logs.** The daemon writes `logs\lxd.log` and rotates it by copying, as section
 [6](#6-logs) describes.

@@ -206,7 +206,7 @@ For those already built with one 1.15 pre-release and moving to the next.
 | rc.17 | rc.18 | What the client does |
 |---|---|---|
 | `handshake_detour_warmup`: `true` or `false`, and `true` meant by turns | `"auto"` is by turns, `true` at every opening, `false` never; without the key it is `"auto"` | for "auto" do not write the key: older cores then load the config too. Turn a `true` saved by the old switch into "auto" |
-| on Android the core carried out `ssh_server` of `tailscale`, `wrapper_path` of `openconnect`, `write_to_system` of `ntp` and the `tor` outbound | they are off until the app allows them: `Libbox.setAllowedSecurityFeatures("tailscale.ssh_server")` before the start and before the check of a config ([permissions of the platform](../SPECS/TASKS/219-SECURITY_FEATURES/SPEC.md)) | allow them on an action of the user only, not from a subscription or an import |
+| on Android the core carried out `ssh_server` of `tailscale`, `wrapper_path` of `openconnect`, `write_to_system` of `ntp` and the `tor` outbound | they are off until the app allows them: `setAllowedSecurityFeatures("tailscale.ssh_server")` (a top-level function in Kotlin, `LibboxKt.setAllowedSecurityFeatures` from Java) before the start and before the check of a config ([permissions of the platform](../SPECS/TASKS/219-SECURITY_FEATURES/SPEC.md)) | allow them on an action of the user only, not from a subscription or an import |
 
 ### `v1.15.0-lx.1-rc.15` after rc.14
 

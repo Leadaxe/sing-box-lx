@@ -228,7 +228,8 @@ func (s *ConnectionTestSession) Cancel()
   carries the same fields as `GetURLResult` — status, body, Content-Type,
   truncation, and headers through `Headers()` / `HeadersTruncated()`
   under the rules of [SPEC 058](../058-GET_URL_VIA_OUTBOUND/SPEC.md) §2.4
-  (owner's decision 2026-11-29). Headers are not written to stage attrs,
+  (owner's decision 2026-11-29), the 64 KiB bound on accepted headers
+  included: a response above it is an error of the `http` stage. Headers are not written to stage attrs,
   the trace or the core log. The body limit stays `maxBytes`; a test
   without a body is `DEPTH_CONNECT`, not a separate field.
 - The certificate of the target is verified with the roots and the NTP

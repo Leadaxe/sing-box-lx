@@ -206,7 +206,7 @@
 | rc.17 | rc.18 | Что сделать клиенту |
 |---|---|---|
 | `handshake_detour_warmup`: `true` или `false`, и `true` значило «через раз» | `"auto"` — через раз, `true` — при каждом открытии, `false` — никогда; без ключа — `"auto"` | для «авто» ключ не писать: тогда конфиг загрузят и прежние ядра. Сохранённое прежним переключателем `true` перевести в «авто» |
-| на Android ядро выполняло `ssh_server` у `tailscale`, `wrapper_path` у `openconnect`, `write_to_system` у `ntp` и outbound `tor` | они выключены, пока приложение их не разрешит: `Libbox.setAllowedSecurityFeatures("tailscale.ssh_server")` до запуска и до проверки конфига ([разрешения платформы](../SPECS/TASKS/219-SECURITY_FEATURES/SPEC.ru.md)) | разрешать только по действию пользователя, не из подписки и не из импорта |
+| на Android ядро выполняло `ssh_server` у `tailscale`, `wrapper_path` у `openconnect`, `write_to_system` у `ntp` и outbound `tor` | они выключены, пока приложение их не разрешит: `setAllowedSecurityFeatures("tailscale.ssh_server")` (в Kotlin это функция верхнего уровня, из Java — `LibboxKt.setAllowedSecurityFeatures`) до запуска и до проверки конфига ([разрешения платформы](../SPECS/TASKS/219-SECURITY_FEATURES/SPEC.ru.md)) | разрешать только по действию пользователя, не из подписки и не из импорта |
 
 ### `v1.15.0-lx.1-rc.15` после rc.14
 

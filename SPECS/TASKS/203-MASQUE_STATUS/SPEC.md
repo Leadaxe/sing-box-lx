@@ -79,7 +79,19 @@ Errors are not cleared by a successful attempt: `lastErrorUnix` before
 - **HTTP/3 has a pair of its own.** With `version` unset an attempt goes over HTTP/3 and,
   if that fails, over HTTP/2. A tunnel that came up over HTTP/2 has had no failed attempt,
   so its `lastError` is empty, and the reason is seen only in `http3Error`. When both
-  versions fail, `lastError` names the HTTP/2 error and `http3Error` the HTTP/3 one.
+  versions fail, `http3Error` holds the HTTP/3 error and `lastError` the HTTP/2 one; when the
+  attempt ran out of time, `lastError` names both.
+- **An attempt that ran out of time** names the server, the HTTP version and the step:
+  `open tunnel to <server>: <the HTTP/3 error>; HTTP/2 <step>: context deadline exceeded`.
+  The step is `TCP connection`, `TLS handshake`, `SETTINGS` or `tunnel request`; after the
+  fallback to HTTP/1.1 the text says `HTTP/1.1`. HTTP/3 alone has no steps:
+  `open tunnel to <server>: HTTP/3: context deadline exceeded`. When the version is not
+  known, the text has only the server.
+- **The server is not in every error.** An error with a text of its own that is not an end of
+  the time, such as `unexpected status: 403 Forbidden`, is left as it is. So are the errors
+  of `handshake_detour`: they begin with the tag of the jump server, and the address is in
+  `handshake through <tag>: the server <address> did not answer in time`
+  ([204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.md)).
 - With `disable_version_fallback` an HTTP/3 error is the error of the attempt: it is in
   `lastError`, `http3Error` stays empty.
 - A registration WARP has refused is in `lastError`, whichever version brought the refusal; one that came

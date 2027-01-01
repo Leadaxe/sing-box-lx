@@ -383,14 +383,14 @@ func TestSetUninstallDecisions(t *testing.T) {
 			before := dirNames(t, dir)
 			// Dry run first: the same decision, nothing removed.
 			out.Reset()
-			if err := removeInstalledSet(&out, dir, "sing-box-lxd", true); err != nil {
+			if _, err := removeInstalledSet(&out, dir, "sing-box-lxd", true); err != nil {
 				t.Fatal(err)
 			}
 			if !slices.Equal(dirNames(t, dir), before) {
 				t.Fatal("a dry run must not remove anything")
 			}
 			out.Reset()
-			if err := removeInstalledSet(&out, dir, "sing-box-lxd", false); err != nil {
+			if _, err := removeInstalledSet(&out, dir, "sing-box-lxd", false); err != nil {
 				t.Fatal(err)
 			}
 			if !strings.Contains(out.String(), testCase.wantOutput) {
@@ -506,5 +506,90 @@ func TestSetReason(t *testing.T) {
 	}
 	if reason := inspectInstalledSet(dir).setReason(caller, hint); !strings.Contains(reason, "no sidecar") {
 		t.Fatalf("got %q", reason)
+	}
+}
+
+// A running image cannot be deleted on Windows: uninstall started from the
+// installed copy parks it and finishes — the sidecar and the rest of the set
+// go, no error. The directory is announced for the restart only when nothing
+// but parked, queued files is left in it.
+func TestRemoveInstalledSetParksRunningImage(t *testing.T) {
+	for _, testCase := range []struct {
+		name       string
+		arrange    func(t *testing.T, dir, exe string)
+		atRestart  error
+		wantOutput string
+		wantLeft   []string // "*" ends a prefix
+		wantDir    bool
+	}{
+		{"queued for the restart", nil, nil, "removed at the next restart", []string{execCopyName + ".old"}, true},
+		{"takes the place of a free leftover", func(t *testing.T, dir, exe string) {
+			writeFile(t, exe+".old", "parked before")
+		}, nil, "removed at the next restart", []string{execCopyName + ".old"}, true},
+		{"no restart queue", nil, os.ErrInvalid, "removed by the next install\n", []string{execCopyName + ".old"}, false},
+		// A non-empty directory stands for a name that cannot be replaced.
+		{"the .old name is held", func(t *testing.T, dir, exe string) {
+			if err := os.Mkdir(exe+".old", 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(exe+".old", "held"), "")
+		}, nil, "removed at the next restart", []string{"." + execCopyName + ".tmp-*", execCopyName + ".old"}, false},
+		{"a foreign file keeps the directory", func(t *testing.T, dir, exe string) {
+			writeFile(t, filepath.Join(dir, "notes.txt"), "mine")
+		}, nil, "removed at the next restart", []string{"notes.txt", execCopyName + ".old"}, false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			source, dir := setFixture(t, "core", "cronet")
+			var out bytes.Buffer
+			place(t, &out, source, dir, "sing-box-lxd")
+			exe := filepath.Join(dir, execCopyName)
+			if testCase.arrange != nil {
+				testCase.arrange(t, dir, exe)
+			}
+			var restartQueue []string
+			previousRemove, previousRestart := removeSetMember, removeAtRestart
+			t.Cleanup(func() { removeSetMember, removeAtRestart = previousRemove, previousRestart })
+			removeSetMember = func(path string) error {
+				if strings.Contains(filepath.Base(path), execCopyName) {
+					return os.ErrPermission
+				}
+				return os.Remove(path)
+			}
+			removeAtRestart = func(path string) error {
+				if testCase.atRestart == nil {
+					restartQueue = append(restartQueue, filepath.Base(path))
+				}
+				return testCase.atRestart
+			}
+			out.Reset()
+			queued, err := removeInstalledSet(&out, dir, "sing-box-lxd", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(restartQueue, queued) || (testCase.atRestart == nil) != (len(queued) == 1) {
+				t.Fatalf("returned %v, queued %v", queued, restartQueue)
+			}
+			if !strings.Contains(out.String(), testCase.wantOutput) {
+				t.Fatalf("missing %q in:\n%s", testCase.wantOutput, out.String())
+			}
+			if len(testCase.wantLeft) == 1 && strings.Contains(out.String(), "left in place") {
+				t.Fatalf("the parked image must be reported once:\n%s", out.String())
+			}
+			left := dirNames(t, dir)
+			if !slices.EqualFunc(left, testCase.wantLeft, func(name, want string) bool {
+				prefix, wildcard := strings.CutSuffix(want, "*")
+				return name == want || wildcard && strings.HasPrefix(name, prefix)
+			}) {
+				t.Fatalf("left %v, want %v", left, testCase.wantLeft)
+			}
+			out.Reset()
+			removeDirAtRestart(&out, dir, queued)
+			if announced := strings.Contains(out.String(), "is removed at the next restart"); announced != testCase.wantDir {
+				t.Fatalf("directory announced: %v, want %v", announced, testCase.wantDir)
+			}
+			if inQueue := slices.Contains(restartQueue, filepath.Base(dir)); inQueue != testCase.wantDir {
+				t.Fatalf("directory queued: %v, want %v", inQueue, testCase.wantDir)
+			}
+		})
 	}
 }

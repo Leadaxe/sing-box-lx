@@ -62,7 +62,7 @@ func (d *versionDialer) DialContext(ctx context.Context, network string, destina
 // else HTTP/1.1) and over HTTP/3 on the same port.
 func startVersionServer(t *testing.T, http2 bool) M.Socksaddr {
 	t.Helper()
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	return startVersionServerWith(t, http2, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method == http.MethodConnect {
 			writer.WriteHeader(http.StatusOK)
 			writer.(http.Flusher).Flush()
@@ -77,6 +77,11 @@ func startVersionServer(t *testing.T, http2 bool) M.Socksaddr {
 		_, _ = conn.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: " + request.Header.Get("Upgrade") + "\r\n\r\n"))
 		_, _ = conn.Read(make([]byte, 1))
 	}))
+}
+
+func startVersionServerWith(t *testing.T, http2 bool, handler http.Handler) M.Socksaddr {
+	t.Helper()
+	server := httptest.NewUnstartedServer(handler)
 	// The port is free for TCP and may be taken for UDP.
 	var packetConn net.PacketConn
 	for range 20 {

@@ -213,7 +213,7 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 | `handshake detour <tag>: <error>; the server address is IPv6, the jump server has to support IPv6` | the temporary tunnel to a server on IPv6 did not open |
 | `handshake detour <tag>: the server has no IPv4 or IPv6 address: <domain>` | C4 |
 | `handshake detour <tag>: resolve the server: <error>` | C4, the lookup failed |
-| `handshake through <tag>: the server did not answer in time` | the deadline of the opening ended inside the temporary tunnel |
+| `handshake through <tag>: the server <address> did not answer in time` | the deadline of the opening ended inside the temporary tunnel |
 
 ## Acceptance
 
