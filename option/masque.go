@@ -60,7 +60,13 @@ func (o *MASQUEClientEndpointOptions) UnmarshalJSONContext(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	return o.unmarshalVersionOptions(ctx, content, (*_MASQUEClientEndpointOptions)(o), o.ResolvedVersion())
+	// lx:begin SPEC 204 — after the whole decoding, which fills the old keys again
+	err = o.unmarshalVersionOptions(ctx, content, (*_MASQUEClientEndpointOptions)(o), o.ResolvedVersion())
+	if err != nil {
+		return err
+	}
+	return o.takeOldHandshakeKeys()
+	// lx:end SPEC 204
 }
 
 func (o MASQUEClientEndpointOptions) DescribeSchema(builder schema.Builder) (*schema.Node, error) {
