@@ -232,7 +232,9 @@ same: it takes the tag by itself, there is nothing to write. If the server answe
 - **The key taken out** for a registration that worked with it: for a time WARP answers it now in one format, now in the
   other, and connecting may take 5 seconds longer, seldom 10. A new registration has none of this.
 
-How it works: [the rules of the format](../SPECS/TASKS/211-WARP_PROFILE/ALGORITHM.md).
+How it works: [the rules of the format](../SPECS/TASKS/211-WARP_PROFILE/ALGORITHM.md). The format was described by the author of
+[warp-ram-router](https://github.com/FrgfA4ftfzTdfyyyr5f6tESD3/warp-ram-router), who took the official client apart: thanks for
+the work done. Which WARP addresses and ports answer: [measured from three networks](warp-servers-2027-01.md).
 
 > 📖 Every key, the decoy format, the sugar profiles, the MTU budget, `awg.conf` mapping and an
 > AWG 3.1 example are in [protocols-transports.md §2](protocols-transports.md#2-amneziawg-203x-awg2-awg3);

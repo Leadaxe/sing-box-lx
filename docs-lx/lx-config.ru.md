@@ -231,7 +231,9 @@ AmneziaWG — WireGuard, который прячет форму своих па�
 - **Убрали ключ** у регистрации, которая с ним работала: WARP какое-то время отвечает ей то в одном формате, то в другом, и
   подключение может занять на 5 секунд дольше, изредка на 10. С новой регистрацией этого нет.
 
-Как это устроено — [правила формата](../SPECS/TASKS/211-WARP_PROFILE/ALGORITHM.ru.md).
+Как это устроено — [правила формата](../SPECS/TASKS/211-WARP_PROFILE/ALGORITHM.ru.md). Формат описал автор
+[warp-ram-router](https://github.com/FrgfA4ftfzTdfyyyr5f6tESD3/warp-ram-router), разобравший официальный клиент: спасибо ему
+за проделанную работу. Какие адреса и порты WARP отвечают — [замер из трёх сетей](warp-servers-2027-01.ru.md).
 
 > 📖 Каждый ключ, формат приманок, профили сахара, бюджет MTU, перевод `awg.conf` и пример AWG 3.1 —
 > в [protocols-transports.ru.md §2](protocols-transports.ru.md#2-amneziawg-203x-awg2-awg3); как

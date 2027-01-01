@@ -8,7 +8,7 @@
 |-------|-------|
 | Type | F (feature) — `"profile": "cloudflare"` of the endpoint `wireguard`: packets in the format of the official WARP client |
 | Status | I (implemented) — line 1.15 only, not released. Checked: tests under `-race`; live WARP on the plate, with the masquerade. Not checked: a phone on a mobile network, WARP over IPv6, a cookie reply in the new format |
-| Source | the owner's decision of 2026-12-28 on the shape of the key and its limits; stands on the NanoPi against live WARP, 2026-12-27 and 2026-12-28 ([HISTORY](HISTORY.md)) |
+| Source | the format was described by the author of [warp-ram-router](https://github.com/FrgfA4ftfzTdfyyyr5f6tESD3/warp-ram-router), who took the official client apart, with thanks for the work done; the owner's decision of 2026-12-28 on the shape of the key and its limits; stands on the NanoPi against live WARP, 2026-12-27 and 2026-12-28 ([HISTORY](HISTORY.md)) |
 | Rules | [ALGORITHM.md](ALGORITHM.md) |
 | Related | [195](../195-WG_WARP_SESSION_REFUSAL/SPEC.md) (the refusal of a session), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) (the bytes `reserved`), [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) (the masquerade), [204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.md) |
 
