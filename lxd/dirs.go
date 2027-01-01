@@ -143,51 +143,62 @@ func mkdirPrivate(path string) error {
 }
 
 // prepareTaildropDir creates the Taildrop directory and says what is wrong
-// with it, "" when nothing is. Under the system temporary directory, which
-// every user can write to, every component from <temp> down is checked
-// before anything is created in it: a directory, not a symlink (or a Windows
-// reparse point), owned by the daemon's user (on Windows by the daemon's
-// account or an administrative one). Elsewhere only the directory itself is
-// checked (SPEC 180 §3.2 step 5).
-func prepareTaildropDir(path string) string {
-	components := []string{path}
-	temp := filepath.Clean(os.TempDir())
-	var underTemp bool
-	if relative, err := filepath.Rel(temp, path); err == nil && relative != "." && filepath.IsLocal(relative) {
-		underTemp = true
-		components = components[:0]
-		current := temp
-		for _, part := range splitPath(relative) {
-			current = filepath.Join(current, part)
-			components = append(components, current)
+// with it and at which path, "" when nothing is. Under the system temporary
+// directory, which every user can write to, every component from <temp> down
+// is checked before anything is created in it: a directory, not a symlink (or
+// a Windows reparse point), owned by the daemon's user (on Windows by the
+// daemon's account or an administrative one). Elsewhere only the directory
+// itself is checked (SPEC 180 §3.2 step 5).
+func prepareTaildropDir(path string) (at string, problem string) {
+	components, underTemp := taildropComponents(path)
+	if !underTemp {
+		if err := mkdirPrivate(filepath.Dir(path)); err != nil {
+			return path, path + " cannot be created: " + err.Error()
 		}
-	} else if err := mkdirPrivate(filepath.Dir(path)); err != nil {
-		return path + " cannot be created: " + err.Error()
 	}
 	for _, component := range components {
 		info, err := os.Lstat(component)
 		if errors.Is(err, fs.ErrNotExist) {
 			if err = os.Mkdir(component, 0o700); err != nil {
-				return component + " cannot be created: " + err.Error()
+				return component, component + " cannot be created: " + err.Error()
 			}
 			if err = os.Chmod(component, 0o700); err != nil {
-				return component + " cannot be created: " + err.Error()
+				return component, component + " cannot be created: " + err.Error()
 			}
 			continue
 		}
 		if err != nil {
-			return component + " cannot be read: " + err.Error()
+			return component, component + " cannot be read: " + err.Error()
 		}
-		if problem := untrustedDirectory(component, info); problem != "" {
-			return problem
-		}
-		if underTemp {
-			if problem := foreignTempDirectory(component); problem != "" {
-				return problem
-			}
+		if problem = taildropComponentProblem(component, info, underTemp); problem != "" {
+			return component, problem
 		}
 	}
-	return ""
+	return "", ""
+}
+
+// taildropComponents are the directories a Taildrop folder is checked at:
+// every one below <temp> when it lies there, the folder alone elsewhere.
+func taildropComponents(path string) (components []string, underTemp bool) {
+	temp := filepath.Clean(os.TempDir())
+	relative, err := filepath.Rel(temp, path)
+	if err != nil || relative == "." || !filepath.IsLocal(relative) {
+		return []string{path}, false
+	}
+	current := temp
+	for _, part := range splitPath(relative) {
+		current = filepath.Join(current, part)
+		components = append(components, current)
+	}
+	return components, true
+}
+
+func taildropComponentProblem(component string, info fs.FileInfo, underTemp bool) string {
+	problem := untrustedDirectory(component, info)
+	if problem == "" && underTemp {
+		problem = foreignTempDirectory(component)
+	}
+	return problem
 }
 
 // untrustedDirectory says why an existing component must not receive the
@@ -210,16 +221,6 @@ func untrustedDirectory(path string, info fs.FileInfo) string {
 		return path + " belongs to uid " + strconv.Itoa(int(owner)) + ", the daemon runs as uid " + strconv.Itoa(int(daemonUID()))
 	}
 	return ""
-}
-
-// problemPath is the path a problem text starts with.
-func problemPath(problem string) string {
-	for index := 0; index < len(problem); index++ {
-		if problem[index] == ' ' {
-			return problem[:index]
-		}
-	}
-	return problem
 }
 
 // splitPath splits a relative, clean path into its elements.

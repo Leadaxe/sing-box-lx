@@ -629,13 +629,16 @@ func (c *controller) checkTaildropFolder(tag string, path string) string {
 		}
 		return ""
 	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return ""
-	}
-	if problem := untrustedDirectory(path, info); problem != "" {
-		return "lxd: tailscale " + strconv.Quote(tag) + ": taildrop_directory " + path + ": " + problem +
-			"; Taildrop is off on this node (no receiving, no sending). Remove " + problemPath(problem) + " or set another taildrop_directory"
+	components, underTemp := taildropComponents(path)
+	for _, component := range components {
+		info, err := os.Lstat(component)
+		if err != nil {
+			return ""
+		}
+		if problem := taildropComponentProblem(component, info, underTemp); problem != "" {
+			return "lxd: tailscale " + strconv.Quote(tag) + ": taildrop_directory " + path + ": " + problem +
+				"; Taildrop is off on this node (no receiving, no sending). Remove " + component + " or set another taildrop_directory"
+		}
 	}
 	return ""
 }

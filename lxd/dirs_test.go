@@ -130,6 +130,24 @@ func TestDaemonDirsCase(t *testing.T) {
 	}
 }
 
+// The problem comes with the whole path of the component it is at, also when
+// there is a space in it: the advice is to remove that path.
+func TestPrepareTaildropDirProblemPath(t *testing.T) {
+	_, temp := prepareDirsTest(t)
+	parent := filepath.Join(temp, "Ivan Petrov")
+	if err := os.Mkdir(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	planted := filepath.Join(parent, "sing-box-lxd")
+	if err := os.WriteFile(planted, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	at, problem := prepareTaildropDir(filepath.Join(planted, "taildrop"))
+	if at != planted || problem != planted+" is not a directory" {
+		t.Fatalf("at %q, problem %q", at, problem)
+	}
+}
+
 // A Taildrop directory that cannot be used turns Taildrop off on the nodes
 // without their own folder; there is no fallback folder and the daemon
 // starts (SPEC 181 §4.2).
