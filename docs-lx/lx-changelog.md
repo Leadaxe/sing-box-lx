@@ -23,6 +23,10 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 Готовится.
 
+- ⚠️ **Узел `naive` с отпечатком сертификата не загружается** ([отпечаток сертификата](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/217-CERTIFICATE_SHA256_114/SPEC.ru.md)). Для конфигов, где отпечаток вписан в узел `naive`.
+  - Было: `tls.certificate_public_key_sha256` в узле `naive` ядро молча пропускало: подмена сертификата по отпечатку не отвергалась.
+  - Стало: конфиг не загружается, ошибка `certificate_public_key_sha256 is not supported on naive outbound`. Для `certificate_sha256` так уже с lx.65.
+  - Что делать: убрать отпечаток из узла `naive`. Для самоподписанного сертификата укажите его самого в `tls.certificate` или `tls.certificate_path`.
 - 🐛 **XHTTP: короткий диапазон `session_length` принимается так же, как в Xray** ([проверка полей XHTTP](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/220-OPTION_LIMITS/SPEC.ru.md)). Для узлов XHTTP с `session_table`.
   - Было: конфиг с `"session_table": "Base62"` и `"session_length": "4-8"` не загружался, хотя Xray такой узел принимает.
   - Стало: считаются идентификаторы всех длин диапазона, а не только самой короткой. Слишком малый набор, например `4-5`, по-прежнему ошибка, как и в Xray.
