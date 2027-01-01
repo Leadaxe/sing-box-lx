@@ -8,14 +8,19 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/control"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	"github.com/sagernet/sing/service"
 	"github.com/sagernet/sing/service/pause"
 )
 
@@ -124,10 +129,133 @@ func TestBringUp_busyPort(t *testing.T) {
 	within(t, 5*time.Second, "close", e.Close)
 }
 
-// On a paused network the device waits for the wake; after the shutdown
-// pre-pass it stays down.
-func TestBringUp_pausedAndQuiesced(t *testing.T) {
+// phonePlatform reports the default interface itself, as an application does.
+type phonePlatform struct{ adapter.PlatformInterface }
+
+func (phonePlatform) UsePlatformDefaultInterfaceMonitor() bool { return true }
+
+// SPEC 226 — without a default route the device is up at once, as until
+// v1.14.13: a server and a client of a local network need none, and so does one
+// over a detour. A pause that comes later puts it down and its end up again.
+func TestBringUp_noDefaultRoute(t *testing.T) {
 	ctx := pause.WithDefaultManager(context.Background())
+	manager := pause.ManagerFromContext(ctx)
+	endpointDialer, err := dialer.NewDefault(ctx, option.DialerOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.NetworkPause()
+	port := freeUDPPort(t)
+	e := newUpTestEndpoint(t, ctx, endpointDialer, port)
+	defer e.Close()
+	if err = e.Start(); err != nil {
+		t.Fatal(err)
+	}
+	e.up.Wait()
+	if !udpPortHeld(port) {
+		t.Fatal("the device waits for a default route")
+	}
+	e.Teardown()
+	if err = e.Rebuild(); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.Start(); err != nil {
+		t.Fatal(err)
+	}
+	e.up.Wait()
+	if !udpPortHeld(port) {
+		t.Fatal("the rebuilt device waits for a default route")
+	}
+	manager.NetworkWake()
+	manager.NetworkPause()
+	if !waitUDPPort(port, false, 5*time.Second) {
+		t.Fatal("the route is gone, the device is still up")
+	}
+	manager.NetworkWake()
+	if !waitUDPPort(port, true, 5*time.Second) {
+		t.Fatal("the route is back, the device is down")
+	}
+
+	manager.NetworkPause()
+	detour := hangingDialer{entered: make(chan struct{}, 1)}
+	client := newUpTestEndpoint(t, ctx, detour, 0)
+	defer client.Close()
+	if err = client.Start(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-detour.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a client over a detour waits for a default route")
+	}
+}
+
+// countingDialer counts the sockets opened through it.
+type countingDialer struct {
+	N.Dialer
+	opened *atomic.Int32
+}
+
+func (d countingDialer) UDPListenerControl() (control.Func, bool) {
+	return func(string, string, syscall.RawConn) error {
+		d.opened.Add(1)
+		return nil
+	}, false
+}
+
+// SPEC 226 — a reset of the network reopens the socket of a device that is up
+// without a default route. A device the pause holds down stays down.
+func TestBindUpdate_noDefaultRoute(t *testing.T) {
+	for name, phone := range map[string]bool{"router": false, "phone": true} {
+		t.Run(name, func(t *testing.T) {
+			ctx := pause.WithDefaultManager(context.Background())
+			if phone {
+				ctx = service.ContextWith[adapter.PlatformInterface](ctx, phonePlatform{})
+			}
+			manager := pause.ManagerFromContext(ctx)
+			manager.NetworkPause()
+			var opened atomic.Int32
+			port := freeUDPPort(t)
+			e := newUpTestEndpoint(t, ctx, countingDialer{N.SystemDialer, &opened}, port)
+			defer e.Close()
+			if err := e.Start(); err != nil {
+				t.Fatal(err)
+			}
+			e.up.Wait()
+			before := opened.Load()
+			if up := before > 0; up == phone {
+				t.Fatalf("the device is up after the start: %v", up)
+			}
+			if err := e.BindUpdate(); err != nil {
+				t.Fatal(err)
+			}
+			if reopened := opened.Load() > before; reopened == phone {
+				t.Fatalf("the socket was reopened: %v", reopened)
+			}
+
+			manager.NetworkWake()
+			if !waitUDPPort(port, true, 5*time.Second) {
+				t.Fatal("the route has come, the device is down")
+			}
+			manager.NetworkPause()
+			if !waitUDPPort(port, false, 5*time.Second) {
+				t.Fatal("the route is gone, the device is still up")
+			}
+			before = opened.Load()
+			if err := e.BindUpdate(); err != nil {
+				t.Fatal(err)
+			}
+			if opened.Load() != before {
+				t.Fatal("the reset opened a socket on a network paused after the start")
+			}
+		})
+	}
+}
+
+// On the paused network of a phone the device waits for the wake; after the
+// shutdown pre-pass it stays down.
+func TestBringUp_pausedAndQuiesced(t *testing.T) {
+	ctx := service.ContextWith[adapter.PlatformInterface](pause.WithDefaultManager(context.Background()), phonePlatform{})
 	manager := pause.ManagerFromContext(ctx)
 	endpointDialer, err := dialer.NewDefault(ctx, option.DialerOptions{})
 	if err != nil {
