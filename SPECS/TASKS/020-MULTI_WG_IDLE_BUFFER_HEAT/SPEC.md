@@ -379,7 +379,7 @@ New (lx-owned):
 Changed:
 - [`route/reference.go`](../../../route/reference.go) — three seam lines in `update()`.
 - [`option/lx.go`](../../../option/lx.go) — `LXWGIdleOptions` (`Suspend`, `SuspendReachable`, `Teardown`; moved from `option/route.go` by [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.md)).
-- [`route/router.go`](../../../route/router.go) — the tick state (+pause callback), `endpoint adapter.EndpointManager` (from ctx), PostStart→`startIdleSuspend()`, stop in Close.
+- [`route/router.go`](../../../route/router.go) — the tick state (+pause callback), PostStart→`startIdleSuspend()`, stop in Close.
 - [`box.go`](../../../box.go) — registration of the Router as `ReachabilityReporter`.
 - [`Makefile.lx`](../../../Makefile.lx) — the tag in `LX_FFI_TAGS_ADD` (mobile).
 - [`adapter/outbound.go`](../../../adapter/outbound.go) — the interfaces `IdleSuspendable` (3-arg `SuspendIfIdle`), `ReachabilityReporter` (now in `adapter/idle_suspend_lx.go`).

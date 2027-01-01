@@ -25,7 +25,7 @@ func lxWG(ctx context.Context) option.LXWGResolved {
 // reachability wake can enter an endpoint's resumeOnDial while it is closing,
 // broadcasts a device-pause, which parks the pause-registered tickers (urltest
 // health checks among them) for the rest of the shutdown, and then walks the
-// endpoint manager calling QuiesceForShutdown on every endpoint that has one:
+// endpoints calling QuiesceForShutdown on every endpoint that has one:
 // each WG/AWG endpoint marks itself closing and releases its UDP/detour socket
 // up front, so the later device.Close() drain (stopping.Wait) returns at once
 // instead of waiting out a socket close per endpoint.
@@ -42,11 +42,9 @@ func (r *Router) QuiesceForShutdown() {
 	if r.pauseManager != nil {
 		r.pauseManager.DevicePause()
 	}
-	if r.endpoint != nil {
-		for _, endpoint := range r.endpoint.Endpoints() {
-			if quiescer, isQuiescer := endpoint.(adapter.ShutdownQuiescer); isQuiescer {
-				quiescer.QuiesceForShutdown()
-			}
+	for _, endpoint := range adapter.EndpointsLx(r.outbound) {
+		if quiescer, isQuiescer := endpoint.(adapter.ShutdownQuiescer); isQuiescer {
+			quiescer.QuiesceForShutdown()
 		}
 	}
 }

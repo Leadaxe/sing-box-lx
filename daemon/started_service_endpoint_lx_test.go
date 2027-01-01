@@ -8,8 +8,10 @@ import (
 	"testing"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/common/urltest"
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/service"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -39,26 +41,13 @@ func (e *toggleEndpoint) SetEnabled(enabled bool) error {
 	return nil
 }
 
-type gettingEndpointManager struct {
-	listingEndpointManager
-}
-
-func (m *gettingEndpointManager) Get(tag string) (adapter.Endpoint, bool) {
-	for _, endpoint := range m.endpoints {
-		if endpoint.Tag() == tag {
-			return endpoint, true
-		}
-	}
-	return nil, false
-}
-
-func newToggleService(endpoints ...adapter.Endpoint) *StartedService {
+func newToggleService(endpoints ...adapter.Outbound) *StartedService {
 	return &StartedService{
 		serviceStatus: &ServiceStatus{Status: ServiceStatus_STARTED},
 		instance: &Instance{
 			ctx:                   context.Background(),
 			urlTestHistoryStorage: urltest.NewHistoryStorage(),
-			endpointManager:       &gettingEndpointManager{listingEndpointManager{endpoints: endpoints}},
+			outboundManager:       &listingOutboundManager{outbounds: endpoints},
 		},
 	}
 }
@@ -99,5 +88,19 @@ func TestSetEndpointEnabled_LX(t *testing.T) {
 	stopped := &StartedService{serviceStatus: &ServiceStatus{Status: ServiceStatus_IDLE}}
 	if _, err := stopped.SetEndpointEnabled(context.Background(), &SetEndpointEnabledRequest{Tag: "wg"}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("not started: got %v", err)
+	}
+}
+
+// An endpoint takes connections in as well: a connection test may come from it.
+func TestConnectionTestFromEndpoint(t *testing.T) {
+	ctx := service.ContextWith[adapter.InboundManager](context.Background(), inbound.NewManager(nil))
+	instance := &Instance{ctx: ctx, outboundManager: &listingOutboundManager{outbounds: []adapter.Outbound{
+		&listedOutbound{tag: "proxy"}, &listedEndpoint{tag: "wg"},
+	}}}
+	for tag, want := range map[string]bool{"wg": true, "proxy": false, "absent": false} {
+		_, err := connectionTestMetadata(instance, &ConnectionTestSource{Inbound: tag}, "tcp")
+		if (err == nil) != want {
+			t.Errorf("%s: %v", tag, err)
+		}
 	}
 }

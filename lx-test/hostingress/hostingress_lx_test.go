@@ -117,7 +117,7 @@ func TestHostIngressContextTag(t *testing.T) {
 		require.NoError(t, err)
 		instance, err := box.New(box.Options{Context: ctx, Options: options})
 		require.NoError(t, err)
-		endpoint, loaded := instance.Endpoint().Get("tunnel")
+		endpoint, loaded := instance.Outbound().Outbound("tunnel")
 		require.True(t, loaded)
 		field := reflect.ValueOf(endpoint).Elem().FieldByName(testCase.field)
 		require.True(t, field.IsValid(), testCase.options)

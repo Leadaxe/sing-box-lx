@@ -59,8 +59,15 @@ type refManagers struct {
 	defaultOutbond string
 }
 
-func (m *refManagers) Outbounds() []adapter.Outbound { return m.outbounds }
-func (m *refManagers) Endpoints() []adapter.Endpoint { return m.endpoints }
+// Outbounds lists the endpoints too, behind the outbounds.
+func (m *refManagers) Outbounds() []adapter.Outbound {
+	nodes := slices.Clone(m.outbounds)
+	for _, endpoint := range m.endpoints {
+		nodes = append(nodes, endpoint)
+	}
+	return nodes
+}
+
 func (m *refManagers) Default() adapter.Outbound {
 	outbound, _ := m.Outbound(m.defaultOutbond)
 	return outbound
@@ -91,20 +98,12 @@ func (m refOutboundManager) Outbound(tag string) (adapter.Outbound, bool) {
 	return m.managers.Outbound(tag)
 }
 
-type refEndpointManager struct {
-	adapter.EndpointManager
-	managers *refManagers
-}
-
-func (m refEndpointManager) Endpoints() []adapter.Endpoint { return m.managers.Endpoints() }
-
 // runReferenceUpdate runs one ReferenceManager.update() and returns the router
 // it published to. wg is the resolved lx.wg block.
 func runReferenceUpdate(t *testing.T, managers *refManagers, wg option.LXWGResolved, rules ...option.Rule) *Router {
 	t.Helper()
 	ctx := service.ContextWithPtr(service.ContextWithDefaultRegistry(context.Background()), &option.LXResolved{WG: wg})
 	ctx = service.ContextWith[adapter.OutboundManager](ctx, refOutboundManager{managers: managers})
-	ctx = service.ContextWith[adapter.EndpointManager](ctx, refEndpointManager{managers: managers})
 	ctx = service.ContextWith[adapter.InboundManager](ctx, &referenceInboundManager{})
 	ctx = service.ContextWith[adapter.ServiceManager](ctx, &referenceServiceManager{})
 	ctx = service.ContextWith[adapter.DNSTransportManager](ctx, &referenceTransportManager{})

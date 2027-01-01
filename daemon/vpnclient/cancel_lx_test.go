@@ -44,10 +44,10 @@ func (e cancelableEndpoint) CancelAuthChallenge(challengeID string) error {
 	return nil
 }
 
-func (m vpnEndpoints) Get(tag string) (adapter.Endpoint, bool) {
-	for _, endpoint := range m.endpoints {
-		if endpoint.Tag() == tag {
-			return endpoint, true
+func (m vpnOutbounds) Outbound(tag string) (adapter.Outbound, bool) {
+	for _, outbound := range m.outbounds {
+		if outbound.Tag() == tag {
+			return outbound, true
 		}
 	}
 	return nil, false
@@ -57,7 +57,7 @@ func (m vpnEndpoints) Get(tag string) (adapter.Endpoint, bool) {
 // form, a browser or a link pending.
 func TestCancelReachesEndpoint(t *testing.T) {
 	var canceled []string
-	ctx := service.ContextWith[adapter.EndpointManager](t.Context(), vpnEndpoints{endpoints: []adapter.Endpoint{
+	ctx := service.ContextWith[adapter.OutboundManager](t.Context(), vpnOutbounds{outbounds: []adapter.Outbound{
 		cancelableEndpoint{vpnEndpoint{kind: C.TypeOpenConnect, challenge: adapter.VPNAuthChallenge{
 			ID: "form", Form: &adapter.VPNAuthForm{},
 		}}, &canceled},

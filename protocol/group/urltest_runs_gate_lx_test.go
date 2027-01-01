@@ -296,6 +296,7 @@ func withPauseManager(groups ...*URLTestGroup) {
 	manager := service.FromContext[pause.Manager](pause.WithDefaultManager(context.Background()))
 	for _, g := range groups {
 		g.pause = manager
+		g.started.Store(true) // a group that has not started skips a change of the network
 	}
 }
 

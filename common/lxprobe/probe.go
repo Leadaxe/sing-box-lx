@@ -23,14 +23,13 @@ import (
 type Core struct {
 	Context   context.Context
 	Outbounds adapter.OutboundManager
-	Endpoints adapter.EndpointManager
 }
 
 func (c Core) chain(tag string) []adapter.Endpoint {
-	if tag == "" || c.Outbounds == nil || c.Endpoints == nil {
+	if tag == "" || c.Outbounds == nil {
 		return nil
 	}
-	return adapter.EndpointChain(c.Outbounds, c.Endpoints, tag)
+	return adapter.EndpointChain(c.Outbounds, tag)
 }
 
 func (c Core) hold(ctx context.Context, chain []adapter.Endpoint) (release func(), err error) {

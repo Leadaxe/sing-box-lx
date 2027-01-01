@@ -159,7 +159,7 @@ func (s *ServerEndpoint) Start(stage adapter.StartStage, scope *adapter.Scope) e
 		s.deviceOptions = nil
 		return nil
 	}
-	if stage != adapter.StartStateStart {
+	if stage != adapter.StartStatePostStart {
 		return nil
 	}
 	protocol := s.serverOptions.Transport.Protocol

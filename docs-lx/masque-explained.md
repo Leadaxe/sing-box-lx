@@ -144,7 +144,7 @@ The opening step by step, the requirements for the server address and the error 
 
 From outside, the tunnel looks like TLS or QUIC to Cloudflare. The name in the ClientHello with the `cloudflare` profile is `www.cloudflare.com`, not the name of the MASQUE endpoint. A connection with the endpoint name (`consumer-masque.cloudflareclient.com`) is easy to tell apart and cut off: in measurements with it, CONNECT-IP on some uplinks silently timed out, while with `www.cloudflare.com`, `www.google.com` and other neutral names the same endpoint connected. A different name is set by `tls.server_name`.
 
-Replacing the name is safe because the server is checked by key: the profile turns `public_key` into a certificate key pin. Some endpoints serve their certificate only to a ClientHello without a name; for them there is `tls.disable_sni: true`. With WARP it works only together with `tls.insecure: true`: without a name, upstream also checks the certificate chain, and WARP does not pass it. The server key is still checked against `public_key`.
+Replacing the name is safe because the server is checked by key: the profile turns `public_key` into a certificate key pin. Some endpoints serve their certificate only to a ClientHello without a name; for them there is `tls.disable_sni: true`. The server key is still checked against `public_key`. Cores before rc.19 and a node with `tls.utls` need `tls.insecure: true` next to it: there the certificate chain is checked as well, and WARP does not pass it.
 
 ### 2.2 A relay with sniffing sends the tunnel to a foreign host
 

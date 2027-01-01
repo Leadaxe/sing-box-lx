@@ -52,7 +52,7 @@ broadcast:
 
 - `box.Close` → `Router.QuiesceForShutdown()` → `stopIdleSuspend()` +
   `pauseManager.DevicePause()` (only to stop the pause tickers —
-  the urltest health check, the idle tick) + a walk over `EndpointManager.Endpoints()`:
+  the urltest health check, the idle tick) + a walk over `adapter.EndpointsLx`:
   every endpoint that implements `adapter.ShutdownQuiescer`
   (`adapter/shutdown_quiesce_lx.go`) gets a `QuiesceForShutdown()` call.
 - The protocol WG/AWG endpoint (`protocol/wireguard/endpoint_quiesce_lx.go`):
@@ -199,9 +199,9 @@ client-side backstop on top of `box.Close`, not part of this spec.
 | `box.go` (`Close`) | 1 | A call `s.router.QuiesceForShutdown()` at the start of `Close`, before the managers. |
 | `protocol/wireguard/endpoint_start_lx.go` | 2 | The field `closing atomic.Bool` and `Close()`, which sets it before `resumeMu.Lock()` |
 | `protocol/wireguard/endpoint_idle_lx.go` | 2 | `resumeOnDial` checks `closing` on the fast path and under the lock and returns `false` (do not wake). |
-| `adapter/endpoint/manager_close_lx.go` (since SPEC 117 — per-endpoint scope) | 4 | The sequential loop → `task.Group` with `Concurrency(8)`, `Run` (without FastFail: all closes are joined). |
+| `adapter/outbound/endpoint_close_lx.go` (since SPEC 117 — per-endpoint scope) | 4 | The sequential loop → `task.Group` with `Concurrency(8)`, `Run` (without FastFail: all closes are joined). |
 | `common/lxclosewatch/watchdog.go` | 5 | The watchdog: a timer for the threshold, a callback "who has not returned yet", a `runtime.Stack(all)` dump in chunks of ≤ 3 KiB at line boundaries, a `completed after` record, a process-wide cooldown. |
-| `adapter/endpoint/manager_close_lx.go`, `manager.go` (lx block `fast-close`) | 5 | The watchdog around `task.Group.Run`; `endpointClosers` carry a tag next to the scope to name the unclosed endpoints. |
+| `adapter/outbound/endpoint_close_lx.go`, `manager.go` (`lx:` lines) | 5 | The watchdog around `task.Group.Run`; `endpointsLx.closers` carry a tag next to the scope to name the unclosed endpoints. |
 | `box_close_watchdog_lx.go` + one line in `box.go` | 5 | The Box-level watchdog around `scope.Close()` — catches a hang before the endpoint pass. |
 
 Step 3 is a consequence of step 1 (sockets closed ahead of time) and needs no separate code.
@@ -228,7 +228,7 @@ construction.
 - **Regression:** [SPEC 020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) idle-suspend units (protocol/wireguard + route) PASS;
   [SPEC 028](../028-NESTED_TUNNEL_UDP_FRAGMENT/SPEC.md) AWG-over-AWG + [SPEC 029](../029-ENDPOINT_DETOUR_START_ORDER/SPEC.md) detour-order stands PASS (Close/manager
   were touched — the detour is not broken).
-- **Watchdog (step 5):** `adapter/endpoint/manager_close_watchdog_lx_test.go` and
+- **Watchdog (step 5):** `adapter/outbound/endpoint_close_watchdog_lx_test.go` and
   `common/lxclosewatch/watchdog_test.go` — see §8.3; `-race` is green, both packages
   are in the `go test -race` step of lx-ci.
 - Both builds (`with_lx_idle_suspend` and without) + `gofmt`/`go vet` — clean.
@@ -309,10 +309,10 @@ skipped (dumped X s ago)` — the state of the goroutines has not changed since.
 
 **Where it is armed.**
 
-- **`adapter/endpoint/manager_close_lx.go`, `closeEndpoints`** — around
+- **`adapter/outbound/endpoint_close_lx.go`, `endpointsLx.close`** — around
   `task.Group.Run` (step 4). The `pending` callback returns the sorted tags of the
-  endpoints whose `Close` has not returned yet; for this `endpointClosers` in the
-  lx block of `manager.go` carry a tag next to the scope. The threshold is the package variable
+  endpoints whose `Close` has not returned yet; for this `endpointsLx.closers`
+  carry a tag next to the scope. The threshold is the package variable
   `closeWatchdogThreshold` (the test shortens it).
 - **`box_close_watchdog_lx.go`, `Box.Close`** — around `s.scope.Close()`, without
   a list of parts (one `// lx:` line in `box.go`). It is needed because
@@ -334,7 +334,7 @@ exists, a live snapshot is richer — see 8.4.
 
 ### 8.3 Verification
 
-- `adapter/endpoint/manager_close_watchdog_lx_test.go`,
+- `adapter/outbound/endpoint_close_watchdog_lx_test.go`,
   `TestCloseEndpointsWatchdogDumpsStuckTag`: two fake endpoints, one with a
   blocking `Close`; threshold 100 ms; the log shows the header
   `close endpoints: still running after 0.10s; not returned yet: [wg-stuck]`

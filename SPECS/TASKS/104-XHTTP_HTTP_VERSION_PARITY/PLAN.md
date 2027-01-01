@@ -30,7 +30,7 @@ The contract is [SPEC.md](SPEC.md). The order of work was set by the owner: spec
 | `transport/v2rayxhttp/conn.go` | — | `request.Close = true` on the download GET and on requests with a streaming body, when the transport is HTTP/1.1 (the marker is a field in `Client`); replacing six calls of `badh2.HideStreamError` with the package-level `hideTransportError` (`badh2` first, then the HTTP/3 hook) |
 | `transport/v2rayxhttp/http3.go` | `with_xhttp && with_quic` | `http3XmuxConn` (`*http3.Transport`, the last `*quic.Conn` under `atomic.Pointer`; `IsClosed()` = closed by us or `Context().Done()`); `newHTTP3Transport(ctx, dialer, serverAddr, tlsConfig, keepAlive, logger) (func() xmuxConn, error)`: the std config through a `common/tls` helper (§4 item 4), fitting to `ChromeParrot` (§4 item 5), `quic.Config` per §4 items 7–8, `Dial` = `dialer.DialContext(ctx, "udp", serverAddr)` + `quic.DialEarlyConn` + closing UDP by `Context()`; a UDP dial error is wrapped with `HTTP/3 needs UDP to the server`; ECH → a dial error; `hideQUICError(err)` per SPEC §7 |
 | `transport/v2rayxhttp/http3_stub.go` | `!with_xhttp \|\| !with_quic` | `newHTTP3Transport` → the error `requires the with_quic build tag`; `hideQUICError` = identity |
-| `common/tls/utls_client_std_lx.go` | `with_utls` | `func (c *UTLSClientConfig) lxSTDConfig() (*STDConfig, error)` — carrying the fields `*utls.Config` → `*tls.Config` (the list is in SPEC §4 item 4), `disable_sni` → `VerifyConnection` through `verifyConnection` |
+| `common/tls/utls_client_std_lx.go` | `with_utls` | `func (c *UTLSClientConfig) lxSTDConfig() (*STDConfig, error)` — carrying the fields `*utls.Config` → `*tls.Config` (the list is in SPEC §4 item 4), `disable_sni` → `VerifyPeerCertificate` through `verifyPeerCertificate` |
 | `common/tls/std_config_quic_lx.go` | — | `func STDConfigForQUIC(config Config) (std *STDConfig, fromUTLS bool, err error)`: `STDConfig()`; on error — unwrap `*KTLSClientConfig`, `*ECHClientConfig` → the error `ECH is not supported over HTTP/3`, a type with `lxSTDConfig()` → conversion and `fromUTLS = true`; otherwise the original error. The input is cloned, the source config does not change |
 
 ### Order inside the stage
@@ -78,7 +78,7 @@ A run on Android through LxBox is the owner's, outside acceptance.
 
 ## Risks
 
-- **`ChromeParrot` and the certificate check.** quic-go converts the std config to uTLS itself (`utlsConfigFromStd`) and rejects fields that do not carry over. Everything that checks the certificate must be in `VerifyPeerCertificate`/`RootCAs`/`InsecureSkipVerify`; `disable_sni` (`VerifyConnection`) goes without `ChromeParrot`.
+- **`ChromeParrot` and the certificate check.** quic-go converts the std config to uTLS itself (`utlsConfigFromStd`) and rejects fields that do not carry over. Everything that checks the certificate must be in `VerifyPeerCertificate`/`RootCAs`/`InsecureSkipVerify`; the name check of `disable_sni` is there too.
 - **Without TLS — HTTP/1.1 instead of h2c** (SPEC §10 item 4): the wire format changes, the Xray server accepts both forms; the h2c branch in `client.go` is removed.
 - **`http3.Transport` retries a request** once on `errConnUnusable`/`H3_REQUEST_REJECTED` (`doRoundTripOpt`); pipe bodies without `GetBody` do not pass a retry and return an error — the behavior is like h2 for streaming bodies.
 - **Socket limit.** `max_concurrency: 1` (the `xmux` default) on HTTP/3 = a separate UDP socket and QUIC connection per stream, as in Xray; on HTTP/1.1 — a TCP connection per request, also as in Xray.

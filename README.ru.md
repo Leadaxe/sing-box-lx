@@ -462,6 +462,7 @@ upstream/stable  ──merge──►  lx  =  upstream  +  правки // lx  +
 | Как устроен AmneziaWG | [docs-lx/amneziawg-explained.ru.md](docs-lx/amneziawg-explained.ru.md) — три слоя обфускации, бюджет MTU, `awg.conf` ↔ endpoint |
 | Размер пакета в туннеле | [docs-lx/mtu-ipv6-quic.ru.md](docs-lx/mtu-ipv6-quic.ru.md) — MTU, IPv6 и QUIC: одно правило для всех типов узлов, что ядро подстраивает само, указатель по симптомам |
 | Как устроен MASQUE | [docs-lx/masque-explained.ru.md](docs-lx/masque-explained.ru.md) — путь пакета, HTTP/3 и HTTP/2, профиль WARP, размер пакета, простой и пробуждение, типовые сбои |
+| Какие серверы WARP отвечают | [docs-lx/warp-servers-2027-01.ru.md](docs-lx/warp-servers-2027-01.ru.md) — адреса и порты для WireGuard, HTTP/3 и HTTP/2, замер из трёх сетей |
 | Как устроен TrustTunnel | [docs-lx/trusttunnel-protocols-explained.ru.md](docs-lx/trusttunnel-protocols-explained.ru.md) — формат на проводе, модель сессии, outbound и inbound |
 | Руководство по энергии | [docs-lx/lx-energy.ru.md](docs-lx/lx-energy.ru.md) — уровни сна, `tolerance: false`, конфиг для мобильного клиента |
 | Снифферы | [docs-lx/lx-sniff.ru.md](docs-lx/lx-sniff.ru.md) |

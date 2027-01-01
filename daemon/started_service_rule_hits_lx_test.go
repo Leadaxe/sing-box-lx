@@ -104,7 +104,6 @@ func ruleHitsServiceWith(t *testing.T, config string) (*StartedService, adapter.
 			ctx:                   ctx,
 			urlTestHistoryStorage: urltest.NewHistoryStorage(),
 			outboundManager:       service.FromContext[adapter.OutboundManager](ctx),
-			endpointManager:       service.FromContext[adapter.EndpointManager](ctx),
 			router:                router,
 			trafficManager:        service.PtrFromContext[trafficcontrol.Manager](ctx),
 		},

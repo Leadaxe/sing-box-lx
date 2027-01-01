@@ -232,7 +232,9 @@ same: it takes the tag by itself, there is nothing to write. If the server answe
 - **The key taken out** for a registration that worked with it: for a time WARP answers it now in one format, now in the
   other, and connecting may take 5 seconds longer, seldom 10. A new registration has none of this.
 
-How it works: [the rules of the format](../SPECS/TASKS/211-WARP_PROFILE/ALGORITHM.md).
+How it works: [the rules of the format](../SPECS/TASKS/211-WARP_PROFILE/ALGORITHM.md). The format was described by the author of
+[warp-ram-router](https://github.com/FrgfA4ftfzTdfyyyr5f6tESD3/warp-ram-router), who took the official client apart: thanks for
+the work done. Which WARP addresses and ports answer: [measured from three networks](warp-servers-2027-01.md).
 
 > 📖 Every key, the decoy format, the sugar profiles, the MTU budget, `awg.conf` mapping and an
 > AWG 3.1 example are in [protocols-transports.md §2](protocols-transports.md#2-amneziawg-203x-awg2-awg3);
@@ -375,9 +377,8 @@ Without the profile the endpoint connects to your own server per RFC 9484, for e
 - **`version`**: without the key, h3, and if it is silent for 3 s, h2 starts next to it and the first
   answer opens the tunnel; `2` is h2 at once; `disable_version_fallback`
   turns the fallback off. `1` with the profile is a load error: WARP has no tunnel over HTTP/1.1.
-- **`tls.disable_sni`** works with WARP only together with `tls.insecure: true`: without it upstream
-  also checks the certificate chain, and WARP does not pass it. The server key is still checked against
-  `public_key`.
+- **`tls.disable_sni`** works with WARP: no name is sent, and the server key is still checked against
+  `public_key`. Cores before rc.19 and a node with `tls.utls` need `tls.insecure: true` next to it.
 - **The sniffing guard `lx.sniff_guard`** ([§13](#13-the-lx-root-block)) acts on
   `masque-client` as on a node: the `quic` section on h3, the `tls` section on the h2 ClientHello. In
   `nodes.outbound_type` the type is called `masque-client`; a WARP node, short or in full, always counts as

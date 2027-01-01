@@ -118,13 +118,6 @@ func newHTTP3Transport(dialer N.Dialer, serverAddr M.Socksaddr, tlsConfig tls.Co
 	if fromUTLS {
 		warn("utls fingerprint is not applied over HTTP/3, the QUIC handshake uses the Chrome profile")
 	}
-	chromeParrot := true
-	if stdConfig.VerifyConnection != nil {
-		// quic-go refuses VerifyConnection with ChromeParrot; certificate
-		// verification outranks the look of the handshake.
-		chromeParrot = false
-		warn("disable_sni turns off the Chrome QUIC profile for this server")
-	}
 	if len(stdConfig.Certificates) > 0 {
 		// ChromeParrot refuses Certificates (a server-side field for quic-go); a
 		// client certificate travels through GetClientCertificate instead.
@@ -140,7 +133,7 @@ func newHTTP3Transport(dialer N.Dialer, serverAddr M.Socksaddr, tlsConfig tls.Co
 		KeepAlivePeriod:         http3KeepAlivePeriod(keepAlivePeriod),
 		MaxIncomingStreams:      -1,
 		DisablePathMTUDiscovery: !http3PathMTUDiscovery(),
-		ChromeParrot:            chromeParrot,
+		ChromeParrot:            true,
 	}
 	return func() xmuxConn {
 		conn := &http3XmuxConn{}

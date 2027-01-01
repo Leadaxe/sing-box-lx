@@ -544,7 +544,7 @@ func TestOpenVPNDockerClientRoutes(t *testing.T) {
 		routesClientOptions.Routes = []netip.Prefix{localRoute}
 		routesInstance := startInstance(routesTest, openVPNClientInstanceOptions(routesClientOptions, routesProxyPort))
 		waitForVPNRemoteReady(routesTest, routesProxyPort, "10.8.0.1", environment.echoPort, 30*time.Second)
-		routesEndpoint, loaded := routesInstance.Endpoint().Get("openvpn-client")
+		routesEndpoint, loaded := routesInstance.Outbound().Outbound("openvpn-client")
 		require.True(routesTest, loaded)
 		preferredRoutes, supported := routesEndpoint.(adapter.OutboundWithPreferredRoutes)
 		require.True(routesTest, supported)
@@ -568,7 +568,7 @@ func TestOpenVPNDockerClientRoutes(t *testing.T) {
 		redirectClientOptions.RedirectGatewayFlags = []string{"def1"}
 		redirectInstance := startInstance(redirectTest, openVPNClientInstanceOptions(redirectClientOptions, redirectProxyPort))
 		waitForVPNRemoteReady(redirectTest, redirectProxyPort, "10.8.0.1", environment.echoPort, 30*time.Second)
-		redirectEndpoint, loaded := redirectInstance.Endpoint().Get("openvpn-client")
+		redirectEndpoint, loaded := redirectInstance.Outbound().Outbound("openvpn-client")
 		require.True(redirectTest, loaded)
 		preferredRoutes, supported := redirectEndpoint.(adapter.OutboundWithPreferredRoutes)
 		require.True(redirectTest, supported)

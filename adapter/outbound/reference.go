@@ -58,7 +58,7 @@ func (m *Manager) resolveReferences() error {
 	names := make(map[string]bool, len(m.pending))
 	for _, binding := range m.pending {
 		reference := binding.reference
-		base, loaded := m.lookup(reference.Tag)
+		base, loaded := m.outboundByTag[reference.Tag]
 		if !loaded {
 			return E.New("outbound not found: ", reference.Tag)
 		}
@@ -78,7 +78,7 @@ func (m *Manager) resolveReferences() error {
 			return E.New("empty derived outbound tag for ", reference.Tag)
 		}
 		if outbound != base {
-			if _, exists := m.lookup(tag); exists || names[tag] {
+			if _, exists := m.outboundByTag[tag]; exists || names[tag] {
 				return E.New("duplicate derived outbound tag: ", tag)
 			}
 			derived = append(derived, outbound)

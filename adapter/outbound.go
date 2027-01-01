@@ -62,6 +62,7 @@ type OutboundManager interface {
 	BindReference(reference option.OutboundReference, tag *string) error
 	Default() Outbound
 	Create(ctx context.Context, router Router, logger log.ContextLogger, tag string, outboundType string, options any) error
+	CreateEndpoint(ctx context.Context, router Router, logger log.ContextLogger, tag string, endpointType string, options any) error
 }
 
 func BindOutboundReference(ctx context.Context, reference option.OutboundReference, tag *string) error {

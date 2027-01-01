@@ -66,7 +66,7 @@ Reuses `adapter.EndpointToggle` and the `SetEndpointEnabled` RPC from [SPEC 106]
 
 | Condition | Result |
 |---|---|
-| the node is logged in: the state is `Running`, `NeedsMachineAuth` or `NeedsTailnetLock`, or the client has a network map and does not wait for a login (`Stopped`, `Starting`) | refusal `Tailscale is already logged in, log out first`; the key is not applied |
+| the node is logged in: the state is `Running` or `NeedsMachineAuth`, or the client has a network map and does not wait for a login (`Stopped`, `Starting`) | refusal `Tailscale is already logged in, log out first`; the key is not applied |
 | the node is turned off (§2) | refusal `Tailscale endpoint is disabled` |
 | the endpoint is not running | `os.ErrClosed` |
 | otherwise (`NeedsLogin`, `Starting` without a network map) | login per §3.1–2 |

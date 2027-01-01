@@ -8,7 +8,6 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	boxCertificate "github.com/sagernet/sing-box/adapter/certificate"
-	"github.com/sagernet/sing-box/adapter/endpoint"
 	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/adapter/outbound"
 	boxService "github.com/sagernet/sing-box/adapter/service"
@@ -49,7 +48,6 @@ type Box struct {
 	logFactory          log.Factory
 	logger              log.ContextLogger
 	network             *route.NetworkManager
-	endpoint            *endpoint.Manager
 	inbound             *inbound.Manager
 	outbound            *outbound.Manager
 	service             *boxService.Manager
@@ -60,7 +58,8 @@ type Box struct {
 	router              *route.Router
 	referenceManager    *route.ReferenceManager
 	httpClientService   adapter.LifecycleService
-	internalService     []adapter.LifecycleService
+	baseServices        []adapter.LifecycleService
+	runtimeServices     []adapter.LifecycleService
 	ntpService          *ntp.Service
 	scope               *adapter.Scope
 	quiesced            atomic.Bool // lx: SPEC 030 — QuiesceForShutdown runs once
@@ -197,7 +196,8 @@ func New(options Options) (*Box, error) {
 	}
 	// lx:end lx-block
 
-	var internalServices []adapter.LifecycleService
+	var baseServices []adapter.LifecycleService
+	var runtimeServices []adapter.LifecycleService
 	routeOptions := common.PtrValueOrDefault(options.Route)
 	certificateOptions := common.PtrValueOrDefault(options.Certificate)
 	if C.IsAndroid || certificateOptions.Store != "" && certificateOptions.Store != C.CertificateStoreSystem ||
@@ -209,22 +209,25 @@ func New(options Options) (*Box, error) {
 			return nil, err
 		}
 		service.MustRegister[adapter.CertificateStore](ctx, certificateStore)
-		internalServices = append(internalServices, certificateStore)
+		baseServices = append(baseServices, certificateStore)
 	}
 	netnsManager, err := netns.NewManager(logFactory.NewLogger("netns"), options.NetworkNamespaces, options.NetworkNamespaceHolderArgs)
 	if err != nil {
 		return nil, err
 	}
 	service.MustRegister[adapter.NetworkNamespaceManager](ctx, netnsManager)
-	internalServices = append(internalServices, netnsManager)
+	baseServices = append(baseServices, netnsManager)
+	if needCacheFile {
+		cacheFile := cachefile.New(ctx, logFactory.NewLogger("cache-file"), common.PtrValueOrDefault(experimentalOptions.CacheFile))
+		service.MustRegister[adapter.CacheFile](ctx, cacheFile)
+		baseServices = append(baseServices, cacheFile)
+	}
 	dnsOptions := common.PtrValueOrDefault(options.DNS)
-	endpointManager := endpoint.NewManager(logFactory.NewLogger("endpoint"), endpointRegistry) // lx: SPEC 030 — per-endpoint close scopes log through it
-	inboundManager := inbound.NewManager(inboundRegistry, endpointManager)
-	outboundManager := outbound.NewManager(outboundRegistry, endpointManager, routeOptions.Final)
+	inboundManager := inbound.NewManager(inboundRegistry)
+	outboundManager := outbound.NewManager(logFactory.NewLogger("endpoint"), outboundRegistry, endpointRegistry, routeOptions.Final) // lx: SPEC 030 — the close scopes of the endpoints log through it
 	dnsTransportManager := dns.NewTransportManager(dnsTransportRegistry, outboundManager, dnsOptions.Final)
 	serviceManager := boxService.NewManager(serviceRegistry)
 	certificateProviderManager := boxCertificate.NewManager(certificateProviderRegistry)
-	service.MustRegister[adapter.EndpointManager](ctx, endpointManager)
 	service.MustRegister[adapter.InboundManager](ctx, inboundManager)
 	service.MustRegister[adapter.OutboundManager](ctx, outboundManager)
 	service.MustRegister[adapter.DNSTransportManager](ctx, dnsTransportManager)
@@ -274,7 +277,7 @@ func New(options Options) (*Box, error) {
 		trafficManager.SetOutboundManagerLx(outboundManager) // lx: detour-chain (SPEC 017)
 		service.MustRegisterPtr(ctx, trafficManager)
 		router.AppendTracker(trafficManager)
-		internalServices = append(internalServices, trafficManager)
+		baseServices = append(baseServices, trafficManager)
 		// lx: SPEC 018 — DNS query stream. Registered as *dnstrack.Manager so the dns
 		// client (service.PtrFromContext in dns/client_log.go — pairs with MustRegisterPtr;
 		// FromContext[*T] keys on **T and silently returns nil, the §180 dead-stream bug)
@@ -282,7 +285,7 @@ func New(options Options) (*Box, error) {
 		// SubscribeDNSQueries.
 		dnsQueryManager := dnstrack.NewManager()
 		service.MustRegisterPtr(ctx, dnsQueryManager)
-		internalServices = append(internalServices, dnsQueryManager)
+		baseServices = append(baseServices, dnsQueryManager)
 		service.MustRegisterPtr(ctx, refusal.NewStore(ctx)) // lx: SPEC 189 — connections ended by a reject rule
 		var clashDefaultMode string
 		if experimentalOptions.ClashAPI != nil {
@@ -290,10 +293,10 @@ func New(options Options) (*Box, error) {
 		}
 		clashMode := clashmode.NewManager(ctx, logFactory.NewLogger("clash-mode"), clashDefaultMode, clashmode.CalculateModeList(options.Options))
 		service.MustRegisterPtr(ctx, clashMode)
-		internalServices = append(internalServices, clashMode)
+		baseServices = append(baseServices, clashMode)
 	}
 	referenceManager := route.NewReferenceManager(ctx, logFactory.NewLogger("reference"), options.Options)
-	internalServices = append(internalServices, referenceManager)
+	runtimeServices = append(runtimeServices, referenceManager)
 	service.MustRegister[adapter.EndpointHolder](ctx, referenceManager) // lx: SPEC 015
 	ntpOptions := common.PtrValueOrDefault(options.NTP)
 	var timeService *tls.TimeServiceWrapper
@@ -339,33 +342,6 @@ func New(options Options) (*Box, error) {
 		if err != nil {
 			// lx: SPEC 092
 			return nil, E.Cause(err, "initialize certificate provider[", i, "] ", certificateProviderOptions.Type, "[", tag, "]")
-		}
-	}
-	for i, endpointOptions := range options.Endpoints {
-		var tag string
-		if endpointOptions.Tag != "" {
-			tag = endpointOptions.Tag
-		} else {
-			tag = F.ToString(i)
-		}
-		endpointCtx := ctx
-		if tag != "" {
-			// TODO: remove this
-			endpointCtx = adapter.WithContext(endpointCtx, &adapter.InboundContext{
-				Outbound: tag,
-			})
-		}
-		err = endpointManager.Create(
-			endpointCtx,
-			router,
-			logFactory.NewLogger(F.ToString("endpoint/", endpointOptions.Type, "[", tag, "]")),
-			tag,
-			endpointOptions.Type,
-			endpointOptions.Options,
-		)
-		if err != nil {
-			// lx: SPEC 092
-			return nil, E.Cause(err, "initialize endpoint[", i, "] ", endpointOptions.Type, "[", tag, "]")
 		}
 	}
 	for i, inboundOptions := range options.Inbounds {
@@ -434,6 +410,33 @@ func New(options Options) (*Box, error) {
 			return nil, E.Cause(err, "initialize outbound[", i, "] ", outboundOptions.Type, "[", tag, "]")
 		}
 	}
+	for i, endpointOptions := range options.Endpoints {
+		var tag string
+		if endpointOptions.Tag != "" {
+			tag = endpointOptions.Tag
+		} else {
+			tag = F.ToString(i)
+		}
+		endpointCtx := ctx
+		if tag != "" {
+			// TODO: remove this
+			endpointCtx = adapter.WithContext(endpointCtx, &adapter.InboundContext{
+				Outbound: tag,
+			})
+		}
+		err = outboundManager.CreateEndpoint(
+			endpointCtx,
+			router,
+			logFactory.NewLogger(F.ToString("endpoint/", endpointOptions.Type, "[", tag, "]")),
+			tag,
+			endpointOptions.Type,
+			endpointOptions.Options,
+		)
+		if err != nil {
+			// lx: SPEC 092
+			return nil, E.Cause(err, "initialize endpoint[", i, "] ", endpointOptions.Type, "[", tag, "]")
+		}
+	}
 	httpClientManager.Initialize(func() (*httpclient.ManagedTransport, error) {
 		deprecated.Report(ctx, deprecated.OptionImplicitDefaultHTTPClient)
 		var httpClientOptions option.HTTPClientOptions
@@ -446,17 +449,12 @@ func New(options Options) (*Box, error) {
 			return nil, E.Cause(err, "initialize platform interface")
 		}
 	}
-	if needCacheFile {
-		cacheFile := cachefile.New(ctx, logFactory.NewLogger("cache-file"), common.PtrValueOrDefault(experimentalOptions.CacheFile))
-		service.MustRegister[adapter.CacheFile](ctx, cacheFile)
-		internalServices = append(internalServices, cacheFile)
-	}
 	if needClashAPI {
 		clashServer, err := experimental.NewClashServer(ctx, logFactory.(log.ObservableFactory), common.PtrValueOrDefault(experimentalOptions.ClashAPI))
 		if err != nil {
 			return nil, E.Cause(err, "create clash-server")
 		}
-		internalServices = append(internalServices, clashServer)
+		runtimeServices = append(runtimeServices, clashServer)
 	}
 	if needV2RayAPI {
 		v2rayServer, err := experimental.NewV2RayServer(logFactory.NewLogger("v2ray-api"), common.PtrValueOrDefault(experimentalOptions.V2RayAPI))
@@ -465,7 +463,7 @@ func New(options Options) (*Box, error) {
 		}
 		if v2rayServer.StatsService() != nil {
 			router.AppendTracker(v2rayServer.StatsService())
-			internalServices = append(internalServices, v2rayServer)
+			runtimeServices = append(runtimeServices, v2rayServer)
 			service.MustRegister[adapter.V2RayServer](ctx, v2rayServer)
 		}
 	}
@@ -526,7 +524,6 @@ func New(options Options) (*Box, error) {
 	}
 	return &Box{
 		network:             networkManager,
-		endpoint:            endpointManager,
 		inbound:             inboundManager,
 		outbound:            outboundManager,
 		dnsTransport:        dnsTransportManager,
@@ -541,7 +538,8 @@ func New(options Options) (*Box, error) {
 		debugOptions:        debugOptions,
 		logFactory:          logFactory,
 		logger:              logFactory.Logger(),
-		internalService:     internalServices,
+		baseServices:        baseServices,
+		runtimeServices:     runtimeServices,
 		ntpService:          ntpService,
 		scope:               adapter.NewScope(ctx, logFactory.Logger()),
 	}, nil
@@ -582,8 +580,8 @@ func (s *Box) startComponents(stage adapter.StartStage, components ...boxCompone
 	return nil
 }
 
-func (s *Box) startInternalServices(stage adapter.StartStage) error {
-	for _, lifecycleService := range s.internalService {
+func (s *Box) startServices(stage adapter.StartStage, services []adapter.LifecycleService) error {
+	for _, lifecycleService := range services {
 		err := s.scope.Start(lifecycleService.Name(), lifecycleService, stage)
 		if err != nil {
 			return err
@@ -592,7 +590,7 @@ func (s *Box) startInternalServices(stage adapter.StartStage) error {
 	return nil
 }
 
-func (s *Box) preStart() error {
+func (s *Box) startLoggerAndDebug() error {
 	monitor := taskmonitor.New(s.logger, C.StartTimeout)
 	monitor.Start("start logger")
 	err := s.logFactory.Start()
@@ -609,20 +607,59 @@ func (s *Box) preStart() error {
 	if debugHTTPServer != nil {
 		s.scope.Add(debugHTTPServer.Close)
 	}
-	err = s.startInternalServices(adapter.StartStateInitialize) // cache-file clash-api v2ray-api
+	return nil
+}
+
+func (s *Box) initializeCore() error {
+	err := s.startServices(adapter.StartStateInitialize, s.baseServices)
 	if err != nil {
 		return err
 	}
 	loadSniffGuardCache(s.scope.Context()) // lx: SPEC 060 — the cache file is open from here on
-	err = s.startComponents(adapter.StartStateInitialize,
-		boxComponent{s.httpClientService.Name(), s.httpClientService},
+	return s.startComponents(adapter.StartStateInitialize,
 		boxComponent{"network", s.network},
+		boxComponent{s.httpClientService.Name(), s.httpClientService},
 		boxComponent{"dns-transport", s.dnsTransport},
 		boxComponent{"dns-router", s.dnsRouter},
 		boxComponent{"connection", s.connection},
 		boxComponent{"router", s.router},
 		boxComponent{"outbound", s.outbound},
-		boxComponent{"endpoint", s.endpoint},
+	)
+}
+
+func (s *Box) startCore() error {
+	return s.startComponents(adapter.StartStateStart,
+		boxComponent{"network", s.network},
+		boxComponent{"outbound", s.outbound},
+		boxComponent{"dns-transport", s.dnsTransport},
+		boxComponent{s.httpClientService.Name(), s.httpClientService},
+		boxComponent{"router", s.router},
+		boxComponent{"dns-router", s.dnsRouter},
+	)
+}
+
+func (s *Box) preStart() error {
+	err := s.startLoggerAndDebug()
+	if err != nil {
+		return err
+	}
+	err = s.initializeCore()
+	if err != nil {
+		return err
+	}
+	return s.startCore()
+}
+
+func (s *Box) start() error {
+	err := s.startLoggerAndDebug()
+	if err != nil {
+		return err
+	}
+	err = s.initializeCore()
+	if err != nil {
+		return err
+	}
+	err = s.startComponents(adapter.StartStateInitialize,
 		boxComponent{"certificate-provider", s.certificateProvider},
 		boxComponent{"inbound", s.inbound},
 		boxComponent{"service", s.service},
@@ -630,27 +667,15 @@ func (s *Box) preStart() error {
 	if err != nil {
 		return err
 	}
-	err = s.startComponents(adapter.StartStateStart,
-		boxComponent{"outbound", s.outbound},
-		boxComponent{"dns-transport", s.dnsTransport},
-		boxComponent{"network", s.network},
-		boxComponent{"connection", s.connection},
-		boxComponent{s.httpClientService.Name(), s.httpClientService},
-		boxComponent{"router", s.router},
-		boxComponent{"dns-router", s.dnsRouter},
-	)
+	err = s.startServices(adapter.StartStateInitialize, s.runtimeServices)
 	if err != nil {
 		return err
 	}
-	return nil
-}
-
-func (s *Box) start() error {
-	err := s.preStart()
+	err = s.startServices(adapter.StartStateStart, s.baseServices)
 	if err != nil {
 		return err
 	}
-	err = s.startInternalServices(adapter.StartStateStart)
+	err = s.startCore()
 	if err != nil {
 		return err
 	}
@@ -671,45 +696,34 @@ func (s *Box) start() error {
 	if err != nil {
 		return err
 	}
+	err = s.startServices(adapter.StartStateStart, s.runtimeServices)
+	if err != nil {
+		return err
+	}
 	err = s.startComponents(adapter.StartStatePostStart,
-		boxComponent{"outbound", s.outbound},
 		boxComponent{"network", s.network},
-		boxComponent{"dns-transport", s.dnsTransport},
-		boxComponent{"dns-router", s.dnsRouter},
-		boxComponent{"connection", s.connection},
+		boxComponent{"outbound", s.outbound},
 		boxComponent{"router", s.router},
-		boxComponent{"endpoint", s.endpoint},
-		boxComponent{"certificate-provider", s.certificateProvider},
 		boxComponent{"inbound", s.inbound},
 		boxComponent{"service", s.service},
 	)
 	if err != nil {
 		return err
 	}
-	err = s.startInternalServices(adapter.StartStatePostStart)
+	err = s.startServices(adapter.StartStatePostStart, s.runtimeServices)
 	if err != nil {
 		return err
 	}
 	err = s.startComponents(adapter.StartStateStarted,
 		boxComponent{"network", s.network},
-		boxComponent{"dns-transport", s.dnsTransport},
-		boxComponent{"dns-router", s.dnsRouter},
-		boxComponent{"connection", s.connection},
-		boxComponent{"router", s.router},
 		boxComponent{"outbound", s.outbound},
-		boxComponent{"endpoint", s.endpoint},
-		boxComponent{"certificate-provider", s.certificateProvider},
-		boxComponent{"inbound", s.inbound},
+		boxComponent{"router", s.router},
 		boxComponent{"service", s.service},
 	)
 	if err != nil {
 		return err
 	}
-	err = s.startInternalServices(adapter.StartStateStarted)
-	if err != nil {
-		return err
-	}
-	return nil
+	return s.startServices(adapter.StartStateStarted, s.runtimeServices)
 }
 
 func (s *Box) Close() error {
@@ -747,10 +761,6 @@ func (s *Box) Inbound() adapter.InboundManager {
 
 func (s *Box) Outbound() adapter.OutboundManager {
 	return s.outbound
-}
-
-func (s *Box) Endpoint() adapter.EndpointManager {
-	return s.endpoint
 }
 
 func (s *Box) CreatedAt() time.Time {

@@ -48,13 +48,6 @@ func (m *listingOutboundManager) Outbound(tag string) (adapter.Outbound, bool) {
 	return nil, false
 }
 
-type listingEndpointManager struct {
-	adapter.EndpointManager
-	endpoints []adapter.Endpoint
-}
-
-func (m *listingEndpointManager) Endpoints() []adapter.Endpoint { return m.endpoints }
-
 func TestGetOutbounds_endpointState_LX(t *testing.T) {
 	service := &StartedService{
 		serviceStatus: &ServiceStatus{Status: ServiceStatus_STARTED},
@@ -63,8 +56,6 @@ func TestGetOutbounds_endpointState_LX(t *testing.T) {
 			urlTestHistoryStorage: urltest.NewHistoryStorage(),
 			outboundManager: &listingOutboundManager{outbounds: []adapter.Outbound{
 				&listedOutbound{tag: "proxy"},
-			}},
-			endpointManager: &listingEndpointManager{endpoints: []adapter.Endpoint{
 				&listedEndpoint{tag: "wg-cold", state: adapter.IdleState{State: adapter.EndpointStateNeverBuilt, IdleSince: 90 * time.Second}},
 				&listedEndpoint{tag: "wg-up", state: adapter.IdleState{State: adapter.EndpointStateUp}},
 			}},
@@ -73,6 +64,9 @@ func TestGetOutbounds_endpointState_LX(t *testing.T) {
 	list, err := service.GetOutbounds(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(list.Outbounds) != 3 {
+		t.Fatalf("every node is listed once: %+v", list.Outbounds)
 	}
 	byTag := make(map[string]*GroupItem)
 	for _, item := range list.Outbounds {

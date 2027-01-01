@@ -16,12 +16,12 @@ var (
 
 type platformDefaultInterfaceMonitor struct {
 	*platformInterfaceWrapper
-	logger                      logger.Logger
-	callbacks                   list.List[tun.DefaultInterfaceUpdateCallback]
-	myInterfaces                []string
-	defaultInterfaceInitialized bool
-	lastNetworkPath             string
-	listenerLx                  *interfaceUpdateListenerProxy // lx: SPEC 184, the platform holds this proxy, not the monitor
+	logger           logger.Logger
+	callbacks        list.List[tun.DefaultInterfaceUpdateCallback]
+	myInterfaces     []string
+	defaultInterface *control.Interface
+	lastNetworkPath  string
+	listenerLx       *interfaceUpdateListenerProxy // lx: SPEC 184, the platform holds this proxy, not the monitor
 }
 
 func (m *platformDefaultInterfaceMonitor) Start() error {
@@ -112,22 +112,26 @@ func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName s
 		}
 		recorder.UpdateNetworkType(networkType)
 	}
-	m.isExpensive = isExpensive
-	m.isConstrained = isConstrained
 	// lx:begin SPEC 184, a stop may release the network manager while this call runs
 	networkManager := m.networkManagerLx()
 	if networkManager == nil {
 		return
 	}
 	// lx:end
+	m.defaultInterfaceAccess.Lock()
+	m.networkPath = platformNetworkPath{
+		interfaceIndex: interfaceIndex32,
+		isExpensive:    isExpensive,
+		isConstrained:  isConstrained,
+	}
+	m.defaultInterfaceAccess.Unlock()
 	err := networkManager.UpdateInterfaces() // lx
 	if err != nil {
 		m.logger.Error(E.Cause(err, "update interfaces"))
 	}
-	m.defaultInterfaceAccess.Lock()
 	if interfaceIndex32 == -1 {
+		m.defaultInterfaceAccess.Lock()
 		m.defaultInterface = nil
-		m.defaultInterfaceInitialized = true
 		callbacks := m.callbacks.Array()
 		m.defaultInterfaceAccess.Unlock()
 		for _, callback := range callbacks {
@@ -135,19 +139,18 @@ func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName s
 		}
 		return
 	}
-	oldInterface := m.defaultInterface
 	newInterface, err := networkManager.InterfaceFinder().ByIndex(int(interfaceIndex32)) // lx
 	if err != nil {
-		m.defaultInterfaceAccess.Unlock()
 		m.logger.Error(E.Cause(err, "find updated interface: ", interfaceName))
 		return
 	}
+	m.defaultInterfaceAccess.Lock()
+	oldInterface := m.defaultInterface
 	m.defaultInterface = newInterface
-	if m.defaultInterfaceInitialized && oldInterface != nil && oldInterface.Name == m.defaultInterface.Name && oldInterface.Index == m.defaultInterface.Index {
+	if oldInterface != nil && oldInterface.Name == newInterface.Name && oldInterface.Index == newInterface.Index {
 		m.defaultInterfaceAccess.Unlock()
 		return
 	}
-	m.defaultInterfaceInitialized = true
 	callbacks := m.callbacks.Array()
 	m.defaultInterfaceAccess.Unlock()
 	for _, callback := range callbacks {

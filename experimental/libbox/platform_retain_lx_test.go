@@ -247,4 +247,7 @@ func TestCloseServiceDuringInterfaceUpdate(t *testing.T) {
 	if server.platformWrapper.networkManagerLx() != nil {
 		t.Fatal("the network manager of the stopped instance is still referenced")
 	}
+	if path := server.platformWrapper.networkPath; path != (platformNetworkPath{}) {
+		t.Fatal("the next instance starts with the network path of the stopped one: ", path)
+	}
 }

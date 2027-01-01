@@ -83,7 +83,7 @@ func (t *Endpoint) TailscaleLogin(ctx context.Context, authKey string) error {
 
 func loggedInLx(snapshot *tailscale.Snapshot) bool {
 	switch snapshot.State {
-	case tailscale.StateRunning, tailscale.StateNeedsMachineAuth, tailscale.StateNeedsTailnetLock:
+	case tailscale.StateRunning, tailscale.StateNeedsMachineAuth:
 		return true
 	default:
 		// Starting covers both a known node on its way up, which has its last

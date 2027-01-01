@@ -14,9 +14,8 @@ import (
 // tag up after PreStart: the endpoint and the endpoints it reaches through
 // `detour`, directly or through outbounds (dependencies first), go through the stages a full start runs after
 // the start stage — post-start, then finish-start, each endpoint in its own
-// scope of the endpoint manager. PreStart has already run initialize and start
-// for every endpoint (the outbound manager starts endpoints at the start
-// stage). No other endpoint is touched. Then every one of them that can tell
+// scope of the outbound manager. PreStart has already run initialize and start
+// for every endpoint. No other endpoint is touched. Then every one of them that can tell
 // when its tunnel is up (adapter.EndpointReadyWaiter) is waited for, not longer
 // than C.TCPTimeout.
 //
@@ -36,10 +35,10 @@ func (s *Box) startToolsEndpoint(tag string) error {
 	if tag == "" {
 		return nil
 	}
-	endpoints := adapter.EndpointChain(s.outbound, s.endpoint, tag)
+	endpoints := adapter.EndpointChain(s.outbound, tag)
 	for _, stage := range []adapter.StartStage{adapter.StartStatePostStart, adapter.StartStateStarted} {
 		for _, endpoint := range endpoints {
-			err := s.endpoint.StartEndpointStage(endpoint, stage)
+			err := s.outbound.StartEndpointStage(endpoint, stage)
 			if err != nil {
 				return err
 			}

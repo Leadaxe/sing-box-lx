@@ -8,7 +8,7 @@
 |-------|-------|
 | Тип | F (фича) — `"profile": "cloudflare"` у endpoint'а `wireguard`: пакеты в формате официального клиента WARP |
 | Статус | I (реализовано) — только линия 1.15, не выпущено. Проверено: тесты под `-race`; живой WARP на плате, с маскировкой. Не проверено: телефон в мобильной сети, WARP по IPv6, cookie-ответ в новом формате |
-| Источник | решение владельца от 2026-12-28 о виде ключа и границах; стенды на NanoPi против живого WARP, 2026-12-27 и 2026-12-28 ([HISTORY](HISTORY.md)) |
+| Источник | формат описал автор [warp-ram-router](https://github.com/FrgfA4ftfzTdfyyyr5f6tESD3/warp-ram-router), разобравший официальный клиент, спасибо ему за проделанную работу; решение владельца от 2026-12-28 о виде ключа и границах; стенды на NanoPi против живого WARP, 2026-12-27 и 2026-12-28 ([HISTORY](HISTORY.md)) |
 | Правила | [ALGORITHM.ru.md](ALGORITHM.ru.md) |
 | Связанное | [195](../195-WG_WARP_SESSION_REFUSAL/SPEC.ru.md) (отказ сессии), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) (байты `reserved`), [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.ru.md) (маскировка), [204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md) |
 
