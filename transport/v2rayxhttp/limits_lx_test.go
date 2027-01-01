@@ -180,3 +180,36 @@ func TestValueLimitsNegative(t *testing.T) {
 		t.Errorf("padding %v, interval %v, warnings %q", client.paddingRange, client.meta.scMinPostsIntervalMs, warnings)
 	}
 }
+
+// The ids of every length of the range count together, as in Xray (roomSize of
+// infra/conf): "4-8" is a pair Xray accepts.
+func TestSessionIDSpace(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range []struct {
+		table, length string
+		accepted      bool
+	}{
+		{"Base62", "4-8", true},
+		{"Base62", "1-6", true},
+		{"Base62", "6", true},
+		{"Base62", "4-5", false},
+		{"Base62", "5", false},
+		{"number", "9", false},
+		{"number", "9-10", true},
+		{"hex", "1-7", false},
+		{"hex", "1-8", true},
+		{"ab", "30", false},
+		{"ab", "30-31", true},
+		{"ab", "1-30", false},
+		{"a", "1-1024", false},
+		{"Base62", "1024", true},
+	} {
+		_, length, err := resolveSessionID(testCase.table, testCase.length)
+		if (err == nil) != testCase.accepted {
+			t.Errorf("%s %s: %v", testCase.table, testCase.length, err)
+		}
+		if err == nil && length.min > length.max {
+			t.Errorf("%s %s: %v", testCase.table, testCase.length, length)
+		}
+	}
+}
