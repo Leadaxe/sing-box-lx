@@ -6,8 +6,8 @@
 
 | Field | Value |
 |-------|-------|
-| Type | B (bug) — upstream: after failed attempts a `masque-client` node refuses connections for up to a minute, although the network works again |
-| Status | I (implemented) — the `lx-1.15` line only, not released; checked by tests, not on a phone ([HISTORY.md](HISTORY.md)) |
+| Type | B (bug) — upstream: after failed attempts a `masque-client` node refuses connections for up to a minute, although the network works again; after a sleep of the phone it loses connections for up to 30 s in a tunnel the server has forgotten |
+| Status | I (implemented) — the `lx-1.15` line only: the pause since v1.15.0-lx.1-rc.18, the check after a sleep not released; checked by tests, not on a phone ([HISTORY.md](HISTORY.md)) |
 | Build tag | none: the rule is a part of the `masque-client` endpoint |
 | Related | [110 §15](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#15-waiting-for-the-tunnel) (the wait for the tunnel), [204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.md) (`handshake_detour`) |
 
@@ -35,13 +35,33 @@ What does not cut a pause:
 | A tunnel paused by an order or asleep | there is no pause between attempts: the order or the sleep has its own rules |
 | WARP refused the registration | the server has answered, the network is not to blame |
 
+## A tunnel that died in the sleep
+
+The same phone, 2027-01-01: the node is `up`, and the first check after the sleep gets no answer. Between 06:39 and 14:01 the journal has 71 lines `connection closed: timeout: no recent network activity`. In 31 of the 70 intervals between them the core counted 48 s; over all of them it counted 34 % of the real time.
+
+The monotonic clock of Go stands still while the phone sleeps, and the keep-alive and the idle timeout of QUIC stand with it. The server gets nothing for minutes and forgets the connection. After the wake-up the core takes the tunnel for an open one for the rest of the idle timeout, up to 30 s, and loses every connection in it.
+
+1. Every new connection through the node, a forwarded flow and a delay measurement too, compares how far the wall clock and the monotonic one have gone since the last look. A difference of 10 s or more is a sleep.
+2. After a sleep the packets of that connection are the question. Any QUIC packet of the server is the answer, and nothing changes.
+3. Packets have been sent and for 3 s the server has not sent one: the tunnel is opened again, as after a change of the network. The journal has `no answer from the server after a sleep of 5m0s, reopening the tunnel`.
+4. The connection is not held for the check, and the check sends no packets of its own.
+5. Without a sleep everything is as before: a server that has gone silent is noticed by the idle timeout.
+
+The pause manager of upstream is not the sign: the application reports the sleep to it, and L×Box does so only in two of its three background modes, not in the default one. The comparison of the clocks is the one `round_robin` of `urltest` already makes.
+
 ## Price
 
 - While the server is out of reach and applications go on connecting, attempts are more frequent: 5 s after the previous one and not up to 60 s. Each is a handshake, with `handshake_detour` through the jump server as well.
 - The connection that begins an attempt, and those that come during it, wait for its end and are not refused at once.
 
+- After a sleep a dead tunnel is reopened by the first connection and not by the idle timeout. A phone that wakes up for short moments in the night may open it more often than before; with `handshake_detour` each opening goes through the jump server.
+- A live connection whose server needs more than 3 s to answer is reopened in vain, 1.5–3 s without the tunnel. Connections inside the tunnel survive when its addresses stay the same.
+
 ## Limits
 
+- The check after a sleep is for HTTP/3. Over HTTP/2 a dead tunnel is noticed by its own ping, as before.
+- Connections that were open before the sleep do not begin the check; the first new one does.
+- Checked by tests, not on a phone.
 - If the network does not carry UDP to the server, the tunnel does not come up. The rule shortens the wait after the network is back.
 - Why the attempts failed on the owner's phone is not established.
 
@@ -49,4 +69,6 @@ What does not cut a pause:
 
 `transport/masque/client_pause_cut_lx.go`; one line in each of `attemptEndedLx`, `connectLx` and the struct `Client`; calls in `waitReadyLx` and `WritePackets` of `protocol/masque`. The loop of upstream is not changed: the cut wakes it as a resume does.
 
-Tests: `protocol/masque/pause_cut_lx_test.go`, `transport/masque/client_pause_cut_lx_test.go`.
+The check after a sleep: `transport/masque/client_wake_lx.go`, the packet counts from `transport/http/client_h3_packets_lx.go`; calls in `waitReadyTracedLx` and `PreMatchFlow` of `protocol/masque`.
+
+Tests: `protocol/masque/pause_cut_lx_test.go`, `transport/masque/client_pause_cut_lx_test.go`, `transport/masque/client_wake_lx_test.go`.
