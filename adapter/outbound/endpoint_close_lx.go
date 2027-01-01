@@ -55,10 +55,13 @@ type endpointsLx struct {
 }
 
 // scope returns the endpoint's own scope, creating it under the manager's scope
-// on first use.
-func (m *endpointsLx) scope(endpoint adapter.Endpoint) *adapter.Scope {
+// on first use. There is none before the manager is initialized.
+func (m *endpointsLx) scope(endpoint adapter.Endpoint) (*adapter.Scope, error) {
 	m.access.Lock()
 	defer m.access.Unlock()
+	if m.parent == nil {
+		return nil, E.New("the outbound manager is not initialized")
+	}
 	endpointScope, loaded := m.scopes[endpoint]
 	if !loaded {
 		endpointScope = adapter.NewScope(m.parent.Context(), m.logger)
@@ -68,7 +71,7 @@ func (m *endpointsLx) scope(endpoint adapter.Endpoint) *adapter.Scope {
 		m.scopes[endpoint] = endpointScope
 		m.closers = append(m.closers, endpointCloser{tag: endpoint.Tag(), scope: endpointScope})
 	}
-	return endpointScope
+	return endpointScope, nil
 }
 
 // open is called at the start of a stage, and what it returns at its end. The

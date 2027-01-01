@@ -99,7 +99,13 @@ func (m *Manager) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		nodeScope := scope // lx: SPEC 030
 		if endpoint, isEndpoint := outbound.(adapter.Endpoint); isEndpoint {
 			prefix = "endpoint/"
-			nodeScope = m.endpointsLx.scope(endpoint) // lx: SPEC 030 — a scope of its own
+			// lx:begin SPEC 030 — a scope of its own
+			var err error
+			nodeScope, err = m.endpointsLx.scope(endpoint)
+			if err != nil {
+				return err
+			}
+			// lx:end SPEC 030
 		}
 		name := prefix + outbound.Type() + "[" + outbound.Tag() + "]"
 		err := nodeScope.Start(name, lifecycle, stage) // lx: SPEC 030 — upstream: scope

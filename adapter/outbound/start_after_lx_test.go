@@ -89,6 +89,9 @@ func TestManagerStagesOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err = manager.StartEndpointStage(stageEndpoint{newStageNode(&events, "early", nil)}, adapter.StartStatePostStart); err == nil {
+		t.Fatal("a stage before initialize")
+	}
 	scope := adapter.NewScope(t.Context(), log.NewNOPFactory().Logger())
 	var want []string
 	for _, stage := range adapter.ListStartStages {
