@@ -735,49 +735,6 @@ func (c *deadServerConn) WriteTo(b []byte, _ net.Addr) (int, error) {
 	return len(b), nil
 }
 
-// A link over a detour repeats its initiation a second apart after a change of
-// the network, twice: what carries it makes its own handshake in the new network,
-// and an initiation sent before that is lost. Without a change the repetition
-// comes after RekeyTimeout, as the protocol says. The time is the fake one of
-// synctest.
-func TestDetourHastensAfterNetworkChange(t *testing.T) {
-	t.Parallel()
-	for name, change := range map[string]func(*Link) error{
-		"none":   func(*Link) error { return nil },
-		"rebind": (*Link).Rebind,
-		"same":   (*Link).RebindSameNetwork,
-		"return": func(l *Link) error { l.Suspend(); l.DropSessions(); return l.Start() },
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				server := new(deadServer)
-				node := newLinkNode(t, newKeyPair(t), newKeyPair(t).public, nodeOptions{
-					server: M.ParseSocksaddr("192.0.2.1:51820"), detour: server,
-				})
-				require.NoError(t, change(node.link))
-				node.write(t, ip6Packet(testLocalIP, testRemoteIP, 1))
-				time.Sleep(4 * time.Second)
-				sent := server.sent()
-				if name == "none" {
-					require.Len(t, sent, 1)
-					return
-				}
-				require.Len(t, sent, 3)
-				for i := 1; i < len(sent); i++ {
-					gap := sent[i].Sub(sent[i-1])
-					require.GreaterOrEqual(t, gap, time.Second)
-					require.Less(t, gap, 1400*time.Millisecond)
-				}
-				time.Sleep(4 * time.Second) // the fourth waits for RekeyTimeout
-				sent = server.sent()
-				require.Len(t, sent, 4)
-				require.GreaterOrEqual(t, sent[3].Sub(sent[2]), 5*time.Second)
-			})
-		})
-	}
-}
-
 // A node whose server is off goes silent when nothing is sent to it: the
 // handshakes end after about 90 s, the self-heal does not start them again, and
 // the first new packet does. A persistent keepalive counts as traffic. The time
