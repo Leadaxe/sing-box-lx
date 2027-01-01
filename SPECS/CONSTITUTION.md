@@ -165,7 +165,7 @@ Three surfaces, for three priority consumers; one JSON config for all:
 - **Routers — static builds** (linux-musl, mips/mipsle softfloat) with the `lxd` daemon and
   install scripts (`scripts-lx/`).
 
-The build identity is in the version: `sing-box version` / `Libbox.version()` → `X.Y.Z-lx.N`, the source is
+The build identity is in the version: `sing-box version` / `version()` of libbox (`LibboxKt.version()` from Java) → `X.Y.Z-lx.N`, the source is
 the tag `vX.Y.Z-lx.N`. The tag sets of desktop and AAR differ on purpose (Clash API is needed only on desktop).
 
 ### 3.6 Extensions of the libbox command protocol (app ↔ core bridge)
