@@ -287,6 +287,7 @@ func TestPenalty_N3_networkChangeResets(t *testing.T) {
 	g := newPenaltyTestGroup(t, nil, nil)
 	manager := service.FromContext[pause.Manager](pause.WithDefaultManager(context.Background()))
 	g.pause = manager
+	g.started.Store(true)
 	manager.DevicePause()
 	s, _ := penaltyURLTest(g)
 	g.penaltyAddAt("a", time.Now())

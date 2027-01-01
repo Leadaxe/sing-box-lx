@@ -2,7 +2,7 @@ package wireguard
 
 // lx: SPEC 097 — lazy device build, endpoint side. The devices are fakes
 // injected through the transport's build seam: a real wireguard-go device runs
-// on top of them (stays down, no network), and the tests count builds and
+// on top of them (up over a dialer that refuses, no network), and the tests count builds and
 // live devices without depending on with_gvisor.
 
 import (
@@ -107,9 +107,23 @@ func newLazyTestEndpoint(t *testing.T, tag string, budget *BuildBudget) *Endpoin
 	return w
 }
 
+// refusingDialer opens nothing: a device over it is up without a network.
+type refusingDialer struct{}
+
+func (refusingDialer) DialContext(context.Context, string, M.Socksaddr) (net.Conn, error) {
+	return nil, net.ErrClosed
+}
+
+func (refusingDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
+	return nil, net.ErrClosed
+}
+
 // makeLazyTestEndpoint is the same with the dialer of a detour, not closed.
 func makeLazyTestEndpoint(t *testing.T, tag string, budget *BuildBudget, detour N.Dialer) *Endpoint {
 	t.Helper()
+	if detour == nil {
+		detour = refusingDialer{} // the rebuilt device comes up and asks for its socket
+	}
 	w := &Endpoint{
 		Adapter: endpoint.NewAdapter(C.TypeWireGuard, tag, []string{N.NetworkTCP}, nil),
 		ctx:     context.Background(),
