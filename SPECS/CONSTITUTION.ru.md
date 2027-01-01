@@ -165,7 +165,7 @@
 - **Роутеры — статические сборки** (linux-musl, mips/mipsle softfloat) с демоном `lxd` и
   скриптами установки (`scripts-lx/`).
 
-Идентичность сборки — в версии: `sing-box version` / `Libbox.version()` → `X.Y.Z-lx.N`, источник —
+Идентичность сборки — в версии: `sing-box version` / `version()` из libbox (из Java — `LibboxKt.version()`) → `X.Y.Z-lx.N`, источник —
 тег `vX.Y.Z-lx.N`. Наборы тегов desktop и AAR расходятся намеренно (Clash API нужен только desktop).
 
 ### 3.6 Расширения libbox command-протокола (мост приложения ↔ ядро)
