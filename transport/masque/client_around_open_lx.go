@@ -30,6 +30,7 @@ func (c *Client) openAroundLx(ctx context.Context) (io.ReadWriteCloser, error) {
 	pauses := c.lxReset.pauses
 	c.access.Unlock()
 	go c.cancelInterruptedLx(ctx, cancel, pauses)
+	c.openAfterSleepLx()
 	stream, err := c.lx.AroundOpen(ctx, c.openUnderGuardLx)
 	if err != nil {
 		// No connection of a failed opening is left for the next one.

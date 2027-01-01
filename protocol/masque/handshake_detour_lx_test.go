@@ -1079,16 +1079,15 @@ func TestHandshakeDetourServerSilent(t *testing.T) {
 	})
 }
 
-// F3, O8, scenario 3: UDP is blocked on the direct line. Each of the three moves is
-// on one socket, then both the connection and the temporary tunnel end.
+// F3, O8, scenario 3: UDP is blocked on the direct line. The whole move is on one
+// socket, then both the connection and the temporary tunnel end.
 func TestHandshakeDetourDirectLineBlocked(t *testing.T) {
 	t.Parallel()
 	stand := newDetourStand(t, detourOptions{probe: true, prepare: func(stand *detourStand) { stand.direct.blocked.Store(true) }})
 	require.Equal(t, detourMoveError, stand.requireFailed(t))
-	require.InDelta(t, 6.5, time.Since(stand.begun).Seconds(), 2)
+	require.InDelta(t, 5, time.Since(stand.begun).Seconds(), 1)
 	_, conn, _ := stand.server.lastConn()
-	require.Equal(t, 3, stand.direct.count())
-	require.Equal(t, 2, stand.journal.count("INFO "+silentMoveLx))
+	require.Equal(t, 1, stand.direct.count())
 	require.Eventually(t, func() bool { return conn.Context().Err() != nil }, 2*time.Second, 5*time.Millisecond, "the server is told")
 	stand.direct.blocked.Store(false)
 	stand.requireUp(t)

@@ -33,7 +33,7 @@ func (s *detourStand) waitChecking(t *testing.T) {
 
 func (s *detourStand) waitConns(t *testing.T, count int) {
 	t.Helper()
-	require.Eventually(t, func() bool { return s.server.connCount() == count }, 10*time.Second, time.Millisecond, "%s", s.journal.all())
+	require.Eventually(t, func() bool { return s.server.connCount() == count }, 15*time.Second, time.Millisecond, "%s", s.journal.all())
 }
 
 // O9: until the large datagram comes the tunnel is not open, then it has the full

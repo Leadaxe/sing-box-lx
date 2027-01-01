@@ -37,15 +37,13 @@ const (
 	// limit, 88 bytes and more: it pads every datagram to all it may send.
 	smallDatagramLx = 60
 
-	// silentMoveTimeLx is the time without a datagram that ends a move (O8),
-	// silentMoveRoundsLx times the one of the first datagram if that is more, or
-	// what silentTime says before it.
-	silentMoveTimeLx      = 1500 * time.Millisecond
-	silentMoveRoundsLx    = 10
-	silentCarriedRoundsLx = 3
+	// silentMoveTimeLx is the time without a datagram that ends a move over IPv6
+	// (O8), silentMoveRoundsLx times the one of the first datagram if that is more.
+	silentMoveTimeLx   = 1500 * time.Millisecond
+	silentMoveRoundsLx = 10
 
 	unverifiedReopenLx = "the server has not verified the address of the direct line, reopening"
-	unverifiedAcceptLx = "the server has not verified the address of the direct line, the tunnel is opened as it is"
+	unverifiedFailLx   = "move to the direct line: the server has not verified the address"
 )
 
 // pathWatchLx looks at the datagrams of the direct line from its bind to the end
@@ -95,25 +93,12 @@ func (w *pathWatchLx) silentSince(from time.Time) bool {
 	return !w.last.After(from)
 }
 
-// isEmpty tells that no datagram has come; false once the opening is over.
-func (w *pathWatchLx) isEmpty() bool {
-	if w == nil {
-		return false
-	}
+// wentSilent tells that the server has answered on the line bound at boundAt and
+// then stopped.
+func (w *pathWatchLx) wentSilent(boundAt time.Time) bool {
 	w.access.Lock()
 	defer w.access.Unlock()
-	return w.first.IsZero()
-}
-
-// wentSilent tells that the line bound at boundAt has brought nothing for the time
-// of silence, or has brought something and then stopped.
-func (w *pathWatchLx) wentSilent(boundAt time.Time, silence time.Duration) bool {
-	w.access.Lock()
-	defer w.access.Unlock()
-	if w.first.IsZero() {
-		return time.Since(boundAt) > silence
-	}
-	return time.Since(w.last) > max(silentMoveTimeLx, silentMoveRoundsLx*w.first.Sub(boundAt))
+	return !w.first.IsZero() && time.Since(w.last) > max(silentMoveTimeLx, silentMoveRoundsLx*w.first.Sub(boundAt))
 }
 
 // seen is for the log.
@@ -218,37 +203,28 @@ func (q *pathQuestionLx) await(ctx context.Context, stream transportHTTP.Datagra
 	}
 }
 
-// proveAddress is O16 with what follows from it: ErrReopenLx, or the tunnel as
-// it is when the openings of the series are spent. checked tells that O9 may
-// judge the line: under the limit its large datagram may be held back.
-func (d *handshakeDetourLx) proveAddress(ctx context.Context, opening *detourOpeningLx, stream transportHTTP.DatagramStream, question *pathQuestionLx) (checked bool, err error) {
+// proveAddress is O16 with what follows from it: ErrReopenLx, or a failure when the
+// openings of the series are spent or the opening is out of time. A tunnel under the
+// limit would look open and carry next to nothing.
+func (d *handshakeDetourLx) proveAddress(ctx context.Context, opening *detourOpeningLx, stream transportHTTP.DatagramStream, question *pathQuestionLx) error {
 	conn := opening.conn
 	verdict, err := d.verifyAddress(ctx, conn, stream, question, time.Since(conn.boundAt))
 	switch {
 	case err != nil:
-		return false, err
+		return err
 	case verdict == pathVerifiedLx:
 		d.endSeries()
-		return true, nil
+		return nil
 	case verdict == pathSilentLx && conn.wide && !isClosedLx(conn.directProven):
 		d.remember(opening.network) // what O9 would find
-		return false, masque.ErrReopenLx
-	case verdict != pathExpiredLx && d.reopenSeries(opening):
+		return masque.ErrReopenLx
+	case verdict != pathExpiredLx && d.reopenUnverified(opening):
+		d.turnInSeries(opening)
 		d.logger.Info(unverifiedReopenLx, conn.watch.Load().seen())
-		return false, masque.ErrReopenLx
+		return masque.ErrReopenLx
 	default:
-		d.logger.Warn(unverifiedAcceptLx, conn.watch.Load().seen())
-		return false, nil
+		return E.New(unverifiedFailLx, conn.watch.Load().seen())
 	}
-}
-
-// reopenSeries is reopenUnverified with the mode of the next opening (O17).
-func (d *handshakeDetourLx) reopenSeries(opening *detourOpeningLx) bool {
-	if !d.reopenUnverified(opening) {
-		return false
-	}
-	d.turnInSeries(opening)
-	return true
 }
 
 // reopenUnverified counts an opening that ended with an address the server has

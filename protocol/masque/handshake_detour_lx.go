@@ -95,8 +95,6 @@ type handshakeDetourLx struct {
 	warmup          option.HandshakeDetourWarmup // C8
 	rehearsal       rehearsalTurnLx              // of O17, under access
 	lifeTime        time.Duration                // lineLifeTimeLx
-	openedAt        time.Time                    // when the last tunnel opened, under access
-	openedWall      time.Time                    // the same by now
 }
 
 // remembered tells whether the direct line is known to be narrow, and on which
@@ -141,7 +139,7 @@ func (d *handshakeDetourLx) networkChanged() {
 	d.narrowUntil = time.Time{}
 	d.unverified = 0
 	d.network++
-	d.rehearsal.cut()
+	d.rehearsal.forget()
 	d.access.Unlock()
 	if wasNarrow {
 		d.logger.Debug(narrowLineChangedLx)
@@ -616,12 +614,9 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 		var answered bool
 		answered, err = question.ask(moveCtx, conn, datagrams)
 		if err == errSilentMoveLx {
-			if d.reopenSeries(opening) {
-				d.logger.Info(silentMoveLx, conn.watch.Load().seen())
+			if d.reopenUnverified(opening) {
+				d.logger.Info(silentMoveLx)
 				return nil, masque.ErrReopenLx
-			}
-			if conn.watch.Load().isEmpty() {
-				return nil, errNoMoveAnswerLx
 			}
 			return nil, E.New("move to the direct line: the server went silent after the first answer")
 		}
@@ -629,12 +624,11 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 			conn.settle()
 			d.logger.Info("moved to the direct line, ", line.LocalAddr(), " -> ", conn.server)
 			defer conn.watch.Store(nil)
-			var checked bool
-			checked, err = d.proveAddress(ctx, opening, datagrams, question)
+			err = d.proveAddress(ctx, opening, datagrams, question)
 			if err != nil {
 				return nil, err
 			}
-			if conn.wide && checked {
+			if conn.wide {
 				err = d.checkLine(ctx, opening, datagrams, question)
 				if err != nil {
 					return nil, err
@@ -659,7 +653,7 @@ func (d *handshakeDetourLx) dialDirect(ctx context.Context, conn *movableConnLx)
 		return nil, err
 	}
 	if d.rehearses() {
-		line, conn.lineTrip = d.rehearse(ctx, line)
+		line = d.rehearse(ctx, line)
 	}
 	return line, nil
 }
@@ -707,10 +701,10 @@ func (c *movableConnLx) waitLarge(ctx context.Context, timeout time.Duration) bo
 // socket: a new local port is a new address for the server (O8). The answer
 // counts when the last datagram before it that could hold one came to the
 // direct line (O7); otherwise the next question decides. An error is the end of
-// the connection, or errSilentMoveLx: the line has brought nothing for too long.
+// the connection, or errSilentMoveLx.
 func (q *pathQuestionLx) ask(ctx context.Context, conn *movableConnLx, stream transportHTTP.DatagramStream) (answered bool, err error) {
 	for ctx.Err() == nil {
-		if conn.watch.Load().wentSilent(conn.boundAt, conn.silentTime()) {
+		if q.local.Addr().Is6() && conn.watch.Load().wentSilent(conn.boundAt) {
 			return false, errSilentMoveLx
 		}
 		err = stream.SendDatagram(q.datagram)

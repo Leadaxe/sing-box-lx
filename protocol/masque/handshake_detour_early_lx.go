@@ -195,27 +195,11 @@ func (d *handshakeDetourLx) moveEarly(ctx context.Context, opening *detourOpenin
 		_, _ = conn.Write(datagram)
 	}
 	close(early.done)
-	silence := time.NewTimer(conn.silentTime()) // O8
-	defer silence.Stop()
-	for {
-		select {
-		case <-early.replied:
-			return
-		case <-conn.closed:
-			return
-		case <-silence.C:
-			if ctx.Err() != nil || !conn.watch.Load().isEmpty() {
-				continue // the reply may take its time
-			}
-			if d.reopenSeries(opening) {
-				d.logger.Info(silentMoveLx, conn.watch.Load().seen())
-				opening.cancel(masque.ErrReopenLx)
-				return
-			}
-		case <-ctx.Done():
-		}
+	select {
+	case <-early.replied:
+	case <-conn.closed:
+	case <-ctx.Done():
 		opening.cancel(errNoMoveAnswerLx) // nothing when the opening is over
-		return
 	}
 }
 

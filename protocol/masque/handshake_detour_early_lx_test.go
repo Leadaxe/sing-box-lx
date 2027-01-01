@@ -87,7 +87,7 @@ func TestHandshakeDetourBreakBeforeHandshake(t *testing.T) {
 }
 
 // An early opening that fails ends the memory: the next one goes in the usual
-// order. A line that brings nothing gives the early order three openings first (O8).
+// order.
 func TestHandshakeDetourEarlyFails(t *testing.T) {
 	t.Parallel()
 	stand := newDetourStand(t, detourOptions{probe: true, prepare: func(stand *detourStand) {
@@ -97,14 +97,12 @@ func TestHandshakeDetourEarlyFails(t *testing.T) {
 	require.Equal(t, detourMoveError, stand.requireFailed(t))
 	require.False(t, stand.endpoint.handshakeDetour.isEarly())
 	require.Equal(t, 1, stand.journal.count(earlyOrderOverLx))
-	require.Equal(t, 2, stand.journal.count("INFO "+silentMoveLx))
-	require.Equal(t, 3, stand.direct.count())
 	stand.direct.blocked.Store(false)
 	stand.requireEarly(t)
-	require.Equal(t, 6, stand.server.connCount(), "%s", stand.journal.all())
+	require.Equal(t, 4, stand.server.connCount(), "%s", stand.journal.all())
 	require.Equal(t, 2, stand.journal.count(earlyOrderLx))
 	require.Equal(t, 1, stand.journal.count("ERROR"))
-	stand.requireRehearsals(t, 2, 2, 0)
+	stand.requireRehearsals(t, 1, 1, 0)
 	require.Equal(t, int64(1), stand.direct.open.Load())
 }
 
