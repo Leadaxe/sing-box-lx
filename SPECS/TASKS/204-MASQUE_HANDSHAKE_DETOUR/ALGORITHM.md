@@ -8,7 +8,7 @@ Status: the rules of sections 3–7 are in the code of `lx-1.15` (`protocol/masq
 checked on the board against a live WARP on 2026-12-24, O17 on 2026-12-27 and its turns on 2026-12-28; the early order of O18 with a trial
 build against a live Cloudflare Zero Trust on 2026-12-30 (section 8).
 
-The rules M8, C9, O19, F8, F9 and S7 (the opening over UDP through the helper) are not in the code: they wait for the owner's
+The rules M8, C9, C10, O19, F8, F9 and S7 (the opening over UDP through the helper) are not in the code: they wait for the owner's
 approval. A trial build with a switch was checked on the board on 2027-01-02 (section 8).
 
 ## 1. Model
@@ -106,11 +106,19 @@ approval. A trial build with a switch was checked on the board on 2027-01-02 (se
 - **C8.** `handshake_detour_warmup`, a key next to `handshake_detour`, is for O17: absent or `"auto"`, the handshake is made by turns, as O17 says;
   `true`, it is made in every attempt and nothing is remembered; `false`, it is never made, and the move is as before O17, on the first socket and without one datagram more. Without
   `handshake_detour` it means nothing and is no load error. Absent, `"auto"` and `false` stay apart in the config the core prints. Any other value is a load error.
-- **C9.** `handshake_detour_tcp`, a key next to `handshake_detour`, is for O19: absent or `"auto"`, the UDP path first and the
-  carrier when it fails; `false`, the UDP path alone: the endpoint does not go over to the carrier, a path that fails is a
-  failed opening (F1), and nothing is remembered; `true`, the carrier at once, the UDP path is not tried, as before O19 (owner,
-  2027-01-02). Without `handshake_detour` it means nothing and is no load error. Absent, `"auto"`, `true` and `false` stay
-  apart in the config the core prints. Any other value is a load error.
+- **C9.** `handshake.mode` is for O19: absent or `"auto"`, the UDP path first and the carrier when it fails; `"h3"`, the UDP
+  path alone: the endpoint does not go over to the carrier, a path that fails is a failed opening (F1), and nothing is
+  remembered; `"h2"`, the carrier at once, the UDP path is not tried, as before O19 (owner, 2027-01-02). Without
+  `handshake.detour` it means nothing and is no load error. Any other value is a load error.
+- **C10.** **The block `handshake`** (owner, 2027-01-02). The keys of this task live in one block of the endpoint:
+  `"handshake": { "detour": "<tag>", "warmup": "auto", "mode": "auto" }`. `handshake.detour` is `handshake_detour` of C1–C7,
+  `handshake.warmup` is `handshake_detour_warmup` of C8 with the same values. The rest of this task names them by the old
+  names until the block is in the code.
+  - The old keys `handshake_detour` and `handshake_detour_warmup` are taken for two more pre-releases after the one that
+    brings the block: the core reads them as the keys of the block and writes a WARN line with the new name at load. After
+    that they are a load error, and its text names the new key. `handshake.mode` has no old name.
+  - An old key and the block in one endpoint are a load error.
+  - The config the core prints has the block alone.
 
 ## 4. One opening
 
@@ -298,9 +306,9 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 
 - **O19.** **Which path to take through the helper.** The UDP path (M8) first; the carrier (M4) is the fallback.
   - The helper does not name UDP among the networks it carries, the memory of this rule is in force, or
-    `handshake_detour_tcp: true` is set (C9): the opening goes through the carrier, from O1, as before this rule. With `false`
+    `handshake.mode: "h2"` is set (C9): the opening goes through the carrier, from O1, as before this rule. With `"h3"`
     and a helper that does not name UDP it is F1 with the text `the helper carries no UDP`.
-  - With `handshake_detour_tcp: false` a path that does not work is F1 with its cause: there is no next opening through the
+  - With `handshake.mode: "h3"` a path that does not work is F1 with its cause: there is no next opening through the
     carrier, no memory is set, the retries follow F5.
   - Otherwise, instead of O1–O3, open UDP through the helper to the address and port of the server and start the main
     connection by O4. From there the opening follows O5–O9, O16 and O17 unchanged; in O7 the UDP through the helper is closed
@@ -665,5 +673,6 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 32 | The same, the helper carries no UDP | F1 with the hint about HTTP/2 (F9) |
 | 33 | Cloudflare Zero Trust, the helper carries UDP | the usual order from the first opening, the connection is wide; no early order is needed (O19) |
 | 34 | Cloudflare Zero Trust, the helper carries no UDP | as No. 26: the early order (O18) |
-| 35 | `handshake_detour_tcp: true` | the opening goes through the carrier, as before O19; UDP through the helper is not tried (C9) |
-| 36 | `handshake_detour_tcp: false`, the helper carries no UDP | F1, no tunnel; the endpoint does not go over to the carrier (C9) |
+| 35 | `handshake.mode: "h2"` | the opening goes through the carrier, as before O19; UDP through the helper is not tried (C9) |
+| 36 | `handshake.mode: "h3"`, the helper carries no UDP | F1, no tunnel; the endpoint does not go over to the carrier (C9) |
+| 37 | The config has the old key `handshake_detour` | it works as `handshake.detour`, with a WARN line at load; after two pre-releases it is a load error (C10) |
