@@ -4,6 +4,7 @@ package masque
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -54,7 +55,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// lx: SPEC 204 — an endpoint with handshake_detour on loopback: a server that
+// lx: SPEC 204 — an endpoint with handshake.detour on loopback: a server that
 // speaks the tunnel over HTTP/2 and HTTP/3 on one port, and a socks5 helper.
 // The letters in the comments are those of the ALGORITHM.
 
@@ -292,9 +293,11 @@ func (s *detourServer) serveTunnel(writer http.ResponseWriter, request *http.Req
 		s.access.Lock()
 		end := s.ends[opener]
 		s.access.Unlock()
-		end()
-		<-request.Context().Done()
-		return
+		if end != nil { // there is none to close over the UDP of the helper
+			end()
+			<-request.Context().Done()
+			return
+		}
 	}
 	if s.early {
 		opener, _, _ := s.lastConn()
@@ -635,6 +638,7 @@ type detourOutbound struct {
 	N.Dialer
 	adapter.Outbound
 	open atomic.Int64 // connections the endpoint has not closed
+	udp  *helperUDP   // nil when it names no UDP
 }
 
 type detourOutboundConn struct {
@@ -649,7 +653,11 @@ func (c *detourOutboundConn) Close() error {
 }
 
 func (o *detourOutbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
-	conn, err := o.Dialer.DialContext(ctx, network, destination)
+	dial := o.Dialer.DialContext
+	if N.NetworkName(network) == N.NetworkUDP {
+		dial = o.udp.dial
+	}
+	conn, err := dial(ctx, network, destination)
 	if err != nil {
 		return nil, err
 	}
@@ -663,6 +671,13 @@ func (o *detourOutbound) ListenPacket(ctx context.Context, destination M.Socksad
 
 func (o *detourOutbound) Type() string { return "socks" }
 func (o *detourOutbound) Tag() string  { return detourHelperTag }
+
+func (o *detourOutbound) Network() []string {
+	if o.udp != nil {
+		return []string{N.NetworkTCP, N.NetworkUDP}
+	}
+	return []string{N.NetworkTCP}
+}
 
 type detourOutbounds struct {
 	adapter.OutboundManager
@@ -798,6 +813,7 @@ type detourStand struct {
 	server  *detourServer
 	helper  *socksHelper
 	through *detourOutbound // the helper as the endpoint sees it
+	udp     *helperUDP      // set by prepare for a helper with UDP
 	scope   *adapter.Scope
 	direct  *directLines
 	journal *detourJournal
@@ -805,18 +821,20 @@ type detourStand struct {
 }
 
 type detourOptions struct {
-	domain   string // the name of the server, and no server_name in its tls
-	probe    bool   // the server sends a large datagram before the move
-	node     string // more keys of the endpoint
-	tls      string // the keys of its tls that name the server's key
-	moreTLS  string // and more of them, after a comma
-	idle     time.Duration
-	warp     bool // as `profile: cloudflare` marks it
-	guard    *lxsniffguard.Guard
-	limited  *limitedConn
-	ipv6     bool // the server is on IPv6
-	prepare  func(stand *detourStand)
-	lifeTime time.Duration // O17
+	domain    string // the name of the server, and no server_name in its tls
+	probe     bool   // the server sends a large datagram before the move
+	node      string // more keys of the endpoint
+	handshake string // and of its block handshake
+	mode      string // of the block; h2 when empty
+	tls       string // the keys of its tls that name the server's key
+	moreTLS   string // and more of them, after a comma
+	idle      time.Duration
+	warp      bool // as `profile: cloudflare` marks it
+	guard     *lxsniffguard.Guard
+	limited   *limitedConn
+	ipv6      bool // the server is on IPv6
+	prepare   func(stand *detourStand)
+	lifeTime  time.Duration // O17
 }
 
 func newDetourStand(t *testing.T, options detourOptions) *detourStand {
@@ -842,7 +860,10 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 		options.prepare(stand)
 	}
 	ctx := service.ContextWith[adapter.NetworkManager](context.Background(), keepAliveTestNetwork{})
-	stand.through = &detourOutbound{Dialer: socks.NewClient(N.SystemDialer, M.SocksaddrFromNet(stand.helper.listener.Addr()), socks.Version5, "", "")}
+	if stand.udp != nil {
+		stand.udp.server = stand.server
+	}
+	stand.through = &detourOutbound{udp: stand.udp, Dialer: socks.NewClient(N.SystemDialer, M.SocksaddrFromNet(stand.helper.listener.Addr()), socks.Version5, "", "")}
 	ctx = service.ContextWith[adapter.OutboundManager](ctx, &detourOutbounds{helper: stand.through})
 	if options.guard != nil {
 		ctx = lxsniffguard.ContextWith(ctx, options.guard)
@@ -860,10 +881,11 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	if tlsKeys == "" {
 		tlsKeys = `"certificate_public_key_sha256": "` + stand.server.publicKey + `"`
 	}
+	mode := cmp.Or(options.mode, "h2")
 	var endpointOptions option.MASQUEClientEndpointOptions
 	require.NoError(t, json.UnmarshalContext(ctx, []byte(`{"server": "`+server+`", "server_port": `+strconv.Itoa(int(stand.server.address.Port))+`,
 		"address": ["172.16.0.2/32", "2606:4700:110::2/128"], "http2_connect_mode": "plain", "mtu": 1280,
-		"handshake_detour": "`+detourHelperTag+`",
+		"handshake": {"detour": "`+detourHelperTag+`", "mode": "`+mode+`"`+options.handshake+`},
 		"tls": {"enabled": true, `+serverName+tlsKeys+options.moreTLS+`}`+warpNodeLx+options.node+`}`), &endpointOptions))
 	endpointOptions.WARP = options.warp
 	created, err := NewClientEndpoint(ctx, nil, stand.journal, "warp", endpointOptions)
@@ -948,6 +970,7 @@ func TestHandshakeDetour(t *testing.T) {
 	stand.requireEcho(t)
 	port, _ := stand.direct.last()
 	require.Equal(t, strings.Join([]string{
+		"INFO handshake detour helper: opening through a temporary tunnel over HTTP/2: handshake.mode is h2",
 		"DEBUG handshake detour helper: carrier open",
 		"DEBUG handshake through helper: large packet of WARP before the move: true, waited N ms",
 		"DEBUG handshake through helper done, moving to the direct line",
@@ -957,7 +980,7 @@ func TestHandshakeDetour(t *testing.T) {
 	}, "\n"), regexp.MustCompile(`\d+ ms`).ReplaceAllString(strings.Join(slices.DeleteFunc(strings.Split(stand.journal.all(), "\n"), func(line string) bool {
 		// These two come when the datagram does, before or after the move is proven.
 		return strings.Contains(line, "large datagram on the direct line") || strings.Contains(line, widePathLineLx)
-	})[:6], "\n"), "N ms"))
+	})[:7], "\n"), "N ms"))
 }
 
 // O5: the result of the wait for a large datagram is known at the move; without
@@ -1281,7 +1304,9 @@ func TestPathQuestion(t *testing.T) {
 		answer(pathQuestionServerLx, netip.AddrPortFrom(local, 40000), question.id),
 		answer(netip.MustParseAddrPort("8.8.8.8:53"), question.local, question.id),
 		answer(pathQuestionServerLx, question.local, question.id+1),
-		{0}, {}, own[:20],
+		{0},
+		{},
+		own[:20],
 	}
 	stream := &pathQuestionStreamLx{DatagramStream: &datagramList{list: append([][]byte{own}, append(others, own)...)}, question: question, until: time.Now().Add(time.Minute)}
 	for _, other := range others {

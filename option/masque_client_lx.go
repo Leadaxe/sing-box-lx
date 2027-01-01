@@ -35,14 +35,14 @@ type MASQUEClientLXOptions struct {
 	// PublicKey is the key of the WARP server (base64 of the DER PKIX public
 	// key): the server is authenticated by it.
 	PublicKey string `json:"public_key,omitempty"`
-	// HandshakeDetour is the tag of the node the tunnel's connection is opened
-	// through before it moves to the direct line (SPEC 204). It needs the
-	// profile and, unlike the keys above, stays in the expanded options.
-	HandshakeDetour string `json:"handshake_detour,omitempty" reference:"outbound"`
-	// HandshakeDetourWarmup is the handshake on the direct line before that move
-	// (SPEC 204, O17): by turns, always or never. Without handshake_detour it
-	// means nothing. It stays in the expanded options too.
-	HandshakeDetourWarmup *HandshakeDetourWarmup `json:"handshake_detour_warmup,omitempty"`
+	// Handshake opens the tunnel's connection through another node (SPEC 204).
+	// It needs the profile and, unlike the keys above, stays in the expanded
+	// options.
+	Handshake *MASQUEHandshakeOptions `json:"handshake,omitempty"`
+	// The keys of before that block. Decoding moves them into it.
+	OldHandshakeDetour       *string                `json:"handshake_detour,omitempty" reference:"outbound"`
+	OldHandshakeDetourWarmup *HandshakeDetourWarmup `json:"handshake_detour_warmup,omitempty"`
+	OldHandshakeKeys         []RenamedKeyLx         `json:"-"`
 	// MTUByProfile marks an mtu filled in by the profile (SPEC 196): the
 	// alignment (SPEC 120) treats it as a default, not as a written value.
 	MTUByProfile bool `json:"-"`
@@ -95,8 +95,8 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 		if o.PrivateKey != "" || o.PublicKey != "" {
 			return nil, nil, E.New("private_key and public_key require profile: ", MASQUEProfileCloudflare)
 		}
-		if o.HandshakeDetour != "" {
-			return nil, nil, E.New("handshake_detour requires profile: ", MASQUEProfileCloudflare)
+		if o.HandshakeDetour() != "" {
+			return nil, nil, E.New("handshake.detour requires profile: ", MASQUEProfileCloudflare)
 		}
 		return nil, nil, nil
 	case MASQUEProfileCloudflare:
@@ -157,7 +157,7 @@ func (o *MASQUEClientEndpointOptions) ExpandLXProfile() (*MASQUEClientEndpointOp
 		})
 	}
 
-	expanded.MASQUEClientLXOptions = MASQUEClientLXOptions{HandshakeDetour: o.HandshakeDetour, HandshakeDetourWarmup: o.HandshakeDetourWarmup, WARP: true}
+	expanded.MASQUEClientLXOptions = MASQUEClientLXOptions{Handshake: o.Handshake, WARP: true}
 	record("profile", o.Profile, nil, masqueProfileRemovedReason)
 	record("private_key", o.PrivateKey, nil, masqueProfileRemovedReason)
 	record("public_key", o.PublicKey, nil, masqueProfileRemovedReason)

@@ -42,6 +42,7 @@ func applyLXOptions(ctx context.Context, options *option.Options, logger log.Log
 	if err != nil {
 		return ctx, err
 	}
+	warnOldHandshakeKeys(options, logger) // lx: SPEC 204
 	changes, err := option.RewriteLXChains(ctx, options)
 	if err != nil {
 		return ctx, err

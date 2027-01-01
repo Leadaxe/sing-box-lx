@@ -3,7 +3,7 @@ package adapter
 // EndpointChain returns the endpoints tag leads to through detour, its own one
 // included, dependencies first. The walk goes through outbounds and stops at a
 // group: its members are not brought up for one call. The node of
-// handshake_detour counts while the tunnel it opens is not up: after that the
+// handshake.detour counts while the tunnel it opens is not up: after that the
 // traffic does not go through it. The outbound manager rejects a dependency
 // cycle at initialize, the visited set only guards the walk.
 //

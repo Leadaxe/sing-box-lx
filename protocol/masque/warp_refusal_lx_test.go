@@ -130,7 +130,7 @@ func TestWARPAnswerOverHTTP3(t *testing.T) {
 	})
 }
 
-// SPEC 204, F4: with handshake_detour no answer of WARP leads to HTTP/2 or past
+// SPEC 204, F4: with handshake.detour no answer of WARP leads to HTTP/2 or past
 // the jump server.
 func TestWARPAnswerWithHandshakeDetour(t *testing.T) {
 	t.Parallel()

@@ -116,14 +116,14 @@ func handshakeDetourEndpoint(t *testing.T, tag, helper string) option.Endpoint {
 	require.NoError(t, err)
 	options := &option.MASQUEClientEndpointOptions{Address: badoption.Listable[netip.Prefix]{netip.MustParsePrefix("172.16.0.2/32")}}
 	options.Server, options.ServerPort = "192.0.2.1", 443
-	options.Profile, options.HandshakeDetour = "cloudflare", helper
+	options.Profile, options.Handshake = "cloudflare", &option.MASQUEHandshakeOptions{Detour: helper}
 	options.PrivateKey, options.PublicKey = base64.StdEncoding.EncodeToString(privateKey), base64.StdEncoding.EncodeToString(publicKey)
 	return option.Endpoint{Type: C.TypeMASQUEClient, Tag: tag, Options: options}
 }
 
 // lx: SPEC 204 — the core does not put to sleep the on_demand node a tunnel is
 // opened through, directly or as the pick of a group, while the endpoint with
-// handshake_detour is there. The control is a node nothing refers to.
+// handshake.detour is there. The control is a node nothing refers to.
 func TestHandshakeDetourHelperKeptAwake_LX(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "box.log")
 	onDemand := func(tag, address string, port uint16) option.Endpoint {
@@ -165,7 +165,7 @@ func TestHandshakeDetourHelperKeptAwake_LX(t *testing.T) {
 }
 
 // lx: SPEC 204 — a masque-client endpoint opens its tunnel through the node of
-// handshake_detour, so that node is brought up with it, though it is not a
+// handshake.detour, so that node is brought up with it, though it is not a
 // dependency of the endpoint.
 func TestToolsEndpointStartHandshakeDetour_LX(t *testing.T) {
 	ctx, cancel := context.WithCancel(include.Context(context.Background()))

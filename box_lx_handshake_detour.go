@@ -3,11 +3,27 @@ package box
 import (
 	"strings"
 
+	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
-// checkHandshakeDetours fails the load on a `handshake_detour` of a
+// warnOldHandshakeKeys names the keys of masque-client nodes that have moved into
+// the block `handshake` (lx: SPEC 204 ALGORITHM C10). It runs before the chain
+// rewrite, which builds the nodes anew.
+func warnOldHandshakeKeys(options *option.Options, logger log.Logger) {
+	for _, endpoint := range options.Endpoints {
+		client, isClient := endpoint.Options.(*option.MASQUEClientEndpointOptions)
+		if !isClient {
+			continue
+		}
+		for _, key := range client.OldHandshakeKeys {
+			logger.Warn("endpoint[", endpoint.Tag, "]: ", key.Old, " is renamed to ", key.New, ", the old name will be a load error in a later release")
+		}
+	}
+}
+
+// checkHandshakeDetours fails the load on a `handshake.detour` of a
 // masque-client node that names nothing or reaches the server through that very
 // node (lx: SPEC 204 ALGORITHM C2, items 2 and 3). It runs after the chain
 // rewrite: a chain is seen as its hops and the `detour` they give.
@@ -21,18 +37,18 @@ func checkHandshakeDetours(options *option.Options) error {
 	}
 	for _, endpoint := range options.Endpoints {
 		client, isClient := endpoint.Options.(*option.MASQUEClientEndpointOptions)
-		if !isClient || client.HandshakeDetour == "" {
+		if !isClient || client.HandshakeDetour() == "" {
 			continue
 		}
-		helper := client.HandshakeDetour
+		helper := client.HandshakeDetour()
 		if helper == endpoint.Tag {
-			return E.New("endpoint[", endpoint.Tag, "]: handshake_detour is the endpoint itself")
+			return E.New("endpoint[", endpoint.Tag, "]: handshake.detour is the endpoint itself")
 		}
 		if _, loaded := nodes[helper]; !loaded {
-			return E.New("endpoint[", endpoint.Tag, "]: handshake_detour: unknown outbound/endpoint tag: ", helper)
+			return E.New("endpoint[", endpoint.Tag, "]: handshake.detour: unknown outbound/endpoint tag: ", helper)
 		}
 		if path := dialPath(nodes, helper, endpoint.Tag); path != nil {
-			return E.New("endpoint[", endpoint.Tag, "]: handshake_detour goes through the endpoint itself: ", strings.Join(path, " -> "))
+			return E.New("endpoint[", endpoint.Tag, "]: handshake.detour goes through the endpoint itself: ", strings.Join(path, " -> "))
 		}
 	}
 	return nil
@@ -77,8 +93,8 @@ func dialsThrough(rawOptions any) []string {
 		}
 		return tags
 	case *option.MASQUEClientEndpointOptions:
-		if options.HandshakeDetour != "" {
-			tags = append(tags, options.HandshakeDetour)
+		if options.HandshakeDetour() != "" {
+			tags = append(tags, options.HandshakeDetour())
 		}
 	}
 	if wrapper, isWrapper := rawOptions.(option.DialerOptionsWrapper); isWrapper {

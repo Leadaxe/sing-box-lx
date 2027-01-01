@@ -18,7 +18,7 @@ var ErrReopenLx = E.New("reopen the tunnel")
 var ErrReopenPacedLx = E.New("reopen the tunnel in another order")
 
 // lx: SPEC 204 — an opening that takes several steps of its own
-// (handshake_detour of the masque-client endpoint). It holds a second tunnel and
+// (handshake.detour of the masque-client endpoint). It holds a second tunnel and
 // has to end at once with a network change or a pause (ALGORITHM O10). openingLx
 // ends every opening with a network change and Suspend with a pause; the watch here
 // leaves the mark of a pause that is taken back at once.

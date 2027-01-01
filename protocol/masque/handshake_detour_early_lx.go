@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/transport/masque"
 	E "github.com/sagernet/sing/common/exceptions"
 )
@@ -27,7 +28,7 @@ const (
 	earlyOrderOverLx = "the move before the request of the tunnel has not worked, the next opening makes the request first"
 )
 
-var errNoMoveAnswerLx = E.New("move to the direct line: no answer; UDP to the server may be blocked")
+var errNoMoveAnswerLx error = detourErrorLx{E.New("move to the direct line: no answer; UDP to the server may be blocked"), adapter.HandshakeDetourFailureDirectLine}
 
 // carrierClosedLx is the end of a carrier that asks for the early order.
 type carrierClosedLx struct{ error }
@@ -186,7 +187,7 @@ func (d *handshakeDetourLx) moveEarly(ctx context.Context, opening *detourOpenin
 	defer cancel()
 	line, err := d.dialDirect(ctx, conn)
 	if err != nil {
-		opening.cancel(E.Cause(err, "move to the direct line"))
+		opening.cancel(detourErrorLx{E.Cause(err, "move to the direct line"), adapter.HandshakeDetourFailureDirectLine})
 		close(early.done)
 		return
 	}

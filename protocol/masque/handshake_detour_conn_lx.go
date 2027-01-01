@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/common/lxmss"
-	transportHTTP "github.com/sagernet/sing-box/transport/http"
 	"github.com/sagernet/sing-box/transport/masque"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/pipe"
@@ -37,7 +36,8 @@ const (
 )
 
 // movableConnLx is the UDP socket under the main connection (lx: SPEC 204
-// ALGORITHM M5, O12). It starts inside the temporary tunnel (`carried`), then
+// ALGORITHM M5, O12). It starts inside the temporary tunnel, or in the UDP of the
+// helper, which stands for it here (`carried`), then
 // sends from the direct line and reads both (`moving`), then is the direct line
 // alone (`direct`). QUIC above does not see the change.
 type movableConnLx struct {
@@ -51,14 +51,15 @@ type movableConnLx struct {
 	// size found there would stay in force on the direct line.
 	largestCarried int
 
-	carrier     *masque.Client
-	carrierHTTP *transportHTTP.Client
+	overUDP     bool // the carrier is the UDP of the helper (M8), set before carry
+	carrier     carrierLx
 	upward      chan *buf.Buffer // to the carrier
 	released    chan struct{}    // the carrier is no longer needed
 	releaseOnce sync.Once
 	giveUp      *time.Timer // cuts a carrier that does not drain; set before released
 
 	received  chan movableDatagramLx
+	answered  atomic.Bool   // the server has sent a datagram through the carrier
 	large     chan struct{} // closed with the first large datagram of the carrier
 	largeOnce sync.Once
 	// wide is the result of the wait for it (O5): WARP has measured the path
@@ -151,9 +152,9 @@ func isClosedLx(done <-chan struct{}) bool {
 	}
 }
 
-// carry hands the conn an open temporary tunnel.
-func (c *movableConnLx) carry(carrier *masque.Client, httpClient *transportHTTP.Client) {
-	c.carrier, c.carrierHTTP = carrier, httpClient
+// carry hands the conn an open way to the server.
+func (c *movableConnLx) carry(carrier carrierLx) {
+	c.carrier = carrier
 	go c.loopUpward()
 }
 
@@ -163,7 +164,7 @@ func (c *movableConnLx) loopUpward() {
 	for {
 		select {
 		case packet := <-c.upward:
-			_ = c.carrier.WritePacketBuffers([]*buf.Buffer{packet}, false)
+			c.carrier.send(packet)
 		case <-c.released:
 			c.closeCarrier()
 			return
@@ -176,7 +177,7 @@ func (c *movableConnLx) closeCarrier() {
 	for {
 		select {
 		case packet := <-c.upward:
-			_ = c.carrier.WritePacketBuffers([]*buf.Buffer{packet}, false)
+			c.carrier.send(packet)
 		default:
 			time.Sleep(carrierFlushLx)
 			c.carrier.Close()
@@ -187,9 +188,9 @@ func (c *movableConnLx) closeCarrier() {
 
 func (c *movableConnLx) releaseCarrier() {
 	c.releaseOnce.Do(func() {
-		if c.carrierHTTP != nil {
+		if c.carrier != nil {
 			// Before the writer hears of it: it may be stuck in a write.
-			c.giveUp = time.AfterFunc(carrierDrainLx, c.carrierHTTP.ResetConnections)
+			c.giveUp = time.AfterFunc(carrierDrainLx, c.carrier.cut)
 		}
 		close(c.released)
 	})
@@ -207,14 +208,19 @@ func (c *movableConnLx) WriteInboundBuffers(packetBuffers []*buf.Buffer) error {
 			if c.early != nil {
 				c.early.noteCarried(len(payload) > 0 && payload[0]&0x80 == 0)
 			}
-			c.takeCarried(payload)
-			if len(payload) >= lxmss.WideDatagram {
-				c.largeOnce.Do(func() { close(c.large) })
-			}
+			c.receiveCarried(payload)
 		}
 		packetBuffer.Release()
 	}
 	return nil
+}
+
+func (c *movableConnLx) receiveCarried(payload []byte) {
+	c.answered.Store(true)
+	c.takeCarried(payload)
+	if len(payload) >= lxmss.WideDatagram {
+		c.largeOnce.Do(func() { close(c.large) })
+	}
 }
 
 func (c *movableConnLx) WaitWriteInboundBuffers(packetBuffers []*buf.Buffer) error {
@@ -417,6 +423,23 @@ func (c *movableConnLx) deliver(p []byte, datagram movableDatagramLx) int {
 	return copy(p, datagram.payload)
 }
 
+// frame makes of a datagram what the carrier takes: a packet of the temporary
+// tunnel, or the datagram itself over UDP.
+func (c *movableConnLx) frame(datagram []byte) *buf.Buffer {
+	if c.overUDP {
+		packet := buf.NewSize(len(datagram))
+		copy(packet.Extend(len(datagram)), datagram)
+		return packet
+	}
+	headerSize := udpHeaderSizeLx(c.local.Addr())
+	packet := buf.NewSize(masque.PacketHeadroom + headerSize + len(datagram))
+	packet.Resize(masque.PacketHeadroom, 0)
+	content := packet.Extend(headerSize + len(datagram))
+	copy(content[headerSize:], datagram)
+	encodeUDPLx(content, c.local, c.server)
+	return packet
+}
+
 func (c *movableConnLx) Write(p []byte) (int, error) {
 	if isClosedLx(c.closed) {
 		return 0, net.ErrClosed
@@ -436,12 +459,7 @@ func (c *movableConnLx) Write(p []byte) (int, error) {
 				return len(p), nil
 			}
 		}
-		headerSize := udpHeaderSizeLx(c.local.Addr())
-		packet := buf.NewSize(masque.PacketHeadroom + headerSize + len(carried))
-		packet.Resize(masque.PacketHeadroom, 0)
-		content := packet.Extend(headerSize + len(carried))
-		copy(content[headerSize:], carried)
-		encodeUDPLx(content, c.local, c.server)
+		packet := c.frame(carried)
 		select {
 		case c.upward <- packet:
 		default:

@@ -21,7 +21,7 @@ func (c *ClientEndpoint) HandshakeDetour() string {
 	return c.handshakeDetour.helper
 }
 
-// References implements adapter.Referrer: the node of handshake_detour is needed
+// References implements adapter.Referrer: the node of handshake.detour is needed
 // at every opening, so the reference manager must not put it to sleep (lx: SPEC
 // 204). It is not one of the Dependencies, which set the order of the start.
 func (c *ClientEndpoint) References() (outbounds []string, dnsServers []string) {

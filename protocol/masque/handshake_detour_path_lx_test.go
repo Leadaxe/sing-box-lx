@@ -1,0 +1,483 @@
+//go:build with_quic
+
+package masque
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/sagernet/quic-go"
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/transport/masque"
+	E "github.com/sagernet/sing/common/exceptions"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
+
+	"github.com/stretchr/testify/require"
+)
+
+// lx: SPEC 204 — O19, the UDP of the helper and the change to the temporary
+// tunnel, on the stand of handshake_detour_lx_test.go.
+
+// helperUDP is the UDP side of a helper: every dial is a socket of its own, which
+// the server knows as an exit.
+type helperUDP struct {
+	server *detourServer
+	silent atomic.Bool // loses all that goes through it
+	breaks bool        // ends at the first datagram
+	err    error       // of every dial
+	hangs  bool        // no dial ends by itself
+	to     *detourServer
+	dials  atomic.Int64
+
+	access sync.Mutex
+	conns  []net.Conn
+}
+
+func (h *helperUDP) dial(ctx context.Context, _ string, destination M.Socksaddr) (net.Conn, error) {
+	h.dials.Add(1)
+	if h.hangs {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if h.err != nil {
+		return nil, h.err
+	}
+	if h.to != nil {
+		destination = h.to.address
+	}
+	conn, err := net.Dial(N.NetworkUDP, destination.String())
+	if err != nil {
+		return nil, err
+	}
+	h.server.access.Lock()
+	h.server.exits[conn.LocalAddr().String()] = true
+	h.server.access.Unlock()
+	h.access.Lock()
+	h.conns = append(h.conns, conn)
+	h.access.Unlock()
+	return &helperUDPConn{Conn: conn, helper: h, broken: make(chan struct{})}, nil
+}
+
+type helperUDPConn struct {
+	net.Conn
+	helper *helperUDP
+	once   sync.Once
+	broken chan struct{}
+}
+
+func (c *helperUDPConn) Write(p []byte) (int, error) {
+	if c.helper.breaks {
+		c.once.Do(func() { close(c.broken) })
+	}
+	if c.helper.breaks || c.helper.silent.Load() {
+		return len(p), nil
+	}
+	return c.Conn.Write(p)
+}
+
+func (c *helperUDPConn) Read(p []byte) (int, error) {
+	if c.helper.breaks {
+		<-c.broken
+		return 0, io.EOF
+	}
+	return c.Conn.Read(p)
+}
+
+// newPathStand is a stand whose helper names UDP. mode is auto when empty.
+func newPathStand(t *testing.T, mode string, options detourOptions, udp *helperUDP) *detourStand {
+	t.Helper()
+	prepare := options.prepare
+	options.mode = mode
+	if mode == "" {
+		options.mode = "auto"
+	}
+	options.prepare = func(stand *detourStand) {
+		stand.udp = udp
+		if prepare != nil {
+			prepare(stand)
+		}
+	}
+	return newDetourStand(t, options)
+}
+
+func (s *detourStand) requirePath(t *testing.T, udp string, tunnel string, moved bool) {
+	t.Helper()
+	status := s.endpoint.MASQUEStatus()
+	require.Equal(t, []any{udp, tunnel, moved}, []any{status.HandshakeDetourUDP, status.HandshakeDetourTunnel, status.HandshakeDetourMoved}, "%s", s.journal.all())
+}
+
+// requireFailure is asked in the pause after the opening: the next one clears it.
+func (s *detourStand) requireFailure(t *testing.T, failure string) {
+	t.Helper()
+	status := s.endpoint.MASQUEStatus()
+	require.Equal(t, adapter.EndpointStateDown, status.State)
+	require.Equal(t, failure, status.HandshakeDetourFailure, "%s", status.LastError)
+}
+
+func (s *detourStand) requireReleased(t *testing.T) {
+	t.Helper()
+	require.Eventually(t, func() bool { return s.through.open.Load() == 0 }, 5*time.Second, time.Millisecond)
+}
+
+func (s *detourStand) advance(step time.Duration) {
+	detour := s.endpoint.handshakeDetour
+	detour.access.Lock()
+	defer detour.access.Unlock()
+	before := detour.now
+	detour.now = func() time.Time { return before().Add(step) }
+}
+
+const (
+	overUDPLine    = "INFO handshake detour helper: opening over UDP"
+	overTunnelLine = "INFO handshake detour helper: opening through a temporary tunnel over HTTP/2: "
+	udpFailedLine  = "INFO handshake detour helper: UDP does not work: "
+)
+
+// Scenarios 28, 31: the connection is opened from the address of the helper and
+// moves, no temporary tunnel is opened.
+func TestHandshakeDetourUDP(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"auto", "h3"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			udp := new(helperUDP)
+			stand := newPathStand(t, mode, detourOptions{probe: true}, udp)
+			for conns := 1; conns <= 2; conns++ {
+				stand.waitConns(t, conns)
+				stand.requireUp(t)
+				_, wide := stand.direct.last()
+				require.True(t, wide)
+				stand.requirePath(t, "ok", "", true)
+				stand.requireReleased(t)
+				require.Equal(t, conns, stand.journal.count(overUDPLine))
+				if conns == 1 {
+					stand.endpoint.InterfaceUpdated(t.Context())
+				}
+			}
+			require.Equal(t, int64(2), udp.dials.Load())
+			require.Zero(t, stand.helper.dials.Load())
+			require.Zero(t, stand.server.accepts.Load())
+			require.Zero(t, stand.journal.count(overTunnelLine))
+			require.Zero(t, stand.journal.count("ERROR connection closed"))
+			stand.requireRehearsals(t, 2, 0, 0)
+		})
+	}
+}
+
+// The path works once the server has replied: a move that fails is F3 and is not
+// remembered.
+func TestHandshakeDetourUDPMoveFails(t *testing.T) {
+	t.Parallel()
+	udp := new(helperUDP)
+	stand := newPathStand(t, "", detourOptions{probe: true, prepare: blockedLine}, udp)
+	require.Equal(t, detourMoveError, stand.requireFailed(t))
+	stand.requirePath(t, "ok", "", false)
+	stand.requireFailure(t, "direct_line")
+	stand.direct.blocked.Store(false)
+	stand.requireUp(t)
+	stand.requirePath(t, "ok", "", true)
+	require.Empty(t, stand.endpoint.MASQUEStatus().HandshakeDetourFailure)
+	require.Equal(t, int64(2), udp.dials.Load())
+	require.Zero(t, stand.helper.dials.Load())
+}
+
+// Scenario 30, the memory: two seconds of silence, then the temporary tunnel at
+// once. It holds for an hour or until the network changes.
+func TestHandshakeDetourUDPSilent(t *testing.T) {
+	t.Parallel()
+	udp := new(helperUDP)
+	udp.silent.Store(true)
+	stand := newPathStand(t, "", detourOptions{probe: true}, udp)
+	requireTunnel := func(conns int, udpDials int64, status string) {
+		t.Helper()
+		stand.waitConns(t, conns)
+		stand.requireUp(t)
+		stand.requirePath(t, status, "ok", true)
+		stand.requireReleased(t)
+		require.Equal(t, udpDials, udp.dials.Load())
+	}
+	requireTunnel(1, 1, "failed")
+	took := stand.endpoint.MASQUEStatus().ConnectedSince.Sub(stand.begun)
+	require.GreaterOrEqual(t, took, udpAnswerWaitLx)
+	require.Less(t, took, udpAnswerWaitLx+3*time.Second)
+	require.Equal(t, 1, stand.journal.count(udpFailedLine+"no answer in 2s; reopening through the temporary tunnel, remembered for 1h"))
+	require.Empty(t, stand.endpoint.MASQUEStatus().LastError)
+	require.Zero(t, stand.journal.count("ERROR connection closed"))
+
+	stand.breakConn(t)
+	requireTunnel(2, 1, "")
+	require.Equal(t, 2, stand.journal.count(overTunnelLine+"UDP through the helper has failed within the last hour"))
+	_, conn, _ := stand.server.lastConn()
+	stand.endpoint.client.Suspend() // sleep does not end the memory
+	require.Eventually(t, func() bool { return conn.Context().Err() != nil }, 5*time.Second, time.Millisecond)
+	stand.endpoint.client.Resume()
+	requireTunnel(3, 1, "")
+	stand.advance(udpMemoryLx - time.Minute)
+	stand.breakConn(t)
+	requireTunnel(4, 1, "")
+	stand.advance(time.Minute)
+	stand.breakConn(t)
+	requireTunnel(5, 2, "failed")
+	require.Equal(t, 1, stand.journal.count("DEBUG "+udpMemoryOverLx))
+
+	udp.silent.Store(false)
+	stand.endpoint.InterfaceUpdated(t.Context())
+	stand.waitConns(t, 6)
+	stand.requireUp(t)
+	stand.requirePath(t, "ok", "", true)
+	require.Equal(t, 1, stand.journal.count("DEBUG "+udpMemoryChangedLx))
+}
+
+// The other ends of the UDP path that lead to the temporary tunnel.
+func TestHandshakeDetourUDPFails(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		udp    func(t *testing.T) *helperUDP
+		answer func(http.ResponseWriter, *quic.Conn) // to the first connection
+		cause  string
+	}{
+		"the dial":     {udp: func(*testing.T) *helperUDP { return &helperUDP{err: E.New("no associate")} }, cause: "no associate"},
+		"a break":      {udp: func(*testing.T) *helperUDP { return &helperUDP{breaks: true} }, cause: "UDP through the helper broke: EOF"},
+		"not WARP":     {udp: func(t *testing.T) *helperUDP { return &helperUDP{to: startDetourServer(t, false)} }, cause: "the server that answered is not WARP: "},
+		"another code": {udp: func(*testing.T) *helperUDP { return new(helperUDP) }, answer: answerForbidden, cause: "unexpected status: 403 Forbidden"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			stand := newPathStand(t, "", detourOptions{probe: true, prepare: func(stand *detourStand) {
+				if test.answer != nil {
+					answer := func(writer http.ResponseWriter, conn *quic.Conn) {
+						stand.server.answer.Store(nil)
+						test.answer(writer, conn)
+					}
+					stand.server.answer.Store(&answer)
+				}
+			}}, test.udp(t))
+			stand.requireUp(t)
+			stand.requirePath(t, "failed", "ok", true)
+			stand.requireReleased(t)
+			require.Equal(t, int64(1), stand.udp.dials.Load())
+			require.Equal(t, 1, stand.journal.count(udpFailedLine+test.cause), "%s", stand.journal.all())
+			require.Empty(t, stand.endpoint.MASQUEStatus().LastError)
+			require.Empty(t, stand.endpoint.MASQUEStatus().HandshakeDetourFailure)
+			require.Zero(t, stand.journal.count("ERROR connection closed"))
+		})
+	}
+}
+
+// Scenarios 29 and 35: the temporary tunnel at once, no UDP.
+func TestHandshakeDetourNoUDP(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		mode   string
+		udp    *helperUDP
+		reason string
+	}{
+		"the helper names no UDP": {"auto", nil, "the helper carries no UDP"},
+		"h2":                      {"h2", new(helperUDP), "handshake.mode is h2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			stand := newPathStand(t, test.mode, detourOptions{probe: true}, test.udp)
+			stand.requireUp(t)
+			stand.requirePath(t, "", "ok", true)
+			require.Equal(t, 1, stand.journal.count(overTunnelLine+test.reason))
+			require.Zero(t, stand.journal.count(overUDPLine))
+			if test.udp != nil {
+				require.Zero(t, test.udp.dials.Load())
+			}
+		})
+	}
+}
+
+// Scenario 36 and C9: with h3 nothing leads to the temporary tunnel, and nothing
+// is remembered.
+func TestHandshakeDetourUDPAlone(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		udp    *helperUDP
+		want   string
+		status string
+	}{
+		"silence":                 {func() *helperUDP { udp := new(helperUDP); udp.silent.Store(true); return udp }(), "over UDP: no answer in 2s", "failed"},
+		"the dial":                {&helperUDP{err: E.New("no associate")}, "over UDP: no associate", "failed"},
+		"the helper names no UDP": {nil, "the helper carries no UDP", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			stand := newPathStand(t, "h3", detourOptions{}, test.udp)
+			require.Equal(t, "handshake detour helper: "+test.want, stand.requireFailed(t))
+			stand.requirePath(t, test.status, "", false)
+			stand.requireFailure(t, "no_udp")
+			require.Eventually(t, func() bool { return stand.journal.count("ERROR connection closed: ") == 2 }, 10*time.Second, time.Millisecond)
+			if test.udp != nil {
+				require.GreaterOrEqual(t, test.udp.dials.Load(), int64(2), "the next attempt is over UDP too")
+			}
+			require.Zero(t, stand.helper.dials.Load())
+			require.Zero(t, stand.direct.count())
+			require.Zero(t, stand.journal.count(udpFailedLine))
+			require.False(t, stand.endpoint.handshakeDetour.remembersNoUDP())
+		})
+	}
+}
+
+// The dial that says nothing ends with the time of its opening; the next one has
+// the whole of its own.
+func TestHandshakeDetourUDPDialHangs(t *testing.T) {
+	t.Parallel()
+	stand := newPathStand(t, "", detourOptions{probe: true}, &helperUDP{hangs: true})
+	require.Eventually(t, func() bool { return stand.journal.count(udpFailedLine+"UDP did not open in time") == 1 }, 20*time.Second, time.Millisecond, "%s", stand.journal.all())
+	stand.requireUp(t)
+	stand.requirePath(t, "failed", "ok", true)
+}
+
+// Scenario 33: a server that closes the temporary tunnel has nothing to close here.
+func TestHandshakeDetourUDPZeroTrust(t *testing.T) {
+	t.Parallel()
+	stand := newPathStand(t, "", detourOptions{probe: true, prepare: closingServer}, new(helperUDP))
+	stand.requireUp(t)
+	stand.endpoint.handshakeDetour.access.Lock()
+	stand.endpoint.handshakeDetour.early = true // the memory of O18 is not read
+	stand.endpoint.handshakeDetour.access.Unlock()
+	stand.endpoint.InterfaceUpdated(t.Context())
+	stand.waitConns(t, 2)
+	stand.requireUp(t)
+	_, wide := stand.direct.last()
+	require.True(t, wide)
+	stand.requirePath(t, "ok", "", true)
+	require.Zero(t, stand.helper.dials.Load())
+	require.Zero(t, stand.journal.count(earlyOrderLx))
+	require.True(t, stand.endpoint.handshakeDetour.isEarly(), "nor changed")
+}
+
+// A registration WARP has refused and an opening that is cut say nothing of the
+// path.
+func TestHandshakeDetourUDPNotCounted(t *testing.T) {
+	t.Parallel()
+	t.Run("refused", func(t *testing.T) {
+		t.Parallel()
+		stand := newPathStand(t, "", detourOptions{warp: true, prepare: func(stand *detourStand) {
+			answer := answerStale
+			stand.server.answer.Store(&answer)
+		}}, new(helperUDP))
+		message := stand.requireFailed(t)
+		require.True(t, strings.HasPrefix(message, "handshake through helper: "+warpRefusalTextLx), message)
+		require.False(t, stand.endpoint.handshakeDetour.remembersNoUDP())
+		require.Zero(t, stand.helper.dials.Load())
+		stand.requirePath(t, "failed", "", false)
+		stand.requireFailure(t, "handshake")
+	})
+	t.Run("cut", func(t *testing.T) {
+		t.Parallel()
+		udp := new(helperUDP)
+		udp.silent.Store(true)
+		stand := newPathStand(t, "", detourOptions{probe: true}, udp)
+		require.Eventually(t, func() bool { return udp.dials.Load() == 1 }, 5*time.Second, time.Millisecond)
+		udp.silent.Store(false)
+		stand.endpoint.client.Suspend()
+		stand.endpoint.client.Resume()
+		stand.requireUp(t)
+		stand.requirePath(t, "ok", "", true)
+		require.Zero(t, stand.helper.dials.Load())
+		require.Zero(t, stand.journal.count(udpFailedLine))
+	})
+}
+
+// F8, F9, F10: the texts, and the fields of the status with them.
+func TestHandshakeDetourPathErrors(t *testing.T) {
+	t.Parallel()
+	_, otherKey := detourCertificate(t)
+	otherTLS := `"certificate_public_key_sha256": "` + otherKey + `"`
+	hang := func(writer http.ResponseWriter, conn *quic.Conn) { <-conn.Context().Done() }
+	silentInside := func(stand *detourStand) { stand.server.dropCarried.Store(true) }
+	for name, test := range map[string]struct {
+		mode    string
+		err     error // of the UDP of the helper
+		options detourOptions
+		prefix  string
+		suffix  string
+		without string
+		tunnel  string
+		failure string
+	}{
+		"F8": {
+			err: E.New("no associate"), options: detourOptions{prepare: func(stand *detourStand) { stand.helper.stop() }},
+			prefix: "handshake detour helper: over UDP: no associate; temporary tunnel: ", suffix: "connection refused", tunnel: "failed", failure: "helper",
+		},
+		"F8 with F9": {
+			err: E.New("no associate"), options: detourOptions{tls: otherTLS},
+			prefix: "handshake detour helper: over UDP: no associate; temporary tunnel: the server that answered is not WARP, 6 tries: ", suffix: noHTTP2HintLx, tunnel: "failed", failure: "server_no_http2",
+		},
+		"F9": {
+			mode: "h2", options: detourOptions{tls: otherTLS},
+			prefix: "handshake detour helper: the server that answered is not WARP, 6 tries: ", suffix: noHTTP2HintLx, tunnel: "failed", failure: "server_no_http2",
+		},
+		"F10": {
+			mode: "h2", options: detourOptions{prepare: silentInside},
+			prefix: "handshake through helper: ", suffix: noHTTP3HintLx, tunnel: "open", failure: "server_no_http3",
+		},
+		"F8 with F10": {
+			err: E.New("no associate"), options: detourOptions{prepare: silentInside},
+			prefix: "handshake detour helper: over UDP: no associate; temporary tunnel: ", suffix: noHTTP3HintLx, tunnel: "open", failure: "server_no_http3",
+		},
+		"the server has answered": {
+			mode: "h2", options: detourOptions{prepare: func(stand *detourStand) { stand.server.answer.Store(&hang) }},
+			prefix: "handshake through helper: ", without: noHTTP3HintLx, tunnel: "open", failure: "handshake",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			stand := newPathStand(t, test.mode, test.options, &helperUDP{err: test.err})
+			message := stand.requireFailed(t)
+			require.True(t, strings.HasPrefix(message, test.prefix) && strings.HasSuffix(message, test.suffix), message)
+			if test.without != "" {
+				require.NotContains(t, message, test.without)
+			}
+			udp := ""
+			if test.err != nil {
+				udp = "failed"
+			}
+			stand.requirePath(t, udp, test.tunnel, false)
+			stand.requireFailure(t, test.failure)
+			require.Equal(t, adapter.EndpointStateDown, stand.endpoint.MASQUEStatus().State)
+			require.Zero(t, stand.direct.count())
+			if test.err == nil {
+				return
+			}
+			// The attempt after the pause does not try UDP: the text is as before.
+			require.Eventually(t, func() bool {
+				last := stand.endpoint.MASQUEStatus().LastError
+				return last != message && !strings.Contains(last, "over UDP")
+			}, 40*time.Second, time.Millisecond, "%s", stand.journal.all())
+		})
+	}
+}
+
+// The cause of the UDP path is for the opening that follows at once: not for one
+// after a pause or a network change.
+func TestHandshakeDetourUDPCauseCut(t *testing.T) {
+	t.Parallel()
+	detour := new(handshakeDetourLx)
+	failed := E.New("no answer")
+	for _, cut := range []bool{false, true} {
+		detour.keepUDPCause(&detourOpeningLx{cuts: detour.rehearsalCuts(), udpCause: failed}, masque.ErrReopenLx)
+		want := failed
+		if cut {
+			detour.paused()()
+			want = nil
+		}
+		for range 2 {
+			next := &detourOpeningLx{cuts: detour.rehearsalCuts()}
+			detour.takeUDPCause(next)
+			require.Equal(t, want, next.udpCause)
+			want = nil
+		}
+	}
+}

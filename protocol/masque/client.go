@@ -61,7 +61,7 @@ type ClientEndpoint struct {
 	idleLx        *idleLx       // lx: SPEC 110
 	tunnelMTU     atomic.Uint32 // lx: SPEC 196
 
-	handshakeDetour *handshakeDetourLx // lx: SPEC 204 — nil without handshake_detour
+	handshakeDetour *handshakeDetourLx // lx: SPEC 204 — nil without handshake.detour
 	serverLx        M.Socksaddr        // lx: SPEC 015
 }
 

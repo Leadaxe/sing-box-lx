@@ -294,7 +294,7 @@ func (g *refURLTest) All() []string                    { return g.members }
 func (g *refURLTest) Dependencies() []string           { return g.members }
 func (g *refURLTest) References() ([]string, []string) { return g.selected, nil }
 
-// refDetoured is an endpoint that names another node in handshake_detour: the node
+// refDetoured is an endpoint that names another node in handshake.detour: the node
 // is a reference and no dependency.
 type refDetoured struct {
 	refEndpoint
@@ -305,7 +305,7 @@ func (e *refDetoured) References() ([]string, []string) { return []string{e.help
 
 // An on_demand endpoint refuses connections while it is suspended, so the first
 // pass has to wake every one the tree can use: the members a urltest probes, the
-// selected one dead or not, what they go through, and the node of handshake_detour.
+// selected one dead or not, what they go through, and the node of handshake.detour.
 func TestReferenceLx_onDemandAwake(t *testing.T) {
 	endpoint := func(tag string, deps ...string) *refOnDemand {
 		return &refOnDemand{refEndpoint: refEndpoint{tag: tag, deps: deps}}

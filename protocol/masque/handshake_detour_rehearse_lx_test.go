@@ -249,7 +249,7 @@ func TestHandshakeDetourRehearsalUnanswered(t *testing.T) {
 // C8: turned off, nothing goes ahead of the main connection.
 func TestHandshakeDetourRehearsalOff(t *testing.T) {
 	t.Parallel()
-	stand := newDetourStand(t, detourOptions{probe: true, node: `, "handshake_detour_warmup": false`})
+	stand := newDetourStand(t, detourOptions{probe: true, handshake: `, "warmup": false`})
 	stand.requireUp(t)
 	require.Equal(t, 1, stand.direct.count())
 	port, _ := stand.direct.last()
@@ -414,7 +414,7 @@ func TestLineLife(t *testing.T) {
 // C8: always on, the attempt after a failed one makes the handshake again.
 func TestHandshakeDetourRehearsalAlways(t *testing.T) {
 	t.Parallel()
-	stand := newDetourStand(t, detourOptions{probe: true, node: `, "handshake_detour_warmup": true`, prepare: func(stand *detourStand) {
+	stand := newDetourStand(t, detourOptions{probe: true, handshake: `, "warmup": true`, prepare: func(stand *detourStand) {
 		stand.server.measured.setNetwork(needsBeginnings(1))
 	}})
 	require.Equal(t, detourMoveError, stand.requireFailed(t))
@@ -433,7 +433,7 @@ func TestHandshakeDetourRehearsalAlways(t *testing.T) {
 // C8: turned off, a failure changes nothing.
 func TestHandshakeDetourRehearsalOffFails(t *testing.T) {
 	t.Parallel()
-	stand := newDetourStand(t, detourOptions{probe: true, node: `, "handshake_detour_warmup": false`, prepare: blockedLine})
+	stand := newDetourStand(t, detourOptions{probe: true, handshake: `, "warmup": false`, prepare: blockedLine})
 	require.Equal(t, detourMoveError, stand.requireFailed(t))
 	stand.direct.blocked.Store(false)
 	stand.requireUp(t)

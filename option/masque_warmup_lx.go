@@ -7,7 +7,7 @@ import (
 )
 
 // HandshakeDetourWarmup is when the handshake on the direct line is made before
-// the connection of handshake_detour moves there (lx: SPEC 204 C8).
+// the connection of handshake.detour moves there (lx: SPEC 204 C8).
 type HandshakeDetourWarmup uint8
 
 const (
@@ -47,7 +47,7 @@ func (w *HandshakeDetourWarmup) UnmarshalJSON(content []byte) error {
 	case false:
 		*w = HandshakeDetourWarmupNever
 	default:
-		return E.New(`handshake_detour_warmup: "auto", true or false`)
+		return E.New(`handshake.warmup: "auto", true or false`)
 	}
 	return nil
 }

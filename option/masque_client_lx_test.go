@@ -297,11 +297,11 @@ func TestMASQUEClientProfileRejects(t *testing.T) {
 		{"no public_key", drop("public_key"), "requires public_key"},
 		{"no address", drop("address"), "requires address"},
 		{"version 1", keys.node(`, "version": 1`), "masque profile cloudflare has no HTTP/1.1 tunnel: use version 3 or 2"},
-		{"handshake_detour without profile", `{"server": "162.159.198.2", "handshake_detour": "de"}`, "handshake_detour requires profile: cloudflare"},
-		{"handshake_detour with detour", keys.node(`, "handshake_detour": "de", "detour": "nl"`), "handshake_detour conflicts with detour"},
-		{"handshake_detour with version 1", keys.node(`, "handshake_detour": "de", "version": 1`), "handshake_detour requires HTTP/3: remove version 1"},
-		{"handshake_detour with version 2", keys.node(`, "handshake_detour": "de", "version": 2`), "handshake_detour requires HTTP/3: remove version 2"},
-		{"handshake_detour with an IPv6 server and no IPv6 address", keys.node(`, "handshake_detour": "de", "server": "2606:4700:103::2", "address": "172.16.0.2/32"`), "handshake_detour with an IPv6 server requires an IPv6 address in address: 2606:4700:103::2"},
+		{"handshake.detour without profile", `{"server": "162.159.198.2", "handshake": {"detour": "de"}}`, "handshake.detour requires profile: cloudflare"},
+		{"handshake.detour with detour", keys.node(`, "handshake": {"detour": "de"}, "detour": "nl"`), "handshake.detour conflicts with detour"},
+		{"handshake.detour with version 1", keys.node(`, "handshake": {"detour": "de"}, "version": 1`), "handshake.detour requires HTTP/3: remove version 1"},
+		{"handshake.detour with version 2", keys.node(`, "handshake": {"detour": "de"}, "version": 2`), "handshake.detour requires HTTP/3: remove version 2"},
+		{"handshake.detour with an IPv6 server and no IPv6 address", keys.node(`, "handshake": {"detour": "de"}, "server": "2606:4700:103::2", "address": "172.16.0.2/32"`), "handshake.detour with an IPv6 server requires an IPv6 address in address: 2606:4700:103::2"},
 		{"private_key without profile", `{"server": "a.example", "private_key": "` + keys.privateKey + `"}`, "require profile"},
 		{"public_key without profile", `{"server": "a.example", "public_key": "` + keys.publicKey + `"}`, "require profile"},
 		{"client_certificate", keys.node(`, "tls": {"client_certificate": ["x"]}`), "private_key conflicts"},
@@ -361,18 +361,18 @@ func TestMASQUEClientProfileKeepsCallerOptions(t *testing.T) {
 	require.Empty(t, changes)
 }
 
-// SPEC 204: handshake_detour is a key of the node, not of the profile: it stays
+// SPEC 204: handshake.detour is a key of the node, not of the profile: it stays
 // in the expanded options, and the same keys written in full do not load.
 func TestMASQUEClientHandshakeDetour(t *testing.T) {
 	keys := newWARPKeys(t)
 	for _, extra := range []string{``, `, "version": 3`, `, "server": "engage.example"`} {
-		expanded, changes := expandMASQUEClient(t, keys.node(`, "handshake_detour": "de"`+extra))
-		require.Equal(t, option.MASQUEClientLXOptions{MTUByProfile: expanded.MTUByProfile, HandshakeDetour: "de", WARP: true}, expanded.MASQUEClientLXOptions)
+		expanded, changes := expandMASQUEClient(t, keys.node(`, "handshake": {"detour": "de"}`+extra))
+		require.Equal(t, option.MASQUEClientLXOptions{MTUByProfile: expanded.MTUByProfile, Handshake: &option.MASQUEHandshakeOptions{Detour: "de"}, WARP: true}, expanded.MASQUEClientLXOptions)
 		for _, change := range changes {
-			require.NotEqual(t, "handshake_detour", change.Field)
+			require.NotEqual(t, "handshake", change.Field)
 		}
 		_, _, err := expanded.ExpandLXProfile()
-		require.EqualError(t, err, "handshake_detour requires profile: cloudflare")
+		require.EqualError(t, err, "handshake.detour requires profile: cloudflare")
 	}
 }
 
@@ -496,48 +496,116 @@ func TestMASQUEClientNoDuplicateKeys(t *testing.T) {
 // expanded options and asks for nothing.
 func TestHandshakeDetourWarmup(t *testing.T) {
 	t.Parallel()
-	const key = "handshake_detour_warmup"
 	keys := newWARPKeys(t)
 	auto, always, never := option.HandshakeDetourWarmupAuto, option.HandshakeDetourWarmupAlways, option.HandshakeDetourWarmupNever
-	inJSON := map[option.HandshakeDetourWarmup]any{auto: "auto", always: true, never: false}
 	require.Equal(t, auto, (*option.HandshakeDetourWarmup)(nil).Mode())
-	for written, want := range map[string]*option.HandshakeDetourWarmup{``: nil, `, "` + key + `": "auto"`: &auto, `, "` + key + `": true`: &always, `, "` + key + `": false`: &never} {
-		for _, detour := range []string{``, `, "handshake_detour": "de"`} {
-			options := decodeMASQUEClient(t, keys.node(detour+written))
+	for written, want := range map[string]*option.HandshakeDetourWarmup{``: nil, `"warmup":"auto"`: &auto, `"warmup":true`: &always, `"warmup":false`: &never} {
+		for _, detour := range []string{``, `"detour":"de"`} {
+			block := `{` + detour + `}`
+			if written != "" {
+				block = `{` + strings.TrimPrefix(detour+`,`+written, `,`) + `}`
+			}
+			options := decodeMASQUEClient(t, keys.node(`, "handshake": `+block))
 			expanded, changes, err := options.ExpandLXProfile()
 			require.NoError(t, err)
 			for _, change := range changes {
-				require.NotEqual(t, key, change.Field)
+				require.NotEqual(t, "handshake", change.Field)
 			}
 			for _, options := range []*option.MASQUEClientEndpointOptions{options, expanded} {
-				require.Equal(t, want, options.HandshakeDetourWarmup)
-				content, err := json.Marshal(options)
-				require.NoError(t, err)
-				var fields map[string]any
-				require.NoError(t, json.Unmarshal(content, &fields))
-				value, isWritten := fields[key]
-				require.Equal(t, want != nil, isWritten)
-				if want != nil {
-					require.Equal(t, inJSON[*want], value)
-				}
+				require.Equal(t, want, options.Handshake.Warmup)
+				require.Equal(t, strings.TrimSuffix(block, `{}`), handshakeInJSON(t, options)) // an empty block is not printed
 			}
 		}
 		// Nor without the profile.
-		plain := &option.MASQUEClientEndpointOptions{MASQUEClientLXOptions: option.MASQUEClientLXOptions{HandshakeDetourWarmup: want}}
+		plain := &option.MASQUEClientEndpointOptions{MASQUEClientLXOptions: option.MASQUEClientLXOptions{Handshake: &option.MASQUEHandshakeOptions{Warmup: want}}}
 		_, _, err := plain.ExpandLXProfile()
 		require.NoError(t, err)
 	}
 	for _, wrong := range []string{`"on"`, `""`, `1`, `{}`} {
 		var warmup option.HandshakeDetourWarmup
-		require.ErrorContains(t, json.Unmarshal([]byte(wrong), &warmup), key, wrong)
+		require.ErrorContains(t, json.Unmarshal([]byte(wrong), &warmup), "handshake.warmup", wrong)
 	}
+}
+
+// handshakeInJSON is the block as the core prints it. No old key is printed.
+func handshakeInJSON(t *testing.T, options *option.MASQUEClientEndpointOptions) string {
+	t.Helper()
+	content, err := json.Marshal(options)
+	require.NoError(t, err)
+	var fields map[string]stdjson.RawMessage
+	require.NoError(t, stdjson.Unmarshal(content, &fields))
+	require.NotContains(t, fields, "handshake_detour")
+	require.NotContains(t, fields, "handshake_detour_warmup")
+	return string(fields["handshake"])
+}
+
+// decodeMASQUEClientError is the error of a node that does not load.
+func decodeMASQUEClientError(content string) error {
+	var options option.MASQUEClientEndpointOptions
+	return json.UnmarshalContext(context.Background(), []byte(content), &options)
+}
+
+// lx: SPEC 204 C9.
+func TestHandshakeDetourMode(t *testing.T) {
+	t.Parallel()
+	keys := newWARPKeys(t)
+	for written, want := range map[string]option.HandshakeDetourMode{
+		``: option.HandshakeDetourModeAuto, `"mode":"auto"`: option.HandshakeDetourModeAuto,
+		`"mode":"h3"`: option.HandshakeDetourModeH3, `"mode":"h2"`: option.HandshakeDetourModeH2,
+	} {
+		options := decodeMASQUEClient(t, keys.node(`, "handshake": {`+written+`}`))
+		expanded, _, err := options.ExpandLXProfile()
+		require.NoError(t, err)
+		require.Equal(t, want, expanded.Handshake.Mode.Value())
+		require.Equal(t, strings.TrimSuffix(`{`+written+`}`, `{}`), handshakeInJSON(t, expanded))
+	}
+	for _, wrong := range []string{`"udp"`, `"H3"`, `""`, `3`, `true`} {
+		require.ErrorContains(t, decodeMASQUEClientError(keys.node(`, "handshake": {"mode": `+wrong+`}`)), `handshake.mode: "auto", "h3" or "h2"`, wrong)
+	}
+}
+
+// lx: SPEC 204 C10 — the old keys are those of the block, under both versions
+// of the decoder; with the block they do not load.
+func TestHandshakeDetourOldKeys(t *testing.T) {
+	t.Parallel()
+	keys := newWARPKeys(t)
+	detour := option.RenamedKeyLx{Old: "handshake_detour", New: "handshake.detour"}
+	warmup := option.RenamedKeyLx{Old: "handshake_detour_warmup", New: "handshake.warmup"}
+	for _, test := range []struct {
+		written string
+		want    string
+		renamed []option.RenamedKeyLx
+	}{
+		{``, ``, nil},
+		{`, "handshake": {"detour": "de"}`, `{"detour":"de"}`, nil},
+		{`, "handshake_detour": "de"`, `{"detour":"de"}`, []option.RenamedKeyLx{detour}},
+		{`, "handshake_detour": "de", "version": 3`, `{"detour":"de"}`, []option.RenamedKeyLx{detour}},
+		{`, "handshake_detour_warmup": false`, `{"warmup":false}`, []option.RenamedKeyLx{warmup}},
+		{`, "handshake_detour": "de", "handshake_detour_warmup": true`, `{"detour":"de","warmup":true}`, []option.RenamedKeyLx{detour, warmup}},
+	} {
+		options := decodeMASQUEClient(t, keys.node(test.written))
+		require.Equal(t, test.renamed, options.OldHandshakeKeys)
+		require.Equal(t, test.want, handshakeInJSON(t, options))
+		expanded, _, err := options.ExpandLXProfile()
+		require.NoError(t, err)
+		require.Equal(t, test.want, handshakeInJSON(t, expanded))
+	}
+	for _, old := range []string{`"handshake_detour": "de"`, `"handshake_detour": ""`, `"handshake_detour_warmup": true`} {
+		for _, block := range []string{`{}`, `{"detour": "de"}`, `{"mode": "h2"}`} {
+			err := decodeMASQUEClientError(keys.node(`, ` + old + `, "handshake": ` + block))
+			require.ErrorContains(t, err, "conflict with handshake: move them into the block as handshake.detour and handshake.warmup")
+		}
+	}
+	require.ErrorContains(t, decodeMASQUEClientError(keys.node(`, "handshake_detour_warmup": "on"`)), "handshake.warmup: ")
+	_, _, err := decodeMASQUEClient(t, `{"server": "162.159.198.2", "handshake_detour": "de"}`).ExpandLXProfile()
+	require.EqualError(t, err, "handshake.detour requires profile: cloudflare")
 }
 
 // lx: SPEC 204 C2 — an IPv6 server needs an IPv6 address of the tunnel.
 func TestHandshakeDetourServer6(t *testing.T) {
 	t.Parallel()
 	keys := newWARPKeys(t)
-	expanded, _, err := decodeMASQUEClient(t, keys.node(`, "handshake_detour": "de", "server": "2606:4700:103::2"`)).ExpandLXProfile()
+	expanded, _, err := decodeMASQUEClient(t, keys.node(`, "handshake": {"detour": "de"}, "server": "2606:4700:103::2"`)).ExpandLXProfile()
 	require.NoError(t, err)
 	require.Equal(t, "2606:4700:103::2", expanded.Server)
 }
