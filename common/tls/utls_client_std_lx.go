@@ -40,9 +40,9 @@ func (c *UTLSClientConfig) lxSTDConfig() (*STDConfig, error) {
 		// uTLS verifies the name through InsecureServerNameToVerify; crypto/tls
 		// has no such field, so do what STDClientConfig does for disable_sni.
 		stdConfig.ServerName = ""
-		if c.verifyServerName {
+		if c.verifyServerName && stdConfig.VerifyPeerCertificate == nil { // a pinned certificate is enough, as there
 			stdConfig.InsecureSkipVerify = true
-			stdConfig.VerifyConnection = verifyConnection(stdConfig.RootCAs, stdConfig.Time, c.serverName)
+			stdConfig.VerifyPeerCertificate = verifyPeerCertificate(stdConfig.RootCAs, stdConfig.Time, c.serverName)
 		}
 	}
 	return stdConfig, nil

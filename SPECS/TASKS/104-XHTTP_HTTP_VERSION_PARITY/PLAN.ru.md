@@ -30,7 +30,7 @@
 | `transport/v2rayxhttp/conn.go` | — | `request.Close = true` на download-GET и запросах с потоковым телом, когда транспорт HTTP/1.1 (признак — поле в `Client`); замена шести вызовов `badh2.HideStreamError` на пакетную `hideTransportError` (сначала `badh2`, затем HTTP/3-хук) |
 | `transport/v2rayxhttp/http3.go` | `with_xhttp && with_quic` | `http3XmuxConn` (`*http3.Transport`, последний `*quic.Conn` под `atomic.Pointer`; `IsClosed()` = закрыт нами или `Context().Done()`); `newHTTP3Transport(ctx, dialer, serverAddr, tlsConfig, keepAlive, logger) (func() xmuxConn, error)`: std-конфиг через помощник `common/tls` (§4 п. 4), подгонка под `ChromeParrot` (§4 п. 5), `quic.Config` по §4 п. 7–8, `Dial` = `dialer.DialContext(ctx, "udp", serverAddr)` + `quic.DialEarlyConn` + закрытие UDP по `Context()`; ошибка UDP-dial оборачивается `HTTP/3 needs UDP to the server`; ECH → ошибка dial; `hideQUICError(err)` по §7 SPEC |
 | `transport/v2rayxhttp/http3_stub.go` | `!with_xhttp \|\| !with_quic` | `newHTTP3Transport` → ошибка `requires the with_quic build tag`; `hideQUICError` = identity |
-| `common/tls/utls_client_std_lx.go` | `with_utls` | `func (c *UTLSClientConfig) lxSTDConfig() (*STDConfig, error)` — перенос полей `*utls.Config` → `*tls.Config` (список в §4 п. 4 SPEC), `disable_sni` → `VerifyConnection` через `verifyConnection` |
+| `common/tls/utls_client_std_lx.go` | `with_utls` | `func (c *UTLSClientConfig) lxSTDConfig() (*STDConfig, error)` — перенос полей `*utls.Config` → `*tls.Config` (список в §4 п. 4 SPEC), `disable_sni` → `VerifyPeerCertificate` через `verifyPeerCertificate` |
 | `common/tls/std_config_quic_lx.go` | — | `func STDConfigForQUIC(config Config) (std *STDConfig, fromUTLS bool, err error)`: `STDConfig()`; при ошибке — снять `*KTLSClientConfig`, `*ECHClientConfig` → ошибка `ECH is not supported over HTTP/3`, тип с `lxSTDConfig()` → конвертация и `fromUTLS = true`; иначе исходная ошибка. Вход клонируется, исходный конфиг не меняется |
 
 ### Порядок внутри этапа
@@ -78,7 +78,7 @@ go test -tags with_xhttp,with_quic,with_utls -ldflags "-checklinkname=0" ./trans
 
 ## Риски
 
-- **`ChromeParrot` и проверка сертификата.** quic-go конвертирует std-конфиг в uTLS сам (`utlsConfigFromStd`) и отвергает непереносимые поля. Всё, что проверяет сертификат, должно быть в `VerifyPeerCertificate`/`RootCAs`/`InsecureSkipVerify`; `disable_sni` (`VerifyConnection`) идёт без `ChromeParrot`.
+- **`ChromeParrot` и проверка сертификата.** quic-go конвертирует std-конфиг в uTLS сам (`utlsConfigFromStd`) и отвергает непереносимые поля. Всё, что проверяет сертификат, должно быть в `VerifyPeerCertificate`/`RootCAs`/`InsecureSkipVerify`; проверка имени при `disable_sni` тоже там.
 - **Без TLS — HTTP/1.1 вместо h2c** (SPEC §10 п. 4): провод меняется, сервер Xray принимает обе формы; h2c-ветка в `client.go` удаляется.
 - **`http3.Transport` повторяет запрос** один раз при `errConnUnusable`/`H3_REQUEST_REJECTED` (`doRoundTripOpt`); тела-пайпы без `GetBody` повтор не проходят и возвращают ошибку — поведение как у h2 для потоковых тел.
 - **Лимит сокетов.** `max_concurrency: 1` (дефолт `xmux`) на HTTP/3 = отдельный UDP-сокет и QUIC-соединение на поток, как у Xray; на HTTP/1.1 — TCP-соединение на запрос, тоже как у Xray.

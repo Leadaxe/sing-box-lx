@@ -60,10 +60,7 @@ type Router struct {
 	// SPEC 020. idleSuspend is the configured threshold (0 = feature off). idleStop
 	// is closed by Close() to stop the idle tick goroutine. referenceLx is the
 	// reachable set and the edge counts the upstream ReferenceManager published
-	// after its last update (reference_lx.go); nil until the first one. endpoint
-	// is the endpoint manager: WG/AWG endpoints live there (NOT in the outbound
-	// manager — outbound.Outbounds() never lists them), so the idle tick must
-	// iterate it to find IdleSuspendable endpoints. idleTeardownSet records that
+	// after its last update (reference_lx.go); nil until the first one. idleTeardownSet records that
 	// lx.wg.idle.teardown was present in the config, which an explicit "0"
 	// (teardown disabled) makes indistinguishable from absent in the resolved
 	// duration alone. All four windows come from the resolved `lx` block in the

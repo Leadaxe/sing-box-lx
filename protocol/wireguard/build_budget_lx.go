@@ -24,8 +24,8 @@ package wireguard
 // link of a victim waits for: see TeardownForBudget (SPEC 210).
 //
 // rank runs under requester.resumeMu and may run the router's walk, which
-// takes the endpoint manager's lock (and group locks). So nothing that holds
-// the endpoint manager's lock may wait for an endpoint's resumeMu once lazy
+// takes the outbound manager's lock (and group locks). So nothing that holds
+// that lock may wait for an endpoint's resumeMu once lazy
 // endpoints can dial: Endpoint.Start skips the lock on the Started stage for
 // this reason.
 

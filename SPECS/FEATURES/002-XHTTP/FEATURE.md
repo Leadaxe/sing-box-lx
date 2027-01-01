@@ -263,8 +263,7 @@ response body carries the downlink.
   and every streaming request goes over a separate TCP connection.
 - **The uTLS fingerprint is not applied on HTTP/3** — parity with Xray. The config
   does not fail, a warning is written at load; the QUIC handshake goes
-  with the Chrome profile. With `disable_sni` the Chrome profile is turned off for the node
-  (with a warning): certificate verification matters more than the look of the handshake.
+  with the Chrome profile. `disable_sni` does not change the profile.
 - **HTTP/3 goes over UDP through the same `detour`.** If the detour cannot do UDP,
   the dial answers `HTTP/3 needs UDP to the server`; if UDP is cut on the way,
   the dial ends by the QUIC handshake timeout and does not hang.

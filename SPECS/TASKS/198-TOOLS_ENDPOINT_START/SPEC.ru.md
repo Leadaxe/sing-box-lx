@@ -109,10 +109,10 @@ endpoint с ожиданием она сначала поднимает тунн
 - `box_lx_tools_endpoint.go`: `Box.StartToolsEndpoint(tag)`. Собирает
   endpoint цепочки `detour`, в том числе через outbound (зависимости первыми; `adapter.EndpointChain`, общий с
   замером одного узла, [SPEC 015 §3.8](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.ru.md#38-замер-одного-узла-ждёт-его-туннель)), проводит
-  каждый через стадии post-start и started менеджером endpoint, затем ждёт
+  каждый через стадии post-start и started менеджером outbound, затем ждёт
   каждый endpoint, который реализует `adapter.EndpointReadyWaiter`, не дольше
   `C.TCPTimeout`. Ошибка закрывает box, как ошибка `PreStart()`.
-- `adapter/endpoint/manager_stage_lx.go`: `Manager.StartEndpointStage(endpoint,
+- `adapter/outbound/endpoint_stage_lx.go`: `Manager.StartEndpointStage(endpoint,
   stage)` выполняет одну стадию одного endpoint через его собственный scope
   ([SPEC 030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md)) — тот же, что у полного старта.
 - `adapter/endpoint_ready_lx.go`: необязательный интерфейс

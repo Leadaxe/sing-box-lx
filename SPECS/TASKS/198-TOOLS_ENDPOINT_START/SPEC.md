@@ -110,10 +110,10 @@ There is no option.
 - `box_lx_tools_endpoint.go`: `Box.StartToolsEndpoint(tag)`. It collects the
   endpoints of the `detour` chain, through outbounds too (dependencies first;
   `adapter.EndpointChain`, shared with the measurement of one node, [SPEC 015 §3.8](../015-COMMAND_PROTOCOL_RPC_EXTENSIONS/SPEC.md#38-a-measurement-of-one-node-waits-for-its-tunnel)),
-  runs the post-start and started stages on each through the endpoint manager,
+  runs the post-start and started stages on each through the outbound manager,
   then waits for each endpoint that implements `adapter.EndpointReadyWaiter`,
   not longer than `C.TCPTimeout`. An error closes the box, as one of `PreStart()`.
-- `adapter/endpoint/manager_stage_lx.go`: `Manager.StartEndpointStage(endpoint,
+- `adapter/outbound/endpoint_stage_lx.go`: `Manager.StartEndpointStage(endpoint,
   stage)` runs one stage of one endpoint through its own scope ([SPEC 030](../030-FAST_BOX_SHUTDOWN/SPEC.md)), the
   scope the full start uses.
 - `adapter/endpoint_ready_lx.go`: the optional interface

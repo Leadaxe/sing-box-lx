@@ -379,7 +379,7 @@ T~60m      IdleSince членов пула (от последней пробы T
 Изменённые:
 - [`route/reference.go`](../../../route/reference.go) — три строки шва в `update()`.
 - [`option/lx.go`](../../../option/lx.go) — `LXWGIdleOptions` (`Suspend`, `SuspendReachable`, `Teardown`; перенесены из `option/route.go` задачей [098](../098-LX_ROOT_CONFIG_BLOCK/SPEC.ru.md)).
-- [`route/router.go`](../../../route/router.go) — состояние тика (+pause-callback), `endpoint adapter.EndpointManager` (из ctx), PostStart→`startIdleSuspend()`, стоп в Close.
+- [`route/router.go`](../../../route/router.go) — состояние тика (+pause-callback), PostStart→`startIdleSuspend()`, стоп в Close.
 - [`box.go`](../../../box.go) — регистрация Router как `ReachabilityReporter`.
 - [`Makefile.lx`](../../../Makefile.lx) — тег в `LX_FFI_TAGS_ADD` (mobile).
 - [`adapter/outbound.go`](../../../adapter/outbound.go) — интерфейсы `IdleSuspendable` (3-арг `SuspendIfIdle`), `ReachabilityReporter` (сейчас в `adapter/idle_suspend_lx.go`).

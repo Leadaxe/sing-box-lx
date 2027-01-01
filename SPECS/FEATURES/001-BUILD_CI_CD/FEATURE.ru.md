@@ -26,7 +26,7 @@ build-тегов, таргеты для роутеров на musl, релизн
 
 ```
 with_quic, with_dhcp, with_wireguard, with_utls, with_clash_api,
-with_naive_outbound, with_purego, badlinkname, tfogo_checklinkname0,
+with_naive_outbound, with_purego, badlinkname, tfogo_checklinkname0, grpcnotrace,
 with_xhttp, with_awg, with_lx_command, with_lxd, with_openvpn,
 with_openconnect, with_ikev2, with_lx_chain, with_tailscale,
 with_netbird, with_trusttunnel, with_acme, with_ccm, with_ocm, with_cloudflared,
