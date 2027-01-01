@@ -13,7 +13,7 @@ package wireguard
 // not left counts nowhere.
 
 import (
-	"net"
+	"context"
 	"net/netip"
 	"sync"
 	"time"
@@ -160,11 +160,15 @@ func (p *linkPeer) holdForCarrier(packet *buf.Buffer) bool {
 	// The channel first: a session that comes after it is not missed.
 	sessions, latest, next := carrier.sessionUp.current()
 	if sessions == q.sessions {
-		if !carrier.pending() {
+		if carrier.pending() {
+			p.hold(packet, next, carrierGap)
+			return true
+		}
+		// It has given up, or its session has come since the count was read.
+		sessions, latest, _ = carrier.sessionUp.current()
+		if sessions == q.sessions {
 			return false
 		}
-		p.hold(packet, next, carrierGap)
-		return true
 	}
 	wait := carrierGap - time.Since(latest)
 	if wait <= 0 {
@@ -234,7 +238,7 @@ func (p *linkPeer) hold(packet *buf.Buffer, up <-chan struct{}, wait time.Durati
 			// The guard of the burst may have opened a socket the stop has not seen.
 			p.link.detour.reset()
 		}
-		if err != nil && !E.IsClosedOrCanceled(err) && !E.IsMulti(err, net.ErrClosed) {
+		if err != nil && !E.IsClosed(err) && !E.IsMulti(err, context.Canceled) { // not a timeout of the detour
 			p.link.logger.Warn(E.Cause(err, "send handshake initiation"))
 		}
 	}()

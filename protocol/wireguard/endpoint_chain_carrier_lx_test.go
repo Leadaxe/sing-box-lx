@@ -19,10 +19,9 @@ import (
 
 // chainRelays are the relays of a chain and what makes it differ from a usual one.
 type chainRelays struct {
-	outer, inner  initiationRelay
-	outerOptions  string // of the endpoint `outer`, with a comma at the end
-	clientOptions string // of the box, the same
-	chain         bool   // `inner` gets its way from an outbound `chain`, not from `detour`
+	outer, inner initiationRelay
+	outerOptions string // of the endpoint `outer`, with a comma at the end
+	chain        bool   // `inner` gets its way from an outbound `chain`, not from `detour`
 }
 
 // initiationRelay stands in front of a WireGuard server 60 ms away, loses as many

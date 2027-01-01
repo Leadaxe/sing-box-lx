@@ -97,9 +97,9 @@ func newWGChainTo(t *testing.T, detour string, server string, relays *chainRelay
 	awg := `"jc":2,"jmin":8,"jmax":16,"s1":11,"s2":13,"h1":223456701,"h2":223456702,"h3":223456703,"h4":223456704,`
 	outerPort, innerPort := chainUDPPort(t), chainUDPPort(t)
 	outerServerPort, innerServerPort := outerPort, innerPort
-	outerOptions, clientOptions, outbounds := awg, "", ""
+	outerOptions, outbounds := awg, ""
 	if relays != nil {
-		awg, outerOptions, clientOptions = "", relays.outerOptions, relays.clientOptions
+		awg, outerOptions = "", relays.outerOptions
 		outerPort, innerPort = relays.outer.start(t, outerServerPort), relays.inner.start(t, innerServerPort)
 		if relays.chain {
 			detour, outbounds = "", `{"type":"chain","tag":"chain","outbounds":["outer","inner"]},`
@@ -117,7 +117,7 @@ func newWGChainTo(t *testing.T, detour string, server string, relays *chainRelay
 	"outbounds":[{"type":"direct","tag":"direct"}],
 	"route":{"rules":[{"action":"route-options","override_address":"127.0.0.1"},{"action":"route","outbound":"direct"}]}}`,
 		outerServerKey, outerServerPort, awg, outerPublic, innerServerKey, innerServerPort, innerPublic))
-	client := startChainBox(t, fmt.Sprintf(`{%s
+	client := startChainBox(t, fmt.Sprintf(`{
 	"log":{"disabled":true},
 	"dns":{"servers":[{"type":"hosts","tag":"hosts","predefined":{"server.test":["10.90.0.1","fd90::1"]}}]},
 	"endpoints":[
@@ -128,7 +128,7 @@ func newWGChainTo(t *testing.T, detour string, server string, relays *chainRelay
 	 {"type":"selector","tag":"select","outbounds":["outer"]},
 	 {"type":"urltest","tag":"auto","outbounds":["outer"],"url":"http://10.90.0.1:1/","interval":"10m"}],
 	"route":{"final":"inner","default_domain_resolver":"hosts"}}`,
-		clientOptions, outerKey, outerOptions, outerPort, outerServerPublic, detour, innerKey, server, innerPort, innerServerPublic, outbounds))
+		outerKey, outerOptions, outerPort, outerServerPublic, detour, innerKey, server, innerPort, innerServerPublic, outbounds))
 
 	endpoint := func(tag string) chainEndpoint {
 		found, loaded := client.Endpoint().Get(tag)

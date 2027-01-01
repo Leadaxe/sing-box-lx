@@ -315,10 +315,14 @@ jobs:
             ./lx-test/startclose/
           # SPEC 223 through an outbound `chain`. Not in the run above: with this
           # tag its parallel tests race in the registration of the outbounds.
-          go test -race -count=1 \
+          # `go test` passes with no tests to run, hence the look at the log.
+          go test -race -count=1 -v \
             -ldflags "-checklinkname=0" \
             -tags "${BASE_TAGS},with_awg,with_lx_idle_suspend,with_lx_chain" \
-            ./protocol/wireguard/ -run 'TestWGChain_lowerLosesHandshakeInChain'
+            ./protocol/wireguard/ -run '^TestWGChain_lowerLosesHandshakeInChain$' \
+            > "$RUNNER_TEMP/wg-chain.log" 2>&1 || { cat "$RUNNER_TEMP/wg-chain.log"; exit 1; }
+          cat "$RUNNER_TEMP/wg-chain.log"
+          grep '^--- PASS: TestWGChain_lowerLosesHandshakeInChain' "$RUNNER_TEMP/wg-chain.log"
           # Without with_lx_idle_suspend (the desktop build): lazy_build and
           # build_max are ignored with the rest of lx.wg.idle (SPEC 098 §3). The
           # steps above compile this half only under go vet.
