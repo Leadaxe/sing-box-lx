@@ -16,15 +16,21 @@ import (
 )
 
 func TestNaiveCertificateSHA256Rejected_LX(t *testing.T) {
-	err := newBox(t, option.Options{Outbounds: []option.Outbound{{
-		Type: C.TypeNaive,
-		Tag:  "naive",
-		Options: &option.NaiveOutboundOptions{
-			ServerOptions: option.ServerOptions{Server: "127.0.0.1", ServerPort: 443},
-			OutboundTLSOptionsContainer: option.OutboundTLSOptionsContainer{
-				TLS: &option.OutboundTLSOptions{Enabled: true, CertificateSHA256: [][]byte{make([]byte, 32)}},
-			},
-		},
-	}}})
-	require.ErrorContains(t, err, "certificate_sha256 is not supported on naive outbound")
+	pin := [][]byte{make([]byte, 32)}
+	for name, tlsOptions := range map[string]option.OutboundTLSOptions{
+		"certificate_sha256":            {Enabled: true, CertificateSHA256: pin},
+		"certificate_public_key_sha256": {Enabled: true, CertificatePublicKeySHA256: pin},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := newBox(t, option.Options{Outbounds: []option.Outbound{{
+				Type: C.TypeNaive,
+				Tag:  "naive",
+				Options: &option.NaiveOutboundOptions{
+					ServerOptions:               option.ServerOptions{Server: "127.0.0.1", ServerPort: 443},
+					OutboundTLSOptionsContainer: option.OutboundTLSOptionsContainer{TLS: &tlsOptions},
+				},
+			}}})
+			require.ErrorContains(t, err, name+" is not supported on naive outbound")
+		})
+	}
 }
