@@ -25,17 +25,19 @@
 2. Следующее событие сети исключение снимает. Если маршрут по умолчанию появился и снова пропал, узел опускается вместе с ним и поднимается с его возвращением, как раньше.
 3. Ошибка сокета при таком запуске — строка в журнале, ядро запускается. Сокет открывается заново, когда сеть вернулась.
 4. Узел, уснувший во время этой паузы, при пробуждении поднимается, а разобранный во сне собирается заново уже поднятым.
-5. В приложениях на телефоне ничего не меняется. Там интерфейс по умолчанию сообщает система, и без него сети нет совсем: узел её ждёт.
+5. Сброс сети переоткрывает сокет такого узла, а мёртвая сессия по сигналу пробуждения лечится сразу, как и в сети без паузы.
+6. В приложениях на телефоне ничего не меняется. Там интерфейс по умолчанию сообщает система, и без него сети нет совсем: узел её ждёт.
 
 ## Пределы
 
 - Если маршрут по умолчанию пропал во время работы, узел теряет и пиров в локальной сети, пока маршрут не вернётся. Так было и в `v1.14.12-lx.65`; эта задача этого не меняет.
 - С `auto_detect_interface` сокету нужен маршрут по умолчанию: в журнале `no route to internet`, узел ждёт маршрута. В `v1.14.12-lx.65` было так же.
+- На 1.14 таймеры `wireguard-go` ждут конца паузы: потерянное рукопожатие таймер не повторяет, `persistent_keepalive_interval` ничего не шлёт. В `v1.14.12-lx.65` было так же. На 1.15 таймеры на паузу не смотрят.
 - Узел с `system: true` тоже поднимается. В `v1.14.12-lx.65` он не работал: запускался раньше паузы, и пауза его опускала.
 
 ## Код
 
-- 1.14: `transport/wireguard/endpoint_no_route_lx.go`; условие в `mayBeUpLocked` (`endpoint_up_lx.go`), по строке в `Start` и `onPauseUpdated` из `endpoint.go`. Сторож: `TestBringUp_noDefaultRoute`, телефон — в `TestBringUp_pausedAndQuiesced`.
-- 1.15: `protocol/wireguard/endpoint_no_route_lx.go`; те же строки в `start` и `onPauseUpdated` из `endpoint.go`, условие в `Resume` (`tunnel_lx.go`). Сторожа: `TestStartWithoutDefaultRoute`, `TestStartWithoutNetworkOnPhone`, `TestStartWithoutDefaultRoute_socketRefused`.
+- 1.14: `transport/wireguard/endpoint_no_route_lx.go`; условие в `mayBeUpLocked` (`endpoint_up_lx.go`), условие в `BindUpdate`, по строке в `Start` и `onPauseUpdated` из `endpoint.go`. Сторожа: `TestBringUp_noDefaultRoute`, `TestBindUpdate_noDefaultRoute`, телефон — в `TestBringUp_pausedAndQuiesced`.
+- 1.15: `protocol/wireguard/endpoint_no_route_lx.go`; те же строки в `start` и `onPauseUpdated` из `endpoint.go`, условие в `Resume`, `RebindIfSessionStale` и `linkOverdueLx` (`tunnel_lx.go`). Сторожа: `TestStartWithoutDefaultRoute`, `TestStartWithoutNetworkOnPhone`, `TestStartWithoutDefaultRoute_socketRefused`, `TestRebindWithoutDefaultRoute`.
 
 Снимается, когда апстрим сам поднимает узел без маршрута по умолчанию: сторожа проходят без `noteStartPause` (на 1.15 — `noteStartPauseLx`).
