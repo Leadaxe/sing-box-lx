@@ -9,11 +9,13 @@ import (
 	"errors"
 	"io"
 	"net/netip"
+	"os"
 	"sync/atomic"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/lxsniffguard"
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
+	E "github.com/sagernet/sing/common/exceptions"
 )
 
 // ClientLXOptions are set by the masque-client endpoint.
@@ -71,8 +73,25 @@ func (c *Client) openTunnelLx(ctx context.Context) (io.ReadWriteCloser, error) {
 	stream, err := c.openGuardedLx(ctx)
 	if err != nil {
 		c.openFailedLx() // lx: SPEC 203
+		err = c.openTimeoutLx(err)
 	}
 	return stream, err
+}
+
+// openTimeoutLx names the server in the error of an opening that ran out of
+// time, and what HTTP/3 ended with when the time ran out on a lower version:
+// the bare end of the context tells neither.
+func (c *Client) openTimeoutLx(err error) error {
+	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, os.ErrDeadlineExceeded) {
+		return err
+	}
+	server := c.httpClient.ServerLx()
+	if err == context.DeadlineExceeded {
+		if failure := c.httpClient.HTTP3FailureLx(); failure != nil {
+			return E.Cause(err, "open tunnel to ", server, ": ", failure.Err, "; HTTP/2")
+		}
+	}
+	return E.Cause(err, "open tunnel to ", server)
 }
 
 func (c *Client) openGuardedLx(ctx context.Context) (io.ReadWriteCloser, error) {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	transportHTTP "github.com/sagernet/sing-box/transport/http"
@@ -166,4 +167,20 @@ func TestStatusBrokenTunnel(t *testing.T) {
 	status := requireState(t, client, adapter.EndpointStateDown)
 	require.Equal(t, "peer gone", status.LastError)
 	require.False(t, status.LastErrorTime.Before(opened.ConnectedSince))
+}
+
+// A server that does not answer at all: the failed attempt names the address
+// and both versions, not the bare end of the context.
+func TestStatusSilentServerNamesAddress(t *testing.T) {
+	t.Parallel()
+	dialer := &statusDialer{hold: make(chan struct{})}
+	client := newStatusClient(t, dialer)
+	var status adapter.MASQUEStatus
+	require.Eventually(t, func() bool {
+		status = client.StatusLx()
+		return status.LastError != ""
+	}, 2*C.TCPTimeout, 50*time.Millisecond)
+	server := client.httpClient.ServerLx()
+	require.Contains(t, server, "127.0.0.1:")
+	require.Equal(t, "open tunnel to "+server+": HTTP/3 unavailable: no answer in "+http3FallbackTimeoutLx.String()+"; HTTP/2: context deadline exceeded", status.LastError)
 }
