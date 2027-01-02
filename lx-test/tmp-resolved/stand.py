@@ -25,7 +25,7 @@ def net(dns="lan4", dot="no", mdns=False):
     sh("ip addr flush dev ext0; ip link set ext0 up; ip addr add 192.168.50.2/24 dev ext0; ip -6 addr add fd00:50::2/64 dev ext0 nodad; ip -6 addr add 2001:db8:1::2/64 dev ext0 nodad; ip route replace default via 192.168.50.1; ip -6 route replace default via fd00:50::1")
     sh("ip link set corp0 up; ip addr replace 10.50.0.2/24 dev corp0")
     sh("systemctl reset-failed systemd-resolved; systemctl restart systemd-resolved")
-    sh("resolvectl revert ext0; resolvectl revert corp0; resolvectl dns ext0 %s; resolvectl domain ext0 lan.test; resolvectl default-route ext0 yes; resolvectl mdns ext0 yes; resolvectl llmnr ext0 yes" % NET[dns])
+    sh("resolvectl revert ext0; resolvectl revert corp0; resolvectl dns ext0 %s; resolvectl domain ext0 lan.test; resolvectl default-route ext0 yes; resolvectl mdns ext0 yes; resolvectl llmnr ext0 yes" % NET[dns].replace("%ext0", ""))
     sh("resolvectl dns corp0 10.50.0.53; resolvectl domain corp0 '~corp.test'; resolvectl default-route corp0 no; resolvectl flush-caches")
 def conf(v4only, strict, extra):
     a = ["172.19.0.1/30"] + ([] if v4only else ["fdfe:dcba:9876::1/126"])
