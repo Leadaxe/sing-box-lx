@@ -1,0 +1,27 @@
+name: tmp-flaky
+on: { push: { branches: [tmp-flaky2-115-after] } }
+permissions: { contents: read }
+jobs:
+  ports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - run: git submodule update --init --depth 1 submodules/*
+      - id: go_pin
+        run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v6
+        with: { go-version: '${{ steps.go_pin.outputs.version }}' }
+      - shell: bash
+        run: |
+          L="$RUNNER_TEMP/log"; mkdir -p "$L"; export L R="$RUNNER_TEMP"
+          for p in lx-test/conntest lx-test/chain protocol/impair lxd protocol/wireguard transport/wireguard lx-test/hostingress daemon; do
+            n=${p//\//-}; race=-race; [ $p = lx-test/chain ] && race=
+            go test $race -c -ldflags "-checklinkname=0" -tags "with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,with_naive_outbound,with_purego,badlinkname,tfogo_checklinkname0,grpcnotrace,with_openvpn,with_openconnect,with_ikev2,with_tailscale,with_netbird,with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain,with_lx_impair,with_lx_idle_suspend" -o "$R/$n.test" ./$p/
+            for i in $(seq 50); do echo "$i $p $n"; done
+          done > "$R/list"
+          sort -n -s -k1,1 "$R/list" | timeout 60m xargs -P 4 -L 1 bash -c 'cd "$1" && "$R/$2.test" -test.v -test.count=1 -test.timeout=10m > "$L/$2.$0.txt" 2>&1; echo $? > "$L/$2.$0.rc"' || true
+          for n in $(cut -d' ' -f3 "$R/list" | sort -u); do echo "RESULT $n: runs $(ls "$L/$n".*.rc | wc -l), failed $(grep -L '^0$' "$L/$n".*.rc | wc -l)"; cat "$L/$n".*.txt | grep -oE '^ *--- FAIL: [^ ]+' | sort | uniq -c | sed "s/^/RESULT $n /" || true; done
+          echo "RESULT busy ports: $(cat "$L"/*.txt | grep -c 'address already in use')"
+          for rc in $(grep -L '^0$' "$L"/*.rc | head -25); do f="${rc%.rc}.txt"; echo "#### $f"; grep -vE '^=== (RUN|PAUSE|CONT)|^ *--- PASS|^PASS|^ok' "$f" | grep -B3 -A14 -E -- '--- FAIL|Error|panic|_test.go' | head -50; done
