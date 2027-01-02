@@ -9,7 +9,7 @@
 | Тип | B (баг) — апстримный: узел WireGuard или AmneziaWG, запущенный без маршрута по умолчанию, не поднимается, хотя его пиры в локальной сети |
 | Статус | I (реализовано) — в релизах с `v1.14.13-lx.66` и `v1.15.0-lx.1-rc.19`. Дефект есть в `v1.15.0-lx.1-rc.18`; на 1.14 он пришёл с синком до v1.14.13 и ни в один выпуск не попал. Проверено на Linux, на роутере нет ([HISTORY.md](HISTORY.md)) |
 | Build-тег | нет: правило — часть endpoint'а `wireguard` |
-| Связано | [030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md) и [210](../210-WG_CHAIN_LOWER_NODE_SLEEP/SPEC.ru.md) (поднятие в фоне на линии 1.14), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) (сон) |
+| Связано | [030](../030-FAST_BOX_SHUTDOWN/SPEC.ru.md) и [210](../210-WG_CHAIN_LOWER_NODE_SLEEP/SPEC.ru.md) (поднятие в фоне на линии 1.14), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md) (сон), [227](../227-WG_ROUTE_LOST_KEEPS_LAN/SPEC.ru.md) (маршрут пропал во время работы) |
 
 ## Проблема
 
@@ -22,7 +22,7 @@
 ## Правило
 
 1. Пауза, которая началась до запуска узла, его не держит. Это верно для сервера с `listen_port`, для клиента и для узла с `detour`.
-2. Следующее событие сети исключение снимает. Если маршрут по умолчанию появился и снова пропал, узел опускается вместе с ним и поднимается с его возвращением, как раньше.
+2. Следующее событие сети исключение не снимает: узел работает без маршрута по умолчанию и дальше ([227](../227-WG_ROUTE_LOST_KEEPS_LAN/SPEC.ru.md)).
 3. Ошибка сокета при таком запуске — строка в журнале, ядро запускается. Сокет открывается заново, когда сеть вернулась.
 4. Узел, уснувший во время этой паузы, при пробуждении поднимается, а разобранный во сне собирается заново уже поднятым.
 5. Сброс сети переоткрывает сокет такого узла, а мёртвая сессия по сигналу пробуждения лечится сразу, как и в сети без паузы.
@@ -30,14 +30,12 @@
 
 ## Пределы
 
-- Если маршрут по умолчанию пропал во время работы, узел теряет и пиров в локальной сети, пока маршрут не вернётся. Так было и в `v1.14.12-lx.65`; эта задача этого не меняет.
-- С `auto_detect_interface` сокету нужен маршрут по умолчанию: в журнале `no route to internet`, узел ждёт маршрута. В `v1.14.12-lx.65` было так же.
-- На 1.14 таймеры `wireguard-go` ждут конца паузы: потерянное рукопожатие таймер не повторяет, `persistent_keepalive_interval` ничего не шлёт. В `v1.14.12-lx.65` было так же. На 1.15 таймеры на паузу не смотрят.
+- С `auto_detect_interface` сокету нужен маршрут по умолчанию: в журнале `no route to internet`, узел, запущенный без маршрута, его ждёт. В `v1.14.12-lx.65` было так же.
 - Узел с `system: true` тоже поднимается. В `v1.14.12-lx.65` он не работал: запускался раньше паузы, и пауза его опускала.
 
 ## Код
 
-- 1.14: `transport/wireguard/endpoint_no_route_lx.go`; условие в `mayBeUpLocked` (`endpoint_up_lx.go`), условие в `BindUpdate`, по строке в `Start` и `onPauseUpdated` из `endpoint.go`. Сторожа: `TestBringUp_noDefaultRoute`, `TestBindUpdate_noDefaultRoute`, телефон — в `TestBringUp_pausedAndQuiesced`.
-- 1.15: `protocol/wireguard/endpoint_no_route_lx.go`; те же строки в `start` и `onPauseUpdated` из `endpoint.go`, условие в `Resume`, `RebindIfSessionStale` и `linkOverdueLx` (`tunnel_lx.go`). Сторожа: `TestStartWithoutDefaultRoute`, `TestStartWithoutNetworkOnPhone`, `TestStartWithoutDefaultRoute_socketRefused`, `TestRebindWithoutDefaultRoute`.
+- 1.14: `transport/wireguard/endpoint_no_route_lx.go`; условие в `mayBeUpLocked` (`endpoint_up_lx.go`), условие в `BindUpdate` из `endpoint.go`. Отметку о запуске сменило правило [227](../227-WG_ROUTE_LOST_KEEPS_LAN/SPEC.ru.md). Сторожа: `TestBringUp_noDefaultRoute`, `TestBindUpdate_noDefaultRoute`, телефон — в `TestBringUp_pausedAndQuiesced`.
+- 1.15: `protocol/wireguard/endpoint_no_route_lx.go`; условие и первое открытие сокета в `start` из `endpoint.go`, условие в `Resume`, `RebindIfSessionStale` и `linkOverdueLx` (`tunnel_lx.go`). Сторожа: `TestStartWithoutDefaultRoute`, `TestStartWithoutNetworkOnPhone`, `TestStartWithoutDefaultRoute_socketRefused`, `TestRebindWithoutDefaultRoute`.
 
-Снимается, когда апстрим сам поднимает узел без маршрута по умолчанию: сторожа проходят без `noteStartPause` (на 1.15 — `noteStartPauseLx`).
+Снимается, когда апстрим сам поднимает узел без маршрута по умолчанию: вместе с [227](../227-WG_ROUTE_LOST_KEEPS_LAN/SPEC.ru.md).
