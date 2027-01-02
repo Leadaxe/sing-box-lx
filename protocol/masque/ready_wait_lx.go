@@ -51,7 +51,7 @@ func (c *ClientEndpoint) waitUpLx(ctx context.Context) error {
 	waitCtx, cancel := context.WithTimeout(ctx, readyWaitTimeoutLx)
 	down, cause, err := c.client.WaitUpLx(waitCtx)
 	cancel()
-	c.idleLx.waitEnd()
+	c.idleLx.waitEnd(err == nil && !down)
 	switch {
 	case down && cause != nil:
 		// Text, not a wrapped error: the refusal is not the timeout the

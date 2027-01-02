@@ -90,7 +90,8 @@ ready).
   behaves as upstream's. Rules R2–R9 apply only with `T > 0`.
 - **R2. Activity.** The time of the last activity is set to now by: an IP packet sent into the
   tunnel, from the device or forwarded from `tun`; an IP packet delivered by the tunnel; a dial or a packet-connection open through the
-  endpoint; the start of the endpoint. Nothing else sets it.
+  endpoint, and the end of its wait if the tunnel came up (R5, §15 of the [SPEC](SPEC.md)); the
+  start of the endpoint. Nothing else sets it.
 - **R3. Sleep.** One timer per endpoint fires at `last activity + T`. If by then the activity
   moved, the timer is set again for the remainder. Otherwise: `asleep = true`, `waking =
   false`, the tunnel is paused, one log line `idle for <duration>, tunnel suspended`. The

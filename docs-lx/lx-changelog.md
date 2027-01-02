@@ -19,6 +19,12 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
 [`releases/`](releases/) двуязычные.
 
+#### v1.15.0-lx.1-rc.20
+
+- 🐛 **Туннель `masque-client` не засыпает сразу после долгого открытия** ([MASQUE на транспорте апстрима](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md)). Для конфигов с `lx.masque.idle_timeout`.
+  - Было: если туннель открывался дольше, чем задано в `idle_timeout`, он мог уснуть в тот же момент, когда соединение его дождалось, и открывался второй раз.
+  - Стало: срок простоя отсчитывается заново с момента, когда соединение дождалось туннеля.
+
 #### v1.15.0-lx.1-rc.19
 
 2027-01-02. Пререлиз линии 1.15, база v1.15.0-beta.8: WARP (MASQUE) через jump-сервер по UDP, WireGuard без интернета, исправления для Windows и Android.

@@ -16,7 +16,9 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -45,12 +47,22 @@ func wgKeyPair(t *testing.T) (string, string) {
 	return base64.StdEncoding.EncodeToString(privateKey), base64.StdEncoding.EncodeToString(publicKey)
 }
 
+var nextUDPPort atomic.Uint32
+
+// freeUDPPort is freePort for UDP.
 func freeUDPPort(t *testing.T) uint16 {
 	t.Helper()
-	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer conn.Close()
-	return uint16(conn.LocalAddr().(*net.UDPAddr).Port)
+	nextUDPPort.CompareAndSwap(0, uint32(os.Getpid())*64)
+	for range 1000 {
+		port := int(15000 + nextUDPPort.Add(1)%5000)
+		socket, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
+		if err == nil {
+			socket.Close()
+			return uint16(port)
+		}
+	}
+	t.Fatal("no free UDP port")
+	return 0
 }
 
 func TestChainWireGuardOnPositionТ1(t *testing.T) {

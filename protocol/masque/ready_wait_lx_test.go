@@ -166,16 +166,40 @@ func TestReadyWaitBeforeStart(t *testing.T) {
 }
 
 // G7: while a connection waits for the tunnel, the idle timer does not put the
-// tunnel to sleep.
+// tunnel to sleep. The timer fires at 5 s and at 10 s, and the tunnel comes up
+// between two of its decisions: at the same instant of the fake clock the order
+// of the two goroutines is not defined.
 func TestReadyWaitHoldsIdleSleep(t *testing.T) {
 	t.Parallel()
 	runIdle(t, 5*time.Second, false, func(t *testing.T, s *idleStand) {
-		s.server.set(10*time.Second, false)
+		s.server.set(12*time.Second, false)
 		s.InterfaceUpdated(t.Context())
 		start := time.Now()
 		require.NoError(t, s.waitReadyTracedLx(t.Context()))
-		require.Equal(t, 10*time.Second, time.Since(start))
-		require.False(t, s.idleLx.isPending())
+		require.Equal(t, 12*time.Second, time.Since(start))
+		s.requireAwake(t)
+	})
+}
+
+// G7: the window counts from the end of the wait. The timer fires at 10 s, a moment
+// after the connection that began at 0 has got its tunnel.
+func TestReadyWaitRestartsIdleWindow(t *testing.T) {
+	t.Parallel()
+	runIdle(t, 5*time.Second, false, func(t *testing.T, s *idleStand) {
+		s.server.set(9900*time.Millisecond, false)
+		s.InterfaceUpdated(t.Context())
+		require.NoError(t, s.waitReadyTracedLx(t.Context()))
+		time.Sleep(4900 * time.Millisecond)
+		s.requireAwake(t)
+		time.Sleep(200 * time.Millisecond)
+		s.requireAsleep(t)
+
+		// R5: the same for a wait for the wake.
+		require.NoError(t, s.waitReadyTracedLx(t.Context()))
+		time.Sleep(4900 * time.Millisecond)
+		s.requireAwake(t)
+		time.Sleep(200 * time.Millisecond)
+		s.requireAsleep(t)
 	})
 }
 
