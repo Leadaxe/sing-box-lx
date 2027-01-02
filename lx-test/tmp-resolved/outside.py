@@ -3,8 +3,9 @@ import socket, ssl, struct, sys, threading, time
 LOG = open(sys.argv[1], "a", buffering=1); CERT = sys.argv[2]
 V4 = {"9.9.9.9": "10.77.77.77", "8.8.8.8": "10.99.99.8", "192.168.50.1": "10.99.99.50", "192.168.60.1": "10.99.99.60",
       "203.0.113.53": "10.99.99.53", "10.50.0.53": "10.50.50.50", "172.19.0.2": "10.99.99.172"}
-V6 = {"2001:db8::53": "10.99.99.66", "fd00:50::1": "10.99.99.65", "fdfe:dcba:9876::2": "10.99.99.173"}
+V6 = {"2001:db8::53": "10.99.99.66", "fd00:50::1": "10.99.99.65", "fdfe:dcba:9876::2": "10.99.99.173", "fe80::1%srv0": "10.99.99.80"}
 lock = threading.Lock()
+def addr(ip, p): return (ip.split("%")[0], p, 0, socket.if_nametoindex("srv0")) if "%" in ip else (ip, p)
 def log(*a):
     with lock: LOG.write(" ".join(map(str, (time.time(),) + a)) + "\n")
 def name(q):
@@ -18,7 +19,7 @@ def answer(q, ip, ttl=300, mdns=False):
     if mdns: return q[:2] + b"\x84\x00" + b"\0\0" + struct.pack("!HHH", 1, 0, 0) + q[12:end] + an[2:]
     return q[:2] + b"\x81\x80" + b"\0\x01" + struct.pack("!HHH", 1 if an else 0, 0, 0) + body + an
 def udp(fam, ip, mark):
-    s = socket.socket(fam, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((ip, 53))
+    s = socket.socket(fam, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(addr(ip, 53))
     while True:
         try:
             d, a = s.recvfrom(4096); log("udp", ip, a[0], name(d)[0]); s.sendto(answer(d, mark), a)
@@ -31,7 +32,7 @@ def rd(c, n):
         b += x
     return b
 def tcp(fam, ip, mark, port, ctx):
-    s = socket.socket(fam, socket.SOCK_STREAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((ip, port)); s.listen(64)
+    s = socket.socket(fam, socket.SOCK_STREAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(addr(ip, port)); s.listen(64)
     def one(c, a):
         try:
             c.settimeout(20)

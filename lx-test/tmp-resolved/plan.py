@@ -4,10 +4,14 @@ def go(scenario, cores, say):
         try: scenario(*a, **k)
         except Exception: say("   STAND ERROR", traceback.format_exc())
     for core in cores:
-        for mode in ("rule", "refuse", "A", "Arule", "B"): s(core, mode, "full")
-        for mode in ("rule", "refuse", "A", "B"):
-            for dns in ("isp4", "lan6", "isp6"): s(core, mode, "dns", dns=dns)
+        fix = core.startswith("fix")
+        for mode in ("rule", "refuse", "recipe") if fix else ("rule", "refuse", "B"): s(core, mode, "full")
+        for mode in ("refuse", "rule"):
+            for dns in ("isp4", "lan6", "isp6", "ll6", "isp4+ll6", "ll6+isp4"): s(core, mode, "dns", dns=dns)
             for d in ("dotyes", "dotopp"): s(core, mode, d, dns="isp4")
-            for strict in (False, True): s(core, mode, "v4only-tun", dns="isp6", v4only=True, strict=strict)
+            for dns in ("isp4", "isp6"): s(core, mode, "v4only-tun", dns=dns, v4only=True)
+            s(core, mode, "v4only-tun", dns="isp6", v4only=True, strict=True)
             s(core, mode, "kill")
-        for mode in ("rule", "B"): s(core, mode, "iptables", fw="ipt"); s(core, mode, "iptables-root", fw="ipt", root=True)
+        if fix: s(core, "recipe", "dotyes", dns="isp4")
+        s(core, "refuse", "iptables", fw="ipt"); s(core, "refuse", "iptables-root", fw="ipt", root=True)
+        s(core, "refuse", "root", root=True)

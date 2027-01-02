@@ -4,16 +4,47 @@ on:
     branches: ['tmp-resolved-stand*']
 permissions: { contents: read }
 jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { line: lx, tun: lx-resolved-no-password, name: fix14 }
+          - { line: lx-1.15, tun: lx-1.15-resolved-no-password, name: fix15 }
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: '${{ matrix.line }}', fetch-depth: 0 }
+      - run: |
+          git submodule update --init submodules/*
+          cd submodules/sing-tun && git fetch -q origin ${{ matrix.tun }} && git checkout -q FETCH_HEAD && git log --oneline -2
+      - id: p
+        run: echo "v=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> $GITHUB_OUTPUT
+      - uses: actions/setup-go@v6
+        with: { go-version: '${{ steps.p.outputs.v }}' }
+      - run: make -f Makefile.lx lx-build LX_OUTPUT=$PWD/${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'core-${{ matrix.name }}', path: '${{ matrix.name }}' }
+      - name: Fork tests
+        if: always()
+        working-directory: submodules/sing-tun
+        run: |
+          set -o pipefail
+          go vet . && go test -race -count=1 -v -run 'TestResolved|TestProcessStartTime' . 2>&1 | tail -80
+      - name: The same tests without the three calls
+        if: always()
+        working-directory: submodules/sing-tun
+        run: |
+          sed -i 's/quiet := t.options.resolvedQuiet(ctlPath); quiet != nil/quiet := (*resolvedQuietControl)(nil); quiet != nil/' tun_linux.go; git diff --stat
+          ! go test -count=1 -run 'TestResolved' . 2>&1 | grep -a '^ok'
+          go test -count=1 -run 'TestResolved' . 2>&1 | grep -a -e '---' -e 'want' | head -20 || true
   stand:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, image: 'ubuntu:22.04' }
-          - { os: ubuntu-24.04, image: 'ubuntu:24.04' }
-          - { os: ubuntu-24.04, image: 'debian:13' }
-          - { os: ubuntu-24.04, image: 'fedora:43' }
-          - { os: ubuntu-24.04, image: 'archlinux:latest' }
+          - { os: ubuntu-22.04, images: 'ubuntu:22.04' }
+          - { os: ubuntu-24.04, images: 'ubuntu:24.04 debian:13 fedora:43 archlinux:latest' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 70
     steps:
@@ -26,13 +57,16 @@ jobs:
           gh release download v1.14.13-lx.66 -R Leadaxe/sing-box-lx -p 'sing-box-1.14.13-lx.66-linux-amd64.tar.gz'
           gh release download v1.15.0-lx.1-rc.19 -R Leadaxe/sing-box-lx -p 'sing-box-1.15.0-lx.1-rc.19-linux-amd64.tar.gz'
           for v in 1.14.13-lx.66 1.15.0-lx.1-rc.19; do mkdir $v; tar -C $v -xzf sing-box-$v-linux-amd64.tar.gz; cp $(find $v -name sing-box -type f) ../w/cores/$v; done; ls -l ../w/cores
+      - uses: actions/download-artifact@v5
+        with: { pattern: 'core-*', merge-multiple: true, path: '${{ runner.temp }}/w/cores' }
       - name: Stand
-        run: cd $RUNNER_TEMP/w && bash $GITHUB_WORKSPACE/lx-test/tmp-resolved/run.sh ${{ matrix.image }} 2>&1
-      - if: always()
-        run: tail -50 $RUNNER_TEMP/w/share/console.txt; cat $RUNNER_TEMP/w/share/*.err; mkdir -p $RUNNER_TEMP/out; cd $RUNNER_TEMP/w/share && sudo cp -r *.txt *.log *.err $RUNNER_TEMP/out/; sudo chmod -R a+rX $RUNNER_TEMP/out
-      - id: n
-        if: always()
-        run: echo "n=$(echo '${{ matrix.image }}' | tr ':/' '--')" >> $GITHUB_OUTPUT
+        run: |
+          D=$GITHUB_WORKSPACE/lx-test/tmp-resolved
+          for i in ${{ matrix.images }}; do k=$(echo $i | tr -dc a-z0-9); mkdir -p $RUNNER_TEMP/s/$k; cp -r $RUNNER_TEMP/w/cores $RUNNER_TEMP/s/$k/; (cd $RUNNER_TEMP/s/$k; bash $D/run.sh $i > run.txt 2>&1; echo "$k exit $?" | tee exit.txt) & done; wait
+          mkdir -p $RUNNER_TEMP/out
+          for k in $(ls $RUNNER_TEMP/s); do mkdir $RUNNER_TEMP/out/$k; cd $RUNNER_TEMP/s/$k; sudo cp *.txt share/*.txt share/*.log share/*.err $RUNNER_TEMP/out/$k/ || true; done; sudo chmod -R a+rX $RUNNER_TEMP/out
+          for k in $(ls $RUNNER_TEMP/s); do cd $RUNNER_TEMP/s/$k; echo "######## $k"; cat share/result.txt || { tail -40 run.txt; tail -40 share/console.txt; }; done
+          ! grep -v 'exit 0' $RUNNER_TEMP/s/*/exit.txt
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: 'stand-${{ steps.n.outputs.n }}', path: '${{ runner.temp }}/out' }
+        with: { name: 'stand-${{ matrix.os }}', path: '${{ runner.temp }}/out' }
