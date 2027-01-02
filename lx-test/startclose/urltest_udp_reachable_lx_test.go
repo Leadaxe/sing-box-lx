@@ -44,11 +44,11 @@ func TestURLTestUDPNodeIsReachable_LX(t *testing.T) {
 				node("udp-node", ""),
 				node("idle-node", ""),
 				{Type: C.TypeURLTest, Tag: "group", Options: &option.URLTestOutboundOptions{
-					Outbounds: []string{"tcp-node", "udp-node", "idle-node"},
+					Outbounds: []option.OutboundReference{{Tag: "tcp-node"}, {Tag: "udp-node"}, {Tag: "idle-node"}},
 					URL:       "http://127.0.0.1:1/",
 				}},
 			},
-			Route: &option.RouteOptions{Final: "group"},
+			Route: &option.RouteOptions{Final: option.OutboundReference{Tag: "group"}},
 			LX: &option.LXOptions{WG: &option.LXWGOptions{Idle: &option.LXWGIdleOptions{
 				Suspend: badoption.Duration(time.Minute),
 			}}},
