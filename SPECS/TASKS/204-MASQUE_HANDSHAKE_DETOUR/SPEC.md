@@ -231,7 +231,7 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 | `handshake detour <tag>: the temporary tunnel did not open in time` | the deadline of the opening ended: the helper is silent |
 | `handshake detour <tag>: the temporary tunnel broke: <error>` | it ended before the move |
 | `handshake detour <tag>: the server that answered is not WARP, 6 tries: <error>; the server address may not serve WARP over HTTP/2` | O2, F9; without the end when some of the tries broke |
-| `handshake through <tag>: <cause>; the server address may not serve WARP over HTTP/3` | F10: nothing came from the server inside the temporary tunnel |
+| `handshake through <tag>: <cause>; the server address may not serve WARP over HTTP/3` | F10: inside the temporary tunnel nothing came from the server, or another server answered; then the cause begins with `the server that answered is not WARP: ` |
 | `handshake detour <tag>: over UDP: <cause>; temporary tunnel: <cause>` | F8: neither way has worked |
 | `handshake detour <tag>: over UDP: <cause>` | `handshake.mode` is `h3` |
 | `handshake detour <tag>: the helper carries no UDP` | the same |

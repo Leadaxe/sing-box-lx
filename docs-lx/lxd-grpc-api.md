@@ -554,7 +554,7 @@ The last four fields stay until the next opening, in any `state`. `failed` in `h
 | `helper` | nothing opened through the node of `handshake.detour`: most likely it is not available |
 | `no_udp` | `handshake.mode` is `h3`, and the node carries no UDP or its UDP did not work |
 | `server_no_http2` | another server answered every try of the temporary tunnel: the address may not accept WARP over HTTP/2 |
-| `server_no_http3` | the temporary tunnel opened, but the server did not answer inside it: the address may not accept WARP over HTTP/3 |
+| `server_no_http3` | the temporary tunnel opened, but inside it the server did not answer or another server did: the address may not accept WARP over HTTP/3 |
 | `handshake` | the server did not open the tunnel for another reason, for example refused the registration |
 | `direct_line` | the connection did not move to the direct line: most often the line does not pass UDP to the server |
 

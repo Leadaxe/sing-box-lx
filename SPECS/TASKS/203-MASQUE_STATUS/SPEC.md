@@ -108,7 +108,7 @@ Errors are not cleared by a successful attempt: `lastErrorUnix` before
   | `helper` | nothing opened through the node |
   | `no_udp` | `handshake.mode` is `h3`, and the node does not name UDP or its UDP did not work |
   | `server_no_http2` | another server answered every try of the temporary tunnel: the address may not serve WARP over HTTP/2 |
-  | `server_no_http3` | the temporary tunnel opened, nothing came from the server inside it: the address may not serve WARP over HTTP/3 |
+  | `server_no_http3` | the temporary tunnel opened, and inside it nothing came from the server or another server answered: the address may not serve WARP over HTTP/3 |
   | `handshake` | the server has not opened the tunnel for another reason, a refused registration among them |
   | `direct_line` | the move to the direct line failed |
 - With `disable_version_fallback` an HTTP/3 error is the error of the attempt: it is in

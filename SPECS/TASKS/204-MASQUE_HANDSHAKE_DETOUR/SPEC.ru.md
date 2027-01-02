@@ -229,7 +229,7 @@ WARP привязывает страну выхода к адресу, с кот
 | `handshake detour <tag>: the temporary tunnel did not open in time` | вышел срок открытия: помощник молчит |
 | `handshake detour <tag>: the temporary tunnel broke: <error>` | он оборвался до переезда |
 | `handshake detour <tag>: the server that answered is not WARP, 6 tries: <error>; the server address may not serve WARP over HTTP/2` | O2, F9; без конца, если часть попыток оборвалась |
-| `handshake through <tag>: <cause>; the server address may not serve WARP over HTTP/3` | F10: внутри временного туннеля от сервера не пришло ничего |
+| `handshake through <tag>: <cause>; the server address may not serve WARP over HTTP/3` | F10: внутри временного туннеля от сервера не пришло ничего или ответил другой сервер; тогда причина начинается с `the server that answered is not WARP: ` |
 | `handshake detour <tag>: over UDP: <cause>; temporary tunnel: <cause>` | F8: не сработал ни один путь |
 | `handshake detour <tag>: over UDP: <cause>` | `handshake.mode` — `h3` |
 | `handshake detour <tag>: the helper carries no UDP` | то же |

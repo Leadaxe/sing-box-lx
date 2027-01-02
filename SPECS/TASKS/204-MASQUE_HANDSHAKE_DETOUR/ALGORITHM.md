@@ -368,9 +368,11 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **F9.** When every try of the carrier ended with a server that is not WARP (O2), the cause gets
   `; the server address may not serve WARP over HTTP/2`: this is how the addresses that take HTTP/3 only answer, such as
   `162.159.198.1` and `162.159.199.1`.
-- **F10.** When the carrier has opened and the main connection inside it has not got a single datagram from the server before its
-  time ran out, the cause of F2 gets `; the server address may not serve WARP over HTTP/3`: this is how the addresses that take
-  HTTP/2 only answer. When datagrams came, the text is as before.
+- **F10.** When the carrier has opened, and the main connection inside it has not got a single datagram from the server before its
+  time ran out or its handshake was answered by a server that is not WARP, the cause of F2 gets
+  `; the server address may not serve WARP over HTTP/3`: this is how the addresses that take HTTP/2 only answer, such as
+  `162.159.198.5`. For another server the whole text is `handshake through <tag>: the server that answered is not WARP: <cause>; the
+  server address may not serve WARP over HTTP/3`. In any other case the text is as before.
 
 ## 6. The size of TCP segments over IPv6
 
@@ -714,6 +716,6 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 35 | `handshake.mode: "h2"` | the opening goes through the carrier, as before O19; UDP through the helper is not tried (C9) |
 | 36 | `handshake.mode: "h3"`, the helper carries no UDP | F1, no tunnel; the endpoint does not go over to the carrier (C9) |
 | 37 | The config has the old key `handshake_detour` | it works as `handshake.detour`, with a WARN line at load; after two pre-releases it is a load error (C10) |
-| 38 | The server address takes HTTP/2 only, the helper carries no UDP or its UDP path was silent | the carrier opens, the main connection inside it gets nothing: F2 with the hint about HTTP/3 (F10), after the silent UDP path with both causes (F8) |
+| 38 | The server address takes HTTP/2 only, the helper carries no UDP or its UDP path did not work | the carrier opens, the main connection inside it gets nothing or is answered by a server that is not WARP: F2 with the hint about HTTP/3 (F10), after such a UDP path with both causes (F8) |
 | 39 | The helper is down or not up yet, and comes up later | UDP does not open, then the carrier does not: F1 with both causes (F8), nothing is remembered; the attempt after the pause begins with UDP again (O19) |
 | 40 | The helper takes the dial of UDP and says nothing | after 5 s the next opening goes through the carrier with its own 15 s; with `handshake.mode: "h3"` it is F1, code `no_udp` (O19) |
