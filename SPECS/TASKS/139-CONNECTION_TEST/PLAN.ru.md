@@ -119,7 +119,7 @@ UDP (`network = "udp"`, только `DEPTH_ROUTE`): `RoutePacketConnectionEx`
 | Стадия | Где | Как |
 |--------|-----|-----|
 
-| `group` для urltest / `round_robin` / failover | lx-файлы `protocol/group/urltest_*_lx.go` | выбор и слот пишутся в трассу; при `IsProbe` — без штрафов, истории, деградации и sticky-привязок |
+| `group` для urltest / `balancer` / failover | lx-файлы `protocol/group/urltest_*_lx.go` | выбор и слот пишутся в трассу; при `IsProbe` — без штрафов, истории, деградации и sticky-привязок |
 | `chain` | `protocol/chain` (наш пакет) | позиции и звенья |
 | `transport` XHTTP | `transport/v2rayxhttp` (наш пакет) | метод, путь, режим, статус |
 | `auth` / `quic` MASQUE, TrustTunnel | `protocol/masque`, `protocol/trusttunnel` (наши пакеты) | статус CONNECT |

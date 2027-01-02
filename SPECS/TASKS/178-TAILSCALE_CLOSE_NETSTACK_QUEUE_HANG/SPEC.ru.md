@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | B (баг) — закрытие endpoint'а `tailscale` навсегда встаёт внутри netstack у tsnet, а с ним и закрытие box |
-| Статус | I (реализовано) — утверждено владельцем 2026-12-10; юнит-тесты на локальном netstack; на роутере не прогонялось. Выпущено в `v1.14.8-lx.53` (2026-12-11). **Снято 2026-12-14** ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)): запиненный tailscale сам закрывает очередь с синка 2026-12-13, см. §7 |
+| Статус | C (завершено) — утверждено владельцем 2026-12-10; юнит-тесты на локальном netstack; на роутере не прогонялось. Выпущено в `v1.14.8-lx.53` (2026-12-11). **Снято 2026-12-14** ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)): запиненный tailscale сам закрывает очередь с синка 2026-12-13, см. §7 |
 | Ветка | `lx` |
 | Build-tag | `with_tailscale` (пакет); сам файл под `with_gvisor`, как `endpoint.go` |
 | Источник | Роутер с lxd, ядро `v1.14.6-lx.43`, 2026-12-10: зависло применение конфига, дамп горутин от сторожа закрытия |
@@ -54,10 +54,10 @@ Endpoint закрывает свой tsnet-сервер; `tsnet.Server.close` в
    `Impl.inject`, его запускает `Impl.Start`. Запись в очередь
    (`queue.Write`) ждёт, пока появится свободное место или очередь закроют.
 2. `Impl.Close` сначала отменяет читателя, потом вызывает `Stack.Close` из
-   gVisor. [`Stack.Close`](../../../submodules/gvisor/pkg/tcpip/stack/stack.go)
+   gVisor. [`Stack.Close`](https://github.com/Leadaxe/gvisor-lx/blob/8cb0d09d4fe01868ed6dfdb36403b5b409075bcc/pkg/tcpip/stack/stack.go)
    обрывает каждый зарегистрированный endpoint; обрыв установленного
    TCP-соединения
-   ([`Endpoint.Abort`](../../../submodules/gvisor/pkg/tcpip/transport/tcp/endpoint.go))
+   ([`Endpoint.Abort`](https://github.com/Leadaxe/gvisor-lx/blob/8cb0d09d4fe01868ed6dfdb36403b5b409075bcc/pkg/tcpip/transport/tcp/endpoint.go))
    пишет RST в очередь, держа замок этого соединения.
 3. Очередь закрывается только следующим шагом, `Stack.Wait`, когда тот
    снимает сетевые интерфейсы. Как только RST вместе с уже лежащими пакетами

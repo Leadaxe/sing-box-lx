@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | F (feature) — a temporary port of an upstream 1.15 field to the 1.14 line |
-| Status | I (implemented) — on the branch `lx-cert-sha256`, not released ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — in releases since `v1.14.12-lx.65` ([HISTORY.md](HISTORY.md)) |
 | Build tag | none: without the field in the config nothing changes, except two error texts (below) |
 | Upstream | [`da47aa9483`](https://github.com/SagerNet/sing-box/commit/da47aa9483) «Add full certificate SHA-256 pinning for TLS», 2026-09-22 |
 

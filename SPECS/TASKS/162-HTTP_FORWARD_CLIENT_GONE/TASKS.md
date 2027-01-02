@@ -18,5 +18,6 @@ Implementation (after the move to 1.15, branch `lx-1.15`):
 - [ ] Decide with the owner: a hard break of the pipe in HTTP/2 / HTTP/3 as well.
 - [ ] A loopback stand: `mixed` + `direct` + a silent server.
 - [x] A build with `LX_TAGS` and without tags.
-- [ ] The HOTFIXES register, Roadmap, changelog, IMPLEMENTATION_REPORT.
+- [x] The HOTFIXES register, Roadmap, changelog.
+- [ ] IMPLEMENTATION_REPORT.
 - [ ] A reply in issue #84 with a link to the commit.

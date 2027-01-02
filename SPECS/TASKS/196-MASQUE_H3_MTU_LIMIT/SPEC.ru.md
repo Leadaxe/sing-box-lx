@@ -7,7 +7,7 @@
 | Поле | Значение |
 |-------|-------|
 | Тип | B (баг) — endpoint `masque-client` по HTTP/3 принимает `mtu`, который не может нести, и молчит об этом ([issue #100](https://github.com/Leadaxe/sing-box-lx/issues/100)) |
-| Статус | I (реализовано) только на линии 1.15, не выпущено; актуальный текст — [копия в ветке `lx-1.15`](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md). На линии 1.14 кода нет: endpoint'а `masque-client` там нет |
+| Статус | I (реализовано) только на линии 1.15, в релизах с `v1.15.0-lx.1-rc.9`; актуальный текст — [копия в ветке `lx-1.15`](https://github.com/Leadaxe/sing-box-lx/blob/lx-1.15/SPECS/TASKS/196-MASQUE_H3_MTU_LIMIT/SPEC.ru.md). На линии 1.14 кода нет: endpoint'а `masque-client` там нет |
 | Источник | решения владельца от 2026-12-21 ([HISTORY](HISTORY.md)); прогон на плате NanoPi против живого WARP 2026-12-21 |
 | Линии | только 1.15 (`lx-1.15`): endpoint `masque-client` есть только там |
 

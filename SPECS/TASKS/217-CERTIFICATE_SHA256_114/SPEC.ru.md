@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — временный перенос поля апстрима 1.15 в линию 1.14 |
-| Статус | I (implemented) — в ветке `lx-cert-sha256`, не выпущено ([HISTORY.md](HISTORY.md)) |
+| Статус | I (реализовано) — в релизах с `v1.14.12-lx.65` ([HISTORY.md](HISTORY.md)) |
 | Build tag | нет: без поля в конфиге ничего не меняется, кроме двух текстов ошибок (ниже) |
 | Апстрим | [`da47aa9483`](https://github.com/SagerNet/sing-box/commit/da47aa9483) «Add full certificate SHA-256 pinning for TLS», 2026-09-22 |
 

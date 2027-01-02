@@ -15,5 +15,5 @@
 - [x] A run on NanoPi with `udp 1.1.1.1`: the lost query of the first pair after a
       cold start is answered within a second, six starts out of six.
 - [x] The register of FEATURE 004 (status "keep"), the Roadmap.
-- [ ] A build with the full `LX_TAGS` and the package tests in lx-ci — after push.
+- [x] A build with the full `LX_TAGS` and the package tests in lx-ci.
 - [x] The changelog and release notes — `v1.14.8-lx.51` (the owner's decision 2026-12-08).

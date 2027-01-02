@@ -12,5 +12,5 @@
 - [x] Submodule, `replace`, `go.sum`, lx-ci step; `go list -m` resolves to the submodule.
 - [x] Loopback stand after the fix: 0 of 1000 on both lines for Hysteria 2 and TUIC.
 - [x] lx-ci green on both working branches; merged into `lx` and `lx-1.15`.
-- [ ] The AAR build with the new submodule (`lx-release` dry run or the next release).
+- [x] The AAR build with the new submodule — the AARs of `v1.14.10-lx.59` and `v1.15.0-lx.1-rc.8`.
 - [ ] Remove the fork when upstream carries the fix (removal condition).

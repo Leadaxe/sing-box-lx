@@ -35,7 +35,7 @@ part of release builds and does nothing without `type: impair` in the config. Us
 
 ## 1. Problem
 
-The logic of selecting and switching nodes (`urltest` in the `round_robin` and `failover` modes, the `least_test` penalties,
+The logic of selecting and switching nodes (`urltest` in the `balancer` and `failover` modes, the `fastest` penalties,
 self-healing of the pool), chains and transports has to be tested under a bad line. The line to
 the test servers is usually faster and smoother than needed, and netem requires root and a kernel module: a phone
 does not have it, and a consumer router does not always. Repeating the same degradation scenario (jumps,

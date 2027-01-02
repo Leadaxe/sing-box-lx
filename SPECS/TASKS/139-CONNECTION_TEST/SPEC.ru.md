@@ -598,7 +598,7 @@ DNS-сервера, и так далее.
    TrustTunnel), при
    `fresh` у стадии атрибут `reuse=uncontrolled`.
 7. **Проверка не меняет состояние групп:** выбор selector'а, историю
-   urltest, штрафы и деградацию failover, sticky-привязки `round_robin`.
+   urltest, штрафы и деградацию failover, sticky-привязки `balancer`.
 8. **Через роутер соединение проверки видно** в списке соединений
    и отличимо от боевых по типу входа. Через узел (`outboundTag`) оно
    не трекается, как и у `GetURLViaOutbound`.

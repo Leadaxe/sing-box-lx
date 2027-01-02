@@ -10,7 +10,7 @@
 | Status | D (done) — the root isolated on hardware, the fix device-verified; released in `v1.14.0-lx.19`+ |
 | Complaint | 4pda, 2026-08-01: "hysteria2 does not work in LxBox v2.19.0", the personal server is alive in v2raytun/v2rayng on the same phone/provider |
 
-All quic-go outbounds (hysteria2, tuic, masque-h3) do not work on some vendor Android kernels if the AAR is built with a Go 1.24.x toolchain (as CI did via `go-version-file: go.mod`): every dial inside the VPN process hangs until `context deadline exceeded`. The same source built with Go 1.25.x works on the same device. The fix is an explicit pin `go-version: '1.25.x'` in all three AAR jobs (`lx-release.yml` `build_android`, `lx-build.yml` `android-aar`, `lx-ci.yml` `android`).
+All quic-go outbounds (hysteria2, tuic, masque-h3) do not work on some vendor Android kernels if the AAR is built with a Go 1.24.x toolchain (as CI did via `go-version-file: go.mod`): every dial inside the VPN process hangs until `context deadline exceeded`. The same source built with Go 1.25.x works on the same device. The fix is an explicit pin `go-version: '1.25.x'` in all three AAR jobs (`lx-release.yml` `build_android`, `lx-build.yml` `android-aar`, `lx-ci.yml` `android`); since [SPEC 049](../049-GO_TOOLCHAIN_PIN_FILE/SPEC.md) the version is read from `go.version`.
 
 ---
 

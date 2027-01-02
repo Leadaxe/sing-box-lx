@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — upstream's: VMess with TLS does not work with Xray servers since v26.7.11 |
-| Status | I (implemented) — on the branches `lx-tcp-http` and `lx-1.15-tcp-http`, not released ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — in releases since `v1.14.12-lx.64` and `v1.15.0-lx.1-rc.17` ([HISTORY.md](HISTORY.md)) |
 | Build tag | none: the fix always applies |
 | Related | [214](../214-TCP_HTTP_HEADER/SPEC.md) (the stand where it was found) |
 

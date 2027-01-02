@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — ours: `sing-box check` passed AmneziaWG parameters the start of the core refused |
-| Status | I (implemented) — on `lx`, not released; package tests and `sing-box check` of a built core. The 1.15 line has had it since `v1.15.0-lx.1-rc.12`, in its own AmneziaWG layer |
+| Status | I (implemented) — in releases since `v1.14.11-lx.62`; package tests and `sing-box check` of a built core. The 1.15 line has had it since `v1.15.0-lx.1-rc.12`, in its own AmneziaWG layer |
 | Source | the launcher's check of the core, 2026-12-25 |
 | Related | [008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) (sizes, checked at load before) |
 

@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: a WireGuard node over another WireGuard node takes the IPv6 address of its server, and HTTPS through it does not open |
-| Status | I (implemented) — on branches of `lx` and `lx-1.15`, not released; the cause is confirmed by a capture on a live WARP, the fix is checked by tests ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — in releases since `v1.14.12-lx.63` and `v1.15.0-lx.1-rc.16`; the cause is confirmed by a capture on a live WARP, the fix is checked by tests ([HISTORY.md](HISTORY.md)) |
 | Build tag | none: the rule is a part of the `wireguard` endpoint |
 | Related | [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (the self-heal of a handshake), [210](../210-WG_CHAIN_LOWER_NODE_SLEEP/SPEC.md) (the sleep of the lower node) |
 

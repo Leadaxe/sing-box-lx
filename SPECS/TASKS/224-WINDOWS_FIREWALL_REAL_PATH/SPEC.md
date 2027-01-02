@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: on Windows, TCP does not go through the tunnel when the core is started by a short path, a link or a bare name |
-| Status | I (implemented) — on branches `lx-win-firewall` and `lx-1.15-win-firewall`, not released ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — in releases since `v1.14.13-lx.66` and `v1.15.0-lx.1-rc.19` ([HISTORY.md](HISTORY.md)) |
 | Build tag | none: the fix is always on |
 | Related | [040](../040-SINGTUN_ACCEPTLOOP_SELFHEAL/SPEC.md) (the same listener of the `system` stack) |
 

@@ -6,7 +6,7 @@
 |------|----------|
 | Type | Product feature |
 | Build tag | — (off by default; a config without the keys behaves as upstream) |
-| State | ✅ In releases of the 1.14 line since `v1.14.10-lx.57`. The 1.15 line adds `auto` and `ipv6_probe`: in the code of `lx-1.15`, not released |
+| State | ✅ In releases of the 1.14 line since `v1.14.10-lx.57`. The 1.15 line adds `auto` and `ipv6_probe`, in releases since `v1.15.0-lx.1-rc.9` |
 
 This branch is the 1.14 line. What exists only on the 1.15 line stands in its own subsection of the
 parameters and is marked "1.15 line" elsewhere.

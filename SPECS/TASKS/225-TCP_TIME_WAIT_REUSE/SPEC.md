@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — gVisor: a new TCP connection from the address and port of one just closed is dropped without an answer |
-| Status | I (implemented) — the 1.14 line, not released; reproduced and checked on a stand with two cores ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — the 1.14 line only, in releases since `v1.14.13-lx.66`; reproduced and checked on a stand with two cores ([HISTORY.md](HISTORY.md)) |
 | Source | The stand of 2026-12-20: 1–3 % of short TCP connections through tun and WireGuard did not open within 15 s |
 | Line | 1.14 only. 1.15 has a TCP stack of its own, which accepts such a connection |
 
