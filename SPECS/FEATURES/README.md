@@ -420,6 +420,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [223 stale initiations in a WG chain](../TASKS/223-WG_CHAIN_STALE_INITIATION/SPEC.md) — a WireGuard node over another one could wait five more seconds after the lower one had come up; its repeated handshake now waits for the session below. Checked on loopback; the 1.15 line only, not on a live WARP.
 - [224 Windows Firewall rule](../TASKS/224-WINDOWS_FIREWALL_REAL_PATH/SPEC.md) — on Windows, a core started by a short path, a link or a bare name carried no TCP with the `system` and `mixed` stacks; its firewall rule now names the real file, and a failure is written to the log. Checked on Windows with the firewall on.
 - [226 a WireGuard node without a default route](../TASKS/226-WG_START_WITHOUT_ROUTE/SPEC.md) — a server or a client of a local network without the internet did not come up; now it does. Checked on a Linux stand; not on a router.
+- [230 six small defects](../TASKS/230-SMALL_DEFECTS/SPEC.md) — a ClientHello cut at the start of the server name, `tls.certificate` and `disable_sni` of a MASQUE server of one's own, the sleep of a node selected for UDP alone, and two wrong texts. Checked by tests; not on live networks.
 - [205 a vanished client with a closed window](../TASKS/205-GO_STACK_ZERO_WINDOW_PROBES/SPEC.md) — on the 1.15 line the downloads of a WireGuard client that disappeared stayed open on the server until the core stopped; now they are closed after 9–16 minutes without an answer.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)

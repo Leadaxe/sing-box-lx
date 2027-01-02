@@ -91,7 +91,7 @@ rm -rf "$STATE_ROOT"
 if [ -x "$BIN" ]; then
     DELBIN=1
     if [ "$RESTORE" = 0 ] && [ "$YES" = 0 ]; then
-        printf 'Удалить бинарь %s (при переустановке скачается заново, ~21 МБ)? [Y/n]: ' "$BIN" >&2
+        printf 'Удалить бинарь %s (при переустановке архив скачается заново)? [Y/n]: ' "$BIN" >&2
         read -r _a </dev/tty 2>/dev/null || _a=""
         case "$_a" in [nNнН]*) DELBIN=0 ;; esac
     fi
