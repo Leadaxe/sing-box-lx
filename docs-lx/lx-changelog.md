@@ -21,7 +21,7 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 
 #### v1.14.13-lx.66
 
-Готовится.
+Релиз 2027-01-02, апстрим v1.14.13.
 
 - ⚠️ **Узел `naive` с отпечатком сертификата не загружается** ([отпечаток сертификата](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/217-CERTIFICATE_SHA256_114/SPEC.ru.md)). Для конфигов, где отпечаток вписан в узел `naive`.
   - Было: `tls.certificate_public_key_sha256` в узле `naive` ядро молча пропускало: подмена сертификата по отпечатку не отвергалась.
