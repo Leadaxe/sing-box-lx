@@ -6581,7 +6581,7 @@ re-verified on real hardware yet — hence the `-rc.1` tag. Promote to a plain
   per-evaluation `ip_version`/`query_type`), native Apple/Windows TLS engines, TLS
   spoof, Hysteria2 BBR/NAT-traversal, and closed-connection history in the
   CommandClient connection tracker (1000 entries / 5 min). See upstream
-  [changelog.md](../docs/changelog.md) for the per-alpha breakdown.
+  [changelog.md](https://github.com/SagerNet/sing-box/releases) for the per-alpha breakdown.
 * **`with_clash_api` dropped from the Android AAR and the desktop `LX_TAGS`.** LxBox
   is moving to manage the core over the native libbox `CommandClient`
   (group / url-test / select / connections streams), so the Clash REST API is dead
