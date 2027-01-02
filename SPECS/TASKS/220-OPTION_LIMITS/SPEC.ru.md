@@ -38,7 +38,7 @@
 
 | Что | Поля |
 |---|---|
-| Куда | `server`, `server_port`, `server_ports`, `servers`, `peers` целиком, `path`, `service_name`, `uri`, `host` (и в `headers`), `domain_resolver`, `handshake_detour`, `realm`, `http_client`, адреса управляющих и relay-серверов Tailscale и NetBird, `exit_node`, `plugin` и `plugin_opts`, настройки процесса Tor |
+| Куда | `server`, `server_port`, `server_ports`, `servers`, `peers` целиком, `path`, `service_name`, `uri`, `host` (и в `headers`), `domain_resolver`, `handshake.detour`, `realm`, `http_client`, адреса управляющих и relay-серверов Tailscale и NetBird, `exit_node`, `plugin` и `plugin_opts`, настройки процесса Tor |
 | Чем | `uuid`, `username`, `user`, `password`, `psk`, `method`, закрытые и общие ключи, `auth*`, токены, `cookie`, клиентские сертификаты, `encryption`, `obfs.type` и пароль `obfs`, `state_directory` |
 | Как проверяется сервер | в `tls`: `enabled`, `insecure`, `server_name`, `disable_sni`, `certificate*`, `reality`, `ech`; открытые ключи, `host_key*`, `peer_fingerprint` и подобное у других протоколов; `profile` у MASQUE |
 

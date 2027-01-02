@@ -9,7 +9,7 @@
 | Type | B (bug) — upstream: after failed attempts a `masque-client` node refuses connections for up to a minute, although the network works again; after a sleep of the phone it loses connections for up to 30 s in a tunnel the server has forgotten |
 | Status | I (implemented) — the `lx-1.15` line only: the pause since v1.15.0-lx.1-rc.18, the check after a sleep not released; checked by tests, not on a phone ([HISTORY.md](HISTORY.md)) |
 | Build tag | none: the rule is a part of the `masque-client` endpoint |
-| Related | [110 §15](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#15-waiting-for-the-tunnel) (the wait for the tunnel), [204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.md) (`handshake_detour`) |
+| Related | [110 §15](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#15-waiting-for-the-tunnel) (the wait for the tunnel), [204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.md) (`handshake.detour`) |
 
 ## Problem
 
@@ -51,10 +51,10 @@ The pause manager of upstream is not the sign: the application reports the sleep
 
 ## Price
 
-- While the server is out of reach and applications go on connecting, attempts are more frequent: 5 s after the previous one and not up to 60 s. Each is a handshake, with `handshake_detour` through the jump server as well.
+- While the server is out of reach and applications go on connecting, attempts are more frequent: 5 s after the previous one and not up to 60 s. Each is a handshake, with `handshake.detour` through the jump server as well.
 - The connection that begins an attempt, and those that come during it, wait for its end and are not refused at once.
 
-- After a sleep a dead tunnel is reopened by the first connection and not by the idle timeout. A phone that wakes up for short moments in the night may open it more often than before; with `handshake_detour` each opening goes through the jump server.
+- After a sleep a dead tunnel is reopened by the first connection and not by the idle timeout. A phone that wakes up for short moments in the night may open it more often than before; with `handshake.detour` each opening goes through the jump server.
 - A live connection whose server needs more than 3 s to answer is reopened in vain, 1.5–3 s without the tunnel. Connections inside the tunnel survive when its addresses stay the same.
 
 ## Limits

@@ -38,7 +38,7 @@ The warning: `xhttp: outbound <tag>: values above the limit are reduced to it: x
 
 | What | Fields |
 |---|---|
-| Where | `server`, `server_port`, `server_ports`, `servers`, `peers` as a whole, `path`, `service_name`, `uri`, `host` (in `headers` too), `domain_resolver`, `handshake_detour`, `realm`, `http_client`, the addresses of the control and relay servers of Tailscale and NetBird, `exit_node`, `plugin` and `plugin_opts`, the settings of the Tor process |
+| Where | `server`, `server_port`, `server_ports`, `servers`, `peers` as a whole, `path`, `service_name`, `uri`, `host` (in `headers` too), `domain_resolver`, `handshake.detour`, `realm`, `http_client`, the addresses of the control and relay servers of Tailscale and NetBird, `exit_node`, `plugin` and `plugin_opts`, the settings of the Tor process |
 | What with | `uuid`, `username`, `user`, `password`, `psk`, `method`, the private and shared keys, `auth*`, tokens, `cookie`, client certificates, `encryption`, `obfs.type` and the `obfs` password, `state_directory` |
 | How the server is checked | in `tls`: `enabled`, `insecure`, `server_name`, `disable_sni`, `certificate*`, `reality`, `ech`; the public keys, `host_key*`, `peer_fingerprint` and the like of the other protocols; `profile` of MASQUE |
 

@@ -240,7 +240,7 @@ receives a dialer and dials inside a library (`sing-quic`).
 ### 2.2 `masque`
 
 On the 1.15 line the client is upstream's `masque-client`: its UDP dialer is wrapped as
-`ReadDeadlineDialer(Dialer(…))` in `protocol/masque/client.go` (with `handshake_detour`,
+`ReadDeadlineDialer(Dialer(…))` in `protocol/masque/client.go` (with `handshake.detour`,
 [204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.md), `UnguardedDialer` stands for `Dialer`: the same
 truncation without `lx.sniff_guard`), in the same order ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md) §12).
 Below is the outbound of the 1.14 line.

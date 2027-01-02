@@ -59,7 +59,7 @@ exit address stays. The handshake no longer begins with `01 00 00 00`. Speed, MT
   handshakes in the new format (6 of 30 on the stand). A node without `profile` drops such an answer and repeats the
   handshake after 5 seconds. See [ALGORITHM §6](ALGORITHM.md#6-the-line-is-taken-out-of-the-config).
 
-Out of scope, by the owner: a way out of a misbehaving machine, `handshake_detour` for WireGuard, a check of changed
+Out of scope, by the owner: a way out of a misbehaving machine, `handshake.detour` for WireGuard, a check of changed
 `s1`–`s4` and `h1`–`h4`.
 
 ## Acceptance

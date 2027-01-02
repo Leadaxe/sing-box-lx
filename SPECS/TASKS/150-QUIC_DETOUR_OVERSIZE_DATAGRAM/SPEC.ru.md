@@ -236,7 +236,7 @@ connection», `masque` сносит туннель. С `vhttp: auto` ([SPEC 074]
 ### 2.2 `masque`
 
 На линии 1.15 клиент — апстримный `masque-client`: его UDP-диалер обёрнут как
-`ReadDeadlineDialer(Dialer(…))` в `protocol/masque/client.go` (с `handshake_detour`,
+`ReadDeadlineDialer(Dialer(…))` в `protocol/masque/client.go` (с `handshake.detour`,
 [204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md), вместо `Dialer` стоит `UnguardedDialer`: то же
 усечение без `lx.sniff_guard`), порядок тот же ([110](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.ru.md) §12).
 Ниже — outbound линии 1.14.

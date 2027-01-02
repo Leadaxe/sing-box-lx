@@ -1039,7 +1039,7 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
     before the end of its handshake: until then anyone on the path can forge the close. `lx.sniff_guard` counts all of
     these as failures of the path, as before. "The server has no extended CONNECT over HTTP/3" is
     remembered as such.
-  - **`handshake_detour` ([204](../204-MASQUE_HANDSHAKE_DETOUR/ALGORITHM.md))** comes first: the node has HTTP/3 only,
+  - **`handshake.detour` ([204](../204-MASQUE_HANDSHAKE_DETOUR/ALGORITHM.md))** comes first: the node has HTTP/3 only,
     so no answer leads to HTTP/2 or past the jump server (F4). A refused registration is named in F1 and F2.
   - **`lx.sniff_guard`.** A refused registration says nothing about the path: the attempt over HTTP/2 is withdrawn
     and not retried. Over HTTP/3 a connection that the server has answered on after the handshake counts as a success,
