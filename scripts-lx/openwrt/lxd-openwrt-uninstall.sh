@@ -91,7 +91,7 @@ rm -rf "$STATE_ROOT"
 if [ -x "$BIN" ]; then
     DELBIN=1
     if [ "$RESTORE" = 0 ] && [ "$YES" = 0 ]; then
-        printf 'Remove the binary %s (a reinstall downloads it again, ~21 MB)? [Y/n]: ' "$BIN" >&2
+        printf 'Remove the binary %s (a reinstall downloads the archive again)? [Y/n]: ' "$BIN" >&2
         read -r _a </dev/tty 2>/dev/null || _a=""
         case "$_a" in [nNнН]*) DELBIN=0 ;; esac
     fi
