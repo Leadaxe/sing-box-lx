@@ -19,7 +19,7 @@ Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-11
   - [The API and the AAR](#the-api-and-the-aar)
   - [Building the core](#building-the-core)
 - [What changed between the 1.15 pre-releases](#what-changed-between-the-115-pre-releases)
-  - [Coming: the block `handshake` of a WARP node](#coming-the-block-handshake-of-a-warp-node)
+  - [`v1.15.0-lx.1-rc.19` after rc.18](#v1150-lx1-rc19-after-rc18)
   - [`v1.15.0-lx.1-rc.14` after rc.13](#v1150-lx1-rc14-after-rc13)
   - [`v1.15.0-lx.1-rc.13` after rc.12](#v1150-lx1-rc13-after-rc12)
   - [`v1.15.0-lx.1-rc.12` after rc.11](#v1150-lx1-rc12-after-rc11)
@@ -200,9 +200,9 @@ For authors of config generators and of code that calls the core's API. The 1.15
 
 For those already built with one 1.15 pre-release and moving to the next.
 
-### Coming: the block `handshake` of a WARP node
+### `v1.15.0-lx.1-rc.19` after rc.18
 
-The change is not released yet. `apiVersion` (`7`) does not change. `GetMasqueStatus` has four new fields, the former ones stay.
+`apiVersion` (`7`) does not change. `GetMasqueStatus` has five new fields, the former ones stay.
 
 | Before | After | What the client does |
 |---|---|---|
