@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug, upstream code) — after a network change a `masque-client` endpoint that had fallen back to HTTP/2 often reopens the tunnel over HTTP/2 again, although HTTP/3 works on the new network |
-| Status | I (implemented) — in `lx-1.15`, not released. Checked: a unit test on a loopback HTTP/3 and HTTP/2 server, red before the fix (11 and 15 of 20 runs in two series), green after (300 of 300) |
+| Status | I (implemented) — in releases since `v1.15.0-lx.1-rc.9`. Checked: a unit test on a loopback HTTP/3 and HTTP/2 server, red before the fix (11 and 15 of 20 runs in two series), green after (300 of 300) |
 | Source | found while implementing [196](../196-MASQUE_H3_MTU_LIMIT/SPEC.md), 2026-12-22 ([HISTORY](HISTORY.md)) |
 | Lines | 1.15 (`lx-1.15`) only: the endpoint `masque-client` exists there. Code: the `// lx: SPEC 199` lines in `transport/masque/client.go` (`RestartSession`, `loop`), `transport/masque/client_restart_lx.go` |
 

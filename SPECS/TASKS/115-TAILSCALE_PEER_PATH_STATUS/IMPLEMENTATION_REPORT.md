@@ -1,6 +1,6 @@
 # IMPLEMENTATION_REPORT: 115 — TAILSCALE_PEER_PATH_STATUS
 
-Ветка `lx`, не выпущена (идёт в `v1.14.2-lx.12-rc.2` вместе с переездом SPEC 114).
+Выпущено в `v1.14.2-lx.12-rc.2` вместе с переездом SPEC 114.
 
 ## Коммиты
 

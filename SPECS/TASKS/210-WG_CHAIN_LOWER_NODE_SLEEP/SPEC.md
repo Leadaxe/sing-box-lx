@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) of our idle sleep: the lower WG/AWG node of a chain fell asleep under a live upper one |
-| Status | I (implemented) — on `lx` and `lx-1.15`, not released; reproduced and measured on a loopback stand ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — in releases since `v1.14.11-lx.62` and `v1.15.0-lx.1-rc.15`; reproduced and measured on a loopback stand ([HISTORY.md](HISTORY.md)) |
 | Build tag | the tick and the ceiling need `with_lx_idle_suspend`; upstream's `on_demand` on the 1.15 line needs none |
 | Related | [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (the sleep), [097](../097-LAZY_WG_DEVICE_BUILD/SPEC.md) (the ceiling of built devices), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (the self-heal that brought the chain back) |
 

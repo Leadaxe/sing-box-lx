@@ -58,7 +58,7 @@ Fields in upstream messages are in `lx:` blocks; the RPC, the request and the en
 
 ### 2.2 The `path` verdict
 
-Computed by the core, because the priority is a rule of the transport, not the consumer's. The source is `Client.PeerPath` of our `sing-tailscale` fork ([`lx.go`](../../../submodules/sing-tailscale/lx.go)): it reads the current choice of the transport ("where it would send now") and sends nothing.
+Computed by the core, because the priority is a rule of the transport, not the consumer's. The source is `Client.PeerPath` of our `sing-tailscale` fork ([`lx.go`](https://github.com/Leadaxe/sing-tailscale-lx/blob/8e1468e972a41a78920aff435b8072204e8ecca2/lx.go)): it reads the current choice of the transport ("where it would send now") and sends nothing.
 
 | Field of `PeerPath` | `path` |
 |---|---|
@@ -67,7 +67,7 @@ Computed by the core, because the priority is a rule of the transport, not the c
 | otherwise `LastActive` is non-zero (the node sent to the peer at least once) | `DERP` |
 | otherwise | `NONE` |
 
-The transport trusts a direct address or a relay for 10 s after the last answer to its probe, and probes a peer for 45 s after the last packet sent to it (`pathLifetime` and `activeLifetime` in [`paths.go`](../../../submodules/sing-tailscale/internal/transport/paths.go)). So about a minute after the traffic to a peer has stopped its path changes from `DIRECT` to `DERP`: the next packet would go through DERP while the direct path is looked for again. A switched-off or sleeping node ([149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md)) has no transport, and all its peers are `NONE`.
+The transport trusts a direct address or a relay for 10 s after the last answer to its probe, and probes a peer for 45 s after the last packet sent to it (`pathLifetime` and `activeLifetime` in [`paths.go`](https://github.com/Leadaxe/sing-tailscale-lx/blob/8e1468e972a41a78920aff435b8072204e8ecca2/internal/transport/paths.go)). So about a minute after the traffic to a peer has stopped its path changes from `DIRECT` to `DERP`: the next packet would go through DERP while the direct path is looked for again. A switched-off or sleeping node ([149](../149-TAILSCALE_LOGIN_TOGGLE/SPEC.md)) has no transport, and all its peers are `NONE`.
 
 `active` (field 8) is not part of the verdict: it is upstream's separate flag, on the 1.15 line "there is a WireGuard session with the peer younger than 180 s". `derpRegionCode` is known before any traffic (the home DERP of the peer), so it is returned with any path.
 

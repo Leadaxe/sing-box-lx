@@ -20,6 +20,8 @@ Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-11
   - [Building the core](#building-the-core)
 - [What changed between the 1.15 pre-releases](#what-changed-between-the-115-pre-releases)
   - [`v1.15.0-lx.1-rc.19` after rc.18](#v1150-lx1-rc19-after-rc18)
+  - [`v1.15.0-lx.1-rc.18` after rc.17](#v1150-lx1-rc18-after-rc17)
+  - [`v1.15.0-lx.1-rc.15` after rc.14](#v1150-lx1-rc15-after-rc14)
   - [`v1.15.0-lx.1-rc.14` after rc.13](#v1150-lx1-rc14-after-rc13)
   - [`v1.15.0-lx.1-rc.13` after rc.12](#v1150-lx1-rc13-after-rc12)
   - [`v1.15.0-lx.1-rc.12` after rc.11](#v1150-lx1-rc12-after-rc11)
@@ -225,7 +227,7 @@ For those already built with one 1.15 pre-release and moving to the next.
 
 ### `v1.15.0-lx.1-rc.15` after rc.14
 
-In preparation. The public API of libbox and `apiVersion` (`7`) do not change, no key is added or removed.
+The public API of libbox and `apiVersion` (`7`) do not change. There is one new config key, `profile` of the endpoint `wireguard` ([WARP over WireGuard](lx-config.md#warp-over-wireguard-profile)); no key is removed.
 
 | rc.14 | rc.15 | What the client does |
 |---|---|---|

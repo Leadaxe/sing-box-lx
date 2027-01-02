@@ -139,7 +139,7 @@ CONSTITUTION §3.1.
 
 Механики, предположенной в §1.2, на линии 1.15 нет: WireGuard там — `sing-wireguard`, пачка и инициация уходят из
 горутины таймера пира с отпущенной блокировкой пира (`tick` в
-[`timers.go`](../../../submodules/sing-wireguard/timers.go)), общей блокировки устройства вокруг отправки нет, а дайл
+[`timers.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/timers.go)), общей блокировки устройства вокруг отправки нет, а дайл
 сокета через detour ограничен 15 секундами ([SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.ru.md)). Это по коду; на
 устройстве связка на 1.15 не прогонялась.
 

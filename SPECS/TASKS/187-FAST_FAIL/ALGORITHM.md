@@ -10,7 +10,7 @@ written by these rules, every rule has a test with its number in the name. A fin
 a review first edits this document.
 
 §10 — the 1.15 line: the form `{auto, ipv6_probe}`, the `auto` checks and the IPv6 probe of
-nodes. Status of §10: approved by the owner on 2026-12-22; the code is in `lx-1.15`, not released. On the 1.14 line §10 does not apply.
+nodes. Status of §10: approved by the owner on 2026-12-22; in releases since `v1.15.0-lx.1-rc.9`. On the 1.14 line §10 does not apply.
 
 ## Contents
 

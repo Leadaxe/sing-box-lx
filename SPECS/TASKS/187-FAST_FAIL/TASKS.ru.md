@@ -22,7 +22,7 @@
       добавлены в lx-ci.
 - [ ] Стенд NanoPi по матрице 2026-12-19, предупредив владельца.
 - [ ] L×Box на эмуляторе Android, стек `system`: TCP и ICMP для UDP.
-- [ ] `docs-lx/lx-config.md` / `.ru.md`, строка changelog, статус FEATURE, Roadmap,
+- [x] `docs-lx/lx-config.md` / `.ru.md`, строка changelog, статус FEATURE, Roadmap,
       индекс фич.
 
 Линия 1.15 (`auto` и `ipv6_probe`, ALGORITHM §10, PLAN §7):
@@ -30,9 +30,10 @@
 - [x] Решения владельца по форме, `auto` и пробе (2026-12-21 — 2026-12-22).
 - [x] ALGORITHM §10, SPEC, PLAN §7, FEATURE 023 — черновики.
 - [x] Владелец утверждает ALGORITHM §10 целиком, включая решения AI PM по Q1–Q7 (2026-12-22).
-- [ ] `option/lx_fast_fail.go` на `lx-1.15`: форма K1–K9; тесты.
-- [ ] Признаки `auto`: `network`, `direct` по интерфейсу, `socks` 4/4a, маршруты `tailscale`.
-- [ ] Проба: пометка, TLS-рукопожатие, `ttl`, сброс, строки лога; повод по первым байтам.
-- [ ] Тесты S23–S40 с номерами правил в именах; списки lx-ci.
+- [x] `option/lx_fast_fail.go` на `lx-1.15`: форма K1–K9; тесты.
+- [x] Признаки `auto`: `network`, `direct` по интерфейсу, `socks` 4/4a, маршруты `tailscale`.
+- [x] Проба: пометка, TLS-рукопожатие, `ttl`, сброс, строки лога; повод по первым байтам.
+- [x] Тесты S23–S40, кроме живого случая S29, с номерами правил в именах; списки lx-ci.
 - [ ] Стенд: узел без IPv6 и путь, режущий большие IPv6-пакеты, предупредив владельца.
-- [ ] `docs-lx/lx-config.md` / `.ru.md`, строка changelog, FEATURE 023, генераторы L×Box.
+- [x] `docs-lx/lx-config.md` / `.ru.md`, строка changelog, FEATURE 023.
+- [ ] Генераторы L×Box.

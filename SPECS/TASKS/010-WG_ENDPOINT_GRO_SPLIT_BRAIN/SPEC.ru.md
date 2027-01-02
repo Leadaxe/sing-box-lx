@@ -176,7 +176,7 @@ offload, который не умеет разбирать. Это откаты�
 
 **На линии 1.15 с 2026-12-24** нет ни `StdNetBind`, ни `ClientBind`: сокет открывает `sing-wireguard`, и у linux с
 android один файл
-([`udp/batch_linux.go`](../../../submodules/sing-wireguard/udp/batch_linux.go), имя относит к нему и android).
+([`udp/batch_linux.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/udp/batch_linux.go), имя относит к нему и android).
 `newBatchConn` включает `UDP_GRO`, `readPackets` режет пришедшее по размеру сегмента из управляющего сообщения; на
 `runtime.GOOS` не смотрит ни та, ни другая, поэтому split-brain этой задачи в таком виде вернуться не может. Если ядро
 отказывает в offload на приёме, GRO выключается и чтение продолжается. Сокет, открытый через `detour`, идёт тем же

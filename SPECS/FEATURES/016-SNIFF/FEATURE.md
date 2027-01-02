@@ -6,7 +6,7 @@
 |------|----------|
 | Type | Product feature |
 | Build tag | — (the sniffers are built into the core: `wireguard` and `tailscale-disco` are upstream's, the fork's files are `common/sniff/*_lx.go`; `lx:begin sniff-lx` markers in three upstream files) |
-| State | ✅ In releases since `v1.14.0-lx.33`; checked by unit tests and live runs of the binary, no router run. Mainline DHT under `bittorrent` ([222](../../TASKS/222-DHT_SNIFFER/SPEC.md)) is in the tree of the 1.15 line, not released |
+| State | ✅ In releases since `v1.14.0-lx.33`; checked by unit tests and live runs of the binary, no router run. Mainline DHT under `bittorrent` ([222](../../TASKS/222-DHT_SNIFFER/SPEC.md)) is in releases of the 1.15 line since `v1.15.0-lx.1-rc.19` |
 
 ## Purpose
 

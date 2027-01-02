@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — upstream: a `cache-file` left without a database repeats the flush of delayed writes forever |
-| Status | I (implemented) — in `lx-1.15`, not released. Checked: a unit test under `-race`, red before the fix (204 warnings in 1.2 s), green after; not run on a device |
+| Status | I (implemented) — in releases since `v1.15.0-lx.1-rc.9`. Checked: a unit test under `-race`, red before the fix (204 warnings in 1.2 s), green after; not run on a device |
 | Source | found by reading during the code inspection of 2026-12-22, next to the fix of task [147](../147-CACHEFILE_RELEASE_TAKEOVER/SPEC.md) ([HISTORY](HISTORY.md)) |
 | Lines | 1.15 (`lx-1.15`) only: on 1.14 `cache-file` does not gather writes in a queue, this code is not there |
 | Build tag | — (the `experimental/cachefile` core, always built) |

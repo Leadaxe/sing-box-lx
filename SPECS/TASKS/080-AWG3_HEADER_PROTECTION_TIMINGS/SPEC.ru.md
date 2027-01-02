@@ -8,7 +8,7 @@
 |------|----------|
 | Тип | F (feature) |
 | Статус | D (done) — DEVICE-VERIFIED 2026-09-05: живой AWG 3.1-сервер (standalone) и узел в лаунчере владельца (ядро lx.33 под `lxd`, speedtest 35,67 Мбит/с) |
-| Код | [`transport/wireguard/awg_layer.go`](../../../transport/wireguard/awg_layer.go) и [`submodules/sing-wireguard/lx.go`](../../../submodules/sing-wireguard/lx.go) (ветка `lx-1.15`); на линии 1.14 — `submodules/wireguard-go`, порт amneziawg-go `v0.2.19 → v3.1.20260828`, HEAD `b5928ef` |
+| Код | [`transport/wireguard/awg_layer.go`](../../../transport/wireguard/awg_layer.go) и [`submodules/sing-wireguard/lx.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/lx.go) (ветка `lx-1.15`); на линии 1.14 — `submodules/wireguard-go`, порт amneziawg-go `v0.2.19 → v3.1.20260828`, HEAD `b5928ef` |
 | Связанные | [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.ru.md) · [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.ru.md) · [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.ru.md) · [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.ru.md) · [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) · [SPEC 031](../031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.ru.md) · [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) |
 
 Ядро поддерживает AmneziaWG 3.0/3.1: защиту заголовка (`HeaderProtectionKey`),

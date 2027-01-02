@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — our own: the default XHTTP padding differed from Xray in its bytes, and some servers answer `400` to it; the URL that carries it held the session id |
-| Status | I (implemented) — on branches of `lx` and `lx-1.15`, not released ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — in releases since `v1.14.12-lx.64` and `v1.15.0-lx.1-rc.17` ([HISTORY.md](HISTORY.md)) |
 | Build tag | `with_xhttp` |
 | Related | [002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.md) (the transport), [142](../142-XHTTP_CLIENT_AUDIT/SPEC.md) (the audit against Xray) |
 

@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — ours: the first service command on Windows left its folders to the account that ran it |
-| Status | I (implemented) — on `lx-1.15`, not released; checked by the real commands on Windows in lx-ci |
+| Status | I (implemented) — in releases since `v1.14.11-lx.62` and `v1.15.0-lx.1-rc.13`; checked by the real commands on Windows in lx-ci |
 | Source | the launcher's check of the core on a GitHub runner, 2026-12-25 ([run](https://github.com/Leadaxe/singbox-launcher/actions/runs/51807139197)) |
 | Related | [103](../103-LXD_WINDOWS_SERVICE/SPEC.md) §2.3 (the data directory) |
 

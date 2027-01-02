@@ -273,7 +273,7 @@ PR #87, 2026-08-18): `messagePool.putMessages(msgs, usedMsgs)` обнуляет 
 
 Ключ ставит опцию `Connected` в `sing-wireguard`
 ([`link_lx.go`](../../../transport/wireguard/link_lx.go); логика — в
-[`udp/transport.go`](../../../submodules/sing-wireguard/udp/transport.go)).
+[`udp/transport.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/udp/transport.go)).
 
 - **Когда действует.** Linux и Android с ключом, macOS всегда: пир один, его адрес — IP, а не домен,
   нет `listen_port`, нет `detour`. Иначе туннель слушает, как без ключа.

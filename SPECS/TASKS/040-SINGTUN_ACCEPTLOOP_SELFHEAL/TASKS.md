@@ -13,8 +13,8 @@
 - [x] 2026-12-01, lex incident: `EMFILE` and related `Accept` errors — wait with a pause on the same listener; relisten repeats while the stack is alive (`stack_system.go`, `stack_system_selfheal_{nonwindows,windows}.go`)
 - [x] Tests `stack_system_selfheal_unix_test.go`: red on the previous patch code, green on the new one (`go test -race -count=3`); `go vet` under linux, build under windows
 - [x] Pause between repeated listener recreations without accepted connections (not covered by a test)
-- [x] Bump of the `submodules/sing-tun` gitlink in the superproject (`92e253b`, not pushed)
+- [x] Bump of the `submodules/sing-tun` gitlink in the superproject (`92e253b`)
 - [x] `lx-ci` step: the fork's `TestSystemAcceptLoop*` tests on a Linux runner under `-race`
-- [ ] Push the submodule, then the superproject; a line in the next release's changelog
+- [x] Push the submodule, then the superproject; a line in the changelog — `v1.14.7-lx.44`
 - [x] Fork tests on Linux: NanoPi (arm64, kernel 6.1), a test binary without tun — the new code is green, the previous one is red
 - [ ] Live run of the core on the router: tun + `ulimit -n` below the working connection count, TCP comes back without a restart

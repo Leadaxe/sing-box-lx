@@ -16,7 +16,7 @@ network card. The course of the investigation is in [HISTORY.md](HISTORY.md).
 
 **On the 1.15 line this code is gone** together with `wireguard-go` (since 2026-12-24, [SPEC 155, progress](../155-UPSTREAM_MIGRATION_1_15/SPEC.md#5a-progress)). Below is the 1.14 line. What 1.15 has in its place:
 
-- Part 1. The module steps back from a refused UDP GSO by itself: it turns segmentation off for this socket and sends the same packets again, without an error to the caller and without a log line (`write` in [`batch_linux.go`](../../../submodules/sing-wireguard/udp/batch_linux.go)).
+- Part 1. The module steps back from a refused UDP GSO by itself: it turns segmentation off for this socket and sends the same packets again, without an error to the caller and without a log line (`write` in [`batch_linux.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/udp/batch_linux.go)).
 - Part 2. The rule stands: every datagram of the masquerade burst and the initiation behind it leave in a send of their own, so a short junk packet never becomes a segment size; the first failed send ends the burst and the attempt (`linkPeer.sendInitiation` in [`link_lx.go`](../../../transport/wireguard/link_lx.go)). It has no guard test of its own there and was not run on the board.
 
 ## 1. How the bind handles GSO

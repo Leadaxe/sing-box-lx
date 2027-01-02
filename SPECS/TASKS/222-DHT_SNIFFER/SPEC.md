@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — Mainline DHT KRPC (BEP 5) over UDP is recognised under the upstream name `bittorrent` |
-| Status | I (implemented) — code, unit tests and tests of the default order. The live runs (a `direct` inbound, a VM with Transmission behind `tun`) were made before the sniffer took the name `bittorrent`, when it set `dht`; not run on a router |
+| Status | I (implemented) — in releases since `v1.15.0-lx.1-rc.19`; code, unit tests and tests of the default order. The live runs (a `direct` inbound, a VM with Transmission behind `tun`) were made before the sniffer took the name `bittorrent`, when it set `dht`; not run on a router |
 | Branch | `lx-1.15` |
 | Base | `dae81feb1` |
 | Related | [016 SNIFF](../../FEATURES/016-SNIFF/FEATURE.md), [078](../078-WIREGUARD_PACKET_SNIFFER/SPEC.md), [079](../079-VPN_VOIP_PACKET_SNIFFERS/SPEC.md) |

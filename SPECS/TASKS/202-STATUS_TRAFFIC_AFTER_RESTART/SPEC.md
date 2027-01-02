@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: the speed in the status stream is negative after a restart of the core |
-| Status | I (implemented) — on `lx` and `lx-1.15`, not released; package test on both lines, not checked on a device |
+| Status | I (implemented) — in releases since `v1.14.10-lx.60` and `v1.15.0-lx.1-rc.9`; package test on both lines, not checked on a device |
 | Source | Check of the reference documents against the code, 2026-12-22; there were no reports from users. Taken by the AI PM's decision of 2026-12-22, under the owner's rule of the same day for bugs that get in people's way |
 
 ## Problem

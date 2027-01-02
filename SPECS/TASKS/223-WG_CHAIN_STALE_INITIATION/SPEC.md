@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — a chain of two WireGuard nodes waits five more seconds after the lower node has come up |
-| Status | I (implemented) — the 1.15 line only, not released; checked on a loopback chain, not on a live WARP. The pauses of 7.2–7.6 s seen on a phone have another cause, which is not found ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — the 1.15 line only, in releases since `v1.15.0-lx.1-rc.19`; checked on a loopback chain, not on a live WARP. The pauses of 7.2–7.6 s seen on a phone have another cause, which is not found ([HISTORY.md](HISTORY.md)) |
 | Build tag | none: the rule is a part of the `wireguard` endpoint |
 | Related | [211](../211-WARP_PROFILE/ALGORITHM.md) (the tag of the machine), [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (the self-heal), [212](../212-WG_CHAIN_IPV4_FIRST/SPEC.md) (IPv4 first in a chain) |
 

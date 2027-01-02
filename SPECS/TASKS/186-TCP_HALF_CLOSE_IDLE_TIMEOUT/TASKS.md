@@ -27,4 +27,4 @@
 - [x] The route test that keeps `SpliceHalfCloseIdleTimeout` equal to `lxHalfCloseIdleTimeout`.
 - [x] A linux/arm64 build for the stand (`sb115-fix2`).
 - [ ] The NanoPi stand `partD.sh`: 200 at +90 s, 0 at +150 s.
-- [ ] Into `lx-1.15` of the fork and of the core — by AI PM after the stand.
+- [x] Into `lx-1.15` of the fork and of the core — since `v1.15.0-lx.1-rc.5`.
