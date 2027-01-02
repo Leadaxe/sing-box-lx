@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"math/rand"
 	"net"
 	"strings"
 	"time"
@@ -101,8 +100,8 @@ func (c *Conn) writeClientHello(b []byte, prefixLen int, serverName *MyServerNam
 		splits = splits[1:]
 	}
 	var splitIndexes []int
-	for i, split := range splits {
-		splitAt := rand.Intn(len(split))
+	for i, split := range splits[:1] { // lx: SPEC 230 — one cut; an empty label of a malformed name made rand.Intn panic
+		splitAt := splitOffsetLx(serverName.ServerName) // lx: SPEC 230 — inside the name, never at its start
 		splitIndexes = append(splitIndexes, currentIndex+splitAt)
 		currentIndex += len(split)
 		if i != len(splits)-1 {
