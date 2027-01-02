@@ -101,6 +101,7 @@ type handshakeDetourLx struct {
 	noUDPUntil   time.Time
 	udpCause     error
 	udpCauseCuts int          // rehearsalTurnLx.cuts of the opening that left it
+	udpCauseNew  bool         // left by the opening over UDP itself
 	path         detourPathLx // S7
 }
 
@@ -278,6 +279,7 @@ type detourOpeningLx struct {
 	triesTunnel bool  // through the temporary tunnel; neither until the path is chosen
 	replied     bool  // the server has opened the tunnel
 	udpCause    error // why UDP has failed right before this opening (F8)
+	followsUDP  bool  // the opening over UDP is the very last one
 }
 
 // open is one opening (section 4). The tunnel client closes the connections of

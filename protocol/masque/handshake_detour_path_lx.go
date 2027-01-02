@@ -26,6 +26,7 @@ import (
 // work. Here are the choice, its memory and what is seen of it from outside (S7).
 
 const (
+	udpDialTimeLx   = 5 * time.Second
 	udpAnswerWaitLx = 2 * time.Second
 	udpMemoryLx     = time.Hour
 
@@ -35,6 +36,7 @@ const (
 
 	udpMemoryOverLx    = "the memory of the helper without UDP is over: 1h has passed"
 	udpMemoryChangedLx = "the memory of the helper without UDP is over: the network changed"
+	udpMemoryDroppedLx = "the memory of the helper without UDP is over: the temporary tunnel has not opened either"
 )
 
 var errHelperNoUDPLx error = detourErrorLx{E.New("the helper carries no UDP"), adapter.HandshakeDetourFailureNoUDP}
@@ -77,10 +79,20 @@ func (d *handshakeDetourLx) noteFailure(ctx context.Context, opening *detourOpen
 		failure = adapter.HandshakeDetourFailureDirectLine // F3
 	}
 	failure = failureOfLx(err, failure)
+	// F1 right after the UDP path: a helper that is down says nothing of its UDP.
+	isHelperDown := opening.followsUDP && !opening.replied &&
+		(failure == adapter.HandshakeDetourFailureHelper || failure == adapter.HandshakeDetourFailureNoHTTP2)
 	d.access.Lock()
-	defer d.access.Unlock()
-	if d.rehearsal.cuts == opening.cuts {
+	isCut := d.rehearsal.cuts != opening.cuts
+	if !isCut {
 		d.path.failure = failure
+		if isHelperDown {
+			d.noUDPUntil = time.Time{}
+		}
+	}
+	d.access.Unlock()
+	if isHelperDown && !isCut {
+		d.logger.Debug(udpMemoryDroppedLx)
 	}
 }
 
@@ -136,7 +148,7 @@ func (d *handshakeDetourLx) takeUDPCause(opening *detourOpeningLx) {
 	d.access.Lock()
 	defer d.access.Unlock()
 	if d.udpCauseCuts == opening.cuts { // no pause or network change since
-		opening.udpCause = d.udpCause
+		opening.udpCause, opening.followsUDP = d.udpCause, d.udpCauseNew
 	}
 	d.udpCause = nil
 }
@@ -166,7 +178,7 @@ func (d *handshakeDetourLx) learnPath(ctx context.Context, opening *detourOpenin
 	}
 	opening.udpCause = failed.error
 	d.endSeries() // the next opening has the whole of its time
-	d.logger.Info("handshake detour ", d.helper, ": UDP does not work: ", failed.error, "; reopening through the temporary tunnel, remembered for 1h")
+	d.logger.Info("handshake detour ", d.helper, ": UDP does not work: ", failed.error, "; reopening through the temporary tunnel, remembered for 1h if it opens")
 	return masque.ErrReopenLx
 }
 
@@ -174,7 +186,7 @@ func (d *handshakeDetourLx) learnPath(ctx context.Context, opening *detourOpenin
 func (d *handshakeDetourLx) keepUDPCause(opening *detourOpeningLx) {
 	d.access.Lock()
 	defer d.access.Unlock()
-	d.udpCause, d.udpCauseCuts = opening.udpCause, opening.cuts
+	d.udpCause, d.udpCauseCuts, d.udpCauseNew = opening.udpCause, opening.cuts, opening.overUDP
 }
 
 // udpError is the error of a main connection that got no tunnel over UDP.
@@ -197,11 +209,30 @@ func (d *handshakeDetourLx) tunnelError(opening *detourOpeningLx, cause error) e
 	return d.carrierError(E.Cause(cause, "over UDP: ", opening.udpCause, "; temporary tunnel"))
 }
 
+// dialInTimeLx dials UDP for udpDialTimeLx at most. The context of a dial that is
+// over lives on with the opening: the conn of some helpers ends with it.
+func dialInTimeLx(ctx context.Context, helperDialer N.Dialer, server M.Socksaddr) (net.Conn, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	errLate := E.New("UDP did not open in ", udpDialTimeLx)
+	timer := time.AfterFunc(udpDialTimeLx, func() { cancel(errLate) })
+	conn, err := helperDialer.DialContext(ctx, N.NetworkUDP, server)
+	if timer.Stop() {
+		return conn, err
+	}
+	if err == nil {
+		conn.Close()
+	}
+	if cause := context.Cause(ctx); cause != nil {
+		return nil, cause
+	}
+	return nil, errLate
+}
+
 // openUDP opens the UDP path (M8).
 func (d *handshakeDetourLx) openUDP(ctx context.Context, opening *detourOpeningLx, helperDialer N.Dialer, server netip.AddrPort, local netip.Addr) (*movableConnLx, error) {
 	// The helper may bring a datagram in a stream: one that is too long is cut, not
 	// an error.
-	line, err := lxdatagram.UnguardedDialer(helperDialer, d.logger).DialContext(ctx, N.NetworkUDP, M.SocksaddrFromNetIP(server))
+	line, err := dialInTimeLx(ctx, lxdatagram.UnguardedDialer(helperDialer, d.logger), M.SocksaddrFromNetIP(server))
 	if err != nil {
 		return nil, err
 	}
