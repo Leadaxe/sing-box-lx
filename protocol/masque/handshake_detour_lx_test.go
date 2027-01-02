@@ -757,6 +757,12 @@ func (d *directLines) last() (port string, wide bool) {
 	return d.ports[len(d.ports)-1], d.wide[len(d.wide)-1]
 }
 
+func (d *directLines) has(address string) bool {
+	d.access.Lock()
+	defer d.access.Unlock()
+	return slices.Contains(d.ports, address)
+}
+
 func (d *directLines) count() int {
 	d.access.Lock()
 	defer d.access.Unlock()
@@ -894,6 +900,11 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	stand.server.detoured = true
 	stand.server.access.Unlock()
 	stand.direct = &directLines{note: stand.noteStage, isExit: stand.server.isExit}
+	if options.limited != nil {
+		options.limited.access.Lock()
+		options.limited.isLine = stand.direct.has
+		options.limited.access.Unlock()
+	}
 	if options.prepare != nil {
 		options.prepare(stand)
 	}

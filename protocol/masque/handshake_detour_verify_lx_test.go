@@ -48,6 +48,7 @@ type limitedConn struct {
 	rehearsals rehearsalIDs
 
 	access sync.Mutex
+	isLine func(address string) bool // the direct lines of the stand
 	peers  map[string]*limitedPeer
 	shaken map[string]bool // the addresses of the rehearsals
 }
@@ -81,9 +82,15 @@ func (c *limitedConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	if err != nil {
 		return n, address, err
 	}
-	isRehearsal := !c.server.isExit(address.String()) && c.rehearsals.note(p[:n])
+	isExit := c.server.isExit(address.String())
+	isRehearsal := !isExit && c.rehearsals.note(p[:n])
 	c.access.Lock()
 	defer c.access.Unlock()
+	if !isExit && c.isLine != nil && !c.isLine(address.String()) {
+		// A client of another test whose server had this port before: it must not
+		// count as one of the first lines.
+		return 0, address, nil
+	}
 	if isRehearsal {
 		if c.shaken == nil {
 			c.shaken = make(map[string]bool)
