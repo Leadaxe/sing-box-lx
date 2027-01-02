@@ -441,11 +441,12 @@ func (w *Endpoint) start() error {
 	defer w.stateAccess.Unlock()
 	w.lossesSeen.Store(w.networkLosses.Load()) // lx: a new tunnel has no session to forget
 	w.pause = service.FromContext[pause.Manager](w.ctx)
+	w.noteStartPauseLx() // lx: SPEC 226
 	if w.pause != nil {
 		w.pauseCallback = w.pause.RegisterCallback(w.onPauseUpdated)
 	}
-	if !w.suspended.Load() && (w.pause == nil || !w.pause.IsNetworkPaused()) {
-		err = w.link.Start()
+	if !w.suspended.Load() && !w.heldByPauseLx() { // lx: SPEC 226 — upstream: (w.pause == nil || !w.pause.IsNetworkPaused())
+		err = w.startLinkLx() // lx: SPEC 226 — upstream: w.link.Start()
 		if err != nil {
 			return err
 		}
@@ -532,6 +533,7 @@ func (w *Endpoint) updateBind(ctx context.Context) {
 func (w *Endpoint) onPauseUpdated(event int) {
 	switch event {
 	case pause.EventNetworkPause, pause.EventNetworkWake:
+		w.startedPaused.Store(false) // lx: SPEC 226
 		if event == pause.EventNetworkPause {
 			w.networkLosses.Add(1) // lx: before the goroutine, which the wake may overtake (openLinkLx)
 		}

@@ -49,6 +49,9 @@ type ClientLXOptions struct {
 	// bring both. They are called under the lock of the client.
 	Broken func()
 	Paused func()
+	// Slept is called before an opening when the device has slept since the one
+	// before (lx: SPEC 204, 221).
+	Slept func()
 	// WallNow is the wall clock of a test (lx: SPEC 221); nil is time.Now.
 	WallNow func() time.Time
 }

@@ -43,7 +43,7 @@ const (
 	silentMoveRoundsLx = 10
 
 	unverifiedReopenLx = "the server has not verified the address of the direct line, reopening"
-	unverifiedAcceptLx = "the server has not verified the address of the direct line, the tunnel is opened as it is"
+	unverifiedFailLx   = "move to the direct line: the server has not verified the address"
 )
 
 // pathWatchLx looks at the datagrams of the direct line from its bind to the end
@@ -203,27 +203,27 @@ func (q *pathQuestionLx) await(ctx context.Context, stream transportHTTP.Datagra
 	}
 }
 
-// proveAddress is O16 with what follows from it: ErrReopenLx, or the tunnel as
-// it is when the openings of the series are spent. checked tells that O9 may
-// judge the line: under the limit its large datagram may be held back.
-func (d *handshakeDetourLx) proveAddress(ctx context.Context, opening *detourOpeningLx, stream transportHTTP.DatagramStream, question *pathQuestionLx) (checked bool, err error) {
+// proveAddress is O16 with what follows from it: ErrReopenLx, or a failure when the
+// openings of the series are spent or the opening is out of time. A tunnel under the
+// limit would look open and carry next to nothing.
+func (d *handshakeDetourLx) proveAddress(ctx context.Context, opening *detourOpeningLx, stream transportHTTP.DatagramStream, question *pathQuestionLx) error {
 	conn := opening.conn
 	verdict, err := d.verifyAddress(ctx, conn, stream, question, time.Since(conn.boundAt))
 	switch {
 	case err != nil:
-		return false, err
+		return err
 	case verdict == pathVerifiedLx:
 		d.endSeries()
-		return true, nil
+		return nil
 	case verdict == pathSilentLx && conn.wide && !isClosedLx(conn.directProven):
 		d.remember(opening.network) // what O9 would find
-		return false, masque.ErrReopenLx
+		return masque.ErrReopenLx
 	case verdict != pathExpiredLx && d.reopenUnverified(opening):
+		d.turnInSeries(opening)
 		d.logger.Info(unverifiedReopenLx, conn.watch.Load().seen())
-		return false, masque.ErrReopenLx
+		return masque.ErrReopenLx
 	default:
-		d.logger.Warn(unverifiedAcceptLx, conn.watch.Load().seen())
-		return false, nil
+		return E.New(unverifiedFailLx, conn.watch.Load().seen())
 	}
 }
 

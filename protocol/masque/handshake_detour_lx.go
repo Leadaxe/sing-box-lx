@@ -149,7 +149,7 @@ func (d *handshakeDetourLx) networkChanged() {
 	d.noUDPUntil = time.Time{}
 	d.unverified = 0
 	d.network++
-	d.rehearsal.cut()
+	d.rehearsal.forget()
 	d.access.Unlock()
 	if wasNarrow {
 		d.logger.Debug(narrowLineChangedLx)
@@ -720,12 +720,11 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 			d.notePath(func(path *detourPathLx) { path.moved = true })
 			d.logger.Info("moved to the direct line, ", line.LocalAddr(), " -> ", conn.server)
 			defer conn.watch.Store(nil)
-			var checked bool
-			checked, err = d.proveAddress(ctx, opening, datagrams, question)
+			err = d.proveAddress(ctx, opening, datagrams, question)
 			if err != nil {
 				return nil, err
 			}
-			if conn.wide && checked {
+			if conn.wide {
 				err = d.checkLine(ctx, opening, datagrams, question)
 				if err != nil {
 					return nil, err

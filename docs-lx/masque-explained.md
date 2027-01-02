@@ -116,7 +116,7 @@ The node the tunnel is opened through is called the jump server. `handshake_deto
 
 **Why step 2.** Some networks, mobile and wired, cut a flow they have not seen begin. Without this step the connection comes to your line already open, and in such a network the tunnel is up but sites do not open. The step adds about 0.1 s to an opening, 0.4 s at most. If the handshake fails, the connection moves to the direct line all the same.
 
-**When step 2 is in the way.** Other networks, on the contrary, do not let the beginning of such a connection through, and the tunnel does not open. The node sorts it out by itself: after an attempt that has not held the next one goes the other way, without step 2, then with it again, and so by turns. An attempt has held when the tunnel has worked for 30 seconds; the next opening begins the same way, until the core restarts. `"handshake_detour_warmup": false` in the same node turns step 2 off for good. `true` makes it every time: set it if the tunnel now and then opens and goes silent within a minute.
+**When step 2 is in the way.** Other networks, on the contrary, do not let the beginning of such a connection through, and the tunnel does not open. The node sorts it out by itself: after an attempt that has not held the next one goes the other way, without step 2, then with it again, and so by turns. An attempt has held when the tunnel has worked for 30 seconds; the next opening begins the same way, until the network changes, the phone sleeps or the core restarts: then the node begins with step 2 again. If WARP does not accept your new address after the move, the node does not keep such a tunnel and opens it again at once the other way. `"handshake_detour_warmup": false` in the same node turns step 2 off for good. `true` makes it every time: set it if the tunnel now and then opens and goes silent within a minute.
 
 **What the network sees.** The address of WARP and the name from `tls.server_name`, as with an ordinary WARP node. With `false` there is no name on the direct line: it went inside the connection to the jump server.
 
@@ -134,7 +134,7 @@ What to know:
 
 1. Remove `handshake_detour` and find a name in `tls.server_name` with which ordinary WARP opens in this network, for example `"tls": { "server_name": "2gis.com" }`. The default is `www.cloudflare.com`; if the network does not let it through, another one is needed.
 2. If you need another country, put `handshake_detour` back and keep the name. The node finds out by itself whether step 2 is needed.
-3. If the tunnel opens only at the second try after every start of the core, set `"handshake_detour_warmup": false`: the first try will not be lost.
+3. If the tunnel opens only at the second try after every start of the core, every change of the network and every sleep, set `"handshake_detour_warmup": false`: the first try will not be lost.
 
 The opening step by step, the requirements for the server address and the error texts are in [protocols-transports §3.13](protocols-transports.md#313-opening-through-another-node--handshake_detour).
 

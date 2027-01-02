@@ -165,7 +165,7 @@ func NewClientEndpoint(ctx context.Context, router adapter.Router, logger log.Co
 		Address:              options.Address,
 		AdvertiseRoutes:      options.AdvertiseRoutes,
 		Handler:              clientEndpoint,
-		LX:                   masque.ClientLXOptions{WidePath: pathWidth, AroundOpen: handshakeDetour.around(), Broken: handshakeDetour.broken(), Paused: handshakeDetour.paused()}, // lx: SPEC 197, 204
+		LX:                   masque.ClientLXOptions{WidePath: pathWidth, AroundOpen: handshakeDetour.around(), Broken: handshakeDetour.broken(), Paused: handshakeDetour.paused(), Slept: handshakeDetour.slept(), WallNow: handshakeDetour.wallNow()}, // lx: SPEC 197, 204, 221
 	}))
 	if err != nil {
 		httpClient.Close()

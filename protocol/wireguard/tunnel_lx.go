@@ -387,7 +387,7 @@ func (t tunnelOpsLx) Resume() error {
 	if w.resumeErrHook != nil {
 		return w.resumeErrHook()
 	}
-	if w.active && (w.pause == nil || !w.pause.IsNetworkPaused()) {
+	if w.active && !w.heldByPauseLx() {
 		err := w.openLinkLx()
 		if err != nil {
 			return err
@@ -463,9 +463,9 @@ func (w *Endpoint) awaitLinkLx() {
 }
 
 // linkOverdueLx: an awake endpoint has not acted on a loss of the network yet,
-// and there is a network. Under stateAccess.
+// and no pause holds the link (SPEC 226). Under stateAccess.
 func (w *Endpoint) linkOverdueLx() bool {
-	return w.active && !w.suspended.Load() && !(w.pause != nil && w.pause.IsNetworkPaused()) && w.networkLosses.Load() != w.lossesSeen.Load()
+	return w.active && !w.suspended.Load() && !w.heldByPauseLx() && w.networkLosses.Load() != w.lossesSeen.Load()
 }
 
 // sleeperNetworkChangedLx: the interface has changed under a sleeping endpoint.
@@ -557,7 +557,7 @@ func (t tunnelOpsLx) RebindIfSessionStale() bool {
 	w.stateAccess.Lock()
 	defer w.stateAccess.Unlock()
 	state := t.holder.load()
-	if state == nil || w.suspended.Load() || w.pause != nil && w.pause.IsNetworkPaused() {
+	if state == nil || w.suspended.Load() || w.heldByPauseLx() {
 		return false
 	}
 	return state.link.RebindIfSessionStale()

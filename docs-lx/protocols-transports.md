@@ -1208,7 +1208,7 @@ without it: …`. With ECH there is no such handshake.
 **A network that does not let this handshake through.** Other networks know the beginning of a QUIC connection and drop it or send it
 elsewhere by the name. There the handshake spoils the port, and the opening ends with `move to the direct line: no answer`. The node
 sorts it out by itself: after an attempt that has not held the next one goes the other way, without the handshake, then with it again, and so by turns. An attempt has held
-when the tunnel has worked for 30 seconds; the next opening begins the same way, until the core restarts. The log then has the
+when the tunnel has worked for 30 seconds; the next opening begins the same way, until the network changes, the device sleeps or the core restarts. The log then has the
 INFO line `handshake on the direct line before the move skipped: …` with the reason.
 `handshake_detour_warmup`: `"auto"`, the same as no key, is these turns. `true` makes the handshake at every opening: for a network where a tunnel
 opened without it goes silent after a while. `false` never makes it.
@@ -1225,7 +1225,7 @@ requested inside it, reopening: …`. There is nothing to set.
    if the network does not let it through, another one is needed.
 2. If you need another country, put `handshake_detour` back and keep the name. The handshake on the direct line turns
    on by itself; `done` in the line above means it got its answer, `failed` that it did not.
-3. If the tunnel opens with the jump server only at the second try after every start of the core, and the log has the line `… skipped: …`, set
+3. If the tunnel opens with the jump server only at the second try after every start of the core, every change of the network and every sleep, and the log has the line `… skipped: …`, set
    `"handshake_detour_warmup": false`: the first try will not be lost.
 
 **A line with losses.** If the large packet of WARP is lost, the node takes an ordinary line for

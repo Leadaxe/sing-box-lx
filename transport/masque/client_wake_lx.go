@@ -34,6 +34,7 @@ type wakeLx struct {
 	mono     time.Duration
 	watching atomic.Bool
 	again    atomic.Bool // a sleep during the check
+	slept    atomic.Bool // a sleep since the last opening with AroundOpen
 }
 
 // look returns by how much the wall clock has outrun the monotonic one since
@@ -51,7 +52,25 @@ func (w *wakeLx) look(wallNow func() time.Time) time.Duration {
 		drift = time.Duration(wall-w.wall) - (mono - w.mono)
 	}
 	w.known, w.wall, w.mono = true, wall, mono
+	if drift >= wakeDriftLx {
+		w.slept.Store(true)
+	}
 	return drift
+}
+
+// openAfterSleepLx is called before an opening with AroundOpen and tells it of a
+// sleep since the one before, whoever has noticed it (lx: SPEC 204, O17).
+func (c *Client) openAfterSleepLx() {
+	c.lxWake.look(c.lx.WallNow)
+	if !c.lxWake.slept.Swap(false) {
+		return
+	}
+	c.access.Lock()
+	c.lxReset.freshBackoff = true
+	c.access.Unlock()
+	if c.lx.Slept != nil {
+		c.lx.Slept()
+	}
 }
 
 // CheckAfterSleepLx is called for every new connection, before its first packet.

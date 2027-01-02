@@ -430,6 +430,65 @@ func TestLearnHelper(t *testing.T) {
 	}
 }
 
+// O16 on both ways: three openings without a verified address are F3. The server had
+// replied, so nothing goes over to the temporary tunnel and nothing is remembered.
+func TestHandshakeDetourUDPUnverified(t *testing.T) {
+	t.Parallel()
+	for name, isSilent := range map[string]bool{"over UDP": false, "through the temporary tunnel": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			udp := new(helperUDP)
+			udp.silent.Store(isSilent)
+			stand := newPathStand(t, "", detourOptions{probe: true, limited: &limitedConn{deaf: 3}}, udp)
+			message := stand.requireFailed(t)
+			require.True(t, strings.HasPrefix(message, unverifiedFailLx), message)
+			stand.requireFailure(t, "direct_line")
+			require.Equal(t, 3, stand.server.connCount())
+			require.Equal(t, 2, stand.journal.count("INFO "+unverifiedReopenLx))
+			require.Equal(t, isSilent, stand.endpoint.handshakeDetour.remembersNoUDP())
+			if isSilent {
+				stand.requirePath(t, "failed", "ok", true)
+				require.Equal(t, int64(1), udp.dials.Load())
+				require.Equal(t, int64(3), stand.helper.dials.Load())
+			} else {
+				stand.requirePath(t, "ok", "", true)
+				require.Equal(t, int64(3), udp.dials.Load())
+				require.Zero(t, stand.helper.dials.Load())
+			}
+			stand.requireUp(t)
+		})
+	}
+}
+
+// F5: with a helper that is down every attempt is two openings, the second one at
+// once, and the pauses between the attempts grow all the same.
+func TestHandshakeDetourUDPPauses(t *testing.T) {
+	t.Parallel()
+	stand := newPathStand(t, "", detourOptions{prepare: func(stand *detourStand) { stand.helper.stop() }}, &helperUDP{err: E.New("no associate")})
+	stand.requireFailed(t)
+	require.Less(t, time.Since(stand.begun), 900*time.Millisecond, "no pause before the temporary tunnel")
+	require.Eventually(t, func() bool { return stand.journal.count(overUDPLine) == 4 }, 20*time.Second, time.Millisecond, "%s", stand.journal.all())
+	require.GreaterOrEqual(t, time.Since(stand.begun), 6900*time.Millisecond, "1, 2 and 4 s")
+}
+
+// A sleep of the device ends the memory of the turns (O17), not the one of the UDP of
+// the helper.
+func TestHandshakeDetourUDPMemorySleep(t *testing.T) {
+	t.Parallel()
+	udp := new(helperUDP)
+	udp.silent.Store(true)
+	stand := newPathStand(t, "", detourOptions{probe: true}, udp)
+	stand.requireUp(t)
+	cuts := stand.endpoint.handshakeDetour.rehearsalCuts()
+	stand.slept.Store(int64(time.Minute))
+	stand.breakConn(t)
+	stand.waitConns(t, 2)
+	stand.requireUp(t)
+	require.Equal(t, cuts+1, stand.endpoint.handshakeDetour.rehearsalCuts())
+	stand.requirePath(t, "", "ok", true)
+	require.Equal(t, int64(1), udp.dials.Load())
+}
+
 // Scenario 33: a server that closes the temporary tunnel has nothing to close here.
 func TestHandshakeDetourUDPZeroTrust(t *testing.T) {
 	t.Parallel()

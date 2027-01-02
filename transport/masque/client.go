@@ -176,7 +176,7 @@ func (c *Client) loop() {
 		if err != nil {
 			c.logger.Error(E.Cause(err, "connection closed"))
 		}
-		if established {
+		if c.freshBackoffLx() || established { // lx: SPEC 204 — upstream: established alone
 			backoff = reconnectBackoffInitial
 		}
 		timer := time.NewTimer(backoff)

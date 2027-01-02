@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -36,9 +37,11 @@ type limitedConn struct {
 	server *detourServer
 	delay  time.Duration // one way
 	deaf   int
-	lift   time.Duration // the limit ends this long after the first datagram instead
-	loss   int           // percent of the datagrams of the direct lines, each way
-	swells func() bool   // when set and true, a verified line gets everything of 1452 bytes
+	// needsHandshake makes every line deaf that has not begun with a rehearsal.
+	needsHandshake bool
+	lift           time.Duration // the limit ends this long after the first datagram instead
+	loss           int           // percent of the datagrams of the direct lines, each way
+	swells         func() bool   // when set and true, a verified line gets everything of 1452 bytes
 
 	// The rehearsals of the direct lines are past the limit: a server verifies the
 	// address for each connection apart.
@@ -46,6 +49,7 @@ type limitedConn struct {
 
 	access sync.Mutex
 	peers  map[string]*limitedPeer
+	shaken map[string]bool // the addresses of the rehearsals
 }
 
 type limitedPeer struct {
@@ -63,7 +67,7 @@ func (c *limitedConn) peer(address string) *limitedPeer {
 	}
 	peer := c.peers[address]
 	if peer == nil {
-		peer = &limitedPeer{deaf: len(c.peers) < c.deaf, first: time.Now()}
+		peer = &limitedPeer{deaf: len(c.peers) < c.deaf || c.needsHandshake && !c.shaken[address], first: time.Now()}
 		c.peers[address] = peer
 	}
 	if c.lift > 0 && time.Since(peer.first) >= c.lift {
@@ -77,11 +81,16 @@ func (c *limitedConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	if err != nil {
 		return n, address, err
 	}
-	if !c.server.isExit(address.String()) && c.rehearsals.note(p[:n]) {
-		return n, address, nil
-	}
+	isRehearsal := !c.server.isExit(address.String()) && c.rehearsals.note(p[:n])
 	c.access.Lock()
 	defer c.access.Unlock()
+	if isRehearsal {
+		if c.shaken == nil {
+			c.shaken = make(map[string]bool)
+		}
+		c.shaken[address.String()] = true
+		return n, address, nil
+	}
 	if peer := c.peer(address.String()); peer != nil {
 		if rand.IntN(100) < c.loss {
 			return 0, address, nil
@@ -169,29 +178,29 @@ func (c *limitedConn) paddedTo(address string) int {
 }
 
 // The server never verifies the first address, or the first two: the tunnel is
-// opened again and works, and the line is not taken for a narrow one. The third
-// is taken as it is.
+// opened again and works, and the line is not taken for a narrow one. With the third
+// the opening fails, and the next one comes after the pause. The handshake before the
+// move goes by turns all along (O17).
 func TestHandshakeDetourUnverified(t *testing.T) {
 	t.Parallel()
 	for _, deaf := range []int{0, 1, 2, 3} {
 		t.Run(string(rune('0'+deaf)), func(t *testing.T) {
 			t.Parallel()
 			stand := newDetourStand(t, detourOptions{probe: true, limited: &limitedConn{deaf: deaf}})
-			stand.waitConns(t, min(deaf+1, 3))
-			if deaf < 3 {
-				stand.requireUp(t)
-			} else {
-				require.Eventually(t, stand.endpoint.client.Ready, 10*time.Second, time.Millisecond, "%s", stand.journal.all())
+			if deaf == 3 {
+				message := stand.requireFailed(t)
+				require.True(t, strings.HasPrefix(message, "move to the direct line: the server has not verified the address, smallest datagram "), message)
+				require.Zero(t, stand.journal.count("tunnel established"))
 			}
+			stand.waitConns(t, deaf+1)
+			stand.requireUp(t)
 			time.Sleep(200 * time.Millisecond)
-			reopened, accepted := min(deaf, 2), max(deaf-2, 0)
-			require.Equal(t, reopened+1, stand.server.connCount())
-			require.Equal(t, reopened+1, stand.direct.count())
-			require.Equal(t, int64(reopened+1), stand.helper.dials.Load())
-			require.Equal(t, reopened, stand.journal.count("INFO "+unverifiedReopenLx))
-			require.Equal(t, accepted, stand.journal.count("WARN "+unverifiedAcceptLx))
+			require.Equal(t, deaf+1, stand.server.connCount())
+			require.Equal(t, int64(deaf+1), stand.helper.dials.Load())
+			require.Equal(t, min(deaf, 2), stand.journal.count("INFO "+unverifiedReopenLx))
 			require.Zero(t, stand.journal.count(narrowLineLx))
-			require.NotContains(t, stand.journal.all(), "ERROR")
+			require.Equal(t, deaf/3, stand.journal.count("ERROR"))
+			stand.requireRehearsals(t, deaf/2+1, (deaf+1)/2, 0)
 			stand.server.access.Lock()
 			for _, opener := range stand.server.openers { // F4
 				require.True(t, stand.server.exits[opener])
@@ -204,6 +213,23 @@ func TestHandshakeDetourUnverified(t *testing.T) {
 				require.GreaterOrEqual(t, stand.server.limited.paddedTo(first), 2)
 			}
 			t.Log(deaf, "open after", stand.endpoint.MASQUEStatus().ConnectedSince.Sub(stand.begun))
+		})
+	}
+}
+
+// C8: with a mode set by hand the series keeps it.
+func TestHandshakeDetourUnverifiedWarmup(t *testing.T) {
+	t.Parallel()
+	for warmup, made := range map[string]int{"true": 3, "false": 0} {
+		t.Run(warmup, func(t *testing.T) {
+			t.Parallel()
+			stand := newDetourStand(t, detourOptions{probe: true, limited: &limitedConn{deaf: 2}, handshake: `, "warmup": ` + warmup})
+			stand.requireUp(t)
+			require.Equal(t, 3, stand.server.connCount())
+			require.Equal(t, 2, stand.journal.count("INFO "+unverifiedReopenLx))
+			require.Equal(t, made, stand.journal.count(rehearsalDone)+stand.journal.count(rehearsalFailed))
+			require.Zero(t, stand.journal.count(rehearsalNameLx+"skipped"))
+			require.NotContains(t, stand.journal.all(), "ERROR")
 		})
 	}
 }
@@ -470,9 +496,7 @@ func TestProveAddressSilence(t *testing.T) {
 				opening := &detourOpeningLx{conn: conn, begun: time.Now()}
 				conn.boundAt = time.Now()
 				time.Sleep(60 * time.Millisecond)
-				checked, err := detour.proveAddress(t.Context(), opening, line, question)
-				require.False(t, checked)
-				require.ErrorIs(t, err, masque.ErrReopenLx)
+				require.ErrorIs(t, detour.proveAddress(t.Context(), opening, line, question), masque.ErrReopenLx)
 				narrow, _ := detour.remembered()
 				require.Equal(t, test.narrow, narrow)
 				if test.narrow {
