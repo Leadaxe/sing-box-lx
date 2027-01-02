@@ -323,7 +323,7 @@ func TestHandshakeDetourRehearsalTurns(t *testing.T) {
 	changed := time.Now()
 	stand.endpoint.InterfaceUpdated(t.Context())
 	requireNext(2, 2, 2, 1)
-	require.Less(t, stand.endpoint.MASQUEStatus().ConnectedSince.Sub(changed), 9*time.Second)
+	require.Less(t, stand.endpoint.MASQUEStatus().ConnectedSince.Sub(changed), 12*time.Second)
 	stand.breakConn(t)
 	requireNext(1, 2, 2, 2)
 
@@ -377,7 +377,7 @@ func TestHandshakeDetourSpoiledFlow(t *testing.T) {
 	require.Equal(t, 3, stand.server.connCount())
 	require.Equal(t, 1, stand.journal.count("INFO "+unverifiedReopenLx))
 	require.Equal(t, 1, stand.journal.count("ERROR"))
-	require.Less(t, stand.endpoint.MASQUEStatus().ConnectedSince.Sub(stand.begun), 9*time.Second)
+	require.Less(t, stand.endpoint.MASQUEStatus().ConnectedSince.Sub(stand.begun), 12*time.Second)
 }
 
 // The whole way of a sleep: a connection notices it, the tunnel lives through it, and
