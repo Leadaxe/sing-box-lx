@@ -54,11 +54,14 @@
 
 ## 3. Что из блока `tls` действует
 
-**h3.** `quic.DialEarly` берёт `*crypto/tls.Config` из `masque.PrepareTLSConfig`. Из блока читаются только три поля:
+**h3.** `quic.DialEarly` берёт `*crypto/tls.Config` из `masque.PrepareTLSConfig`. Из блока туда попадают:
 
 - `server_name` — имя в ClientHello. Пустое значение заменяется дефолтом профиля (у `cloudflare` нейтральный хост, см. [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md)), а без дефолта — адресом `server`.
 - `disable_sni` — ClientHello без SNI. Пустой `server_name` такого не даёт, он подменяется дефолтом. Нужно для эндпоинтов, которые отдают свой сертификат только на приветствие без имени ([062 §8 шаг 6](HISTORY.md#task-062)).
 - `insecure` — на профиле `cloudflare` снимает пиннинг ключа эндпоинта. На профиле без пиннинга (`standard`) снимает обычную проверку цепочки.
+- `certificate`, `certificate_path` — на `standard` сертификаты, по которым проверяется сервер вместо системного хранилища ([230](../230-SMALL_DEFECTS/SPEC.ru.md)). На `cloudflare` проверяется ключ, поэтому они игнорируются со своим предупреждением.
+
+При `disable_sni` на `standard` сертификат проверяется по `server_name`, а без него по `server` ([230](../230-SMALL_DEFECTS/SPEC.ru.md)).
 
 **h2.** `buildH2TLSClient` отдаёт весь пользовательский блок в общий `tls.NewClientWithOptions` и перекрывает четыре поля:
 
@@ -203,4 +206,4 @@ outbounds[N].network: json: unknown field "network"
 ## 10. Открыто
 
 - **Расхождение доков с кодом про булевы.** [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md) и `docs-lx/protocols-transports.md`/`.ru.md` §3.10 называют ошибкой любое расхождение старой и новой формы. В коде ошибка только у `sni` и `fragment_fallback_delay`, у булевых старый `true` перекрывает (§5). Там же сказано, что строку депрекации пишет каждое плоское поле; по коду она одна на процесс.
-- **На h3 молча игнорируется всё, кроме трёх полей** (§3): `min_version`, `cipher_suites`, `certificate` и прочие. Предупреждения нет; делать ли его — не решалось.
+- **На h3 остальные поля молча игнорируются** (§3): `certificate_public_key_sha256`, `client_certificate`, `client_key` и их формы `_path`, `curve_preferences`, `min_version`, `max_version`, `cipher_suites`, `handshake_timeout`, `spoof`. Предупреждения нет; делать ли его — не решалось.

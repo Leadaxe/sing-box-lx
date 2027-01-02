@@ -19,6 +19,15 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
 [`releases/`](releases/) двуязычные.
 
+#### v1.15.0-lx.1-rc.20
+
+- 🐛 **Разрез TLS-приветствия всегда проходит внутри имени сервера** ([разрез имени](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/230-SMALL_DEFECTS/SPEC.ru.md#4-разрез-clienthello-в-начале-имени)). Для узлов с `tls.fragment` со значением `"segment"` или `"record"` и для `lx.sniff_guard` с методом `record_fragment` или `fragment`.
+  - Было: разрез мог прийтись на самое начало имени, и имя уходило целиком в одном куске. У `www.example.com` так было в одном соединении из трёх, у `a.example.com` и `x.com` — в каждом.
+  - Стало: имя всегда оказывается в двух кусках. Если первая часть имени из одной буквы, режется следующая.
+- 🔧 **Точнее тексты `lxd` и скрипта сноса OpenWrt** ([тексты `lxd`](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/230-SMALL_DEFECTS/SPEC.ru.md#5-отказы-lxd-на-linux)).
+  - Было: на Linux `lxd` называл `--service=copy`, `--service=status`, `--exec-dir` и `--keep-copy` «macOS-only», а скрипт сноса обещал загрузку 21 МБ, хотя архив больше.
+  - Стало: `lxd` называет macOS и Windows, скрипт размера не называет.
+
 #### v1.15.0-lx.1-rc.19
 
 2027-01-02. Пререлиз линии 1.15, база v1.15.0-beta.8: WARP (MASQUE) через jump-сервер по UDP, WireGuard без интернета, исправления для Windows и Android.
