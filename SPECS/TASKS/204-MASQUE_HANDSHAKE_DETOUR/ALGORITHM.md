@@ -72,6 +72,7 @@ The rules M8, C9, C10, O19, F8, F9, F10 and S7 (the opening over UDP through the
 | Wait for the reply to the tunnel request after the early move (O18) | 5 s from the start of the move | as the time of the move |
 | QUIC packets held until the early move (O18) | 32 | more than QUIC sends without a single answer; it repeats the rest |
 | Full MSS (W2) | one large datagram from the direct line | stand: 42 of 42 on a line that passes everything, 0 of 276 on a narrow one |
+| Time for UDP through the helper to open (O19) | 5 s, the dial up to the first datagram sent | a helper that takes the dial and says nothing would spend the 15 s of the opening, and the requests that wait with them |
 | Wait for the first datagram of the server on the UDP path (O19) | 2 s from the first one sent | board: the handshake through a helper in Amsterdam takes about 0.3 s; not checked with a distant helper |
 | Memory "the helper carries no UDP" (O19) | 1 hour or until the network changes | as O14 |
 
@@ -311,7 +312,7 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   - Otherwise, instead of O1–O3, open UDP through the helper to the address and port of the server and start the main
     connection by O4. From there the opening follows O5–O9, O16 and O17 unchanged; in O7 the UDP through the helper is closed
     instead of the carrier.
-  - **The path does not work** when UDP through the helper did not open, when no datagram came through the helper within 2 s
+  - **The path does not work** when UDP through the helper did not open in 5 s, when no datagram came through the helper within 2 s
     of the first one sent, or when the main connection got no 2xx reply for any other reason: a server that is not WARP
     answered the handshake, the connection broke. The endpoint then remembers it, writes one INFO line with the cause and
     starts the next opening at once, through the carrier: with no pause and with its own 15 s. In the status this is not a
@@ -321,6 +322,9 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   - The **memory** "the helper carries no UDP" lasts 1 hour or until the network changes, whichever comes first; sleep does
     not end it. Then the next opening starts with the UDP path again. It belongs to the endpoint, not to the helper: a group
     as the helper may pick another member.
+  - The memory ends when the opening that follows the failure of UDP at once ends with F1 and without a 2xx reply: a helper that is down or not
+    up yet says nothing of its UDP. The attempt after the pause begins with the UDP path again. F2 and F3 there leave the memory as it
+    is: the temporary tunnel has opened, so the helper is up and its UDP alone did not work.
   - The **early order (O18)** belongs to the carrier alone. On the UDP path the server has nothing to close, and the opening
     takes the usual order, with the wait of O5; the memory of O18 is neither read nor changed on this path.
   - `lx.sniff_guard` does not act on the UDP path: there is no decoy datagram. A jump server that reads the server name from
@@ -691,3 +695,5 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 36 | `handshake.mode: "h3"`, the helper carries no UDP | F1, no tunnel; the endpoint does not go over to the carrier (C9) |
 | 37 | The config has the old key `handshake_detour` | it works as `handshake.detour`, with a WARN line at load; after two pre-releases it is a load error (C10) |
 | 38 | The server address takes HTTP/2 only, the helper carries no UDP or its UDP path was silent | the carrier opens, the main connection inside it gets nothing: F2 with the hint about HTTP/3 (F10), after the silent UDP path with both causes (F8) |
+| 39 | The helper is down or not up yet, and comes up later | UDP does not open, then the carrier does not: F1 with both causes (F8), nothing is remembered; the attempt after the pause begins with UDP again (O19) |
+| 40 | The helper takes the dial of UDP and says nothing | after 5 s the next opening goes through the carrier with its own 15 s; with `handshake.mode: "h3"` it is F1, code `no_udp` (O19) |

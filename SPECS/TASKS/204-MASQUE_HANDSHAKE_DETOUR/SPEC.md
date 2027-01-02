@@ -59,8 +59,8 @@ config the core prints has the block alone.
 On every opening of the tunnel the endpoint:
 
 1. opens its own connection over HTTP/3 to the server through the UDP of the helper and asks for the tunnel. When the helper's UDP does not
-   open, brings nothing in 2 s or the server does not open the tunnel, the endpoint goes to step 2 at once and remembers it
-   for 1 hour or until the network changes. A helper that does not name UDP is not asked;
+   open in 5 s, brings nothing in 2 s or the server does not open the tunnel, the endpoint goes to step 2 at once and remembers it
+   for 1 hour or until the network changes, unless the temporary tunnel does not open either: then the helper is down, and the next attempt begins with UDP again. A helper that does not name UDP is not asked;
 2. only then opens a temporary tunnel to the same server over HTTP/2 through the helper, with the same
    credentials, and its own connection over HTTP/3 inside that;
 3. waits up to 1 s for the first large packet of WARP, makes a handshake with the same server on the direct line
@@ -150,8 +150,8 @@ no `profile: cloudflare`; an unknown value of `warmup` or `mode`; an old key tog
   in the USA.
 - UDP to the server has to pass on the direct line. The temporary tunnel needs a server that answers over HTTP/2
   too: `162.159.198.1` does not, `162.159.198.2` does. Over the UDP of the helper both open.
-- **A helper that names UDP and does not carry it** costs the first opening 2 s. One that accepts the dial and says nothing costs it the whole 15 s. For the
-  next hour the openings begin with the temporary tunnel, also when the UDP failed only because the helper was down for a moment.
+- **A helper that names UDP and does not carry it** costs the first opening 2 s. One that accepts the dial and says nothing costs it 5 s. For the
+  next hour the openings begin with the temporary tunnel.
 - The UDP path through other helpers than one AdGuard node, on a narrow line, with losses and to a server on IPv6 is not checked on the board.
 - TCP over IPv6 uses small segments (12–14% more packets, as in
   [197](../197-MASQUE_PATH_PROBE/SPEC.md)) until two things are seen: the large packet of WARP
@@ -193,8 +193,8 @@ is `up`, and four fields about the last opening in any `state`: `handshakeDetour
 | `endpoint[<tag>]: handshake_detour is renamed to handshake.detour, the old name will be a load error in a later release`, the same for `handshake_detour_warmup`, at load | WARN |
 | `handshake detour <tag>: opening over UDP` | INFO |
 | `handshake detour <tag>: opening through a temporary tunnel over HTTP/2: <reason>`; the reason is `the helper carries no UDP`, `UDP through the helper has failed within the last hour` or `handshake.mode is h2` | INFO |
-| `handshake detour <tag>: UDP does not work: <cause>; reopening through the temporary tunnel, remembered for 1h` | INFO |
-| `the memory of the helper without UDP is over: 1h has passed`, at the next opening, or `the network changed` | DEBUG |
+| `handshake detour <tag>: UDP does not work: <cause>; reopening through the temporary tunnel, remembered for 1h if it opens` | INFO |
+| `the memory of the helper without UDP is over: 1h has passed`, at the next opening, or `the network changed`, or `the temporary tunnel has not opened either` | DEBUG |
 | `handshake detour <tag>: UDP open` | DEBUG |
 | `handshake detour <tag>: carrier open` | DEBUG |
 | `handshake through <tag>: large packet of WARP before the move: <true or false>, waited <N> ms` | DEBUG |
@@ -235,7 +235,7 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 | `handshake detour <tag>: over UDP: <cause>` | `handshake.mode` is `h3` |
 | `handshake detour <tag>: the helper carries no UDP` | the same |
 | `over UDP: no answer in 2s` | nothing came through the helper |
-| `over UDP: UDP did not open in time` | the helper has not answered the dial in the time of the opening |
+| `over UDP: UDP did not open in 5s` | the helper has not answered the dial |
 | `over UDP: UDP through the helper broke: <error>` | it ended before the reply of the server |
 | `over UDP: the server that answered is not WARP: <error>` | the helper leads elsewhere |
 | `handshake detour <tag>: the tunnel has no IPv4 address` | O3 |
@@ -297,7 +297,7 @@ The causes the core words itself; any other is the error of the helper, of TLS o
 16. Loopback, O19: over the UDP of the helper the server sees the connection from the address of the helper, then from the direct socket, and no
     temporary tunnel is opened. Silence, a dial that fails or hangs, a break, a server that is not WARP, a reply other than 2xx: the temporary
     tunnel at once, no error in the status, one INFO line; the next openings begin with it for an hour or until the network
-    changes. A failed move, a refused registration and a cut opening are not remembered. `mode: "h3"`: no temporary tunnel, an
+    changes. A helper that is down is not remembered: when the temporary tunnel does not open either, the next attempt begins with UDP. A failed move, a refused registration and a cut opening are not remembered. `mode: "h3"`: no temporary tunnel, an
     error. `mode: "h2"`: no UDP. A server that closes the temporary tunnel opens in the usual order over UDP. The texts F8, F9, F10 and every
     value of the four fields of the status.
 17. The block: the old keys load with a WARN and are printed as the block; with the block they are a load error.
