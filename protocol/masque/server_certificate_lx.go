@@ -53,3 +53,27 @@ func serverRootsLx(ctx context.Context, tlsOptions *option.OutboundTLSOptions) (
 	}
 	return roots, nil
 }
+
+// verifyWithoutSNILx makes the check of a handshake that carries no SNI.
+// crypto/tls takes the name to check from ServerName, which is what it would
+// send, and refuses to start without one; the chain and serverName are checked
+// here instead.
+func verifyWithoutSNILx(tlsConfig *stdtls.Config, serverName string) {
+	roots := tlsConfig.RootCAs
+	tlsConfig.InsecureSkipVerify = true
+	tlsConfig.VerifyConnection = func(state stdtls.ConnectionState) error {
+		if len(state.PeerCertificates) == 0 {
+			return E.New("masque: the server presented no certificate")
+		}
+		intermediates := x509.NewCertPool()
+		for _, certificate := range state.PeerCertificates[1:] {
+			intermediates.AddCert(certificate)
+		}
+		_, err := state.PeerCertificates[0].Verify(x509.VerifyOptions{
+			DNSName:       serverName,
+			Roots:         roots,
+			Intermediates: intermediates,
+		})
+		return err
+	}
+}

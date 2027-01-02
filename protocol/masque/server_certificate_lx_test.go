@@ -138,6 +138,39 @@ func TestLxStandardServerCertificate(t *testing.T) {
 	}
 }
 
+// Without SNI the certificate is still checked: its chain, and the name from
+// `server_name` or else `server`.
+func TestLxStandardDisableSNI(t *testing.T) {
+	t.Parallel()
+	server := startCertificateTestServer(t)
+	certificate := badoption.Listable[string]{server.certificate}
+	for _, test := range []struct {
+		name    string
+		options option.OutboundTLSOptions
+		refusal string
+	}{
+		{"name from server_name", option.OutboundTLSOptions{ServerName: "example.com", Certificate: certificate}, ""},
+		{"name from server", option.OutboundTLSOptions{Certificate: certificate}, ""},
+		{"another name", option.OutboundTLSOptions{ServerName: "other.test", Certificate: certificate}, "other.test"},
+		{"unknown certificate", option.OutboundTLSOptions{ServerName: "example.com"}, "x509"},
+		{"insecure", option.OutboundTLSOptions{Insecure: true}, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			test.options.DisableSNI = true
+			name, err := server.connect(t, &test.options)
+			if test.refusal == "" && err != nil {
+				t.Fatal(err)
+			}
+			if test.refusal != "" && (err == nil || !strings.Contains(err.Error(), test.refusal)) {
+				t.Fatalf("want a refusal with %q, got %v", test.refusal, err)
+			}
+			if name != "" {
+				t.Fatalf("the ClientHello carries SNI %q", name)
+			}
+		})
+	}
+}
+
 // A certificate that cannot be used never stopped the config from loading, and
 // it does not now: the node says what it checks the server against.
 func TestLxServerCertificateNotApplied(t *testing.T) {
