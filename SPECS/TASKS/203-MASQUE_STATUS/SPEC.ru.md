@@ -37,13 +37,16 @@ message MasqueStatusRequest {
 | `lastError`, `lastErrorUnix` | string, int64 | последняя неудачная попытка или последний обрыв открытого туннеля; пусто и 0, если их не было |
 | `http3Error`, `http3ErrorUnix` | string, int64 | почему HTTP/3 в последний раз уступил HTTP/2; пусто и 0, если такого не было |
 | `handshakeDetour` | string | тег узла, через который открыт текущий туннель, `handshake.detour` ([204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.ru.md)); пусто без ключа и когда `state` не `up` |
-| `handshakeDetourUDP` | string | последнее открытие по UDP этого узла: пусто (не пробовали), `ok` (сервер открыл туннель) или `failed` |
+| `handshakeDetourUDP` | string | последнее открытие по UDP этого узла: пусто (не пробовали), `ok` (сервер открыл туннель) или `failed` (не открыл, либо переезд с него не получил ответа и открытие перешло на временный туннель) |
 | `handshakeDetourTunnel` | string | последнее открытие через временный туннель по HTTP/2: пусто (не открывали), `failed` (не открылся), `open` (открылся, основной туннель сервер через него не открыл) или `ok` |
 | `handshakeDetourMoved` | bool | соединение переехало на прямую линию |
 | `handshakeDetourFailure` | string | код причины, по которой последнее открытие не удалось, см. §4; пусто, пока оно идёт, после удачного и без ключа |
+| `handshakeDetourStage` | string | шаг открытия, которое идёт сейчас: `udp` (рукопожатие по UDP узла), `tunnel` (открывается временный туннель или идёт рукопожатие через него), `moving` (переезд на прямую линию); пусто, когда открытие не идёт — закончилось удачей или отказом, путь ещё не выбран, ключа нет |
 
-Последние четыре поля — о последнем открытии и остаются до следующего, в любом `state`. Когда UDP не сработал и сразу за ним открывался
-временный туннель, значение есть у обоих.
+Четыре поля перед `handshakeDetourStage` — о последнем открытии и остаются до следующего. Когда UDP не сработал и сразу за ним открывался
+временный туннель, значение есть у обоих. Пока `state` — `connecting`, они говорят только об открытии, которое идёт, и пусты до его
+начала: итог прошлого открытия за текущий принять нельзя. `handshakeDetourStage` ставится в начале шага и стирается в конце открытия
+при любом исходе; по нему приложение показывает, на каком шаге открытие, а не ждёт молча.
 
 Вызов не открывает и не будит туннель. Он работает только для endpoint'а
 `masque-client`:
@@ -58,7 +61,7 @@ message MasqueStatusRequest {
 В libbox: `CommandClient.GetMasqueStatus(tag) (MasqueEndpointStatus, error)`, объект с полями
 `EndpointTag`, `State`, `Transport`, `ConnectedSinceUnix`, `LastError`, `LastErrorUnix`,
 `HTTP3Error`, `HTTP3ErrorUnix`, `HandshakeDetour`, `HandshakeDetourUDP`, `HandshakeDetourTunnel`, `HandshakeDetourMoved`,
-`HandshakeDetourFailure`.
+`HandshakeDetourFailure`, `HandshakeDetourStage`.
 
 В командной строке: `sing-box api masque [тег]`, без тега — все endpoint'ы
 `masque-client`.

@@ -37,13 +37,16 @@ message MasqueStatusRequest {
 | `lastError`, `lastErrorUnix` | string, int64 | the last failed attempt or the last break of an open tunnel; empty and 0 when there was none |
 | `http3Error`, `http3ErrorUnix` | string, int64 | why HTTP/3 last gave way to HTTP/2; empty and 0 when it did not |
 | `handshakeDetour` | string | the tag of the node the current tunnel was opened through, `handshake.detour` ([204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.md)); empty without the key or unless `state` is `up` |
-| `handshakeDetourUDP` | string | the last opening over the UDP of that node: empty (not tried), `ok` (the server opened the tunnel) or `failed` |
+| `handshakeDetourUDP` | string | the last opening over the UDP of that node: empty (not tried), `ok` (the server opened the tunnel) or `failed` (it did not, or the move from it got no answer and the opening went over to the temporary tunnel) |
 | `handshakeDetourTunnel` | string | the last opening through a temporary tunnel over HTTP/2: empty (not opened), `failed` (did not open), `open` (opened, the server has not opened the main tunnel through it) or `ok` |
 | `handshakeDetourMoved` | bool | the connection has moved to the direct line |
 | `handshakeDetourFailure` | string | the code of why the last opening failed, see §4; empty while it runs, after one that succeeded and without the key |
+| `handshakeDetourStage` | string | the step of the opening that runs now: `udp` (the handshake over the UDP of the node), `tunnel` (the temporary tunnel is being opened, or the handshake goes through it), `moving` (the move to the direct line); empty when no opening runs: it has ended, well or with a failure, the path is not chosen yet, or there is no key |
 
-The last four fields are about the last opening and stay until the next one, in any `state`. When the UDP did not work and the temporary tunnel was
-opened right after it, both have a value.
+The four fields before `handshakeDetourStage` are about the last opening and stay until the next one. When the UDP did not work and the temporary tunnel was
+opened right after it, both have a value. While `state` is `connecting` they tell of the opening that runs alone and are empty before it
+begins: the end of the opening before it cannot be taken for the current one. `handshakeDetourStage` is set when a step begins and cleared
+when the opening ends, whatever its end; an app shows by it which step the opening is at and does not wait in silence.
 
 The call never opens or wakes the tunnel. It is allowed for a `masque-client` endpoint
 only:
@@ -58,7 +61,7 @@ only:
 In libbox: `CommandClient.GetMasqueStatus(tag) (MasqueEndpointStatus, error)`, an object with
 the fields `EndpointTag`, `State`, `Transport`, `ConnectedSinceUnix`, `LastError`,
 `LastErrorUnix`, `HTTP3Error`, `HTTP3ErrorUnix`, `HandshakeDetour`, `HandshakeDetourUDP`, `HandshakeDetourTunnel`,
-`HandshakeDetourMoved`, `HandshakeDetourFailure`.
+`HandshakeDetourMoved`, `HandshakeDetourFailure`, `HandshakeDetourStage`.
 
 On the command line: `sing-box api masque [tag]`, without a tag — all `masque-client`
 endpoints.
