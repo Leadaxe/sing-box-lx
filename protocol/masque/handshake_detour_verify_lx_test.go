@@ -146,8 +146,9 @@ func (c *limitedConn) limit(p []byte, address string) (packet []byte, passes boo
 	if len(p) > peer.credit {
 		return nil, false
 	}
-	padding := min(peer.credit, 1452) - len(p)
-	if padding < 32 && len(p) <= smallDatagramLx {
+	size := min(peer.credit, 1452)
+	padding := size - len(p)
+	if len(p) <= smallDatagramLx && (padding < 32 || size <= smallDatagramLx) {
 		return nil, false // WARP has nothing so small under the limit
 	}
 	peer.credit -= len(p)
