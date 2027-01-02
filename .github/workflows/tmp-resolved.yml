@@ -1,0 +1,38 @@
+name: tmp-resolved
+on:
+  push:
+    branches: ['tmp-resolved-stand*']
+permissions: { contents: read }
+jobs:
+  stand:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, image: 'ubuntu:22.04' }
+          - { os: ubuntu-24.04, image: 'ubuntu:24.04' }
+          - { os: ubuntu-24.04, image: 'debian:13' }
+          - { os: ubuntu-24.04, image: 'fedora:43' }
+          - { os: ubuntu-24.04, image: 'archlinux:latest' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -q; sudo apt-get install -y -q systemd-container tcpdump
+      - name: Released cores
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p $RUNNER_TEMP/w/cores $RUNNER_TEMP/d; cd $RUNNER_TEMP/d
+          gh release download v1.14.13-lx.66 -R Leadaxe/sing-box-lx -p 'sing-box-1.14.13-lx.66-linux-amd64.tar.gz'
+          gh release download v1.15.0-lx.1-rc.19 -R Leadaxe/sing-box-lx -p 'sing-box-1.15.0-lx.1-rc.19-linux-amd64.tar.gz'
+          for v in 1.14.13-lx.66 1.15.0-lx.1-rc.19; do mkdir $v; tar -C $v -xzf sing-box-$v-linux-amd64.tar.gz; cp $(find $v -name sing-box -type f) ../w/cores/$v; done; ls -l ../w/cores
+      - name: Stand
+        run: cd $RUNNER_TEMP/w && bash $GITHUB_WORKSPACE/lx-test/tmp-resolved/run.sh ${{ matrix.image }} 2>&1
+      - if: always()
+        run: tail -50 $RUNNER_TEMP/w/share/console.txt; cat $RUNNER_TEMP/w/share/*.err; mkdir -p $RUNNER_TEMP/out; cd $RUNNER_TEMP/w/share && sudo cp -r *.txt *.log *.err $RUNNER_TEMP/out/; sudo chmod -R a+rX $RUNNER_TEMP/out
+      - id: n
+        if: always()
+        run: echo "n=$(echo '${{ matrix.image }}' | tr ':/' '--')" >> $GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'stand-${{ steps.n.outputs.n }}', path: '${{ runner.temp }}/out' }
