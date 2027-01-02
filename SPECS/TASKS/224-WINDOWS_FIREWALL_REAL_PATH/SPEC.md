@@ -33,7 +33,7 @@ The error was dropped, and the log had nothing about it.
 ## Limits
 
 - A core on a volume that has no drive letter and is mounted into a folder: the rule is added for the path through that folder and does not match, as before. Keep the core on a volume with a letter.
-- Rules are not removed, as before. One file has one rule, but a program that starts the core from a new folder after every update leaves a rule for each. This now includes a start through a junction that is moved to the folder of the new version.
+- One file has one rule. This task does not remove rules; those of files that no longer exist are removed by [228](../228-WINDOWS_FIREWALL_STALE_RULES/SPEC.md).
 
 ## Code
 
