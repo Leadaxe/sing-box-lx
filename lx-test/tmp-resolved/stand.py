@@ -1,5 +1,5 @@
 import glob, json, os, re, shutil, signal, socket, subprocess, sys, time
-S = "/share"; OUT = open(S + "/result.txt", "a", buffering=1); N = [0]; HAVE_JS = os.path.isdir("/usr/share/polkit-1/rules.d") and not os.path.isdir("/etc/polkit-1/localauthority")
+S = "/share"; OUT = open(S + "/result.txt", "a", buffering=1); N = [0]; HAVE_JS = "0.105" not in os.popen("pkaction --version").read()
 def sh(c, t=20):
     try:
         r = subprocess.run(c, shell=True, capture_output=True, text=True, timeout=t); return (r.stdout + r.stderr).strip()
@@ -36,6 +36,7 @@ def conf(v4only, strict, extra):
       "outbounds": [{"type": "socks", "tag": "proxy", "server": "9.9.9.8", "server_port": 1080}],
       "route": {"auto_detect_interface": True, "default_domain_resolver": "remote", "rules": [{"action": "sniff"}, {"protocol": "dns", "action": "hijack-dns"}]}}
     json.dump(c, open("/run/stand/c.json", "w")); os.chmod("/run/stand/c.json", 0o644)
+LIVE = []
 class Core:
     def __init__(s, core, mode, fw="nft", v4only=False, strict=False, root=False, extra={}):
         N[0] += 1; s.log = "%s/core-%03d.log" % (S, N[0]); open(s.log, "w").close(); os.chmod(s.log, 0o666); s.mode = mode
@@ -45,7 +46,7 @@ class Core:
         env = {"PATH": path, "ENABLE_DEPRECATED_LEGACY_DNS_SERVERS": "true"}
         if fw == "ipt": env["DISABLE_NFTABLES"] = "1"
         cmd = ["/opt/cores/" + core, "run", "-c", "/run/stand/c.json", "-D", "/tmp"]
-        s.t = time.time()
+        s.t = time.time(); LIVE[:] = [s]
         if root: s.pid = subprocess.Popen(cmd, env={**os.environ, **env}, stdin=subprocess.DEVNULL, stdout=open(s.log, "ab"), stderr=subprocess.STDOUT).pid
         else:
             k = socket.socket(socket.AF_UNIX); k.connect("/run/stand/s"); k.sendall(json.dumps({"cmd": cmd, "env": env, "log": s.log}).encode() + b"\n"); s.pid = int(k.makefile().readline())
@@ -79,7 +80,7 @@ def mark(ans):
     if not m: return "NONE(" + ans.replace("\n", "|")[-70:] + ")"
     ip = m[-1]; return "core" if ip == "10.77.77.77" else "fakeip" if ip.startswith("198.18.") else "OUTSIDE-" + ip if ip.startswith("10.99.") else ip
 def q(core, label, cmd, name):
-    time.sleep(.1); off = os.path.getsize(S + "/tcpdump.log"); t = time.time(); a = sh(cmd % name, 25); dt = time.time() - t; w = wire(name, off); seen = core and name.lower() in open(core.log, errors="replace").read().lower()
+    time.sleep(.1); off = os.path.getsize(S + "/tcpdump.log"); t = time.time(); a = sh(cmd.replace("%s", name), 25); dt = time.time() - t; w = wire(name, off); seen = core and name.lower() in open(core.log, errors="replace").read().lower()
     say("   %-34s answer=%-26s core_saw=%-5s leak=%s %.1fs" % (label, mark(a), bool(seen), w or "-", dt)); return a
 def u(p, d="ex.test"): N[0] += 1; return "%s%d-%d.%s" % (p, os.getpid(), N[0], d)
 LLM = "resolvectl query -4 --protocol=llmnr %s"
@@ -100,6 +101,9 @@ def full(c):
     n = u("site", "fake.test"); q(c, "FakeIP name getaddrinfo", GAI, n); say("   %-34s %s" % ("FakeIP name curl", sh("curl -s -m 8 http://%s/" % n)))
     q(c, "corp name (other link)", GAI, u("srv", "corp.test"))
     q(c, "LLMNR one-label", LLM, u("llm", "x")[:-2]); q(c, "mDNS .local", "resolvectl query -4 %s", u("mdns", "local"))
+def cleanup():
+    for c in LIVE: c.stop()
+    LIVE[:] = []
 def links(): return sh("resolvectl status singtun0 2>&1 | sed -n '2,9p' | tr -s ' \\n' ' '")
 def scenario(core, mode, kind, **kw):
     dot = {"dotyes": "yes", "dotopp": "opportunistic"}.get(kind, "no"); dns = kw.pop("dns", "lan4")
@@ -143,5 +147,5 @@ for d in NET: net(d); q(None, "NO CORE dns=" + d, GAI, u("nc"))
 for d in ("yes", "opportunistic"):
     net("isp4", d); [q(None, "NO CORE DoT=%s getaddrinfo %d" % (d, i), GAI, u("nd")) for i in (1, 2, 3)]
 import plan
-plan.go(scenario, sorted(os.path.basename(x) for x in glob.glob("/opt/cores/*")), say)
+plan.go(scenario, sorted(os.path.basename(x) for x in glob.glob("/opt/cores/*")), say, cleanup)
 say("quiet log:", sh("sort %s/quiet.log | uniq -c | sort -rn | head -40" % S)); say("DONE")

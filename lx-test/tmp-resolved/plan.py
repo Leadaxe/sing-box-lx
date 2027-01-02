@@ -1,8 +1,9 @@
 import traceback
-def go(scenario, cores, say):
+def go(scenario, cores, say, cleanup):
     def s(*a, **k):
         try: scenario(*a, **k)
         except Exception: say("   STAND ERROR", traceback.format_exc())
+        finally: cleanup()
     for core in cores:
         fix = core.startswith("fix")
         for mode in ("rule", "refuse", "recipe") if fix else ("rule", "refuse", "B"): s(core, mode, "full")
