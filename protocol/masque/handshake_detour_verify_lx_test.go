@@ -8,6 +8,8 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -89,6 +91,8 @@ func (c *limitedConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	if !isExit && c.isLine != nil && !c.isLine(address.String()) {
 		// A client of another test whose server had this port before: it must not
 		// count as one of the first lines.
+		out, _ := exec.Command("sh", "-c", "ss -uapnH 'sport = :"+strings.Split(address.String(), ":")[1]+"'").CombinedOutput()
+		println("LEAK FOREIGN", n, "bytes", address.String(), "first", p[0], "server", c.PacketConn.LocalAddr().String(), "line", len(c.peers), "pid", os.Getpid(), "owner", string(out))
 		return 0, address, nil
 	}
 	if isRehearsal {
@@ -168,6 +172,9 @@ func (c *limitedConn) limit(p []byte, address string) (packet []byte, passes boo
 		packet = append(append(header, make([]byte, padding-len(header))...), p...)
 		peer.padded++
 	}
+	if peer.deaf && len(packet) <= smallDatagramLx {
+		println("LEAK to a deaf line:", len(p), "padded to", len(packet), "server", c.PacketConn.LocalAddr().String())
+	}
 	peer.answered = true
 	return packet, true
 }
@@ -233,6 +240,14 @@ func TestHandshakeDetourUnverifiedWarmup(t *testing.T) {
 			t.Parallel()
 			stand := newDetourStand(t, detourOptions{probe: true, limited: &limitedConn{deaf: 2}, handshake: `, "warmup": ` + warmup})
 			stand.requireUp(t)
+			if stand.server.connCount() != 3 {
+				stand.server.limited.access.Lock()
+				for address, peer := range stand.server.limited.peers {
+					t.Logf("peer %s %+v", address, *peer)
+				}
+				stand.server.limited.access.Unlock()
+				t.Log("server", stand.server.address, "direct", stand.direct.ports, "openers", stand.server.openers, "\n"+stand.journal.all())
+			}
 			require.Equal(t, 3, stand.server.connCount())
 			require.Equal(t, 2, stand.journal.count("INFO "+unverifiedReopenLx))
 			require.Equal(t, made, stand.journal.count(rehearsalDone)+stand.journal.count(rehearsalFailed))
