@@ -712,6 +712,7 @@ type directLines struct {
 	mutes   int // so many first lines bring one datagram QUIC cannot read and no more, the rehearsal apart
 	onDial  func(conn *movableConnLx)
 	note    func(at string)
+	isExit  func(address string) bool
 	open    atomic.Int64 // sockets the endpoint has not closed
 
 	rehearsals rehearsalIDs
@@ -730,6 +731,13 @@ func (d *directLines) DialContext(ctx context.Context, network string, destinati
 		d.note("direct")
 	}
 	conn, err := d.Dialer.DialContext(ctx, network, destination)
+	// The system may give the port of an exit closed since, and the server would
+	// take the line for that exit.
+	for err == nil && d.isExit(conn.LocalAddr().String()) {
+		taken := conn
+		conn, err = d.Dialer.DialContext(ctx, network, destination)
+		taken.Close()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -886,7 +894,7 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	stand.server.access.Lock()
 	stand.server.detoured = true
 	stand.server.access.Unlock()
-	stand.direct = &directLines{note: stand.noteStage}
+	stand.direct = &directLines{note: stand.noteStage, isExit: stand.server.isExit}
 	if options.prepare != nil {
 		options.prepare(stand)
 	}
