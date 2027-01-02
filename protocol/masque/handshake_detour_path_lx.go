@@ -67,10 +67,9 @@ func failureOfLx(err error, other string) string {
 	return other
 }
 
-// noteFailure keeps the code of an opening that failed. One that goes on at once
-// and one that is cut have none.
+// noteFailure keeps the code of an opening that failed. One that is cut has none.
 func (d *handshakeDetourLx) noteFailure(ctx context.Context, opening *detourOpeningLx, err error) {
-	if err == nil || err == masque.ErrReopenLx || err == masque.ErrReopenPacedLx || isCutLx(ctx) {
+	if err == nil || isCutLx(ctx) {
 		return
 	}
 	failure := adapter.HandshakeDetourFailureHandshake // F2
@@ -172,10 +171,7 @@ func (d *handshakeDetourLx) learnPath(ctx context.Context, opening *detourOpenin
 }
 
 // keepUDPCause hands the cause to an opening that follows at once.
-func (d *handshakeDetourLx) keepUDPCause(opening *detourOpeningLx, err error) {
-	if err != masque.ErrReopenLx && err != masque.ErrReopenPacedLx {
-		return
-	}
+func (d *handshakeDetourLx) keepUDPCause(opening *detourOpeningLx) {
 	d.access.Lock()
 	defer d.access.Unlock()
 	d.udpCause, d.udpCauseCuts = opening.udpCause, opening.cuts

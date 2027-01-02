@@ -15,7 +15,6 @@ import (
 
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/transport/masque"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -467,7 +466,7 @@ func TestHandshakeDetourUDPCauseCut(t *testing.T) {
 	detour := new(handshakeDetourLx)
 	failed := E.New("no answer")
 	for _, cut := range []bool{false, true} {
-		detour.keepUDPCause(&detourOpeningLx{cuts: detour.rehearsalCuts(), udpCause: failed}, masque.ErrReopenLx)
+		detour.keepUDPCause(&detourOpeningLx{cuts: detour.rehearsalCuts(), udpCause: failed})
 		want := failed
 		if cut {
 			detour.paused()()

@@ -295,9 +295,12 @@ func (d *handshakeDetourLx) open(ctx context.Context, open func(ctx context.Cont
 	d.notePath(func(path *detourPathLx) { path.failure = "" })
 	stream, err := d.openOnce(ctx, opening, open)
 	err = d.learnPath(ctx, opening, err)
+	if _, isClosed := err.(carrierClosedLx); isClosed || err == masque.ErrReopenLx {
+		d.keepUDPCause(opening) // the next opening goes on with this one
+	} else {
+		d.noteFailure(ctx, opening, err)
+	}
 	err = d.learnOrder(ctx, opening, err)
-	d.keepUDPCause(opening, err)
-	d.noteFailure(ctx, opening, err)
 	if err != masque.ErrReopenLx {
 		d.endSeries()
 	}
