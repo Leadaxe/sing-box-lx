@@ -29,6 +29,9 @@ const (
 	udpDialTimeLx   = 5 * time.Second
 	udpAnswerWaitLx = 2 * time.Second
 	udpMemoryLx     = time.Hour
+	// udpRefusalsLx is how many refused reads in a row are the end of the UDP of the
+	// helper: a socket may give nothing else, at once and for ever.
+	udpRefusalsLx = 8
 
 	// The hints of F9 and F10: some addresses of WARP take one version alone.
 	noHTTP2HintLx = "; the server address may not serve WARP over HTTP/2"
@@ -299,17 +302,22 @@ func (u *udpCarrierLx) Close() error {
 // end that is not ours.
 func (c *movableConnLx) readUDP(line net.Conn, onBreak func(err error)) {
 	buffer := make([]byte, movableBufferLx)
+	var refusals int
 	for {
 		n, err := line.Read(buffer)
 		if err != nil {
 			if errors.Is(err, syscall.ECONNREFUSED) {
-				continue // an ICMP answer to one datagram
+				refusals++
+				if refusals < udpRefusalsLx {
+					continue // an ICMP answer to one datagram
+				}
 			}
 			if !isClosedLx(c.released) {
 				onBreak(err)
 			}
 			return
 		}
+		refusals = 0
 		c.receiveCarried(buffer[:n])
 	}
 }

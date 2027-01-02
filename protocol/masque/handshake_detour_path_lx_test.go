@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ type helperUDP struct {
 	server *detourServer
 	silent atomic.Bool // loses all that goes through it
 	breaks bool        // ends at the first datagram
+	refuse int64       // so many first reads are refused, all of them when negative
 	err    error       // of every dial
 	hangs  bool        // no dial ends by itself
 	to     *detourServer
@@ -70,6 +72,7 @@ type helperUDPConn struct {
 	helper *helperUDP
 	once   sync.Once
 	broken chan struct{}
+	reads  int64 // the reader's alone
 }
 
 func (c *helperUDPConn) Write(p []byte) (int, error) {
@@ -86,6 +89,9 @@ func (c *helperUDPConn) Read(p []byte) (int, error) {
 	if c.helper.breaks {
 		<-c.broken
 		return 0, io.EOF
+	}
+	if c.reads++; c.helper.refuse < 0 || c.reads <= c.helper.refuse {
+		return 0, E.Cause(syscall.ECONNREFUSED, "read")
 	}
 	return c.Conn.Read(p)
 }
@@ -171,6 +177,15 @@ func TestHandshakeDetourUDP(t *testing.T) {
 	}
 }
 
+// A few refused reads are answers to single datagrams.
+func TestHandshakeDetourUDPRefusedOnce(t *testing.T) {
+	t.Parallel()
+	stand := newPathStand(t, "", detourOptions{probe: true}, &helperUDP{refuse: udpRefusalsLx - 1})
+	stand.requireUp(t)
+	stand.requirePath(t, "ok", "", true)
+	require.Zero(t, stand.helper.dials.Load())
+}
+
 // The path works once the server has replied: a move that fails is F3 and is not
 // remembered.
 func TestHandshakeDetourUDPMoveFails(t *testing.T) {
@@ -245,6 +260,7 @@ func TestHandshakeDetourUDPFails(t *testing.T) {
 	}{
 		"the dial":     {udp: func(*testing.T) *helperUDP { return &helperUDP{err: E.New("no associate")} }, cause: "no associate"},
 		"a break":      {udp: func(*testing.T) *helperUDP { return &helperUDP{breaks: true} }, cause: "UDP through the helper broke: EOF"},
+		"refused":      {udp: func(*testing.T) *helperUDP { return &helperUDP{refuse: -1} }, cause: "UDP through the helper broke: read: connection refused"},
 		"not WARP":     {udp: func(t *testing.T) *helperUDP { return &helperUDP{to: startDetourServer(t, false)} }, cause: "the server that answered is not WARP: "},
 		"another code": {udp: func(*testing.T) *helperUDP { return new(helperUDP) }, answer: answerForbidden, cause: "unexpected status: 403 Forbidden"},
 	} {
@@ -263,6 +279,9 @@ func TestHandshakeDetourUDPFails(t *testing.T) {
 			stand.requirePath(t, "failed", "ok", true)
 			stand.requireReleased(t)
 			require.Equal(t, int64(1), stand.udp.dials.Load())
+			if name == "refused" {
+				require.Less(t, stand.endpoint.MASQUEStatus().ConnectedSince.Sub(stand.begun), udpAnswerWaitLx, "the silence is not waited for")
+			}
 			require.Equal(t, 1, stand.journal.count(udpFailedLine+test.cause), "%s", stand.journal.all())
 			require.Empty(t, stand.endpoint.MASQUEStatus().LastError)
 			require.Empty(t, stand.endpoint.MASQUEStatus().HandshakeDetourFailure)
