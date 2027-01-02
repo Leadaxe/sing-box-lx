@@ -541,12 +541,24 @@ endpoint, WARP included. The call neither opens nor wakes the tunnel. An unknown
 | `lastError`, `lastErrorUnix` | string, int64 | the last failed attempt or break of an open tunnel; empty and `0` = there was none |
 | `http3Error`, `http3ErrorUnix` | string, int64 | why HTTP/3 last gave way to HTTP/2; empty and `0` = it did not |
 | `handshakeDetour` | string | the tag of the node the current tunnel was opened through ([`handshake.detour`](protocols-transports.md#313-opening-through-another-node--handshakedetour)); empty without the key and unless `up` |
-| `handshakeDetourUDP` | string | the last opening over the UDP of that node: empty if it was not tried, `ok` if the server opened the tunnel, `failed` if it did not work |
+| `handshakeDetourUDP` | string | the last opening over the UDP of that node: empty if it was not tried, `ok` if the server opened the tunnel, `failed` if it did not work: the server did not open the tunnel, or there was no answer after the move to the direct line and the node went through the temporary tunnel |
 | `handshakeDetourTunnel` | string | the last opening through a temporary tunnel over HTTP/2: empty if there was none, `failed` if it did not open itself, `open` if it did and the server opened no tunnel through it, `ok` if the server did |
 | `handshakeDetourMoved` | bool | the connection has moved to the direct line |
 | `handshakeDetourFailure` | string | the code of the cause why the last opening failed (below); empty while it is going on, after one that worked and without the key |
+| `handshakeDetourStage` | string | the step of the opening that runs now (below); empty when no opening runs |
 
-The last four fields stay until the next opening, in any `state`. `failed` in `handshakeDetourUDP` next to `ok` in
+| `handshakeDetourStage` | What goes on |
+|---|---|
+| `udp` | the handshake with the server over the UDP of the node in `handshake.detour` |
+| `tunnel` | the temporary tunnel over HTTP/2 is being opened, or the handshake goes through it |
+| `moving` | the connection moves to the direct line and checks it; without an answer this step lasts 5 s |
+| empty | no opening runs: it has ended, well or with an error, the way is not chosen yet, or there is no key |
+
+An opening that went over from UDP to the temporary tunnel takes `udp`, `moving`, `tunnel` and `moving` again; `state` is `connecting`
+all that time.
+
+The four fields before `handshakeDetourStage` stay until the next opening. While `state` is `connecting` they belong to the opening
+that runs alone and are empty before it begins. `failed` in `handshakeDetourUDP` next to `ok` in
 `handshakeDetourTunnel` means that UDP did not work and the tunnel came up the fallback way.
 
 | `handshakeDetourFailure` | What happened |
@@ -556,7 +568,7 @@ The last four fields stay until the next opening, in any `state`. `failed` in `h
 | `server_no_http2` | another server answered every try of the temporary tunnel: the address may not accept WARP over HTTP/2 |
 | `server_no_http3` | the temporary tunnel opened, but inside it the server did not answer or another server did: the address may not accept WARP over HTTP/3 |
 | `handshake` | the server did not open the tunnel for another reason, for example refused the registration |
-| `direct_line` | the connection did not move to the direct line: most often the line does not pass UDP to the server |
+| `direct_line` | the connection did not move to the direct line: most often the line does not pass UDP to the server. A text with `over UDP: no answer; temporary tunnel: no answer` means there was no answer after both ways |
 
 A successful attempt does not clear the errors: an error older than `connectedSinceUnix` is
 a thing of the past. A tunnel that came up over HTTP/2 because HTTP/3 failed has the reason

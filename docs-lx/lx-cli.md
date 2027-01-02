@@ -224,6 +224,7 @@ Shows the tunnels of `masque-client` endpoints, WARP included. It opens and wake
 | `OVER HTTP/2` | the last opening through a temporary tunnel: `ok`, `open` when it opened and the main tunnel did not, `failed`, or empty if there was none |
 | `MOVED` | `yes` when the connection has moved to the direct line |
 | `FAILURE` | the code of the cause why the last opening through that node failed ([codes](lxd-grpc-api.md#message-field-reference)) |
+| `STAGE` | the step of the opening that runs now: `udp` is the handshake over the UDP of that node, `tunnel` the temporary tunnel, `moving` the move to the direct line; empty when no opening runs |
 | `LAST ERROR` | the last failed attempt or break of the tunnel and its age; it stays after the tunnel is up again |
 | `HTTP/3 ERROR` | why HTTP/3 last gave way to HTTP/2, and the age |
 

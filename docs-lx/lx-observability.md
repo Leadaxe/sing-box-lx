@@ -138,7 +138,7 @@ in `IdleSinceSeconds`. For other outbounds the fields are empty and 0.
   opened, the last error and, apart from it, why HTTP/3 gave way to HTTP/2, and the node the tunnel
   was opened through (`handshake.detour`). For such a node the last opening is seen too: over the UDP of
   that node or through a temporary tunnel, whether the connection has moved to the direct line, and the
-  code of the cause if the opening failed. The call neither opens nor
+  code of the cause if the opening failed; while an opening runs, its step too (`handshakeDetourStage`: `udp`, `tunnel`, `moving`). The call neither opens nor
   wakes the tunnel ([fields](lxd-grpc-api.md#message-field-reference),
   [MASQUE tunnel status](../SPECS/TASKS/203-MASQUE_STATUS/SPEC.md)).
 - **`TailscaleLogin(tag, authKey)`** — logs a Tailscale endpoint in with a new key without restarting

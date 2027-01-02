@@ -1297,6 +1297,8 @@ What the key asks for and what it costs:
 - `server` is an IPv4 or IPv6 address or a domain; a domain is resolved to IPv4, and to IPv6 when it has no IPv4 address. For IPv6 take `2606:4700:103::2`, port 443, or `2606:4700:104::2` as a spare; `2606:4700:103::3` and `2606:4700:102::2` do not fit. Both the jump server and your own line have to pass IPv6, and `address` has to hold an IPv6 address. An opening over IPv6 takes 3.1 s from the start of the core on the stand against 2.8 s over IPv4. In 5–25% of the openings WARP goes silent during the move to the direct line; the node then opens the tunnel again by itself, about 2.4 s later, with the INFO line `the server has gone silent on the direct line, reopening`. TCP over IPv6 inside the tunnel uses smaller segments, and UDP packets over IPv6 of 1300 bytes do not pass (1252 do).
 - The server has to accept HTTP/3. Only the temporary tunnel needs HTTP/2, that is, a jump server without UDP: `162.159.198.2` accepts both versions, `162.159.198.1` HTTP/3 alone ([measurements of the addresses](warp-servers-2027-01.md#addresses)).
 - A jump server that announces UDP and does not carry it adds 2 s to the first opening; one that does not answer the opening of UDP adds 5 s. After that the openings begin with the temporary tunnel for an hour.
+- A connection opened over the UDP of a distant jump server may come to a server of WARP the direct line does not reach: there is no answer for 5 s after the move to it. The node opens the tunnel again at once through the temporary tunnel and begins with it for an hour or until the network changes; the log has the INFO line `the move to the direct line got no answer after the opening over UDP; reopening through the temporary tunnel, remembered for 1h unless the move fails there too`. On the stand, with a jump server in the USA and the client in Israel, up to a third of the openings over UDP ended so, with a jump server in Amsterdam none. With `mode: "h3"` there is no such change: it is the error `move to the direct line: no answer; UDP to the server may be blocked`.
+- If there is no answer after the temporary tunnel either, the direct line does not pass UDP to the server: the error is `move to the direct line: over UDP: no answer; temporary tunnel: no answer; UDP to the server may be blocked`, the attempt takes about 11 s, and the next one begins with UDP again.
 - The jump server must not go through this node: not by `detour`, not in a chain, not as a member of a group.
 - A [`chain`](lx-chain.md) leaves such a node out: the node gets no `detour`, and `GetOutboundConfig`
   names the reason.
@@ -1309,7 +1311,9 @@ What the key asks for and what it costs:
   1.5–1.8 s without the key, 1.7–2.0 s with a jump server in Europe and 3.7–4.3 s with one in the USA.
 - Cloudflare may change this behaviour. The core does not check the exit country.
 
-**What the status shows.** `GetMasqueStatus` gives the tag of the jump server the tunnel was opened through, `handshakeDetour`, and four fields
+**What the status shows.** `GetMasqueStatus` gives the tag of the jump server the tunnel was opened through, `handshakeDetour`, the step of
+the opening that runs now, `handshakeDetourStage` (`udp`: the handshake over the UDP of the jump server, `tunnel`: the temporary tunnel,
+`moving`: the move to the direct line, empty: no opening runs), and four fields
 about the last opening: how the way over UDP ended (`handshakeDetourUDP`), how the temporary tunnel did (`handshakeDetourTunnel`), whether the
 connection has moved to the direct line (`handshakeDetourMoved`) and the code of the cause if the opening failed (`handshakeDetourFailure`):
 [values and codes](lxd-grpc-api.md#message-field-reference). In a terminal [`sing-box api masque`](lx-cli.md#api-masque) shows the same.
