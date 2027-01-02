@@ -27,15 +27,17 @@ After its own rule is in place, the core removes the rules for which all of this
 Every other rule is left alone.
 
 - Windows removes a rule by name only and does not say which one goes when several share the name. So rules with one name are removed together, and only if each of them meets the conditions. If one does not, all of them stay.
+- The file is checked twice: when the rules are listed and right before the removal. A core that starts from the same folder meanwhile keeps its rule.
 - The start does not wait for the removal: it runs in the background. What a stopped core did not finish, the next start does; the log line comes at the end, so a stopped core does not write it.
 - One `INFO` line lists what was removed: `removed Windows Firewall rules of missing programs: <path>, <path>`. If nothing was removed, the log has nothing.
-- If a rule cannot be removed, one `WARN` line: `remove Windows Firewall rules of missing programs: sing-tun (<path>): <reason>`. It names the first failure, the other rules are still tried. The core works on.
+- If a rule cannot be removed, one `WARN` line: `remove Windows Firewall rules of missing programs: sing-tun (<path>): <reason>`. It names the first failure, the other rules are still tried. The core works on. A panic in the removal ends in the same kind of line: `remove Windows Firewall rules of missing programs: panic: <reason>`.
 - If the core's own rule could not be added, nothing is removed.
 
 ## Limits
 
 - Other programs built on sing-tun, such as upstream sing-box, name their rules the same way. Their rules for missing files are removed as well. Such a program adds its rule again at its next start.
 - A disk that Windows reports as local but that is unplugged, its letter now on another disk: the file is not found there, and the rule is removed. The core adds it again when it starts from the first disk.
+- A disk mounted into a folder is unplugged and its mount point is removed, an empty folder is left: Windows sees an ordinary folder without the file, and the rule is removed. The core adds it again when it starts from that disk.
 - Files under `C:\Windows\System32` are not checked: a 32-bit core sees another folder under this name. Their rules stay.
 - The rules are removed only by a start with the `system` or `mixed` stack.
 
@@ -50,4 +52,4 @@ Fork submodule `submodules/sing-tun`: `stack_system_firewall_stale_lx_windows.go
 3. A second start changes nothing and writes nothing.
 4. Without administrator rights the core ends as before, on creating the tunnel, and no rule changes.
 5. The time of the start does not grow, with hundreds of stale rules too; a core stopped in the middle leaves the rest to the next start.
-6. `TestFirewallMissingProgram` and `TestFirewallStaleRules` in the fork, run by `lx-ci` on Windows on the real firewall.
+6. `TestFirewallMissingProgram` and `TestFirewallStaleRules` in the fork, run by `lx-ci` on Windows on the real firewall; the second one also covers a file that appears between the listing and the removal, and a panic.
