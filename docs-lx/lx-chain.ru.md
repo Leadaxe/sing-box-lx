@@ -87,7 +87,7 @@ keepalive, тайм-ауты, `multiplex`, `flow`, параметры AmneziaWG,
   листья; вся логика выбора остаётся у группы (ручной выбор, health-check, sticky, штрафы,
   `interrupt_exist_connections`).
 - обходит узел `masque-client` с
-  [`handshake_detour`](protocols-transports.ru.md#313-открытие-через-другой-узел--handshake_detour): он не получает
+  [`handshake.detour`](protocols-transports.ru.md#313-открытие-через-другой-узел--handshakedetour): он не получает
   ни `detour`, ни `rewrite`, его трафик идёт напрямую. В `changes` у `GetOutboundConfig` стоит запись
   `chain` с причиной и без значения.
 

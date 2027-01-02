@@ -219,7 +219,11 @@ Shows the tunnels of `masque-client` endpoints, WARP included. It opens and wake
 | `ENDPOINT`, `STATE` | the tag and the state of the tunnel: `connecting`, `up`, `down`, `asleep` |
 | `TRANSPORT` | the HTTP version carrying the tunnel: `h3`, `h2`, `h1` |
 | `CONNECTED` | how long ago the tunnel was opened |
-| `OPENED THROUGH` | the node the tunnel was opened through, with `handshake_detour` on the endpoint |
+| `OPENED THROUGH` | the node the tunnel was opened through, with `handshake.detour` on the endpoint |
+| `OVER UDP` | the last opening over the UDP of that node: `ok`, `failed`, or empty if it was not tried |
+| `OVER HTTP/2` | the last opening through a temporary tunnel: `ok`, `open` when it opened and the main tunnel did not, `failed`, or empty if there was none |
+| `MOVED` | `yes` when the connection has moved to the direct line |
+| `FAILURE` | the code of the cause why the last opening through that node failed ([codes](lxd-grpc-api.md#message-field-reference)) |
 | `LAST ERROR` | the last failed attempt or break of the tunnel and its age; it stays after the tunnel is up again |
 | `HTTP/3 ERROR` | why HTTP/3 last gave way to HTTP/2, and the age |
 

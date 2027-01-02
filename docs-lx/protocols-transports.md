@@ -57,7 +57,7 @@ examples is in [lx-config.md](lx-config.md).
   - [3.10 Migrating from the `masque` outbound](#310-migrating-from-the-masque-outbound)
   - [3.11 Examples](#311-examples)
   - [3.12 Common pitfalls](#312-common-pitfalls)
-  - [3.13 Opening through another node — `handshake_detour`](#313-opening-through-another-node--handshake_detour)
+  - [3.13 Opening through another node — `handshake.detour`](#313-opening-through-another-node--handshakedetour)
 - [4. gRPC transport](#4-grpc-transport)
   - [4.1 `service_name`: the Xray forms](#41-service_name-the-xray-forms)
 - [5. REALITY and VLESS `encryption`](#5-reality-and-vless-encryption)
@@ -887,8 +887,10 @@ The node is written in `endpoints`. Its tag works in routes, groups and `detour`
 | `profile` | string | — | none | `cloudflare` fills in the upstream keys that WARP needs ([§3.4](#34-what-the-cloudflare-profile-fills-in)). Without the key the behavior is upstream's. Any other value is a load error |
 | `private_key` | string (base64) | with a profile | — | the client EC private key, DER. The client certificate is issued from it at load time |
 | `public_key` | string (base64) | with a profile | — | the server PKIX public key, DER, ECDSA. The server is authenticated by it |
-| `handshake_detour` | string | — | none | the tag of the node through which the tunnel is opened; the traffic then goes directly, and the exit country is that node's ([§3.13](#313-opening-through-another-node--handshake_detour)). With `profile: cloudflare` only |
-| `handshake_detour_warmup` | `"auto"` or bool | `"auto"` | none | before the connection of `handshake_detour` moves to the direct line, the node makes a full handshake with the same server there; after an attempt that has not held the next one goes the other way, without it or with it again; `true` makes it at every opening, `false` never ([§3.13](#313-opening-through-another-node--handshake_detour)). Without `handshake_detour` it does nothing |
+| `handshake` | object | — | none | opening the tunnel through another node: the keys `detour`, `mode` and `warmup` below ([§3.13](#313-opening-through-another-node--handshakedetour)) |
+| `handshake.detour` | string | — | none | the tag of the node through which the tunnel is opened; the traffic then goes directly, and the exit country is that node's. With `profile: cloudflare` only. Without this key `mode` and `warmup` do nothing |
+| `handshake.mode` | `"auto"`, `"h3"` or `"h2"` | `"auto"` | none | the way through that node: `"auto"` is its UDP first, then a temporary tunnel over HTTP/2 if that fails; `"h3"` is UDP only; `"h2"` is the temporary tunnel at once |
+| `handshake.warmup` | `"auto"` or bool | `"auto"` | none | before the connection moves to the direct line, the node makes a full handshake with the same server there; after an attempt that has not held the next one goes the other way, without it or with it again; `true` makes it at every opening, `false` never |
 
 `private_key` or `public_key` without `profile: cloudflare` is a load error. Idle sleep and the receive queue are set outside the node:
 `lx.masque.idle_timeout` ([§3.8](#38-sleep-and-keepalive)) and `lx.masque.receive_queue` ([§3.7](#37-http-version)).
@@ -1048,14 +1050,15 @@ The config is rejected at load time if:
   private_key`;
 - `public_key` together with `tls.certificate_public_key_sha256` → `public_key conflicts with
   tls.certificate_public_key_sha256: the fingerprint is computed from public_key`;
-- `handshake_detour` ([§3.13](#313-opening-through-another-node--handshake_detour)):
-  - without the profile → `handshake_detour requires profile: cloudflare`;
-  - together with `detour` → `handshake_detour conflicts with detour: the traffic of the node goes directly`;
-  - with `version: 1` or `2` → `handshake_detour requires HTTP/3: remove version …`;
-  - with an IPv6 address in `server` and none in `address` → `handshake_detour with an IPv6 server requires an IPv6 address in address: …`;
-  - the tag names nothing → `handshake_detour: unknown outbound/endpoint tag: …`;
+- the block `handshake` ([§3.13](#313-opening-through-another-node--handshakedetour)):
+  - without the profile → `handshake.detour requires profile: cloudflare`;
+  - together with `detour` → `handshake.detour conflicts with detour: the traffic of the node goes directly`;
+  - with `version: 1` or `2` → `handshake.detour requires HTTP/3: remove version …`;
+  - with an IPv6 address in `server` and none in `address` → `handshake.detour with an IPv6 server requires an IPv6 address in address: …`;
+  - the tag names nothing → `handshake.detour: unknown outbound/endpoint tag: …`;
   - the tag is the node itself, or the path of the jump server goes through it →
-    `handshake_detour is the endpoint itself`, `handshake_detour goes through the endpoint itself: a -> b -> warp`.
+    `handshake.detour is the endpoint itself`, `handshake.detour goes through the endpoint itself: a -> b -> warp`;
+  - an unknown value → `handshake.mode: "auto", "h3" or "h2"` or `handshake.warmup: "auto", true or false`.
 
 ## 3.10 Migrating from the `masque` outbound
 
@@ -1142,10 +1145,12 @@ keep_alive_period=30s: all defaults.)
 **📖 Status.** Checked on live WARP over `h3` and `h2` on a router (OpenWrt, arm64): `warp=on`,
 sleep and wake-up work, and nested WireGuard and AmneziaWG with `detour` to the endpoint work.
 
-## 3.13 Opening through another node — `handshake_detour`
+<a id="313-opening-through-another-node--handshake_detour"></a>
+
+## 3.13 Opening through another node — `handshake.detour`
 
 WARP gives an exit in the country the tunnel was opened from and does not review it later. With
-`handshake_detour` the node opens its connection through another node, the jump server, and then moves
+`handshake.detour` the node opens its connection through another node, the jump server, and then moves
 it to the direct line: the exit country is that of the jump server, and the traffic no longer goes through it.
 
 ```jsonc
@@ -1162,21 +1167,43 @@ it to the direct line: the exit country is that of the jump server, and the traf
       "profile": "cloudflare",
       "private_key": "<…>", "public_key": "<…>",
       "address": ["172.16.0.2/32", "2606:4700:110:...::/128"],
-      "handshake_detour": "de-node"
+      "handshake": { "detour": "de-node" }
     }
   ]
 }
 ```
 
-The jump server is any outbound, group or endpoint of the same config that carries TCP. On every opening the
-node:
+The former `handshake_detour` and `handshake_detour_warmup` are still accepted with a warning: the WARN line gives the new name of the key. Two
+pre-releases after the block has appeared they become a load error. Together with the block `handshake` they are a load error already.
 
-1. opens a temporary tunnel to the same server over HTTP/2 through the jump server;
-2. opens its own connection over HTTP/3 inside it;
+The jump server is any outbound, group or endpoint of the same config. TCP is enough, and with UDP the addresses of WARP that
+accept HTTP/3 alone will do too. On every opening the node:
+
+1. opens its own connection over HTTP/3 to the WARP server over the UDP of the jump server and requests the tunnel;
+2. if that did not work over UDP, takes the fallback at once: opens a temporary tunnel to the same server over HTTP/2 through the
+   jump server, and its own connection over HTTP/3 inside it;
 3. waits up to 1 s for the first large packet of WARP, makes a full handshake with the same server on the
    direct line, moves the connection there and waits for the answer to a DNS query for `cloudflare.com` sent to `1.1.1.1` through the tunnel;
-4. closes the temporary tunnel, waits up to 1 s for a large packet of WARP on the direct line and starts
+4. closes the way through the jump server, waits up to 1 s for a large packet of WARP on the direct line and starts
    carrying traffic.
+
+**When the node goes over to the temporary tunnel.** UDP through the jump server has not opened in 5 s, no answer has come in 2 s
+after the first packet, the connection broke, or the server that answered is not WARP. In the status this is not a failure: `state` stays
+`connecting`. The node remembers it for an hour or until the network changes, and the openings of that time begin with step 2. If the
+temporary tunnel has not opened either, the jump server is down, and the next attempt begins with UDP again. With a jump server that does not
+announce UDP the node does not try it.
+
+`handshake.mode` sets the order:
+
+| `mode` | How the tunnel is opened | When it is needed |
+|---|---|---|
+| `"auto"` or no key | UDP first, the temporary tunnel if that fails | the ordinary case |
+| `"h3"` | UDP only; if it does not work, the attempt ends with an error and there is no tunnel | the server address accepts HTTP/3 alone: the temporary tunnel to it would not open anyway |
+| `"h2"` | the temporary tunnel at once, UDP is not tried | the UDP of the jump server is known not to work: the first opening does not wait 2–5 s for it |
+
+The log has an INFO line for every opening: `handshake detour <tag>: opening over UDP` or `handshake detour <tag>: opening through a
+temporary tunnel over HTTP/2: <reason>`. Going over from one way to the other is the INFO line `handshake detour <tag>: UDP does not work:
+<cause>; reopening through the temporary tunnel, remembered for 1h if it opens`.
 
 **What the key costs when the tunnel opens:**
 
@@ -1210,23 +1237,24 @@ elsewhere by the name. There the handshake spoils the port, and the opening ends
 sorts it out by itself: after an attempt that has not held the next one goes the other way, without the handshake, then with it again, and so by turns. An attempt has held
 when the tunnel has worked for 30 seconds; the next opening begins the same way, until the network changes, the device sleeps or the core restarts. The log then has the
 INFO line `handshake on the direct line before the move skipped: …` with the reason.
-`handshake_detour_warmup`: `"auto"`, the same as no key, is these turns. `true` makes the handshake at every opening: for a network where a tunnel
+`handshake.warmup`: `"auto"`, the same as no key, is these turns. `true` makes the handshake at every opening: for a network where a tunnel
 opened without it goes silent after a while. `false` never makes it.
 
-**Cloudflare Zero Trust.** The server of Zero Trust closes the temporary tunnel when a second one is requested from inside it. The node notices that
+**Cloudflare Zero Trust.** Through a jump server that carries UDP it opens in the ordinary order and with full-size packets.
+Through the temporary tunnel the order is different: the server of Zero Trust closes it when a second one is requested from inside it. The node notices that
 by itself, opens the tunnel again at once and from then on requests it from the direct line; the exit country is still that of the jump server.
-So the first opening after the core has started takes longer, and the log has one INFO line `the server closes the temporary tunnel when a tunnel is
+So the first opening through the temporary tunnel after the core has started takes longer, and the log has one INFO line `the server closes the temporary tunnel when a tunnel is
 requested inside it, reopening: …`. There is nothing to set.
 
-**If WARP with `handshake_detour` does not work,** go in this order:
+**If WARP with `handshake.detour` does not work,** go in this order:
 
-1. Remove `handshake_detour` and find a name in `tls.server_name` with which ordinary WARP opens in this network, for
+1. Remove `handshake.detour` and find a name in `tls.server_name` with which ordinary WARP opens in this network, for
    example `"tls": { "server_name": "2gis.com" }`. The default is `www.cloudflare.com`;
    if the network does not let it through, another one is needed.
-2. If you need another country, put `handshake_detour` back and keep the name. The handshake on the direct line turns
+2. If you need another country, put `handshake.detour` back and keep the name. The handshake on the direct line turns
    on by itself; `done` in the line above means it got its answer, `failed` that it did not.
 3. If the tunnel opens with the jump server only at the second try after every start of the core, every change of the network and every sleep, and the log has the line `… skipped: …`, set
-   `"handshake_detour_warmup": false`: the first try will not be lost.
+   `"warmup": false` in the block `handshake`: the first try will not be lost.
 
 **A line with losses.** If the large packet of WARP is lost, the node takes an ordinary line for
 one that does not pass large packets and works without them for an hour.
@@ -1241,9 +1269,15 @@ in your own country without a word. The connection fails, the node tries again a
 | Text in the log and in `lastError` | What happened |
 |---|---|
 | `handshake detour <tag>: <cause>` | the jump server does not answer or the temporary tunnel did not open |
-| `handshake detour <tag>: the server that answered is not WARP, 6 tries: …` | over TCP another Cloudflare server stands at the address: take another jump server or another `server`; or the jump server goes by the name of the site instead of the address: turn on `lx.sniff_guard` (below) |
+| `handshake detour <tag>: over UDP: <cause>; temporary tunnel: <cause>` | neither UDP nor the temporary tunnel worked; each way has its own cause |
+| `handshake detour <tag>: over UDP: <cause>` | with `mode: "h3"`: UDP through the jump server did not work |
+| `handshake detour <tag>: the helper carries no UDP` | with `mode: "h3"`: the jump server carries no UDP. Take another one or remove `mode` |
+| `over UDP: no answer in 2s`, `over UDP: UDP did not open in 5s` | causes inside the lines above: nothing came over the UDP of the jump server; it did not answer the opening of UDP itself |
+| `over UDP: UDP through the helper broke: …`, `over UDP: the server that answered is not WARP: …` | the same: UDP broke before the server answered; the jump server led to another server |
+| `handshake detour <tag>: the server that answered is not WARP, 6 tries: …; the server address may not serve WARP over HTTP/2` | another Cloudflare server answered every try of the temporary tunnel. So do the addresses that accept HTTP/3 alone: take a jump server that carries UDP or another `server`; or the jump server goes by the name of the site instead of the address: turn on `lx.sniff_guard` (below) |
 | `handshake detour <tag>: …; the server address is IPv6, the jump server has to support IPv6` | the temporary tunnel to a server on IPv6 did not open: most likely the jump server has no IPv6 |
-| `handshake through <tag>: <cause>` | the temporary tunnel is open, the connection inside it is not |
+| `handshake through <tag>: <cause>; the server address may not serve WARP over HTTP/3` | the temporary tunnel is open, but inside it the server has answered nothing. So do the addresses that accept HTTP/2 alone: take another `server` |
+| `handshake through <tag>: <cause>` | the jump server has led to WARP, but the server did not open the tunnel, for example refused the registration |
 | `move to the direct line: no answer; UDP to the server may be blocked` | the direct line does not pass UDP to the server |
 | `move to the direct line: the server went silent after the first answer` | WARP on IPv6 has stopped three times in a row during the move; the node tries again after a pause |
 | `move to the direct line: <cause>` | the direct socket did not open or the connection broke during the move |
@@ -1252,7 +1286,8 @@ in your own country without a word. The connection fails, the node tries again a
 the connection and go to it instead of the address of WARP. The tunnel then does not open: another server
 answers, or the connection ends with `EOF`. [`lx.sniff_guard`](lx-block.md#lxsniff_guard--guard-against-rerouting-by-sni)
 with a method in its `tls` section hides the name: all the tries of an opening but one split the packet, and once a split
-one has passed, the next openings through this server begin with it. Without the block there is no protection.
+one has passed, the next openings through this server begin with it. Without the block there is no protection. It does not act on the way over
+UDP: if the jump server reroutes that too, the node goes over to the temporary tunnel, and with `mode: "h3"` there is no tunnel.
 
 What the key asks for and what it costs:
 
@@ -1260,21 +1295,26 @@ What the key asks for and what it costs:
 - No `detour` on the node, no `version: 1` or `2`: the node works over HTTP/3 alone and does not fall
   back to HTTP/2.
 - `server` is an IPv4 or IPv6 address or a domain; a domain is resolved to IPv4, and to IPv6 when it has no IPv4 address. For IPv6 take `2606:4700:103::2`, port 443, or `2606:4700:104::2` as a spare; `2606:4700:103::3` and `2606:4700:102::2` do not fit. Both the jump server and your own line have to pass IPv6, and `address` has to hold an IPv6 address. An opening over IPv6 takes 3.1 s from the start of the core on the stand against 2.8 s over IPv4. In 5–25% of the openings WARP goes silent during the move to the direct line; the node then opens the tunnel again by itself, about 2.4 s later, with the INFO line `the server has gone silent on the direct line, reopening`. TCP over IPv6 inside the tunnel uses smaller segments, and UDP packets over IPv6 of 1300 bytes do not pass (1252 do).
-- The server has to answer over HTTP/2 too: `162.159.198.2` does, `162.159.198.1` does not.
+- The server has to accept HTTP/3. Only the temporary tunnel needs HTTP/2, that is, a jump server without UDP: `162.159.198.2` accepts both versions, `162.159.198.1` HTTP/3 alone ([measurements of the addresses](warp-servers-2027-01.md#addresses)).
+- A jump server that announces UDP and does not carry it adds 2 s to the first opening; one that does not answer the opening of UDP adds 5 s. After that the openings begin with the temporary tunnel for an hour.
 - The jump server must not go through this node: not by `detour`, not in a chain, not as a member of a group.
 - A [`chain`](lx-chain.md) leaves such a node out: the node gets no `detour`, and `GetOutboundConfig`
   names the reason.
 - TCP over IPv6 starts with smaller segments (12–14% more packets). New connections use the full size
   after two signs: the large packet of WARP came before the move, and one more large packet came to the
   direct line after it; the log then has the same DEBUG line as in [§3.7](#37-http-version). In the
-  narrow mode, with Zero Trust, and when the first packet did not come in 1 s, the segments stay small until the connection
+  narrow mode, with Zero Trust through the temporary tunnel, and when the first packet did not come in 1 s, the segments stay small until the connection
   ends, and large UDP packets over IPv6 may not pass.
 - Inside Cloudflare the traffic goes to the country of the jump server, so a far one is slower: 10 MB took
   1.5–1.8 s without the key, 1.7–2.0 s with a jump server in Europe and 3.7–4.3 s with one in the USA.
 - Cloudflare may change this behaviour. The core does not check the exit country.
 
-The tag of the jump server the tunnel was opened through is in `GetMasqueStatus`, the field `handshakeDetour`
-([fields](lxd-grpc-api.md#message-field-reference)). The rules of the opening:
+**What the status shows.** `GetMasqueStatus` gives the tag of the jump server the tunnel was opened through, `handshakeDetour`, and four fields
+about the last opening: how the way over UDP ended (`handshakeDetourUDP`), how the temporary tunnel did (`handshakeDetourTunnel`), whether the
+connection has moved to the direct line (`handshakeDetourMoved`) and the code of the cause if the opening failed (`handshakeDetourFailure`):
+[values and codes](lxd-grpc-api.md#message-field-reference). In a terminal [`sing-box api masque`](lx-cli.md#api-masque) shows the same.
+
+The rules of the opening:
 [opening a WARP tunnel through another node](../SPECS/TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.md).
 
 ---

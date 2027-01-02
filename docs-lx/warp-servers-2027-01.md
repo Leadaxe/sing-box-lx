@@ -21,13 +21,15 @@ Checked on January 1, 2027 from three countries: the Netherlands, Israel and a c
 | Address | HTTP/3 | HTTP/2 | Handshake detour |
 |---|---|---|---|
 | `162.159.198.2`, `162.159.199.2` | 🟢 yes | 🟢 yes | 🟢 yes |
-| `162.159.198.1`, `162.159.199.1` | 🟢 yes | 🔴 no | 🔴 no |
+| `162.159.198.1`, `162.159.199.1` | 🟢 yes | 🔴 no | 🟡 needs a jump server with UDP |
 | `162.159.198.0/24`, except `.1` and `.2` | 🔴 no | 🟢 yes | 🔴 no |
 | `162.159.199.0/24`, except `.1` and `.2` | 🔴 no | 🟢 yes | 🔴 no |
 | `2606:4700:103::2` | 🟢 yes | 🟢 yes | 🟢 yes |
-| `2606:4700:103::1` | 🟢 yes | 🔴 no | 🔴 no |
+| `2606:4700:103::1` | 🟢 yes | 🔴 no | 🟡 needs a jump server with UDP |
 
-Handshake detour opens the tunnel through another server over HTTP/2 and then moves to HTTP/3. So it needs an address that accepts both versions. The column follows from this rule and was not checked separately.
+Handshake detour opens the tunnel through another server, the jump server, and then moves it to your line. It always works over HTTP/3, so the addresses that accept HTTP/2 alone do not fit. If the jump server carries UDP, HTTP/3 goes straight through it, and HTTP/3 alone is enough. If it does not, HTTP/3 goes inside a temporary tunnel over HTTP/2, and the address has to accept both versions. The column follows from this rule.
+
+Cores that have the block `handshake` open over UDP. Earlier builds of the 1.15 line need an address that accepts both versions with any jump server.
 
 **HTTP/3**, port 443, how many times the server opened the tunnel:
 
@@ -124,7 +126,7 @@ gateway. The server address is the gateway prefix followed by the IPv4 of the WA
 - A gateway is reachable over IPv6 only. If the network has none, another WARP node set as `detour` provides it.
 - **MTU.** When the node behind a gateway runs inside another WARP, packets need headroom. WireGuard with MTU 1280 opened none of 32
   pages, with 1200 all 32. MASQUE with 1300 opened none of 32, with 1150 all 32.
-- On the 1.15 line the `handshake_detour` key takes only the MASQUE connection setup through the gateway; the traffic then goes
+- On the 1.15 line the `handshake.detour` key takes only the MASQUE connection setup through the gateway; the traffic then goes
   directly and the country stays. Through Amsterdam the exit held for the 11 minutes we watched.
 
 ## What happens when the network changes

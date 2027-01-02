@@ -88,7 +88,7 @@ The chain rewrites the config at load time, before any node is created:
   their leaves; the group keeps all its logic (manual selection, health check, sticky,
   penalties, `interrupt_exist_connections`).
 - leaves out a `masque-client` node with
-  [`handshake_detour`](protocols-transports.md#313-opening-through-another-node--handshake_detour): it gets neither
+  [`handshake.detour`](protocols-transports.md#313-opening-through-another-node--handshakedetour): it gets neither
   `detour` nor `rewrite`, and its traffic goes directly. `changes` in `GetOutboundConfig` has a
   `chain` record with the reason and without a value.
 

@@ -19,6 +19,7 @@ Authors of clients: [moving a client from 1.14 to 1.15](#moving-a-client-from-11
   - [The API and the AAR](#the-api-and-the-aar)
   - [Building the core](#building-the-core)
 - [What changed between the 1.15 pre-releases](#what-changed-between-the-115-pre-releases)
+  - [Coming: the block `handshake` of a WARP node](#coming-the-block-handshake-of-a-warp-node)
   - [`v1.15.0-lx.1-rc.14` after rc.13](#v1150-lx1-rc14-after-rc13)
   - [`v1.15.0-lx.1-rc.13` after rc.12](#v1150-lx1-rc13-after-rc12)
   - [`v1.15.0-lx.1-rc.12` after rc.11](#v1150-lx1-rc12-after-rc11)
@@ -199,6 +200,18 @@ For authors of config generators and of code that calls the core's API. The 1.15
 
 For those already built with one 1.15 pre-release and moving to the next.
 
+### Coming: the block `handshake` of a WARP node
+
+The change is not released yet. `apiVersion` (`7`) does not change. `GetMasqueStatus` has four new fields, the former ones stay.
+
+| Before | After | What the client does |
+|---|---|---|
+| the keys `handshake_detour` and `handshake_detour_warmup` of `masque-client` | the block `"handshake": { "detour": "<tag>", "mode": "auto", "warmup": "auto" }`: [the keys and the order of the opening](protocols-transports.md#313-opening-through-another-node--handshakedetour) | write the block. The core takes the former keys for two more pre-releases, with a WARN line in the log; together with the block they are a load error. Cores without the block do not load a config that has it |
+| the tunnel was always opened through a temporary tunnel over HTTP/2, the jump server carried TCP alone | over the UDP of the jump server first, through the temporary tunnel if that did not work. `mode`: `"auto"`, `"h3"` is UDP only, `"h2"` is the temporary tunnel at once | show a choice of the three values next to the choice of the jump server; for "auto" do not write `mode` |
+| an address of WARP that accepts HTTP/3 alone did not work with a jump server | it works if the jump server carries UDP | do not forbid such addresses in the form |
+| why it did not open was seen only from the text of `lastError` | the fields `handshakeDetourUDP`, `handshakeDetourTunnel`, `handshakeDetourMoved`, `handshakeDetourFailure` (capitalized in libbox) | show the cause by the code in `handshakeDetourFailure` instead of parsing the English text: [values and codes](lxd-grpc-api.md#message-field-reference) |
+| the texts of the load errors began with `handshake_detour` | they begin with `handshake.detour` | if you parse the text, change the name |
+
 ### `v1.15.0-lx.1-rc.18` after rc.17
 
 `apiVersion` (`7`) does not change. libbox has one new function, no key is removed.
@@ -376,7 +389,7 @@ There is one new config key, `handshake_detour`; existing configs load. `apiVers
 
 | rc.9 | rc.10 | What the client does |
 |---|---|---|
-| a WARP node gives the exit country of the user's own network | with `handshake_detour` on a `masque-client` node the tunnel is opened through another node, the jump server, and the exit country is that node's: [how it works and what it costs](protocols-transports.md#313-opening-through-another-node--handshake_detour) | offer a choice of a node in the settings of a WARP node; warn that this node is needed on every opening of the tunnel |
+| a WARP node gives the exit country of the user's own network | with `handshake_detour` on a `masque-client` node the tunnel is opened through another node, the jump server, and the exit country is that node's: [how it works and what it costs](protocols-transports.md#313-opening-through-another-node--handshakedetour) | offer a choice of a node in the settings of a WARP node; warn that this node is needed on every opening of the tunnel |
 | `GetMasqueStatus` does not tell which node opened the tunnel | the field `handshakeDetour` (in libbox `HandshakeDetour`): the tag of that node while `state` is `up`, empty otherwise and without the key | show it in the card of the node |
 | the tunnel opens in about 0.3 s | with the key about 1 s, on a line that does not pass large packets about 3 s, about 10 s at worst; `state` is `connecting` all that time, a failed attempt gives `down` | do not take a long `connecting` for a failure |
 

@@ -540,7 +540,23 @@ endpoint, WARP included. The call neither opens nor wakes the tunnel. An unknown
 | `connectedSinceUnix` | int64 | Unix seconds when the current tunnel was opened; `0` unless `up` |
 | `lastError`, `lastErrorUnix` | string, int64 | the last failed attempt or break of an open tunnel; empty and `0` = there was none |
 | `http3Error`, `http3ErrorUnix` | string, int64 | why HTTP/3 last gave way to HTTP/2; empty and `0` = it did not |
-| `handshakeDetour` | string | the tag of the node the current tunnel was opened through ([`handshake_detour`](protocols-transports.md#313-opening-through-another-node--handshake_detour)); empty without the key and unless `up` |
+| `handshakeDetour` | string | the tag of the node the current tunnel was opened through ([`handshake.detour`](protocols-transports.md#313-opening-through-another-node--handshakedetour)); empty without the key and unless `up` |
+| `handshakeDetourUDP` | string | the last opening over the UDP of that node: empty if it was not tried, `ok` if the server opened the tunnel, `failed` if it did not work |
+| `handshakeDetourTunnel` | string | the last opening through a temporary tunnel over HTTP/2: empty if there was none, `failed` if it did not open itself, `open` if it did and the server opened no tunnel through it, `ok` if the server did |
+| `handshakeDetourMoved` | bool | the connection has moved to the direct line |
+| `handshakeDetourFailure` | string | the code of the cause why the last opening failed (below); empty while it is going on, after one that worked and without the key |
+
+The last four fields stay until the next opening, in any `state`. `failed` in `handshakeDetourUDP` next to `ok` in
+`handshakeDetourTunnel` means that UDP did not work and the tunnel came up the fallback way.
+
+| `handshakeDetourFailure` | What happened |
+|---|---|
+| `helper` | nothing opened through the node of `handshake.detour`: most likely it is not available |
+| `no_udp` | `handshake.mode` is `h3`, and the node carries no UDP or its UDP did not work |
+| `server_no_http2` | another server answered every try of the temporary tunnel: the address may not accept WARP over HTTP/2 |
+| `server_no_http3` | the temporary tunnel opened, but the server did not answer inside it: the address may not accept WARP over HTTP/3 |
+| `handshake` | the server did not open the tunnel for another reason, for example refused the registration |
+| `direct_line` | the connection did not move to the direct line: most often the line does not pass UDP to the server |
 
 A successful attempt does not clear the errors: an error older than `connectedSinceUnix` is
 a thing of the past. A tunnel that came up over HTTP/2 because HTTP/3 failed has the reason
@@ -550,7 +566,7 @@ in `http3Error`, not in `lastError`. `up` says the tunnel is open, not that traf
 A reconnect after a network change and the sleep are not errors: they leave `lastError` as it is.
 If HTTP/3 was silent for 3 seconds and the tunnel came up over HTTP/2, `http3Error` holds
 `HTTP/3 unavailable: no answer in 3s`. If WARP did not accept the registration, `lastError` begins with
-`WARP refused the registration` (with `handshake_detour`, after the tag of the jump server):
+`WARP refused the registration` (with `handshake.detour`, after the tag of the jump server):
 [what to do](masque-explained.md#9-common-failures).
 
 The call has no stream. Ask it while the card of the node is open and when a delay test of the
