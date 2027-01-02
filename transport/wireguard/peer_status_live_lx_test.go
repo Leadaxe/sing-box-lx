@@ -8,8 +8,10 @@ import (
 	"encoding/base64"
 	"net"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,14 +44,23 @@ func newPeerStatusKey(t *testing.T) (private string, public string) {
 	return base64.StdEncoding.EncodeToString(key[:]), base64.StdEncoding.EncodeToString(pub)
 }
 
+var nextUDPPort atomic.Uint32
+
+// freeUDPPort looks below the ports the systems hand out by themselves, or another
+// socket of the tests may get the port in between.
 func freeUDPPort(t *testing.T) uint16 {
 	t.Helper()
-	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	nextUDPPort.CompareAndSwap(0, uint32(os.Getpid()))
+	for range 1000 {
+		port := int(20000 + nextUDPPort.Add(1)%10000)
+		socket, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
+		if err == nil {
+			socket.Close()
+			return uint16(port)
+		}
 	}
-	defer conn.Close()
-	return uint16(conn.LocalAddr().(*net.UDPAddr).Port)
+	t.Fatal("no free UDP port")
+	return 0
 }
 
 func startPeerStatusEndpoint(t *testing.T, options EndpointOptions) *Endpoint {

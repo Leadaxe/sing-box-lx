@@ -129,6 +129,10 @@ func TestHTTP1PacketUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
+	// The download GET first, on a connection of its own: net/http gives a request
+	// whose dial is not over the first connection to become idle, so a GET still
+	// dialing takes the one of a finished POST, and the next POST the GET's.
+	server.waitRequests(t, 1)
 	// lx: SPEC 141 — writes are batched; wait for each POST to land before the
 	// next write so the test sees three of them.
 	for i := range 3 {
