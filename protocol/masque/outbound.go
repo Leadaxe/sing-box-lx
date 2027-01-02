@@ -308,6 +308,15 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	if err != nil {
 		return nil, err
 	}
+	applyServerRootsLx(ctx, logger, tlsConfig, profile.PinPublicKey, options.TLS) // lx: SPEC 230 — `certificate`, `certificate_path`
+	if options.TLS.DisableSNI && !profile.PinPublicKey && !options.TLS.Insecure {
+		// lx: SPEC 230 — the name to check, which the ClientHello does not carry.
+		serverName := options.TLS.ServerName
+		if serverName == "" {
+			serverName = options.Server
+		}
+		verifyWithoutSNILx(tlsConfig, serverName)
+	}
 	if network == "h2" {
 		// PrepareTLSConfig defaults ALPN to h3; the h2 path needs h2.
 		tlsConfig.NextProtos = []string{"h2"}

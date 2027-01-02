@@ -52,11 +52,14 @@ The name `vhttp` was chosen by the owner 2026-08-12. `transport` was rejected: i
 
 ## 3. What of the `tls` block takes effect
 
-**h3.** `quic.DialEarly` takes a `*crypto/tls.Config` from `masque.PrepareTLSConfig`. Only three fields are read from the block:
+**h3.** `quic.DialEarly` takes a `*crypto/tls.Config` from `masque.PrepareTLSConfig`. The block gives it:
 
 - `server_name` — the name in the ClientHello. An empty value is replaced by the profile default (`cloudflare` has a neutral host, see [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md)), and without a default by the `server` address.
 - `disable_sni` — a ClientHello without SNI. An empty `server_name` does not give this, it is replaced by the default. Needed for endpoints that present their own certificate only to a greeting without a name ([062 §8 step 6](HISTORY.md#task-062)).
 - `insecure` — on the `cloudflare` profile removes the endpoint key pinning. On a profile without pinning (`standard`) it removes the ordinary chain verification.
+- `certificate`, `certificate_path` — on `standard`, the certificates the server is checked against instead of the system store ([230](../230-SMALL_DEFECTS/SPEC.md)). On `cloudflare` the key is checked, so they are ignored with a warning of their own.
+
+With `disable_sni` on `standard` the certificate is checked against `server_name`, and without one against `server` ([230](../230-SMALL_DEFECTS/SPEC.md)).
 
 **h2.** `buildH2TLSClient` hands the whole user block to the common `tls.NewClientWithOptions` and overrides four fields:
 
@@ -79,13 +82,15 @@ Pinning and the `insecure` decision are put back on top, on the final `*tls.Conf
 masque: ignored in `tls`: `alpn` (ALPN follows `vhttp`); `engine`, `ech`, `utls`, `reality`, `kernel_tx`, `kernel_rx` (not supported for masque); fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)
 ```
 
-The three parts are separated by `;`, only those that fired go into the line:
+The parts are separated by `;`, only those that fired go into the line:
 
 | Condition | Part of the line |
 |---|---|
 | `tls.alpn` is non-empty | `` `alpn` (ALPN follows `vhttp`) `` |
 | `tls.engine` is non-empty and not `go`, `tls.ech.enabled`, `tls.utls.enabled`, `tls.reality.enabled`, `tls.kernel_tx`, `tls.kernel_rx` | the names of the keys that fired, comma-separated, and `(not supported for masque)` |
 | the final version is h3 and `tls.fragment` or `tls.record_fragment` | `` fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP) `` |
+| `tls.client_certificate`, `tls.client_key` or their `_path` forms | the names of the keys in the same `(not supported for masque)` part |
+| the final version is h3 and `tls.certificate_public_key_sha256`, `tls.min_version`, `tls.max_version`, `tls.cipher_suites`, `tls.curve_preferences`, `tls.handshake_timeout` or `tls.spoof` | the names of the keys that fired and `` (not applied on `vhttp: h3`) `` |
 
 The fragmentation warning depends on the final version. It is given by an explicit `h3` and by `auto` on the `standard` profile (there `auto` is h3). With `auto` on `cloudflare` there is none: this mode has an h2 leg where fragmentation works.
 
@@ -201,4 +206,3 @@ There is no test for the `fragment_fallback_delay` conflict. Ignoring of inappli
 ## 10. Open
 
 - **Docs disagree with the code about booleans.** [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) and `docs-lx/protocols-transports.md`/`.ru.md` §3.10 call any disagreement between the old and new form an error. In the code only `sni` and `fragment_fallback_delay` give an error; for booleans an old `true` overrides (§5). The same place says that every flat field writes the deprecation line; in the code it is one per process.
-- **On h3 everything except three fields is silently ignored** (§3): `min_version`, `cipher_suites`, `certificate` and others. There is no warning; whether to add one was not decided.

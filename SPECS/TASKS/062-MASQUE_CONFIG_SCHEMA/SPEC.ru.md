@@ -52,11 +52,14 @@
 
 ## 3. Что из блока `tls` действует
 
-**h3.** `quic.DialEarly` берёт `*crypto/tls.Config` из `masque.PrepareTLSConfig`. Из блока читаются только три поля:
+**h3.** `quic.DialEarly` берёт `*crypto/tls.Config` из `masque.PrepareTLSConfig`. Из блока туда попадают:
 
 - `server_name` — имя в ClientHello. Пустое значение заменяется дефолтом профиля (у `cloudflare` нейтральный хост, см. [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.ru.md)), а без дефолта — адресом `server`.
 - `disable_sni` — ClientHello без SNI. Пустой `server_name` такого не даёт, он подменяется дефолтом. Нужно для эндпоинтов, которые отдают свой сертификат только на приветствие без имени ([062 §8 шаг 6](HISTORY.md#task-062)).
 - `insecure` — на профиле `cloudflare` снимает пиннинг ключа эндпоинта. На профиле без пиннинга (`standard`) снимает обычную проверку цепочки.
+- `certificate`, `certificate_path` — на `standard` сертификаты, по которым проверяется сервер вместо системного хранилища ([230](../230-SMALL_DEFECTS/SPEC.ru.md)). На `cloudflare` проверяется ключ, поэтому они игнорируются со своим предупреждением.
+
+При `disable_sni` на `standard` сертификат проверяется по `server_name`, а без него по `server` ([230](../230-SMALL_DEFECTS/SPEC.ru.md)).
 
 **h2.** `buildH2TLSClient` отдаёт весь пользовательский блок в общий `tls.NewClientWithOptions` и перекрывает четыре поля:
 
@@ -79,13 +82,15 @@
 masque: ignored in `tls`: `alpn` (ALPN follows `vhttp`); `engine`, `ech`, `utls`, `reality`, `kernel_tx`, `kernel_rx` (not supported for masque); fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)
 ```
 
-Три части разделены `;`, в строку попадают только сработавшие:
+Части разделены `;`, в строку попадают только сработавшие:
 
 | Условие | Часть строки |
 |---|---|
 | `tls.alpn` непустой | `` `alpn` (ALPN follows `vhttp`) `` |
 | `tls.engine` не пустой и не `go`, `tls.ech.enabled`, `tls.utls.enabled`, `tls.reality.enabled`, `tls.kernel_tx`, `tls.kernel_rx` | имена сработавших ключей через запятую и `(not supported for masque)` |
 | итоговая версия h3 и `tls.fragment` или `tls.record_fragment` | `` fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP) `` |
+| `tls.client_certificate`, `tls.client_key` или их формы `_path` | имена ключей в той же части `(not supported for masque)` |
+| итоговая версия h3 и `tls.certificate_public_key_sha256`, `tls.min_version`, `tls.max_version`, `tls.cipher_suites`, `tls.curve_preferences`, `tls.handshake_timeout` или `tls.spoof` | имена сработавших ключей и `` (not applied on `vhttp: h3`) `` |
 
 Предупреждение о фрагментации зависит от итоговой версии. Его дают явный `h3` и `auto` на профиле `standard` (там `auto` и есть h3). При `auto` на `cloudflare` его нет: у этого режима есть h2-нога, где фрагментация работает.
 
@@ -201,4 +206,3 @@ outbounds[N].network: json: unknown field "network"
 ## 10. Открыто
 
 - **Расхождение доков с кодом про булевы.** [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.ru.md) и `docs-lx/protocols-transports.md`/`.ru.md` §3.10 называют ошибкой любое расхождение старой и новой формы. В коде ошибка только у `sni` и `fragment_fallback_delay`, у булевых старый `true` перекрывает (§5). Там же сказано, что строку депрекации пишет каждое плоское поле; по коду она одна на процесс.
-- **На h3 молча игнорируется всё, кроме трёх полей** (§3): `min_version`, `cipher_suites`, `certificate` и прочие. Предупреждения нет; делать ли его — не решалось.

@@ -19,6 +19,27 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 по-русски: `lx-release.yml` берёт тело пререлиза из этого файла. Заметки в
 [`releases/`](releases/) двуязычные.
 
+#### v1.14.13-lx.67
+
+- 🐛 **Разрез TLS-приветствия всегда проходит внутри имени сервера** ([разрез имени](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/230-SMALL_DEFECTS/SPEC.ru.md#4-разрез-clienthello-в-начале-имени)). Для узлов с `tls.fragment` или `tls.record_fragment` и для `lx.sniff_guard` с методом `record_fragment` или `fragment`.
+  - Было: разрез мог прийтись на самое начало имени, и имя уходило целиком в одном куске. У `www.example.com` так было в одном соединении из трёх, у `a.example.com` и `x.com` — в каждом.
+  - Стало: имя всегда оказывается в двух кусках. Если первая часть имени из одной буквы, режется следующая.
+  - Имя с пустой частью, например `.example.com`, в правиле с разрезом больше не роняет ядро.
+- 🐛 **Узел WireGuard, который группа выбрала только для UDP, больше не засыпает раньше времени** ([узел для UDP](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/230-SMALL_DEFECTS/SPEC.ru.md#1-узел-выбранный-только-для-udp-засыпал-как-ненужный)). Для Android, групп `urltest` в режиме `fastest` и конфигов с `lx.wg.idle`.
+  - Было: группа может выбрать для UDP другой узел, чем для TCP. Такой узел ядро считало ненужным и усыпляло по короткому сроку `suspend`, и следующий UDP-поток ждал его пробуждения.
+  - Стало: оба выбранных узла считаются нужными, для них действует срок `suspend_reachable`.
+- 🐛 **Свой сервер MASQUE: работают `tls.certificate` и `tls.disable_sni`** ([сертификат сервера](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/230-SMALL_DEFECTS/SPEC.ru.md#3-tlscertificate-у-своего-сервера-masque)). Для узлов `masque` с `"profile": "standard"`; WARP не затронут.
+  - Было: `tls.certificate` и `tls.certificate_path` ядро молча пропускало, и сервер со своим сертификатом отвергался. С `tls.disable_sni` узел без `tls.insecure` не соединялся никогда.
+  - Стало: сервер проверяется по указанному сертификату. С `disable_sni` имя не отправляется, а сертификат проверяется по `server_name` или по `server`.
+  - Если указан чужой сертификат, а сервер работал с обычным, публичным, узел перестанет соединяться: уберите `tls.certificate`. Файл, который не читается, загрузке не мешает: в журнале `WARN`, проверка идёт по системному хранилищу.
+  - В узле WARP эти два ключа не действуют, теперь об этом пишет `WARN`.
+- 🔎 **Узел `masque` называет в журнале все ключи `tls`, которые не применяет** ([список ключей](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/230-SMALL_DEFECTS/SPEC.ru.md#3-tlscertificate-у-своего-сервера-masque)).
+  - Было: отпечаток ключа сервера, клиентский сертификат и ещё несколько ключей узел молча пропускал, и казалось, что они работают.
+  - Стало: при загрузке одна строка `WARN` со всеми такими ключами. Конфиг загружается, как раньше.
+- 🔧 **Точнее тексты `lxd` и скрипта сноса OpenWrt** ([тексты `lxd`](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/230-SMALL_DEFECTS/SPEC.ru.md#5-отказы-lxd-на-linux)).
+  - Было: на Linux `lxd` называл `--service=copy`, `--service=status`, `--exec-dir` и `--keep-copy` «macOS-only», а скрипт сноса обещал загрузку 21 МБ, хотя архив больше.
+  - Стало: `lxd` называет macOS и Windows, скрипт размера не называет.
+
 #### v1.14.13-lx.66
 
 Релиз 2027-01-02, апстрим v1.14.13.

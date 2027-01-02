@@ -81,29 +81,29 @@ func DefaultServiceStateDir(user bool) string {
 
 // dryRun is accepted and ignored on purpose: every action here is already a
 // printout, so "show what you would do" and "do it" coincide by construction.
-// execDir is macOS-only (the root-owned binary copy, SPEC 100): on linux the
+// execDir is for macOS and Windows (the protected binary copy, SPEC 100, 103): on linux the
 // operator picks the binary path the unit runs.
 func InstallService(daemonArgs []string, execDir string, dryRun bool) error {
 	noteExecDirIgnored(execDir)
 	return printRecipe(false, daemonArgs)
 }
 
-// InstallServiceCopy is macOS-only: the root-owned copy lives in
-// /Library/PrivilegedHelperTools; on linux the operator places the binary.
+// InstallServiceCopy is for macOS and Windows, where the installer keeps a
+// protected copy of the binary; on linux the operator places the binary.
 func InstallServiceCopy(execDir string, dryRun bool) error {
-	return E.New("lxd: --service=copy is macOS-only; on linux install the binary root-owned yourself (e.g. install -o root -g root -m 0755 sing-box /usr/local/bin/)")
+	return E.New("lxd: --service=copy is for macOS and Windows; on linux install the binary root-owned yourself (e.g. install -o root -g root -m 0755 sing-box /usr/local/bin/)")
 }
 
 func noteExecDirIgnored(execDir string) {
 	if execDir != "" {
-		fmt.Println("lxd: --exec-dir is macOS-only; ignored here — the unit runs the binary path you put into it")
+		fmt.Println("lxd: --exec-dir is for macOS and Windows; ignored here — the unit runs the binary path you put into it")
 		fmt.Println()
 	}
 }
 
-// ServiceStatus is macOS-only: here the init system owns the service.
+// ServiceStatus is for macOS and Windows: here the init system owns the service.
 func ServiceStatus(execDir string) (ServiceVerdict, error) {
-	return ServiceNotInstalled, E.New("lxd: --service=status is macOS-only; on linux ask the init system (systemctl status " + serviceName + ", or " + procdInitPath + " status on OpenWrt)")
+	return ServiceNotInstalled, E.New("lxd: --service=status is for macOS and Windows; on linux ask the init system (systemctl status " + serviceName + ", or " + procdInitPath + " status on OpenWrt)")
 }
 
 func InstallUserService(daemonArgs []string, dryRun bool) error {
@@ -191,7 +191,7 @@ func printRecipe(user bool, daemonArgs []string) error {
 func UninstallService(purge bool, keepCopy bool, execDir string, dryRun bool) error {
 	noteExecDirIgnored(execDir)
 	if keepCopy {
-		fmt.Println("lxd: --keep-copy is macOS-only (the root-owned copy); ignored here")
+		fmt.Println("lxd: --keep-copy is for macOS and Windows (the protected copy of the binary); ignored here")
 		fmt.Println()
 	}
 	detected := detectInit()

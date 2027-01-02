@@ -13,11 +13,11 @@ import E "github.com/sagernet/sing/common/exceptions"
 const ServiceInstallIsAdvisory = true
 
 func InstallService(daemonArgs []string, execDir string, dryRun bool) error {
-	return E.New("lxd: service install is not implemented on this platform yet (macOS only)")
+	return E.New("lxd: service install is not implemented on this platform; it works on macOS, Windows and, as a printed recipe, Linux")
 }
 
 func InstallUserService(daemonArgs []string, dryRun bool) error {
-	return E.New("lxd: service install-user is not implemented on this platform yet (macOS only)")
+	return E.New("lxd: service install-user is not implemented on this platform; it works on macOS, Windows and, as a printed recipe, Linux")
 }
 
 func DefaultServiceStateDir(user bool) string {
@@ -25,13 +25,13 @@ func DefaultServiceStateDir(user bool) string {
 }
 
 func UninstallService(purge bool, keepCopy bool, execDir string, dryRun bool) error {
-	return E.New("lxd: service uninstall is not implemented on this platform yet (macOS only)")
+	return E.New("lxd: service uninstall is not implemented on this platform; it works on macOS, Windows and, as a printed recipe, Linux")
 }
 
 func InstallServiceCopy(execDir string, dryRun bool) error {
-	return E.New("lxd: service copy is not implemented on this platform yet (macOS only)")
+	return E.New("lxd: service copy is not implemented on this platform; it works on macOS and Windows")
 }
 
 func ServiceStatus(execDir string) (ServiceVerdict, error) {
-	return ServiceNotInstalled, E.New("lxd: --service=status is not implemented on this platform yet (macOS only)")
+	return ServiceNotInstalled, E.New("lxd: --service=status is not implemented on this platform; it works on macOS and Windows")
 }
