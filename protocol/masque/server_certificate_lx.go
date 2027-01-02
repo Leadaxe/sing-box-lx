@@ -77,3 +77,43 @@ func verifyWithoutSNILx(tlsConfig *stdtls.Config, serverName string) {
 		return err
 	}
 }
+
+// clientCertificateKeysLx names the client certificate keys that are set: the
+// certificate masque presents is made from `private_key` on every `vhttp`.
+func clientCertificateKeysLx(tlsOptions *option.OutboundTLSOptions) []string {
+	return keysSetLx([]tlsKeyLx{
+		{"`client_certificate`", len(tlsOptions.ClientCertificate) > 0},
+		{"`client_certificate_path`", tlsOptions.ClientCertificatePath != ""},
+		{"`client_key`", len(tlsOptions.ClientKey) > 0},
+		{"`client_key_path`", tlsOptions.ClientKeyPath != ""},
+	})
+}
+
+// h3IgnoredKeysLx names the keys that are set and that only the shared TLS
+// client applies: HTTP/2 goes through it, QUIC does not.
+func h3IgnoredKeysLx(tlsOptions *option.OutboundTLSOptions) []string {
+	return keysSetLx([]tlsKeyLx{
+		{"`certificate_public_key_sha256`", len(tlsOptions.CertificatePublicKeySHA256) > 0},
+		{"`min_version`", tlsOptions.MinVersion != ""},
+		{"`max_version`", tlsOptions.MaxVersion != ""},
+		{"`cipher_suites`", len(tlsOptions.CipherSuites) > 0},
+		{"`curve_preferences`", len(tlsOptions.CurvePreferences) > 0},
+		{"`handshake_timeout`", tlsOptions.HandshakeTimeout != 0},
+		{"`spoof`", tlsOptions.Spoof != ""},
+	})
+}
+
+type tlsKeyLx struct {
+	name string
+	set  bool
+}
+
+func keysSetLx(keys []tlsKeyLx) []string {
+	var names []string
+	for _, key := range keys {
+		if key.set {
+			names = append(names, key.name)
+		}
+	}
+	return names
+}

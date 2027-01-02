@@ -34,8 +34,7 @@
 1. На `profile: standard` ключи `tls.certificate` и `tls.certificate_path` не действовали, и сервер со своим сертификатом отвергался. Теперь сервер проверяется по ним вместо системного хранилища, как у остальных узлов.
 2. Конфиг с негодным значением загружается, как раньше: в журнале `WARN`, сервер проверяется по системному хранилищу.
 3. На `profile: cloudflare` сервер проверяется по `public_key`. Эти ключи там игнорируются, теперь с `WARN`.
-
-Какие ключи блока `tls` по-прежнему молча не действуют, перечислено в [062 §10](../062-MASQUE_CONFIG_SCHEMA/SPEC.ru.md).
+4. Остальные ключи `tls`, которые узел не применяет, названы в одном `WARN` при загрузке; сама загрузка не меняется. `client_certificate`, `client_key` и их формы `_path` не действуют никогда. `certificate_public_key_sha256`, `min_version`, `max_version`, `cipher_suites`, `curve_preferences`, `handshake_timeout` и `spoof` не действуют на HTTP/3, то есть и на `standard` при любом `vhttp`. Текст строки — в [062 §4](../062-MASQUE_CONFIG_SCHEMA/SPEC.ru.md).
 
 ## 4. Разрез ClientHello в начале имени
 
@@ -63,7 +62,7 @@
 ## Код
 
 - §1: `ActiveTags` в `protocol/group/urltest_balance_lx.go`. Сторож `TestURLTestUDPNodeIsReachable_LX` в `lx-test/startclose`, на обеих линиях.
-- §2, §3: `protocol/masque/server_certificate_lx.go` и вызовы в `NewOutbound`. Сторожа `TestLxStandardServerCertificate`, `TestLxStandardDisableSNI`, `TestLxServerCertificateNotApplied`. На 1.15 узла `masque` нет.
+- §2, §3: `protocol/masque/server_certificate_lx.go` и вызовы в `NewOutbound`. Сторожа `TestLxStandardServerCertificate`, `TestLxStandardDisableSNI`, `TestLxServerCertificateNotApplied`, `TestLxIgnoredTLSKeysNamed`. На 1.15 узла `masque` нет.
 - §4: `common/tlsfragment/split_lx.go`, вставки `// lx: SPEC 230` в `conn.go`. Сторожа `TestLxSplitInsideServerName` и `TestLxSplitOddServerName`.
 - §5: `lxd/service_linux.go`, `lxd/service_stub.go`. Сторож `TestRefusalsNameBothPlatforms`.
 - §6: `scripts-lx/openwrt/lxd-openwrt-uninstall.sh` и русская копия.

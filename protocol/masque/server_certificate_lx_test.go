@@ -201,3 +201,42 @@ func TestLxServerCertificateNotApplied(t *testing.T) {
 		}
 	})
 }
+
+// Every other key masque does not apply is named in the one warning line, and
+// the config loads. On HTTP/2 the shared TLS client applies most of them.
+func TestLxIgnoredTLSKeysNamed(t *testing.T) {
+	t.Parallel()
+	tlsOptions := option.OutboundTLSOptions{
+		UTLS:                       &option.OutboundUTLSOptions{Enabled: true},
+		ClientCertificate:          badoption.Listable[string]{"certificate"},
+		ClientCertificatePath:      "client.pem",
+		ClientKey:                  badoption.Listable[string]{"key"},
+		ClientKeyPath:              "client.key",
+		CertificatePublicKeySHA256: badoption.Listable[[]byte]{make([]byte, 32)},
+		MinVersion:                 "1.2",
+		MaxVersion:                 "1.3",
+		CipherSuites:               badoption.Listable[string]{"TLS_AES_128_GCM_SHA256"},
+		CurvePreferences:           badoption.Listable[option.CurvePreference]{option.X25519},
+		HandshakeTimeout:           badoption.Duration(time.Second),
+		Spoof:                      "example.org",
+	}
+	everywhere := "masque: ignored in `tls`: `utls`, `client_certificate`, `client_certificate_path`, `client_key`, `client_key_path` (not supported for masque)"
+	h3Only := "; `certificate_public_key_sha256`, `min_version`, `max_version`, `cipher_suites`, `curve_preferences`, `handshake_timeout`, `spoof` (not applied on `vhttp: h3`)"
+
+	// `auto` is h3 on the standard profile.
+	for _, vhttp := range []string{"h3", "auto", ""} {
+		options := standardOptions(vhttp, connectBoundTestURI)
+		options.TLS = &tlsOptions
+		_, logger := newCertificateTestOutbound(t, options)
+		if len(logger.lines) != 1 || logger.lines[0] != everywhere+h3Only {
+			t.Fatalf("vhttp %q: got %q", vhttp, logger.lines)
+		}
+	}
+	for _, transport := range []string{"h2", "auto"} {
+		var recorder tlsWarnRecorder
+		warnUnsupportedTLSOptions(context.Background(), &recorder, transport, &tlsOptions)
+		if len(recorder.lines) != 1 || recorder.lines[0] != everywhere {
+			t.Fatalf("%s: got %q", transport, recorder.lines)
+		}
+	}
+}

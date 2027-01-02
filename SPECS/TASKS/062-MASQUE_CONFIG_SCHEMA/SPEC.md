@@ -82,13 +82,15 @@ Pinning and the `insecure` decision are put back on top, on the final `*tls.Conf
 masque: ignored in `tls`: `alpn` (ALPN follows `vhttp`); `engine`, `ech`, `utls`, `reality`, `kernel_tx`, `kernel_rx` (not supported for masque); fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)
 ```
 
-The three parts are separated by `;`, only those that fired go into the line:
+The parts are separated by `;`, only those that fired go into the line:
 
 | Condition | Part of the line |
 |---|---|
 | `tls.alpn` is non-empty | `` `alpn` (ALPN follows `vhttp`) `` |
 | `tls.engine` is non-empty and not `go`, `tls.ech.enabled`, `tls.utls.enabled`, `tls.reality.enabled`, `tls.kernel_tx`, `tls.kernel_rx` | the names of the keys that fired, comma-separated, and `(not supported for masque)` |
 | the final version is h3 and `tls.fragment` or `tls.record_fragment` | `` fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP) `` |
+| `tls.client_certificate`, `tls.client_key` or their `_path` forms | the names of the keys in the same `(not supported for masque)` part |
+| the final version is h3 and `tls.certificate_public_key_sha256`, `tls.min_version`, `tls.max_version`, `tls.cipher_suites`, `tls.curve_preferences`, `tls.handshake_timeout` or `tls.spoof` | the names of the keys that fired and `` (not applied on `vhttp: h3`) `` |
 
 The fragmentation warning depends on the final version. It is given by an explicit `h3` and by `auto` on the `standard` profile (there `auto` is h3). With `auto` on `cloudflare` there is none: this mode has an h2 leg where fragmentation works.
 
@@ -204,4 +206,3 @@ There is no test for the `fragment_fallback_delay` conflict. Ignoring of inappli
 ## 10. Open
 
 - **Docs disagree with the code about booleans.** [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) and `docs-lx/protocols-transports.md`/`.ru.md` §3.10 call any disagreement between the old and new form an error. In the code only `sni` and `fragment_fallback_delay` give an error; for booleans an old `true` overrides (§5). The same place says that every flat field writes the deprecation line; in the code it is one per process.
-- **On h3 the remaining fields are silently ignored** (§3): `certificate_public_key_sha256`, `client_certificate`, `client_key` and their `_path` forms, `curve_preferences`, `min_version`, `max_version`, `cipher_suites`, `handshake_timeout`, `spoof`. There is no warning; whether to add one was not decided.

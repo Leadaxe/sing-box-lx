@@ -125,6 +125,7 @@ func warnUnsupportedTLSOptions(ctx context.Context, logger interface {
 	if tlsOptions.KernelRx {
 		unsupported = append(unsupported, "`kernel_rx`")
 	}
+	unsupported = append(unsupported, clientCertificateKeysLx(tlsOptions)...) // lx: SPEC 230
 	if len(unsupported) > 0 {
 		ignored = append(ignored, strings.Join(unsupported, ", ")+" (not supported for masque)")
 	}
@@ -132,6 +133,9 @@ func warnUnsupportedTLSOptions(ctx context.Context, logger interface {
 		// h3 carries TLS inside QUIC, not over TCP: there is no TLS record
 		// stream to split. See SPEC 060.
 		ignored = append(ignored, "fragmentation (on `vhttp: h3` QUIC carries no TLS records over TCP)")
+	}
+	if keys := h3IgnoredKeysLx(tlsOptions); transport == "h3" && len(keys) > 0 { // lx: SPEC 230
+		ignored = append(ignored, strings.Join(keys, ", ")+" (not applied on `vhttp: h3`)")
 	}
 	if len(ignored) > 0 {
 		logger.WarnContext(ctx, "masque: ignored in `tls`: "+strings.Join(ignored, "; "))

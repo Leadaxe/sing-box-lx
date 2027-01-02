@@ -34,8 +34,7 @@ The 1.14 line, a `masque` node.
 1. On `profile: standard` the keys `tls.certificate` and `tls.certificate_path` did nothing, and a server with its own certificate was refused. Now the server is checked against them instead of the system store, as on the other nodes.
 2. A config with an unusable value loads as before: a `WARN` in the log, and the server is checked against the system store.
 3. On `profile: cloudflare` the server is checked by `public_key`. These keys are ignored there, now with a `WARN`.
-
-The keys of the `tls` block that still do nothing without a word are listed in [062 §10](../062-MASQUE_CONFIG_SCHEMA/SPEC.md).
+4. The other `tls` keys that the node does not apply are named in one `WARN` at load; the load itself does not change. `client_certificate`, `client_key` and their `_path` forms never act. `certificate_public_key_sha256`, `min_version`, `max_version`, `cipher_suites`, `curve_preferences`, `handshake_timeout` and `spoof` do not act on HTTP/3, which means on `standard` with any `vhttp`. The text of the line is in [062 §4](../062-MASQUE_CONFIG_SCHEMA/SPEC.md).
 
 ## 4. The ClientHello cut at the start of the name
 
@@ -63,7 +62,7 @@ Both lines. The question about removing the binary promised a download of about 
 ## Code
 
 - §1: `ActiveTags` in `protocol/group/urltest_balance_lx.go`. Guard `TestURLTestUDPNodeIsReachable_LX` in `lx-test/startclose`, on both lines.
-- §2, §3: `protocol/masque/server_certificate_lx.go` and its calls in `NewOutbound`. Guards `TestLxStandardServerCertificate`, `TestLxStandardDisableSNI`, `TestLxServerCertificateNotApplied`. 1.15 has no `masque` node.
+- §2, §3: `protocol/masque/server_certificate_lx.go` and its calls in `NewOutbound`. Guards `TestLxStandardServerCertificate`, `TestLxStandardDisableSNI`, `TestLxServerCertificateNotApplied`, `TestLxIgnoredTLSKeysNamed`. 1.15 has no `masque` node.
 - §4: `common/tlsfragment/split_lx.go`, insertions `// lx: SPEC 230` in `conn.go`. Guards `TestLxSplitInsideServerName` and `TestLxSplitOddServerName`.
 - §5: `lxd/service_linux.go`, `lxd/service_stub.go`. Guard `TestRefusalsNameBothPlatforms`.
 - §6: `scripts-lx/openwrt/lxd-openwrt-uninstall.sh` and its Russian copy.
