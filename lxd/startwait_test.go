@@ -97,17 +97,12 @@ func heldPort(t *testing.T) (net.Listener, string) {
 func TestListenWaitsForHeldPort(t *testing.T) {
 	shortWaits(t, time.Minute)
 	holder, address := heldPort(t)
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	freeAddress := free.Addr().String()
-	_ = free.Close()
+	free := freeAddress(t)
 	go func() {
 		time.Sleep(30 * time.Millisecond)
 		_ = holder.Close()
 	}()
-	listeners, err := listenWaiting([]string{freeAddress, address}, true, make(chan struct{}))
+	listeners, err := listenWaiting([]string{free, address}, true, make(chan struct{}))
 	if err != nil {
 		t.Fatal(err)
 	}

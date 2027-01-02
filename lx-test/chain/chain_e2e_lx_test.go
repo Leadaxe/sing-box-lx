@@ -14,15 +14,12 @@ package chain
 import (
 	"context"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +27,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/lx-test/freeport"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/group"
 	"github.com/sagernet/sing/common/json/badoption"
@@ -42,24 +40,9 @@ const (
 	ssPassword = "8JCsPssfgS8tiRwiMlhARg=="
 )
 
-var nextPort atomic.Uint32
-
-// freePort looks below the ports the systems hand out by themselves, or another
-// socket of the tests may get the port in between. protocol/wireguard has the ports
-// from 10000, transport/wireguard those from 20000.
 func freePort(t *testing.T) uint16 {
 	t.Helper()
-	nextPort.CompareAndSwap(0, uint32(os.Getpid())*64)
-	for range 1000 {
-		port := uint16(15000 + nextPort.Add(1)%5000)
-		listener, err := net.ListenTCP("tcp", &net.TCPAddr{Port: int(port)})
-		if err == nil {
-			listener.Close()
-			return port
-		}
-	}
-	t.Fatal("no free TCP port")
-	return 0
+	return uint16(freeport.Get(t))
 }
 
 func listenOn(port uint16) option.ListenOptions {

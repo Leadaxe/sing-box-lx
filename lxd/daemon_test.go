@@ -4,7 +4,6 @@ package lxd
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -127,12 +126,7 @@ func TestControlPlaneSurvivesBrokenApply(t *testing.T) {
 // cancelling its context (SPEC 103 §2.10); Run must tear down and return nil
 // like on SIGTERM.
 func TestRunReturnsOnContextCancel(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := listener.Addr().String()
-	_ = listener.Close()
+	address := freeAddress(t)
 	ctx, cancel := context.WithCancel(include.Context(context.Background()))
 	defer cancel()
 	done := make(chan error, 1)
@@ -153,7 +147,7 @@ func TestRunReturnsOnContextCancel(t *testing.T) {
 	}
 	cancel()
 	select {
-	case err = <-done:
+	case err := <-done:
 		if err != nil {
 			t.Fatalf("a cancelled Run must return nil, got %v", err)
 		}

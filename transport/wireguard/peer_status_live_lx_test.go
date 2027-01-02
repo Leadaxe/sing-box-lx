@@ -6,16 +6,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"net"
 	"net/netip"
-	"os"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sagernet/sing-box/common/dialer"
+	"github.com/sagernet/sing-box/lx-test/freeport"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
@@ -44,23 +42,9 @@ func newPeerStatusKey(t *testing.T) (private string, public string) {
 	return base64.StdEncoding.EncodeToString(key[:]), base64.StdEncoding.EncodeToString(pub)
 }
 
-var nextUDPPort atomic.Uint32
-
-// freeUDPPort looks below the ports the systems hand out by themselves, or another
-// socket of the tests may get the port in between.
 func freeUDPPort(t *testing.T) uint16 {
 	t.Helper()
-	nextUDPPort.CompareAndSwap(0, uint32(os.Getpid()))
-	for range 1000 {
-		port := int(20000 + nextUDPPort.Add(1)%10000)
-		socket, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
-		if err == nil {
-			socket.Close()
-			return uint16(port)
-		}
-	}
-	t.Fatal("no free UDP port")
-	return 0
+	return uint16(freeport.Get(t))
 }
 
 func startPeerStatusEndpoint(t *testing.T, options EndpointOptions) *Endpoint {

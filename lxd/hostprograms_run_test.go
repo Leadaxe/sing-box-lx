@@ -25,12 +25,7 @@ import (
 func startPlainDaemon(t *testing.T, secret string) (address string) {
 	t.Helper()
 	t.Chdir(t.TempDir())
-	probe, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address = probe.Addr().String()
-	_ = probe.Close()
+	address = freeAddress(t)
 	ctx, cancel := context.WithCancel(include.Context(context.Background()))
 	finished := make(chan struct{})
 	stateDir := t.TempDir()
@@ -41,7 +36,8 @@ func startPlainDaemon(t *testing.T, secret string) (address string) {
 	t.Cleanup(func() { cancel(); <-finished })
 	local := NewLocalClient(address, secret, false, stateDir)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, err = local.Status(); err == nil {
+		_, err := local.Status()
+		if err == nil {
 			return address
 		}
 		if time.Now().After(deadline) {

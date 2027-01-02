@@ -11,14 +11,11 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
-	"os"
 	"strconv"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +23,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/lx-test/freeport"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json/badoption"
 	M "github.com/sagernet/sing/common/metadata"
@@ -47,22 +45,9 @@ func wgKeyPair(t *testing.T) (string, string) {
 	return base64.StdEncoding.EncodeToString(privateKey), base64.StdEncoding.EncodeToString(publicKey)
 }
 
-var nextUDPPort atomic.Uint32
-
-// freeUDPPort is freePort for UDP.
 func freeUDPPort(t *testing.T) uint16 {
 	t.Helper()
-	nextUDPPort.CompareAndSwap(0, uint32(os.Getpid())*64)
-	for range 1000 {
-		port := int(15000 + nextUDPPort.Add(1)%5000)
-		socket, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
-		if err == nil {
-			socket.Close()
-			return uint16(port)
-		}
-	}
-	t.Fatal("no free UDP port")
-	return 0
+	return uint16(freeport.Get(t))
 }
 
 func TestChainWireGuardOnPositionТ1(t *testing.T) {
