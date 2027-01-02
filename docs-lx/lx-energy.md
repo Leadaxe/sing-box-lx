@@ -64,7 +64,8 @@ The walk descends as follows, transitively, with cycles cut:
 
 - a selector → its current choice only (`Now()`);
 - a `balancer` urltest → its whole current pool;
-- a `fastest` or `failover` urltest → the currently selected node (the TCP one);
+- a `fastest` urltest → the nodes selected now for TCP and for UDP: they may differ;
+- a `failover` urltest → the currently selected node;
 - an ordinary outbound → its detour chain.
 
 The set is cached and recomputed only on events: a selector switch, a urltest auto-switch (including the very first selection), a pool rebuild, a config reload. Between events the tick reads the ready map: one map lookup plus a couple of atomics per endpoint.

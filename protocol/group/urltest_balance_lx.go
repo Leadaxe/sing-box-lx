@@ -664,8 +664,9 @@ func sortCandidatesByDelay(cs []candidate) {
 }
 
 // ActiveTags returns the tags this urltest group is CURRENTLY routing through —
-// the whole rotation pool for a round_robin (balanced) group, or the single
-// current node for a legacy least_test group. Used by the SPEC 020 reachability
+// the whole rotation pool for a round_robin (balanced) group, or the current
+// nodes of the other modes: fastest selects the node for UDP apart from the one
+// for TCP (lx: SPEC 230). Used by the SPEC 020 reachability
 // walk: every node a balanced group could dial right now is reachable (and must
 // not be idle-suspended), not just Now(). Returns nil for an empty/cold group.
 func (s *URLTest) ActiveTags() []string {
@@ -673,12 +674,15 @@ func (s *URLTest) ActiveTags() []string {
 		if tags := s.balancer.poolTags(); len(tags) > 0 {
 			return tags
 		}
-		// Cold start: pool not yet filled — fall back to the single current pick.
+		// Cold start: pool not yet filled — fall back to the current picks.
 	}
-	if now := adapter.GroupNow(s); now != "" {
-		return []string{now}
+	var tags []string
+	for _, network := range []string{N.NetworkTCP, N.NetworkUDP} {
+		if selected := s.Selected(network); selected != nil && !slices.Contains(tags, selected.Tag()) {
+			tags = append(tags, selected.Tag())
+		}
 	}
-	return nil
+	return tags
 }
 
 // poolReferences is what a round_robin group holds in use: every pool slot is

@@ -63,7 +63,7 @@
 |---|---|
 | selector | **только** `Now()` (текущий выбор), не `All()` |
 | urltest round_robin | **весь** текущий пул — `ActiveTags()` |
-| urltest legacy (least_test) | `Now()` |
+| urltest `fastest`, `failover` | узлы, выбранные для TCP и для UDP; в `failover` это один узел — `ActiveTags()` |
 | обычный outbound | его `Dependencies()` (detour-цепочка) |
 
 Обход транзитивный (selector→urltest→эндпоинты и т.д.). Реализация: `reachableSet`/`walkReachable` в [`route/reachability_lx.go`](../../../route/reachability_lx.go) — чистые функции, развязанные с `*Router` через `resolve`-замыкание (юнит-тестируемы со стабами).

@@ -63,7 +63,7 @@ An endpoint is reachable if traffic can reach it right now. A dynamic walk of th
 |---|---|
 | selector | **only** `Now()` (the current choice), not `All()` |
 | urltest round_robin | the whole current pool — `ActiveTags()` |
-| urltest legacy (least_test) | `Now()` |
+| urltest `fastest`, `failover` | the nodes selected for TCP and for UDP; in `failover` it is one node — `ActiveTags()` |
 | ordinary outbound | its `Dependencies()` (the detour chain) |
 
 The walk is transitive (selector→urltest→endpoints, etc.). Implementation: `reachableSet`/`walkReachable` in [`route/reachability_lx.go`](../../../route/reachability_lx.go) — pure functions decoupled from `*Router` through a `resolve` closure (unit-testable with stubs).
