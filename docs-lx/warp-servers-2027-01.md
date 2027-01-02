@@ -29,7 +29,7 @@ Checked on January 1, 2027 from three countries: the Netherlands, Israel and a c
 
 Handshake detour opens the tunnel through another server, the jump server, and then moves it to your line. It always works over HTTP/3, so the addresses that accept HTTP/2 alone do not fit. If the jump server carries UDP, HTTP/3 goes straight through it, and HTTP/3 alone is enough. If it does not, HTTP/3 goes inside a temporary tunnel over HTTP/2, and the address has to accept both versions. The column follows from this rule.
 
-Cores that have the block `handshake` open over UDP. Earlier builds of the 1.15 line need an address that accepts both versions with any jump server.
+Opening over UDP works from [v1.15.0-lx.1-rc.19](https://github.com/Leadaxe/sing-box-lx/releases/tag/v1.15.0-lx.1-rc.19) on, with the block `handshake`. Earlier builds of the 1.15 line need an address that accepts both versions with any jump server.
 
 **HTTP/3**, port 443, how many times the server opened the tunnel:
 
