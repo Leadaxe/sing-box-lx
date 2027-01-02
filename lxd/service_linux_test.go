@@ -182,3 +182,21 @@ func TestStateDirDefaultsPerInit(t *testing.T) {
 		t.Fatalf("systemd default must be /var/lib, got %q", got)
 	}
 }
+
+// lx: SPEC 230 — the copy, its folder and the status exist on Windows too: a
+// refusal here names both platforms.
+func TestRefusalsNameBothPlatforms(t *testing.T) {
+	fakeInit(t, "systemd", false, true)
+	_, statusErr := ServiceStatus("")
+	for name, text := range map[string]string{
+		"--service=copy":   InstallServiceCopy("", false).Error(),
+		"--service=status": statusErr.Error(),
+		"--exec-dir, --keep-copy": capture(t, func() error {
+			return UninstallService(false, true, "/opt/lxd", false)
+		}),
+	} {
+		if strings.Contains(text, "macOS-only") || !strings.Contains(text, "macOS and Windows") {
+			t.Errorf("%s does not name both platforms: %s", name, text)
+		}
+	}
+}
