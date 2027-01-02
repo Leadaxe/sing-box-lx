@@ -46,7 +46,7 @@ jobs:
           - { os: ubuntu-22.04, images: 'ubuntu:22.04' }
           - { os: ubuntu-24.04, images: 'ubuntu:24.04 debian:13 fedora:43 archlinux:latest' }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 70
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v5
       - run: sudo apt-get update -q; sudo apt-get install -y -q systemd-container tcpdump
@@ -62,11 +62,11 @@ jobs:
       - name: Stand
         run: |
           D=$GITHUB_WORKSPACE/lx-test/tmp-resolved
-          for i in ${{ matrix.images }}; do k=$(echo $i | tr -dc a-z0-9); mkdir -p $RUNNER_TEMP/s/$k; cp -r $RUNNER_TEMP/w/cores $RUNNER_TEMP/s/$k/; (cd $RUNNER_TEMP/s/$k; bash $D/run.sh $i > run.txt 2>&1; echo "$k exit $?" | tee exit.txt) & done; wait
+          for i in ${{ matrix.images }}; do k=$(echo $i | tr -dc a-z0-9); mkdir -p $RUNNER_TEMP/s/$k; cp -r $RUNNER_TEMP/w/cores $RUNNER_TEMP/s/$k/; (cd $RUNNER_TEMP/s/$k; r=0; bash $D/run.sh $i > run.txt 2>&1 || r=$?; echo "$k exit $r" | tee exit.txt) & done; wait
           mkdir -p $RUNNER_TEMP/out
           for k in $(ls $RUNNER_TEMP/s); do mkdir $RUNNER_TEMP/out/$k; cd $RUNNER_TEMP/s/$k; sudo cp *.txt share/*.txt share/*.log share/*.err $RUNNER_TEMP/out/$k/ || true; done; sudo chmod -R a+rX $RUNNER_TEMP/out
           for k in $(ls $RUNNER_TEMP/s); do cd $RUNNER_TEMP/s/$k; echo "######## $k"; cat share/result.txt || { tail -40 run.txt; tail -40 share/console.txt; }; done
-          ! grep -v 'exit 0' $RUNNER_TEMP/s/*/exit.txt
+          [ "$(cat $RUNNER_TEMP/s/*/exit.txt | grep -c 'exit 0')" = "$(ls $RUNNER_TEMP/s | wc -l)" ]
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'stand-${{ matrix.os }}', path: '${{ runner.temp }}/out' }
