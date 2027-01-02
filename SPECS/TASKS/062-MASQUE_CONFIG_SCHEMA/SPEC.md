@@ -52,11 +52,14 @@ The name `vhttp` was chosen by the owner 2026-08-12. `transport` was rejected: i
 
 ## 3. What of the `tls` block takes effect
 
-**h3.** `quic.DialEarly` takes a `*crypto/tls.Config` from `masque.PrepareTLSConfig`. Only three fields are read from the block:
+**h3.** `quic.DialEarly` takes a `*crypto/tls.Config` from `masque.PrepareTLSConfig`. The block gives it:
 
 - `server_name` — the name in the ClientHello. An empty value is replaced by the profile default (`cloudflare` has a neutral host, see [021](../021-MASQUE_CONNECT_IP_OUTBOUND/SPEC.md)), and without a default by the `server` address.
 - `disable_sni` — a ClientHello without SNI. An empty `server_name` does not give this, it is replaced by the default. Needed for endpoints that present their own certificate only to a greeting without a name ([062 §8 step 6](HISTORY.md#task-062)).
 - `insecure` — on the `cloudflare` profile removes the endpoint key pinning. On a profile without pinning (`standard`) it removes the ordinary chain verification.
+- `certificate`, `certificate_path` — on `standard`, the certificates the server is checked against instead of the system store ([230](../230-SMALL_DEFECTS/SPEC.md)). On `cloudflare` the key is checked, so they are ignored with a warning of their own.
+
+With `disable_sni` on `standard` the certificate is checked against `server_name`, and without one against `server` ([230](../230-SMALL_DEFECTS/SPEC.md)).
 
 **h2.** `buildH2TLSClient` hands the whole user block to the common `tls.NewClientWithOptions` and overrides four fields:
 
@@ -201,4 +204,4 @@ There is no test for the `fragment_fallback_delay` conflict. Ignoring of inappli
 ## 10. Open
 
 - **Docs disagree with the code about booleans.** [FEATURE 009](../../FEATURES/009-MASQUE_WARP/FEATURE.md) and `docs-lx/protocols-transports.md`/`.ru.md` §3.10 call any disagreement between the old and new form an error. In the code only `sni` and `fragment_fallback_delay` give an error; for booleans an old `true` overrides (§5). The same place says that every flat field writes the deprecation line; in the code it is one per process.
-- **On h3 everything except three fields is silently ignored** (§3): `min_version`, `cipher_suites`, `certificate` and others. There is no warning; whether to add one was not decided.
+- **On h3 the remaining fields are silently ignored** (§3): `certificate_public_key_sha256`, `client_certificate`, `client_key` and their `_path` forms, `curve_preferences`, `min_version`, `max_version`, `cipher_suites`, `handshake_timeout`, `spoof`. There is no warning; whether to add one was not decided.

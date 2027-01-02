@@ -266,8 +266,9 @@ chunk. Tuning for a specific network is trial and error.
 sing-box cuts by content. The upstream package `common/tlsfragment` parses the
 first packet as a ClientHello and finds the SNI in it. The packet is cut in
 two at a random position inside the first label of the server name (for
-`www.example.com` that is `www`), so the first chunk never contains the whole
-name. There are no manual lengths: the structure of the ClientHello defines the
+`www.example.com` that is `www`), so neither chunk contains the whole
+name. A label of one letter is passed over: `a.example.com` is cut inside
+`example`. There are no manual lengths: the structure of the ClientHello defines the
 boundary.
 
 There are two modes. They can be enabled separately or together:
