@@ -2,43 +2,9 @@ name: tmp-resolved
 on:
   push:
     branches: ['tmp-resolved-stand*']
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 jobs:
-  build:
-    strategy:
-      matrix:
-        include:
-          - { line: lx, tun: lx-resolved-no-password, name: fix14 }
-          - { line: lx-1.15, tun: lx-1.15-resolved-no-password, name: fix15 }
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-        with: { ref: '${{ matrix.line }}', fetch-depth: 0 }
-      - run: |
-          git submodule update --init submodules/*
-          cd submodules/sing-tun && git fetch -q origin ${{ matrix.tun }} && git checkout -q FETCH_HEAD && git log --oneline -2
-      - id: p
-        run: echo "v=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> $GITHUB_OUTPUT
-      - uses: actions/setup-go@v6
-        with: { go-version: '${{ steps.p.outputs.v }}' }
-      - run: make -f Makefile.lx lx-build LX_OUTPUT=$PWD/${{ matrix.name }}
-      - uses: actions/upload-artifact@v4
-        with: { name: 'core-${{ matrix.name }}', path: '${{ matrix.name }}' }
-      - name: Fork tests
-        if: always()
-        working-directory: submodules/sing-tun
-        run: |
-          set -o pipefail
-          go vet . && go test -race -count=1 -v -run 'TestResolved|TestProcessStartTime' . 2>&1 | tail -80
-      - name: The same tests without the three calls
-        if: always()
-        working-directory: submodules/sing-tun
-        run: |
-          sed -i 's/quiet := t.options.resolvedQuiet(ctlPath); quiet != nil/quiet := (*resolvedQuietControl)(nil); quiet != nil/' tun_linux.go; git diff --stat
-          ! go test -count=1 -run 'TestResolved' . 2>&1 | grep -a '^ok'
-          go test -count=1 -run 'TestResolved' . 2>&1 | grep -a -e '---' -e 'want' | head -20 || true
   stand:
-    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +24,7 @@ jobs:
           gh release download v1.15.0-lx.1-rc.19 -R Leadaxe/sing-box-lx -p 'sing-box-1.15.0-lx.1-rc.19-linux-amd64.tar.gz'
           for v in 1.14.13-lx.66 1.15.0-lx.1-rc.19; do mkdir $v; tar -C $v -xzf sing-box-$v-linux-amd64.tar.gz; cp $(find $v -name sing-box -type f) ../w/cores/$v; done; ls -l ../w/cores
       - uses: actions/download-artifact@v5
-        with: { pattern: 'core-*', merge-multiple: true, path: '${{ runner.temp }}/w/cores' }
+        with: { pattern: 'core-*', merge-multiple: true, path: '${{ runner.temp }}/w/cores', run-id: 53316455830, github-token: '${{ github.token }}' }
       - name: Stand
         run: |
           D=$GITHUB_WORKSPACE/lx-test/tmp-resolved

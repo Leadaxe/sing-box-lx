@@ -46,5 +46,5 @@ touch $SH/outside.log $SH/tcpdump.log; chmod 666 $SH/*.log
 $I python3 -u $SH/outside.py $SH/outside.log $W/ca > $SH/outside.err 2>&1 &
 $I tcpdump -l -n -i any 'inbound and (port 53 or port 853 or port 5353 or port 5355)' > $SH/tcpdump.log 2> $SH/tcpdump.err &
 sleep 2
-sudo nsenter --net=/run/netns/h$K timeout 4200 systemd-nspawn -D $R -M $K --boot --console=pipe --resolv-conf=off --timezone=off --link-journal=no --network-interface=ext0 --network-interface=corp0 --capability=CAP_NET_ADMIN,CAP_NET_RAW,CAP_NET_BIND_SERVICE --bind=/dev/net/tun --property='DeviceAllow=/dev/net/tun rwm' --bind=$SH:/share < /dev/null > $SH/console.txt 2>&1 || true
+$H sh -c 'mount -t cgroup2 cgroup2 /sys/fs/cgroup; exec "$@"' x timeout 4200 systemd-nspawn -D $R -M $K --boot --console=pipe --resolv-conf=off --timezone=off --link-journal=no --network-interface=ext0 --network-interface=corp0 --capability=CAP_NET_ADMIN,CAP_NET_RAW,CAP_NET_BIND_SERVICE --bind=/dev/net/tun --property='DeviceAllow=/dev/net/tun rwm' --bind=$SH:/share < /dev/null > $SH/console.txt 2>&1 || true
 sudo chmod -R a+rX $SH; cat $SH/result.txt; grep -q '^DONE' $SH/result.txt
