@@ -3,7 +3,6 @@ package tf
 import (
 	"context"
 	"encoding/binary"
-	"math/rand"
 	"net"
 	"strings"
 	"time"
@@ -76,7 +75,7 @@ func (c *Conn) Write(b []byte) (int, error) {
 	if label == "" {
 		return c.Conn.Write(b)
 	}
-	split := prefixLen + serverName.Index + rand.Intn(len(label))
+	split := prefixLen + serverName.Index + splitOffsetLx(serverName.ServerName) // lx: SPEC 230 — inside the name, never at its start
 	if c.method == C.TLSFragmentRecord {
 		return c.writeRecords(b, prefixLen, split)
 	}
