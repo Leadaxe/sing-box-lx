@@ -19,8 +19,10 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,13 +42,24 @@ const (
 	ssPassword = "8JCsPssfgS8tiRwiMlhARg=="
 )
 
+var nextPort atomic.Uint32
+
+// freePort looks below the ports the systems hand out by themselves, or another
+// socket of the tests may get the port in between. protocol/wireguard has the ports
+// from 10000, transport/wireguard those from 20000.
 func freePort(t *testing.T) uint16 {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := listener.Addr().(*net.TCPAddr).Port
-	listener.Close()
-	return uint16(port)
+	nextPort.CompareAndSwap(0, uint32(os.Getpid())*64)
+	for range 1000 {
+		port := uint16(15000 + nextPort.Add(1)%5000)
+		listener, err := net.ListenTCP("tcp", &net.TCPAddr{Port: int(port)})
+		if err == nil {
+			listener.Close()
+			return port
+		}
+	}
+	t.Fatal("no free TCP port")
+	return 0
 }
 
 func listenOn(port uint16) option.ListenOptions {
