@@ -70,8 +70,9 @@ type Endpoint struct {
 	ipv4First    *ipv4First                 // lx: SPEC 212 — nil without a detour; ipv4_first_lx.go
 	up           sync.WaitGroup             // lx: the background Up, endpoint_up_lx.go
 	configErr    error                      // lx: SPEC 207 — a lazy endpoint the device would refuse; endpoint_check_lx.go
-	// lx: SPEC 226 — started while the network was paused, and the pause goes on; endpoint_no_route_lx.go
-	startedPaused atomic.Bool
+	// lx: SPEC 227 — endpoint_no_route_lx.go
+	needsNoRoute  atomic.Bool // the device stays up without a default route
+	routeReturned atomic.Bool // since the last BindUpdate
 }
 
 func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
@@ -203,6 +204,7 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 
 func (e *Endpoint) Start() error {
 	var bind conn.Bind
+	noRouteLogger := e.newNoRouteLogger() // lx: SPEC 227
 	// lx: SPEC 060 — how the sniff guard learns which path the burst is on.
 	var burstPath func() (lxsniffguard.Path, any, error)
 	udpListener, isUDPListener := common.Cast[dialer.UDPListener](e.options.Dialer)
@@ -251,9 +253,9 @@ func (e *Endpoint) Start() error {
 				destination = M.SocksaddrFromNetIP(e.peers[0].endpoint)
 			}
 		}
-		clientBind := NewClientBind(e.options.Context, e.options.Logger, e.options.Dialer, destination, reserved)
-		clientBind.dials = e.options.SocketDials // lx: SPEC 210
-		e.clientBind.Store(clientBind)           // lx: SPEC 210
+		clientBind := NewClientBind(e.options.Context, noRouteLogger, e.options.Dialer, destination, reserved) // lx: SPEC 227 — upstream: e.options.Logger
+		clientBind.dials = e.options.SocketDials                                                               // lx: SPEC 210
+		e.clientBind.Store(clientBind)                                                                         // lx: SPEC 210
 		bind = clientBind
 		burstPath = clientBind.Path
 	}
@@ -273,11 +275,14 @@ func (e *Endpoint) Start() error {
 			e.options.Logger.Debug(fmt.Sprintf(strings.ToLower(format), args...))
 		},
 		Errorf: func(format string, args ...any) {
+			if !noRouteLogger.pass(format) { // lx: SPEC 227
+				return
+			}
 			e.options.Logger.Error(fmt.Sprintf(strings.ToLower(format), args...))
 		},
 	}
-	wgDevice := device.NewDevice(e.options.Context, e.returnDevice, bind, logger, e.options.Workers)
-	e.tuneDevice(wgDevice) // lx: SPEC 158 part 2 — lx.wg.buffers.send_by_mtu
+	wgDevice := device.NewDevice(e.deviceContext(), e.returnDevice, bind, logger, e.options.Workers) // lx: SPEC 227 — upstream: e.options.Context
+	e.tuneDevice(wgDevice)                                                                           // lx: SPEC 158 part 2 — lx.wg.buffers.send_by_mtu
 	// lx: SPEC 041 — passive self-heal: on handshake give-up the device rebinds
 	// its socket (fresh ephemeral port unless the user pinned listen_port) and
 	// re-initiates, so a dead NAT/DPI flow entry cannot hold the endpoint in
@@ -348,7 +353,6 @@ func (e *Endpoint) Start() error {
 	e.storeAllowedIPs(wgDevice.AllowedIPs()) // lx: issue #75
 	e.storeDevice(wgDevice)                  // lx: issue #75
 	e.pause = service.FromContext[pause.Manager](e.options.Context)
-	e.noteStartPause() // lx: SPEC 226
 	if e.pause != nil {
 		e.pauseCallback = e.pause.RegisterCallback(e.onPauseUpdated)
 	}
@@ -407,15 +411,17 @@ func (e *Endpoint) BindUpdate() error {
 	if wgDevice == nil || e.heldByPause() { // lx: SPEC 226 — upstream: e.pause != nil && e.pause.IsNetworkPaused()
 		return nil
 	}
-	e.stopDetourDial()    // lx: SPEC 210 — it reopens the bind
-	e.ipv4First.restart() // lx: SPEC 212
-	return wgDevice.BindUpdate()
+	e.stopDetourDial()                                      // lx: SPEC 210 — it reopens the bind
+	e.ipv4First.restart()                                   // lx: SPEC 212
+	return e.renewSessions(wgDevice, wgDevice.BindUpdate()) // lx: SPEC 227 — upstream: e.device.BindUpdate()
 }
 
 func (e *Endpoint) onPauseUpdated(event int) {
 	switch event {
 	case pause.EventNetworkPause, pause.EventNetworkWake:
-		e.startedPaused.Store(false) // lx: SPEC 226
+		if e.staysUp(event) { // lx: SPEC 227
+			return
+		}
 		go e.updateNetworkPause(event == pause.EventNetworkPause)
 	}
 }

@@ -134,9 +134,9 @@ type phonePlatform struct{ adapter.PlatformInterface }
 
 func (phonePlatform) UsePlatformDefaultInterfaceMonitor() bool { return true }
 
-// SPEC 226 — without a default route the device is up at once, as until
-// v1.14.13: a server and a client of a local network need none, and so does one
-// over a detour. A pause that comes later puts it down and its end up again.
+// SPEC 226, SPEC 227 — without a default route the device is up at once: a server
+// and a client of a local network need none, and so does one over a detour. A
+// route that comes and goes does not touch the socket.
 func TestBringUp_noDefaultRoute(t *testing.T) {
 	ctx := pause.WithDefaultManager(context.Background())
 	manager := pause.ManagerFromContext(ctx)
@@ -166,17 +166,13 @@ func TestBringUp_noDefaultRoute(t *testing.T) {
 	if !udpPortHeld(port) {
 		t.Fatal("the rebuilt device waits for a default route")
 	}
-	manager.NetworkWake()
-	manager.NetworkPause()
-	if !waitUDPPort(port, false, 5*time.Second) {
-		t.Fatal("the route is gone, the device is still up")
-	}
-	manager.NetworkWake()
-	if !waitUDPPort(port, true, 5*time.Second) {
-		t.Fatal("the route is back, the device is down")
+	for _, event := range []func(){manager.NetworkWake, manager.NetworkPause, manager.NetworkWake, manager.NetworkPause} {
+		event()
+		if waitUDPPort(port, false, 300*time.Millisecond) {
+			t.Fatal("the default route came or went, and the device is down")
+		}
 	}
 
-	manager.NetworkPause()
 	detour := hangingDialer{entered: make(chan struct{}, 1)}
 	client := newUpTestEndpoint(t, ctx, detour, 0)
 	defer client.Close()
@@ -203,8 +199,8 @@ func (d countingDialer) UDPListenerControl() (control.Func, bool) {
 	}, false
 }
 
-// SPEC 226 — a reset of the network reopens the socket of a device that is up
-// without a default route. A device the pause holds down stays down.
+// SPEC 226, SPEC 227 — a reset of the network reopens the socket of a device that
+// is up without a default route. On a phone the pause holds the device down.
 func TestBindUpdate_noDefaultRoute(t *testing.T) {
 	for name, phone := range map[string]bool{"router": false, "phone": true} {
 		t.Run(name, func(t *testing.T) {
@@ -238,15 +234,15 @@ func TestBindUpdate_noDefaultRoute(t *testing.T) {
 				t.Fatal("the route has come, the device is down")
 			}
 			manager.NetworkPause()
-			if !waitUDPPort(port, false, 5*time.Second) {
-				t.Fatal("the route is gone, the device is still up")
+			if down := waitUDPPort(port, false, time.Second); down != phone {
+				t.Fatalf("the route is gone, the device is down: %v", down)
 			}
 			before = opened.Load()
 			if err := e.BindUpdate(); err != nil {
 				t.Fatal(err)
 			}
-			if opened.Load() != before {
-				t.Fatal("the reset opened a socket on a network paused after the start")
+			if reopened := opened.Load() > before; reopened == phone {
+				t.Fatalf("the socket was reopened after the loss of the route: %v", reopened)
 			}
 		})
 	}
