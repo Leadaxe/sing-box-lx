@@ -193,12 +193,13 @@ func newFamilyNode(t *testing.T, awg option.AmneziaWGOptions, applies func() boo
 	serverPrivate, serverPublic := newPeerStatusKey(t)
 	clientPrivate, clientPublic := newPeerStatusKey(t)
 	port := freeUDPPort(t)
-	startPeerStatusEndpoint(t, EndpointOptions{
+	server := startPeerStatusEndpoint(t, EndpointOptions{
 		Address:    []netip.Prefix{netip.MustParsePrefix("10.99.3.1/32")},
 		PrivateKey: serverPrivate,
 		ListenPort: port,
 		Peers:      []PeerOptions{{PublicKey: clientPublic, AllowedIPs: []netip.Prefix{netip.MustParsePrefix("10.99.3.2/32")}}},
 	})
+	server.up.Wait() // an initiation to a server not up yet is lost, and repeated a second later
 	detour := &familyDetour{server: netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port)}
 	if change != nil {
 		change(detour)
