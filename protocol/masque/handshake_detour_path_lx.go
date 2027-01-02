@@ -82,19 +82,37 @@ func (d *handshakeDetourLx) noteFailure(ctx context.Context, opening *detourOpen
 		failure = adapter.HandshakeDetourFailureDirectLine // F3
 	}
 	failure = failureOfLx(err, failure)
-	// F1 right after the UDP path: a helper that is down says nothing of its UDP.
-	isHelperDown := opening.followsUDP && !opening.replied &&
-		(failure == adapter.HandshakeDetourFailureHelper || failure == adapter.HandshakeDetourFailureNoHTTP2)
 	d.access.Lock()
-	isCut := d.rehearsal.cuts != opening.cuts
-	if !isCut {
+	defer d.access.Unlock()
+	if d.rehearsal.cuts == opening.cuts {
 		d.path.failure = failure
-		if isHelperDown {
-			d.noUDPUntil = time.Time{}
-		}
+	}
+}
+
+// learnHelper takes the first end of a temporary tunnel after the UDP path has
+// failed (O19): without one (F1) the helper is down, which says nothing of its UDP.
+// A cut opening leaves the question to the next one.
+func (d *handshakeDetourLx) learnHelper(ctx context.Context, opening *detourOpeningLx, err error) {
+	if !opening.triesTunnel {
+		return
+	}
+	var isDown bool
+	if _, isClosed := err.(carrierClosedLx); err != nil && !isClosed && !opening.replied {
+		failure := failureOfLx(err, "")
+		isDown = failure == adapter.HandshakeDetourFailureHelper || failure == adapter.HandshakeDetourFailureNoHTTP2
+	}
+	isCut := err != nil && isCutLx(ctx)
+	d.access.Lock()
+	isCut = isCut || err != nil && d.rehearsal.cuts != opening.cuts
+	isOver := isDown && !isCut && d.noUDPDoubted && !d.noUDPUntil.IsZero()
+	if isOver {
+		d.noUDPUntil = time.Time{}
+	}
+	if !isCut {
+		d.noUDPDoubted = false
 	}
 	d.access.Unlock()
-	if isHelperDown && !isCut {
+	if isOver {
 		d.logger.Debug(udpMemoryDroppedLx)
 	}
 }
@@ -151,7 +169,7 @@ func (d *handshakeDetourLx) takeUDPCause(opening *detourOpeningLx) {
 	d.access.Lock()
 	defer d.access.Unlock()
 	if d.udpCauseCuts == opening.cuts { // no pause or network change since
-		opening.udpCause, opening.followsUDP = d.udpCause, d.udpCauseNew
+		opening.udpCause = d.udpCause
 	}
 	d.udpCause = nil
 }
@@ -169,7 +187,7 @@ func (d *handshakeDetourLx) learnPath(ctx context.Context, opening *detourOpenin
 	if !isCut {
 		d.path.udp = adapter.HandshakeDetourFailed
 		if isFailed && d.mode != option.HandshakeDetourModeH3 {
-			d.noUDPUntil = d.now().Add(udpMemoryLx)
+			d.noUDPUntil, d.noUDPDoubted = d.now().Add(udpMemoryLx), true
 		}
 	}
 	d.access.Unlock()
@@ -189,7 +207,7 @@ func (d *handshakeDetourLx) learnPath(ctx context.Context, opening *detourOpenin
 func (d *handshakeDetourLx) keepUDPCause(opening *detourOpeningLx) {
 	d.access.Lock()
 	defer d.access.Unlock()
-	d.udpCause, d.udpCauseCuts, d.udpCauseNew = opening.udpCause, opening.cuts, opening.overUDP
+	d.udpCause, d.udpCauseCuts = opening.udpCause, opening.cuts
 }
 
 // udpError is the error of a main connection that got no tunnel over UDP.

@@ -399,26 +399,34 @@ func TestHandshakeDetourUDPMemoryStays(t *testing.T) {
 	}
 }
 
-// Only the opening right after the UDP path ends the memory: one before it in the
-// same series has shown that the helper is up.
-func TestHandshakeDetourUDPMemoryLater(t *testing.T) {
+// Only the first temporary tunnel after the UDP path may end the memory: a later
+// failure says nothing new. A cut opening leaves the question to the next one.
+func TestLearnHelper(t *testing.T) {
 	t.Parallel()
 	detour := &handshakeDetourLx{logger: &detourJournal{}, now: time.Now}
 	down := detour.carrierError(E.New("connection refused"))
-	overUDP := &detourOpeningLx{overUDP: true, udpCause: E.New("no answer")}
-	for _, isLater := range []bool{true, false} {
-		detour.noUDPUntil = time.Now().Add(time.Hour)
-		detour.keepUDPCause(overUDP)
-		next := new(detourOpeningLx)
-		detour.takeUDPCause(next)
-		if isLater {
-			detour.keepUDPCause(next)
-			next = new(detourOpeningLx)
-			detour.takeUDPCause(next)
-			require.Error(t, next.udpCause)
-		}
-		detour.noteFailure(t.Context(), next, down)
-		require.Equal(t, isLater, detour.remembersNoUDP())
+	through := func() *detourOpeningLx {
+		return &detourOpeningLx{triesTunnel: true, cuts: detour.rehearsalCuts()}
+	}
+	for name, test := range map[string]struct {
+		before func()
+		isLast bool
+	}{
+		"at once": {before: func() {}},
+		"after a cut one": {before: func() {
+			opening := through()
+			detour.paused()()
+			detour.learnHelper(t.Context(), opening, down)
+		}},
+		"after one that opened":    {before: func() { detour.learnHelper(t.Context(), through(), nil) }, isLast: true},
+		"after the early sign":     {before: func() { detour.learnHelper(t.Context(), through(), carrierClosedLx{down}) }, isLast: true},
+		"after one without answer": {before: func() { detour.learnHelper(t.Context(), through(), E.New("F2")) }, isLast: true},
+	} {
+		detour.noUDPUntil, detour.noUDPDoubted = time.Now().Add(time.Hour), true
+		test.before()
+		require.True(t, detour.remembersNoUDP(), name)
+		detour.learnHelper(t.Context(), through(), down)
+		require.Equal(t, test.isLast, detour.remembersNoUDP(), name)
 	}
 }
 

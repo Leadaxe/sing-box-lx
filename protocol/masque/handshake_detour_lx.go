@@ -99,9 +99,9 @@ type handshakeDetourLx struct {
 	// noUDPUntil is the memory of a helper that carries no UDP (O19), zero without
 	// one. udpCause is why, for an opening that follows at once (F8).
 	noUDPUntil   time.Time
+	noUDPDoubted bool // the temporary tunnel has not told yet that the helper is up
 	udpCause     error
 	udpCauseCuts int          // rehearsalTurnLx.cuts of the opening that left it
-	udpCauseNew  bool         // left by the opening over UDP itself
 	path         detourPathLx // S7
 }
 
@@ -279,7 +279,6 @@ type detourOpeningLx struct {
 	triesTunnel bool  // through the temporary tunnel; neither until the path is chosen
 	replied     bool  // the server has opened the tunnel
 	udpCause    error // why UDP has failed right before this opening (F8)
-	followsUDP  bool  // the opening over UDP is the very last one
 }
 
 // open is one opening (section 4). The tunnel client closes the connections of
@@ -297,6 +296,7 @@ func (d *handshakeDetourLx) open(ctx context.Context, open func(ctx context.Cont
 	d.notePath(func(path *detourPathLx) { path.failure = "" })
 	stream, err := d.openOnce(ctx, opening, open)
 	err = d.learnPath(ctx, opening, err)
+	d.learnHelper(ctx, opening, err)
 	if _, isClosed := err.(carrierClosedLx); isClosed || err == masque.ErrReopenLx {
 		d.keepUDPCause(opening) // the next opening goes on with this one
 	} else {
