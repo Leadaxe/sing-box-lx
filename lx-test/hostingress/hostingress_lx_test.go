@@ -36,6 +36,7 @@ import (
 	"github.com/sagernet/sing-box/common/refusal"
 	"github.com/sagernet/sing-box/common/trafficcontrol"
 	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/lx-test/freeport"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-tun"
 	singjson "github.com/sagernet/sing/common/json"
@@ -449,22 +450,9 @@ func checksum(content []byte) uint16 {
 	return ^uint16(sum)
 }
 
-// freePort is free for both TCP and UDP.
 func freePort(t *testing.T) int {
-	for range 100 {
-		listener, err := net.Listen("tcp4", "127.0.0.1:0")
-		require.NoError(t, err)
-		port := listener.Addr().(*net.TCPAddr).Port
-		conn, err := net.ListenPacket("udp4", listener.Addr().String())
-		listener.Close()
-		if err != nil {
-			continue
-		}
-		conn.Close()
-		return port
-	}
-	t.Fatal("no free port")
-	return 0
+	t.Helper()
+	return freeport.Get(t)
 }
 
 func wireGuardPair(t *testing.T) string {

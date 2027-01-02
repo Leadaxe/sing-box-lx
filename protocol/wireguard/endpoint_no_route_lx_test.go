@@ -12,6 +12,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/dialer"
+	"github.com/sagernet/sing-box/lx-test/freeport"
 	"github.com/sagernet/sing-box/option"
 	M "github.com/sagernet/sing/common/metadata"
 	"github.com/sagernet/sing/service"
@@ -33,13 +34,12 @@ type noRouteStand struct {
 }
 
 func newNoRouteStand(t *testing.T, platform adapter.PlatformInterface, holdPort bool) (stand *noRouteStand, busy net.PacketConn) {
-	busy, err := net.ListenPacket("udp", ":0")
-	require.NoError(t, err)
-	port := M.AddrPortFromNet(busy.LocalAddr()).Port()
+	port := uint16(freeport.Get(t))
 	if holdPort {
+		var err error
+		busy, err = net.ListenUDP("udp", &net.UDPAddr{Port: int(port)})
+		require.NoError(t, err)
 		t.Cleanup(func() { busy.Close() })
-	} else {
-		busy.Close()
 	}
 	s := &noRouteStand{returnStand: returnStand{
 		handler: &acceptHandler{accepted: make(chan func(error), 8), conns: make(chan net.Conn, 8)},

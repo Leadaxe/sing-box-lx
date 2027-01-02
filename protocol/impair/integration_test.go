@@ -20,6 +20,7 @@ import (
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/lx-test/freeport"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/impair"
 	"github.com/sagernet/sing/common/json"
@@ -58,12 +59,7 @@ func outboundOf(t *testing.T, instance *box.Box, tag string) adapter.Outbound {
 
 func freePort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	return freeport.Get(t)
 }
 
 // ---- servers ----

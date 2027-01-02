@@ -23,6 +23,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/daemon"
 	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/lx-test/freeport"
 
 	"github.com/stretchr/testify/require"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
@@ -37,17 +38,13 @@ type readyStand struct {
 }
 
 func freeTCPPort(t *testing.T) int {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer listener.Close()
-	return listener.Addr().(*net.TCPAddr).Port
+	t.Helper()
+	return freeport.Get(t)
 }
 
 func freeUDPPort(t *testing.T) int {
-	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer conn.Close()
-	return conn.LocalAddr().(*net.UDPAddr).Port
+	t.Helper()
+	return freeport.Get(t)
 }
 
 // masqueNodes is a server and the clients "peer" (options of the caller) and "dead"

@@ -10,7 +10,6 @@ package conntest
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -18,6 +17,7 @@ import (
 	"github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/daemon"
 	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/lx-test/freeport"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
 
@@ -57,11 +57,7 @@ func (s *stand) startHysteria2Server(t *testing.T) uint16 {
 
 func freeUDPPort(t *testing.T) uint16 {
 	t.Helper()
-	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := conn.LocalAddr().(*net.UDPAddr).Port
-	conn.Close()
-	return uint16(port)
+	return uint16(freeport.Get(t))
 }
 
 // newHysteria2Client starts a client whose route sends target.test to the

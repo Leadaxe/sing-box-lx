@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/lx-test/freeport"
 	"github.com/sagernet/sing-box/option"
 	wg "github.com/sagernet/sing-wireguard"
 	"github.com/sagernet/sing-wireguard/udp"
@@ -693,21 +694,7 @@ func TestAWGTrailersVary(t *testing.T) {
 	require.Greater(t, len(sizes), 1, "every initiation has the same length")
 }
 
-var nextUDPPort atomic.Uint32
-
-// freeUDPPort looks below the ports the systems hand out by themselves, or
-// another socket of the tests may get the port in between.
 func freeUDPPort(t *testing.T) uint16 {
 	t.Helper()
-	nextUDPPort.CompareAndSwap(0, uint32(os.Getpid()))
-	for range 1000 {
-		port := uint16(20000 + nextUDPPort.Add(1)%10000)
-		socket, err := net.ListenUDP("udp", &net.UDPAddr{Port: int(port)})
-		if err == nil {
-			socket.Close()
-			return port
-		}
-	}
-	t.Fatal("no free UDP port")
-	return 0
+	return uint16(freeport.Get(t))
 }

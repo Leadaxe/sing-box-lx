@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/lx-test/freeport"
 )
 
 // secondLoopback returns a bindable address DIFFERENT from 127.0.0.1, so the
@@ -42,32 +43,14 @@ func secondLoopback(t *testing.T) string {
 	return ""
 }
 
-// freePort returns a port free on every given host, so the multi-bind below
-// does not race a port that happens to be taken on one interface only.
-func freePort(t *testing.T, hosts ...string) int {
+func freePort(t *testing.T) int {
 	t.Helper()
-	for attempt := 0; attempt < 20; attempt++ {
-		probe, err := net.Listen("tcp", net.JoinHostPort(hosts[0], "0"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		port := probe.Addr().(*net.TCPAddr).Port
-		_ = probe.Close()
-		free := true
-		for _, host := range hosts[1:] {
-			other, otherErr := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
-			if otherErr != nil {
-				free = false
-				break
-			}
-			_ = other.Close()
-		}
-		if free {
-			return port
-		}
-	}
-	t.Fatal("no port free on all hosts")
-	return 0
+	return freeport.Get(t)
+}
+
+func freeAddress(t *testing.T) string {
+	t.Helper()
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(freePort(t)))
 }
 
 // The feature's load-bearing property: with several addresses configured, the
@@ -75,7 +58,7 @@ func freePort(t *testing.T, hosts ...string) int {
 func TestRunServesEveryConfiguredAddress(t *testing.T) {
 	t.Chdir(t.TempDir())
 	second := secondLoopback(t)
-	port := freePort(t, "127.0.0.1", second)
+	port := freePort(t)
 
 	done := make(chan error, 1)
 	go func() {
@@ -135,7 +118,7 @@ func TestRunFailsWhenOneAddressIsTaken(t *testing.T) {
 	t.Cleanup(func() { listenRetryInterval, listenRetryLimit = savedInterval, savedLimit })
 	t.Chdir(t.TempDir())
 	second := secondLoopback(t)
-	port := freePort(t, "127.0.0.1", second)
+	port := freePort(t)
 
 	// Hold the SECOND address, so the first one binds fine and the failure can
 	// only come from the multi-bind loop.

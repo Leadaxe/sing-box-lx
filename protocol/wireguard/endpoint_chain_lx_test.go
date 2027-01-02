@@ -12,14 +12,13 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/lx-test/freeport"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
 	M "github.com/sagernet/sing/common/metadata"
@@ -48,24 +47,9 @@ func chainKeyPair(t *testing.T) (private string, public string) {
 	return base64.StdEncoding.EncodeToString(key.Bytes()), base64.StdEncoding.EncodeToString(key.PublicKey().Bytes())
 }
 
-var nextUDPPort atomic.Uint32
-
-// chainUDPPort looks below the ports the systems hand out by themselves, or another
-// socket of the tests may get the port in between. transport/wireguard, tested at
-// the same time, has the ports from 20000, lx-test/chain those from 15000.
 func chainUDPPort(t *testing.T) int {
 	t.Helper()
-	nextUDPPort.CompareAndSwap(0, uint32(os.Getpid())*64)
-	for range 1000 {
-		port := int(10000 + nextUDPPort.Add(1)%5000)
-		socket, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
-		if err == nil {
-			socket.Close()
-			return port
-		}
-	}
-	t.Fatal("no free UDP port")
-	return 0
+	return freeport.Get(t)
 }
 
 func startChainBox(t *testing.T, content string) *box.Box {

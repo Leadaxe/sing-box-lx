@@ -5,7 +5,6 @@ package lxd
 import (
 	"context"
 	"crypto/tls"
-	"net"
 	"net/http"
 	"syscall"
 	"testing"
@@ -32,12 +31,7 @@ func startStreamingDaemon(t *testing.T) (local *LocalClient, stream grpc.ServerS
 	if err = (&store{dir: stateDir}).SaveClients([]trustedClient{{Name: "laptop", Fingerprint: client.fingerprint}}); err != nil {
 		t.Fatal(err)
 	}
-	probe, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := probe.Addr().String()
-	_ = probe.Close()
+	address := freeAddress(t)
 
 	ctx, cancel := context.WithCancel(include.Context(context.Background()))
 	done = make(chan error, 1)
