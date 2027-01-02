@@ -126,7 +126,12 @@ func (l *openCounter) Debug(args ...any) {
 	}
 }
 
+// newReturnStand is a phone: there the loss of the network closes the link.
 func newReturnStand(t *testing.T, connected bool, amneziaWG *lxwireguard.AmneziaWG) *returnStand {
+	return newReturnStandOn(t, phonePlatform{}, connected, amneziaWG)
+}
+
+func newReturnStandOn(t *testing.T, platform adapter.PlatformInterface, connected bool, amneziaWG *lxwireguard.AmneziaWG) *returnStand {
 	listen := func() *net.UDPConn {
 		socket, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 		require.NoError(t, err)
@@ -161,6 +166,9 @@ func newReturnStand(t *testing.T, connected bool, amneziaWG *lxwireguard.Amnezia
 	s.client.network = &s.network
 	s.client.logger = &openCounter{ContextLogger: s.client.logger, opened: &s.opened}
 	s.client.ctx = pause.WithDefaultManager(s.client.ctx)
+	if platform != nil {
+		s.client.ctx = service.ContextWith[adapter.PlatformInterface](s.client.ctx, platform)
+	}
 	s.pause = service.FromContext[pause.Manager](s.client.ctx)
 	s.client.ctx = service.ContextWithPtr(s.client.ctx, &option.LXResolved{WG: option.LXWGResolved{ConnectedSocket: connected}})
 	if !connected {

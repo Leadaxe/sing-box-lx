@@ -1,6 +1,6 @@
 package wireguard
 
-// lx: SPEC 226 — endpoints started without a default route.
+// lx: SPEC 226, SPEC 227 — endpoints without a default route.
 
 import (
 	"context"
@@ -79,8 +79,8 @@ func newNoRouteStand(t *testing.T, platform adapter.PlatformInterface, holdPort 
 }
 
 // A server and a client of a local network work with no default route: after the
-// start, after a sleep of the client and after a rebuild. Once the route has come
-// and gone again, upstream's rule holds.
+// start, after a sleep of the client, after a rebuild and after the route has come
+// and gone again.
 func TestStartWithoutDefaultRoute(t *testing.T) {
 	s, _ := newNoRouteStand(t, nil, false)
 	require.NoError(t, s.dial(t.Context(), beforeSilenceEnds))
@@ -101,10 +101,71 @@ func TestStartWithoutDefaultRoute(t *testing.T) {
 
 	s.pause.NetworkPause()
 	settle()
-	require.Error(t, s.dial(t.Context(), time.Second), "the route is gone")
+	require.NoError(t, s.dial(t.Context(), beforeSYNRepeats), "the route is gone")
 	s.pause.NetworkWake()
 	settle()
-	require.NoError(t, s.dial(t.Context(), beforeSilenceEnds), "the route is back")
+	require.NoError(t, s.dial(t.Context(), beforeSYNRepeats), "the route is back")
+}
+
+// The loss of the default route does not touch a session in the local network.
+// With the route comes a handshake: the server may not know the session at the
+// address the node comes back from.
+func TestRouteLost(t *testing.T) {
+	for name, connected := range map[string]bool{"listening": false, "connected": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newReturnStandOn(t, nil, connected, nil)
+			opened, handshakes := s.opened.Load(), s.balancer.count()
+			s.pause.NetworkPause()
+			settle()
+			require.NoError(t, s.dial(t.Context(), beforeSYNRepeats), "the route is gone")
+			require.Equal(t, opened, s.opened.Load())
+			require.Equal(t, handshakes, s.balancer.count())
+
+			handshakes = s.balancer.networkChanged()
+			s.pause.NetworkWake()
+			s.client.InterfaceUpdated(t.Context())
+			settle()
+			require.NoError(t, s.dial(t.Context(), beforeRetry), "the route is back")
+			require.Greater(t, s.balancer.count(), handshakes)
+		})
+	}
+}
+
+// A handshake lost without a route is repeated with its return, not by its timer
+// 5 seconds later.
+func TestRouteLostDuringHandshake(t *testing.T) {
+	s := newReturnStandOn(t, nil, false, nil)
+	s.pause.NetworkPause()
+	s.client.link.DropSessions()
+	s.balancer.access.Lock()
+	s.balancer.delay = time.Hour // no answer comes back
+	s.balancer.access.Unlock()
+	before := s.balancer.count()
+	dialed := make(chan error, 1)
+	go func() { dialed <- s.dial(t.Context(), beforeRetry) }()
+	require.Eventually(t, func() bool { return s.balancer.count() > before }, 2*time.Second, time.Millisecond)
+	settle()
+	s.balancer.access.Lock()
+	s.balancer.delay = 0
+	s.balancer.access.Unlock()
+	s.pause.NetworkWake()
+	s.client.InterfaceUpdated(t.Context())
+	require.NoError(t, <-dialed)
+}
+
+// An endpoint that sleeps while the route is gone forgets its sessions with the
+// wake, as it does on a phone.
+func TestRouteLostAsleep(t *testing.T) {
+	s := newReturnStandOn(t, nil, false, nil)
+	require.NoError(t, s.client.SetEnabled(false))
+	before := s.balancer.networkChanged()
+	s.pause.NetworkPause()
+	s.pause.NetworkWake()
+	settle()
+	require.NoError(t, s.client.SetEnabled(true))
+	require.NoError(t, s.dial(t.Context(), beforeRetry))
+	require.Greater(t, s.balancer.count(), before)
 }
 
 // Where the platform reports the default interface, no interface is no network.

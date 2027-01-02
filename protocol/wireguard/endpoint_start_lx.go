@@ -33,9 +33,9 @@ type lifecycleLx struct {
 	// interface of that and of every reopening. Guarded by stateAccess.
 	openedAt time.Time
 	openedOn *control.Interface
-	// startedPaused: the tunnel was started while the network was paused, and the
-	// pause goes on (SPEC 226, endpoint_no_route_lx.go).
-	startedPaused atomic.Bool
+	// needsNoRoute: the tunnel stays up without a default route (SPEC 227,
+	// endpoint_no_route_lx.go).
+	needsNoRoute atomic.Bool
 	// lossCheckPending keeps a series of events at one goroutine.
 	lossCheckPending atomic.Bool
 	// SPEC 020 idle-suspend state. lastActivity is the unix-nano timestamp of the
