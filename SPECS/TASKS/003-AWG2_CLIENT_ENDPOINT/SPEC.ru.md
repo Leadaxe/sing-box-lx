@@ -30,7 +30,7 @@ AmneziaWG — слой вокруг модуля WireGuard. Модуль, `sing-
 
 ### Слой 1 — форк модуля (`submodules/sing-wireguard`)
 
-Форк `Leadaxe/sing-wireguard-lx`, ветка `lx-1.15`, подключён git-сабмодулем и строкой `replace github.com/sagernet/sing-wireguard => ./submodules/sing-wireguard` в `go.mod`. В нём только то, чего не сделать снаружи; любое нулевое значение оставляет поведение апстрима ([lx.go](../../../submodules/sing-wireguard/lx.go)). Для AmneziaWG:
+Форк `Leadaxe/sing-wireguard-lx`, ветка `lx-1.15`, подключён git-сабмодулем и строкой `replace github.com/sagernet/sing-wireguard => ./submodules/sing-wireguard` в `go.mod`. В нём только то, чего не сделать снаружи; любое нулевое значение оставляет поведение апстрима ([lx.go](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/lx.go)). Для AmneziaWG:
 
 - `Options.HandshakeType` и `Datagram.WireType` — слово типа, с которым сообщение рукопожатия уходит, и слово, с которым оно пришло. MAC рукопожатия считается по тому слову, что на проводе, поэтому модуль должен его знать;
 - `Options.Timings`, `Options.DisableCookies`, `PeerOptions.PersistentKeepaliveMax` — тайминги и выключатели AWG 3.x ([SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.ru.md));

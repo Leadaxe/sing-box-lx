@@ -177,8 +177,8 @@ own; HTTP/3 needs `with_quic`.
 - [197 IPv6 downloads through WARP on a narrow path](../TASKS/197-MASQUE_PATH_PROBE/SPEC.md) — over HTTP/3 the node asks the servers for smaller TCP segments until the path is known to be wide.
 - [199 HTTP/3 after a network change](../TASKS/199-MASQUE_RESTART_VERSION_MARKS/SPEC.md) — a network change clears the remembered HTTP/3 failure before the reconnect; see HOTFIXES.
 - [204 opening a WARP tunnel through another node](../TASKS/204-MASQUE_HANDSHAKE_DETOUR/SPEC.md) — with `handshake.detour` the exit country is the one of the other node, while the traffic goes directly; the 1.15 line only, released since `v1.15.0-lx.1-rc.10`.
-- [221 a MASQUE node after the sleep of a phone](../TASKS/221-MASQUE_PAUSE_CUT/SPEC.md) — after failed attempts the node refused connections for up to a minute; now a connection begins the next attempt at once. A tunnel that died in the sleep is reopened after 3 s without an answer (not released). Checked by tests; the 1.15 line only.
-- [211 the format of the official WARP client](../TASKS/211-WARP_PROFILE/SPEC.md) — `profile: cloudflare` of the endpoint `wireguard`: open connections through WARP survive a change of the network inside one data centre; the 1.15 line only, not released.
+- [221 a MASQUE node after the sleep of a phone](../TASKS/221-MASQUE_PAUSE_CUT/SPEC.md) — after failed attempts the node refused connections for up to a minute; now a connection begins the next attempt at once. A tunnel that died in the sleep is reopened after 3 s without an answer. In releases since `v1.15.0-lx.1-rc.18`, the check after a sleep since `v1.15.0-lx.1-rc.19`. Checked by tests; the 1.15 line only.
+- [211 the format of the official WARP client](../TASKS/211-WARP_PROFILE/SPEC.md) — `profile: cloudflare` of the endpoint `wireguard`: open connections through WARP survive a change of the network inside one data centre; the 1.15 line only, in releases since `v1.15.0-lx.1-rc.15`.
 
 ### [012 VLESS_ENCRYPTION](012-VLESS_ENCRYPTION/FEATURE.md)
 
@@ -325,7 +325,7 @@ A refusal instead of "connected, then dropped": a node that cannot carry a conne
 of IPv6 through it refuses it in the early pass, so the application moves to the next address itself.
 `lx.fast_fail` and the `tcp_lookahead` key of `sniff`; off by default. No build tag.
 
-- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.md) — the block, the `tcp_lookahead` key and the formal [ALGORITHM.md](../TASKS/187-FAST_FAIL/ALGORITHM.md), released in `v1.14.10-lx.57` and `v1.15.0-lx.1-rc.6`; on the 1.15 line the block is split into `auto` (by the settings) and `ipv6_probe` (by a probe of the node), this edition is not released.
+- [187 `lx.fast_fail`](../TASKS/187-FAST_FAIL/SPEC.md) — the block, the `tcp_lookahead` key and the formal [ALGORITHM.md](../TASKS/187-FAST_FAIL/ALGORITHM.md), released in `v1.14.10-lx.57` and `v1.15.0-lx.1-rc.6`; on the 1.15 line the block is split into `auto` (by the settings) and `ipv6_probe` (by a probe of the node), this edition is in releases since `v1.15.0-lx.1-rc.9`.
 
 ## Process features
 

@@ -18,5 +18,6 @@
 - [ ] Решить с владельцем: жёсткий разрыв трубы и в HTTP/2 / HTTP/3.
 - [ ] Стенд на loopback: `mixed` + `direct` + молчащий сервер.
 - [x] Сборка с `LX_TAGS` и без тегов.
-- [ ] Реестр HOTFIXES, Roadmap, changelog, IMPLEMENTATION_REPORT.
+- [x] Реестр HOTFIXES, Roadmap, changelog.
+- [ ] IMPLEMENTATION_REPORT.
 - [ ] Ответ в issue #84 со ссылкой на коммит.

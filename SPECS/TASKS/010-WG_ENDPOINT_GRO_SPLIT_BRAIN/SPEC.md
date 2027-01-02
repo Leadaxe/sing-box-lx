@@ -176,7 +176,7 @@ added `|| runtime.GOOS == "android"` to the gates of the receive path in `conn/b
 
 **On the 1.15 line since 2026-12-24** there is neither `StdNetBind` nor `ClientBind`: the socket is opened by
 `sing-wireguard`, and one file serves linux and android
-([`udp/batch_linux.go`](../../../submodules/sing-wireguard/udp/batch_linux.go), the name of the file assigns android to
+([`udp/batch_linux.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/udp/batch_linux.go), the name of the file assigns android to
 it too). `newBatchConn` turns `UDP_GRO` on, `readPackets` cuts what arrived by the segment size from the control message;
 neither looks at `runtime.GOOS`, so the split-brain of this task cannot come back in that form. When the kernel refuses
 the offload on receive, GRO is turned off and reading goes on. A socket dialed through a `detour` takes the same path

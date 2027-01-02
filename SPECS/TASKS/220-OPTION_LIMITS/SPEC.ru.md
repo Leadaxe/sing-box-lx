@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — пределы числовых полей XHTTP и того, что меняет `rewrite` цепочки |
-| Статус | I (implemented) — в ветках от `lx` и `lx-1.15`, не выпущено ([HISTORY.md](HISTORY.md)) |
+| Статус | I (реализовано) — в релизах с `v1.14.12-lx.65` и `v1.15.0-lx.1-rc.18` ([HISTORY.md](HISTORY.md)) |
 | Build tag | `with_xhttp`, `with_lx_chain` |
 | Связано | [002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.ru.md) и [059](../059-XHTTP_XMUX/SPEC.ru.md) (поля), [073](../073-CHAIN/SPEC.ru.md) (цепочка) |
 

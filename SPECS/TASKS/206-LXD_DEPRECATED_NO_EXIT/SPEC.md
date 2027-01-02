@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — ours: the daemon took over the deprecation manager of the console command |
-| Status | I (implemented) — on `lx-1.15`; reproduced and checked with a running daemon |
+| Status | I (implemented) — the 1.15 line only, in releases since `v1.15.0-lx.1-rc.13`; reproduced and checked with a running daemon |
 | Source | a stand of the launcher's session, 2026-12-25 |
 
 ## Problem

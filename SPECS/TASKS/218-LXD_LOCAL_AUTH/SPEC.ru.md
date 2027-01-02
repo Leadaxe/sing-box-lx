@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — более строгие проверки между демоном и программами его хоста |
-| Статус | I (implemented) — в ветках `lx` и `lx-1.15`, не выпущено; проверено на раннерах Linux и Windows ([HISTORY.md](HISTORY.md)) |
+| Статус | I (реализовано) — в релизах с `v1.14.12-lx.65` и `v1.15.0-lx.1-rc.18`; проверено на раннерах Linux и Windows ([HISTORY.md](HISTORY.md)) |
 | Build tag | `with_lxd` |
 | Связано | [057](../057-LXD_MTLS_SERVICE/SPEC.ru.md) (сертификаты и секрет оператора), [129](../129-LXD_UPDATE/SPEC.ru.md) (`lxd update`), [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.ru.md) (формы `daemon.json`) |
 

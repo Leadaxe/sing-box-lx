@@ -27,4 +27,4 @@
 - [x] Тест в `route`, держащий `SpliceHalfCloseIdleTimeout` равным `lxHalfCloseIdleTimeout`.
 - [x] Сборка linux/arm64 для стенда (`sb115-fix2`).
 - [ ] Стенд NanoPi `partD.sh`: на +90 с — 200, на +150 с — 0.
-- [ ] Влитие в `lx-1.15` форка и ядра — AI PM после стенда.
+- [x] Влитие в `lx-1.15` форка и ядра — с `v1.15.0-lx.1-rc.5`.

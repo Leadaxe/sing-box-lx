@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: after failed attempts a `masque-client` node refuses connections for up to a minute, although the network works again; after a sleep of the phone it loses connections for up to 30 s in a tunnel the server has forgotten |
-| Status | I (implemented) — the `lx-1.15` line only: the pause since v1.15.0-lx.1-rc.18, the check after a sleep not released; checked by tests, not on a phone ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — the `lx-1.15` line only: the pause since v1.15.0-lx.1-rc.18, the check after a sleep since v1.15.0-lx.1-rc.19; checked by tests, not on a phone ([HISTORY.md](HISTORY.md)) |
 | Build tag | none: the rule is a part of the `masque-client` endpoint |
 | Related | [110 §15](../110-MASQUE_ON_UPSTREAM_TRANSPORT/SPEC.md#15-waiting-for-the-tunnel) (the wait for the tunnel), [204](../204-MASQUE_HANDSHAKE_DETOUR/SPEC.md) (`handshake.detour`) |
 

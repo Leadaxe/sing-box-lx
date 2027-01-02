@@ -1009,7 +1009,7 @@ Since 2026-12-24 WireGuard is `sing-wireguard`, and packets are buffered like th
 - **Receive, Linux and Android with UDP GRO.** The socket reads into 64 KiB buffers, one at first
   and up to 16 after a burst, and every datagram is copied out into a buffer of its own size before
   it is queued. The read buffers stay with the socket until it is closed, their number does not go
-  down ([`batch_linux.go`](../../../submodules/sing-wireguard/udp/batch_linux.go)). An endpoint that falls
+  down ([`batch_linux.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/udp/batch_linux.go)). An endpoint that falls
   asleep closes its socket and frees them ([020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md)).
 - **Receive without GRO.** The socket reads straight into buffers sized for the MTU of the tunnel
   (at least 1500) plus the headers; the buffer goes on with the packet.

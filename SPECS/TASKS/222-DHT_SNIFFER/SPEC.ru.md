@@ -7,7 +7,7 @@
 | Поле | Значение |
 |------|----------|
 | Тип | F (feature) — Mainline DHT KRPC (BEP 5) по UDP распознаётся под апстримным именем `bittorrent` |
-| Статус | I (implemented) — код, юнит-тесты и тесты порядка по умолчанию. Живые прогоны (`direct` inbound, VM с Transmission за `tun`) сделаны до того, как сниффер получил имя `bittorrent`, когда он ставил `dht`; на роутере не гонялось |
+| Статус | I (реализовано) — в релизах с `v1.15.0-lx.1-rc.19`; код, юнит-тесты и тесты порядка по умолчанию. Живые прогоны (`direct` inbound, VM с Transmission за `tun`) сделаны до того, как сниффер получил имя `bittorrent`, когда он ставил `dht`; на роутере не гонялось |
 | Ветка | `lx-1.15` |
 | Base | `dae81feb1` |
 | Связанные | [016 SNIFF](../../FEATURES/016-SNIFF/FEATURE.ru.md), [078](../078-WIREGUARD_PACKET_SNIFFER/SPEC.ru.md), [079](../079-VPN_VOIP_PACKET_SNIFFERS/SPEC.ru.md) |

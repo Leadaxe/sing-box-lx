@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — limits for the numeric fields of XHTTP and for what the `rewrite` of a chain changes |
-| Status | I (implemented) — on branches of `lx` and `lx-1.15`, not released ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — in releases since `v1.14.12-lx.65` and `v1.15.0-lx.1-rc.18` ([HISTORY.md](HISTORY.md)) |
 | Build tag | `with_xhttp`, `with_lx_chain` |
 | Related | [002](../002-XHTTP_CLIENT_TRANSPORT/SPEC.md) and [059](../059-XHTTP_XMUX/SPEC.md) (the fields), [073](../073-CHAIN/SPEC.md) (the chain) |
 

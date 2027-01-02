@@ -6,7 +6,7 @@
 |------|----------|
 | Type | Product feature |
 | Build tag | — (off by default; a config without the keys behaves as upstream) |
-| State | ✅ The checks by settings are in releases since `v1.14.10-lx.57` and `v1.15.0-lx.1-rc.6`. The form `auto` / `ipv6_probe` of the 1.15 line is in the code of `lx-1.15`, not released |
+| State | ✅ The checks by settings are in releases since `v1.14.10-lx.57` and `v1.15.0-lx.1-rc.6`. The form `auto` / `ipv6_probe` of the 1.15 line is in releases since `v1.15.0-lx.1-rc.9` |
 
 ## Purpose
 

@@ -138,7 +138,7 @@ device (CPH2411). The app-side gate §130 in LxBox was removed in sync (see §4)
 
 The mechanism presumed in §1.2 has no counterpart on the 1.15 line, where WireGuard is `sing-wireguard`: the burst and
 the initiation leave on the goroutine of the peer's timer with the peer's lock released (`tick` in
-[`timers.go`](../../../submodules/sing-wireguard/timers.go)), there is no device-wide lock around a send, and the dial of
+[`timers.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/timers.go)), there is no device-wide lock around a send, and the dial of
 the detour socket is bounded by 15 seconds ([SPEC 071](../071-WG_BIND_DIAL_PAUSE_DEADLOCK/SPEC.md)). This is by code; the
 combination was not run on a device on 1.15.
 

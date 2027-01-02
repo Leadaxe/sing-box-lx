@@ -8,7 +8,7 @@
 |------|----------|
 | Type | F (feature) |
 | Status | D (done) — DEVICE-VERIFIED 2026-09-05: a live AWG 3.1 server (standalone) and a node in the owner's launcher (core lx.33 under `lxd`, speedtest 35.67 Mbit/s) |
-| Code | [`transport/wireguard/awg_layer.go`](../../../transport/wireguard/awg_layer.go) and [`submodules/sing-wireguard/lx.go`](../../../submodules/sing-wireguard/lx.go) (branch `lx-1.15`); on the 1.14 line — `submodules/wireguard-go`, a port of amneziawg-go `v0.2.19 → v3.1.20260828`, HEAD `b5928ef` |
+| Code | [`transport/wireguard/awg_layer.go`](../../../transport/wireguard/awg_layer.go) and [`submodules/sing-wireguard/lx.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/lx.go) (branch `lx-1.15`); on the 1.14 line — `submodules/wireguard-go`, a port of amneziawg-go `v0.2.19 → v3.1.20260828`, HEAD `b5928ef` |
 | Related | [SPEC 003](../003-AWG2_CLIENT_ENDPOINT/SPEC.md) · [SPEC 005](../005-AWG2_RANGED_MAGIC_HEADERS/SPEC.md) · [SPEC 008](../008-AWG_JUNK_PARAM_VALIDATION/SPEC.md) · [SPEC 025](../025-AWG_TRANSPORT_PADDING_OVERRUN/SPEC.md) · [SPEC 026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) · [SPEC 031](../031-AWG_PARITY_AUDIT_ADVANCED_SECURITY/SPEC.md) · [SPEC 041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) |
 
 The core supports AmneziaWG 3.0/3.1: header protection (`HeaderProtectionKey`),

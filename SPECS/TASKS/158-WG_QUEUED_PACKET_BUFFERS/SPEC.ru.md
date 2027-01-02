@@ -965,7 +965,7 @@ windows/amd64, windows/386, freebsd/amd64, ios/arm64.
 - **Приём, Linux и Android с UDP GRO.** Сокет читает в буферы по 64 КиБ, сначала в один, после
   всплеска до 16, и каждая датаграмма до очереди копируется в буфер своего размера. Буферы чтения
   остаются у сокета, пока его не закроют, их число обратно не падает
-  ([`batch_linux.go`](../../../submodules/sing-wireguard/udp/batch_linux.go)). Уснувший endpoint закрывает
+  ([`batch_linux.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/udp/batch_linux.go)). Уснувший endpoint закрывает
   сокет и освобождает их ([020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.ru.md)).
 - **Приём без GRO.** Сокет читает сразу в буферы по MTU туннеля (не меньше 1500) плюс заголовки;
   буфер идёт дальше вместе с пакетом.

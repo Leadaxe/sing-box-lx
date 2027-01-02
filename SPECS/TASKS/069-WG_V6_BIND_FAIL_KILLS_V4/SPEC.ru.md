@@ -15,7 +15,7 @@
 | Связано | [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.ru.md) (её триггеры give-up/early/nudge умножают подверженность этому багу), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.ru.md) (тот же файл, оба пути bind), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.ru.md) (предыдущий хотфикс в `conn/`, с тех пор удалён) |
 
 **Touches (код), линия 1.15:** предикат `familyUnavailable` в нашем форке `submodules/sing-wireguard`
-([`udp/family_lx_windows.go`](../../../submodules/sing-wireguard/udp/family_lx_windows.go), `udp/family_lx.go`), его
+([`udp/family_lx_windows.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/udp/family_lx_windows.go), `udp/family_lx.go`), его
 спрашивает `ListenPair` в `udp/listen.go`. Линия 1.14: только форк-сабмодуль
 `submodules/wireguard-go` — `conn/bind_std.go` (`Open`, маркер `// lx: SPEC 069`), новые
 `conn/lx_family_default.go` + `conn/lx_family_windows.go` (платформенный предикат) с тестами.
@@ -232,8 +232,8 @@ conn/lx_family_windows.go   (windows)   EAFNOSUPPORT | WSAEINVAL | WSAEADDRNOTAV
 - **Суперпроект:** `go build ./transport/wireguard/ ./protocol/wireguard/`
   и `go test ./transport/wireguard/` зелёные через локальный `replace`.
 - **Не проверено (поле):** сборка на машине сообщившего клиента — ожидается
-  исчезновение пары ошибок и рукопожатие по IPv4 без изменений адаптера. Пока не выпущено,
-  обходной путь на стороне клиента: вернуть галочку протокола IPv6
+  исчезновение пары ошибок и рукопожатие по IPv4 без изменений адаптера. В ядре до
+  `v1.14.0-lx.27-rc.1` обходной путь на стороне клиента: вернуть галочку протокола IPv6
   на адаптере по умолчанию (возвращает его в v6-стек, делая `IPV6_UNICAST_IF` валидным);
   при отсутствии внешнего v6 в этой сети в DNS правильная конфигурация в любом случае —
   `"strategy": "ipv4_only"`, а адрес `fdfe::` на TUN нужно откатить.

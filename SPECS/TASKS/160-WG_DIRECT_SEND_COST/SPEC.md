@@ -281,7 +281,7 @@ Because of the first two points the fix goes behind a switch and is off by defau
 
 The key sets the option `Connected` of `sing-wireguard`
 ([`link_lx.go`](../../../transport/wireguard/link_lx.go); the logic is in
-[`udp/transport.go`](../../../submodules/sing-wireguard/udp/transport.go)).
+[`udp/transport.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/udp/transport.go)).
 
 - **When it applies.** Linux and Android with the key, macOS always: one peer, its address is an IP
   and not a domain, no `listen_port`, no `detour`. Otherwise the tunnel listens as without the key.

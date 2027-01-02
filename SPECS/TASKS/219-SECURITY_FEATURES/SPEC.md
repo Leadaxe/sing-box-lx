@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — a policy for the options of the config that need a permission of the platform |
-| Status | I (implemented) — in both lines, not released; package tests over a live box ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — in releases since `v1.14.12-lx.65` and `v1.15.0-lx.1-rc.18`; package tests over a live box ([HISTORY.md](HISTORY.md)) |
 | Build tag | — |
 | Related | [175](../175-TAILSCALE_STATE_RECOVERY/SPEC.md) (a node that fails does not stop the core), [115](../115-TAILSCALE_PEER_PATH_STATUS/SPEC.md) (the status of Tailscale) |
 

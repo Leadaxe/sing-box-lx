@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — upstream: a WireGuard or AmneziaWG node started without a default route stays down, although its peers are in the local network |
-| Status | I (implemented) — both lines, not released. The bug is in `v1.15.0-lx.1-rc.18`; on 1.14 it came with the sync to v1.14.13 and was in no release. Checked on Linux, not on a router ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — in releases since `v1.14.13-lx.66` and `v1.15.0-lx.1-rc.19`. The bug is in `v1.15.0-lx.1-rc.18`; on 1.14 it came with the sync to v1.14.13 and was in no release. Checked on Linux, not on a router ([HISTORY.md](HISTORY.md)) |
 | Build tag | none: the rule is a part of the `wireguard` endpoint |
 | Related | [030](../030-FAST_BOX_SHUTDOWN/SPEC.md) and [210](../210-WG_CHAIN_LOWER_NODE_SLEEP/SPEC.md) (the background start of the 1.14 line), [020](../020-MULTI_WG_IDLE_BUFFER_HEAT/SPEC.md) (the sleep) |
 

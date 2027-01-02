@@ -30,7 +30,7 @@ AmneziaWG is a layer around the WireGuard module. The module, `sing-wireguard`, 
 
 ### Layer 1 — the fork of the module (`submodules/sing-wireguard`)
 
-The fork `Leadaxe/sing-wireguard-lx`, branch `lx-1.15`, attached as a git submodule with `replace github.com/sagernet/sing-wireguard => ./submodules/sing-wireguard` in `go.mod`. It has only what cannot be done from outside; every zero value keeps upstream's behaviour ([lx.go](../../../submodules/sing-wireguard/lx.go)). For AmneziaWG:
+The fork `Leadaxe/sing-wireguard-lx`, branch `lx-1.15`, attached as a git submodule with `replace github.com/sagernet/sing-wireguard => ./submodules/sing-wireguard` in `go.mod`. It has only what cannot be done from outside; every zero value keeps upstream's behaviour ([lx.go](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/lx.go)). For AmneziaWG:
 
 - `Options.HandshakeType` and `Datagram.WireType` — the type word a handshake message goes out with and the one it arrived with. The MACs of a handshake cover the word that is on the wire, so the module has to know it;
 - `Options.Timings`, `Options.DisableCookies`, `PeerOptions.PersistentKeepaliveMax` — the timings and switches of AWG 3.x ([SPEC 080](../080-AWG3_HEADER_PROTECTION_TIMINGS/SPEC.md));

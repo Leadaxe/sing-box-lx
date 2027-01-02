@@ -15,7 +15,7 @@
 | Related | [041](../041-WG_HANDSHAKE_GIVEUP_REBIND/SPEC.md) (its give-up/early/nudge triggers multiply the exposure of this bug), [026](../026-AWG_MAGIC_VS_RESERVED_CLEAR/SPEC.md) (same file, both bind paths), [010](../010-WG_ENDPOINT_GRO_SPLIT_BRAIN/SPEC.md) (prior `conn/` hotfix, since removed) |
 
 **Touches (code), the 1.15 line:** the predicate `familyUnavailable` in our fork `submodules/sing-wireguard`
-([`udp/family_lx_windows.go`](../../../submodules/sing-wireguard/udp/family_lx_windows.go), `udp/family_lx.go`), asked by
+([`udp/family_lx_windows.go`](https://github.com/Leadaxe/sing-wireguard-lx/blob/238da1d51960788077dc268ee6da8370d3265065/udp/family_lx_windows.go), `udp/family_lx.go`), asked by
 `ListenPair` in `udp/listen.go`. The 1.14 line: fork submodule
 `submodules/wireguard-go` only — `conn/bind_std.go` (`Open`, marker `// lx: SPEC 069`), new
 `conn/lx_family_default.go` + `conn/lx_family_windows.go` (platform predicate) with tests.
@@ -238,7 +238,7 @@ been tried. The list below is the 1.14 line.
   and `go test ./transport/wireguard/` green via the local `replace`.
 - **Pending (field):** a build on the reporting client's machine — expect
   the error pair gone and the handshake leaving on IPv4 with no adapter
-  changes. Until shipped, the client-side workaround is: re-enable the
+  changes. In a core before `v1.14.0-lx.27-rc.1` the client-side workaround is: re-enable the
   IPv6 protocol checkbox on the default adapter (puts it back into the v6
   stack, making `IPV6_UNICAST_IF` valid); with no external v6 on that
   network, `"strategy": "ipv4_only"` in DNS is the correct configuration

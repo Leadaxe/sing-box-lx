@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — closing a `tailscale` endpoint hangs forever inside the netstack of tsnet, and with it the close of the box |
-| Status | I (implemented) — approved by the owner 2026-12-10; unit tests on a local netstack; not run on a router. Released in `v1.14.8-lx.53` (2026-12-11). **Removed 2026-12-14** ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)): the pinned tailscale closes the queue itself since the sync of 2026-12-13, see §7 |
+| Status | C (complete) — approved by the owner 2026-12-10; unit tests on a local netstack; not run on a router. Released in `v1.14.8-lx.53` (2026-12-11). **Removed 2026-12-14** ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)): the pinned tailscale closes the queue itself since the sync of 2026-12-13, see §7 |
 | Branch | `lx` |
 | Build tag | `with_tailscale` (the package); the file itself is `with_gvisor`, like `endpoint.go` — the 1.14 line; on 1.15 the file is absent (§5) |
 | Source | A router with lxd, core `v1.14.6-lx.43`, 2026-12-10: a config apply hung, the goroutine dump of the close watchdog |

@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — upstream: the TCP stack of `sing-tun` probes a closed receive window without a limit, also when the peer is gone |
-| Status | I (implemented) — in `lx-1.15`, not released. Checked: tests of the fork under `-race`, red without the fix; two cores on the loopback, before and after (§5). Not checked: a device, a router |
+| Status | I (implemented) — in releases since `v1.15.0-lx.1-rc.12`. Checked: tests of the fork under `-race`, red without the fix; two cores on the loopback, before and after (§5). Not checked: a device, a router |
 | Source | the load runs of 2026-12-24 on the loopback: connections cut in the middle of a transfer stayed open on the server for 25 minutes ([HISTORY](HISTORY.md)) |
 | Lines | 1.15 only: its tunnels and TUN run on the `go` stack of `sing-tun`. On 1.14 the gVisor stack gives up after 15 unanswered probes |
 | Build tag | — (the fork `submodules/sing-tun`) |
