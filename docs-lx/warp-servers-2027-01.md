@@ -90,7 +90,7 @@ Port 2408, checked from the Netherlands and Israel.
 | `188.114.96.0/22` | 🟡 work; `188.114.96.1` from Israel every other time |
 | `8.6.112.0/24`, `8.34.70.0/24`, `8.34.146.0/24`, `8.35.211.0/24`, `8.39.125.0/24`, `8.39.204.0/24`, `8.39.214.0/24`, `8.47.69.0/24` | 🟢 work |
 | `2606:4700:d0::/64`, `2606:4700:d1::/64` | 🟢 work, checked from Israel |
-| `162.159.193.0/24` | 🟠 unreliable: no data from the Netherlands, every other time from Israel |
+| `162.159.193.0/24` | 🟠 [Zero Trust addresses](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/firewall/), a regular registration is not always accepted: no data from the Netherlands, every other time from Israel |
 
 - In each block we checked single addresses, 6 attempts each.
 - Ports 500, 1701 and 4500 work too: checked on `162.159.192.1`, `188.114.97.1` and `8.47.69.1`.
