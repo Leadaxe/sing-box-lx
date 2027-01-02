@@ -64,8 +64,10 @@ func TestURLTestUDPNodeIsReachable_LX(t *testing.T) {
 	require.Equal(t, "udp-node", group.(adapter.OutboundGroup).Selected(N.NetworkUDP).Tag())
 
 	reporter := instance.Router().(adapter.ReachabilityReporter)
+	// Until the first walk is published every node counts as reachable, so the
+	// node outside the tree is a part of the condition.
 	require.Eventually(t, func() bool {
-		return reporter.OutboundReachable("tcp-node") && reporter.OutboundReachable("udp-node")
-	}, 10*time.Second, 50*time.Millisecond, "a selected node is out of the active routing tree")
-	require.False(t, reporter.OutboundReachable("idle-node"), "a node the group did not select is in the tree")
+		return reporter.OutboundReachable("tcp-node") && reporter.OutboundReachable("udp-node") &&
+			!reporter.OutboundReachable("idle-node")
+	}, 10*time.Second, 50*time.Millisecond, "the active routing tree is not the two selected nodes")
 }
