@@ -140,6 +140,8 @@ say("resolvectl help no-ask-password:", sh("resolvectl --help | grep -i -c ask-p
 say("actions:", sh("pkaction | grep resolve1 | tr '\\n' ' '"))
 q(None, "NO CORE getaddrinfo", GAI, u("nc")); q(None, "NO CORE llmnr", LLM, u("llm", "x")[:-2]); q(None, "NO CORE mdns", "resolvectl query -4 %s", u("mdns", "local")); q(None, "NO CORE corp", GAI, u("s", "corp.test"))
 for d in NET: net(d); q(None, "NO CORE dns=" + d, GAI, u("nc"))
+for d in ("yes", "opportunistic"):
+    net("isp4", d); [q(None, "NO CORE DoT=%s getaddrinfo %d" % (d, i), GAI, u("nd")) for i in (1, 2, 3)]
 import plan
 plan.go(scenario, sorted(os.path.basename(x) for x in glob.glob("/opt/cores/*")), say)
 say("quiet log:", sh("sort %s/quiet.log | uniq -c | sort -rn | head -40" % S)); say("DONE")
