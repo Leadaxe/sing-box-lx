@@ -33,6 +33,8 @@ const (
 	// helper: a socket may give nothing else, at once and for ever.
 	udpRefusalsLx = 8
 
+	foreignAnswerLx = "the server that answered is not WARP"
+
 	// The hints of F9 and F10: some addresses of WARP take one version alone.
 	noHTTP2HintLx = "; the server address may not serve WARP over HTTP/2"
 	noHTTP3HintLx = "; the server address may not serve WARP over HTTP/3"
@@ -216,7 +218,7 @@ func (d *handshakeDetourLx) udpError(err error) error {
 		return E.Cause(err, "handshake through ", d.helper)
 	}
 	if isForeignServer(err) {
-		err = E.Cause(err, "the server that answered is not WARP")
+		err = E.Cause(err, foreignAnswerLx)
 	}
 	return udpFailedLx{err}
 }

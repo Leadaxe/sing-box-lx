@@ -81,7 +81,8 @@ type detourServer struct {
 	early       bool          // sends the large datagram before the reply, as WARP on IPv6 does
 	closes      bool          // ends the temporary tunnel a tunnel is requested inside, as Zero Trust does
 	certificate stdtls.Certificate
-	accepts     atomic.Int64 // TCP connections
+	accepts     atomic.Int64                       // TCP connections
+	foreign     atomic.Pointer[stdtls.Certificate] // over HTTP/3 in place of its own, when set
 	// answer, when set, stands for WARP that does not open the tunnel over
 	// HTTP/3.
 	answer atomic.Pointer[func(writer http.ResponseWriter, conn *quic.Conn)]
@@ -176,7 +177,12 @@ func startDetourServerOn(t *testing.T, host string, probe bool, limits ...*limit
 	// The server does not measure the path itself: the large datagrams are the
 	// test's.
 	quicConfig := &quic.Config{EnableDatagrams: true, InitialPacketSize: 1200, DisablePathMTUDiscovery: true, Tracer: server.measured.trace}
-	quicListener, err := transport.ListenEarly(http3.ConfigureTLSConfig(&stdtls.Config{Certificates: tlsConfig.Certificates, ClientAuth: stdtls.RequestClientCert}), quicConfig)
+	quicListener, err := transport.ListenEarly(http3.ConfigureTLSConfig(&stdtls.Config{GetCertificate: func(*stdtls.ClientHelloInfo) (*stdtls.Certificate, error) {
+		if foreign := server.foreign.Load(); foreign != nil {
+			return foreign, nil
+		}
+		return &server.certificate, nil
+	}, ClientAuth: stdtls.RequestClientCert}), quicConfig)
 	require.NoError(t, err)
 	go http3Server.ServeListener(quicListener)
 	t.Cleanup(func() {

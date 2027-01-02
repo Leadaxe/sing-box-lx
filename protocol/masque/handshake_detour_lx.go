@@ -380,7 +380,11 @@ func (d *handshakeDetourLx) openError(ctx context.Context, opening *detourOpenin
 	if opening.overUDP {
 		return d.udpError(err)
 	}
-	if !opening.conn.answered.Load() { // F10
+	isForeign := isForeignServer(err)
+	if isForeign {
+		err = E.Cause(err, foreignAnswerLx)
+	}
+	if isForeign || !opening.conn.answered.Load() { // F10
 		err = detourErrorLx{E.New(err, noHTTP3HintLx), adapter.HandshakeDetourFailureNoHTTP3}
 		if opening.udpCause != nil {
 			return d.tunnelError(opening, err)

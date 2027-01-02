@@ -547,6 +547,10 @@ func TestHandshakeDetourPathErrors(t *testing.T) {
 	_, otherKey := detourCertificate(t)
 	otherTLS := `"certificate_public_key_sha256": "` + otherKey + `"`
 	hang := func(writer http.ResponseWriter, conn *quic.Conn) { <-conn.Context().Done() }
+	foreignInside := func(stand *detourStand) {
+		certificate, _ := detourCertificate(t)
+		stand.server.foreign.Store(&certificate)
+	}
 	silentInside := func(stand *detourStand) { stand.server.dropCarried.Store(true) }
 	for name, test := range map[string]struct {
 		mode    string
@@ -573,6 +577,14 @@ func TestHandshakeDetourPathErrors(t *testing.T) {
 		"F10": {
 			mode: "h2", options: detourOptions{prepare: silentInside},
 			prefix: "handshake through helper: ", suffix: noHTTP3HintLx, tunnel: "open", failure: "server_no_http3",
+		},
+		"F10, another server": {
+			mode: "h2", options: detourOptions{prepare: foreignInside},
+			prefix: "handshake through helper: the server that answered is not WARP: CRYPTO_ERROR ", suffix: noHTTP3HintLx, tunnel: "open", failure: "server_no_http3",
+		},
+		"F8 with F10, another server": {
+			err: E.New("no associate"), options: detourOptions{prepare: foreignInside},
+			prefix: "handshake detour helper: over UDP: no associate; temporary tunnel: the server that answered is not WARP: CRYPTO_ERROR ", suffix: noHTTP3HintLx, tunnel: "open", failure: "server_no_http3",
 		},
 		"F8 with F10": {
 			err: E.New("no associate"), options: detourOptions{prepare: silentInside},
@@ -602,6 +614,7 @@ func TestHandshakeDetourPathErrors(t *testing.T) {
 			if test.err == nil {
 				return
 			}
+			require.Equal(t, test.tunnel == "open", stand.endpoint.handshakeDetour.remembersNoUDP())
 			if test.tunnel == "failed" { // nothing is remembered, UDP goes first again
 				require.Eventually(t, func() bool { return stand.journal.count(overUDPLine) == 2 }, 10*time.Second, time.Millisecond)
 				return
