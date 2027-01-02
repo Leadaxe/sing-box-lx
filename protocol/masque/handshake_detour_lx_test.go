@@ -930,7 +930,7 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	created, err := NewClientEndpoint(ctx, nil, stand.journal, "warp", endpointOptions)
 	require.NoError(t, err)
 	stand.widthStand = &widthStand{endpoint: created.(*ClientEndpoint), packets: stand.server.packets}
-	stand.direct.Dialer = stand.endpoint.handshakeDetour.direct
+	stand.direct.Dialer = &staleDialer{stand.endpoint.handshakeDetour.direct, stand.server}
 	stand.endpoint.handshakeDetour.direct = stand.direct
 	stand.endpoint.handshakeDetour.now = func() time.Time { return time.Now().Add(time.Duration(stand.slept.Load())) }
 	if options.lifeTime > 0 {
@@ -1415,4 +1415,26 @@ func TestMovableConnDeadline(t *testing.T) {
 	require.NoError(t, conn.Close())
 	_, err = conn.Write(nil)
 	require.ErrorIs(t, err, net.ErrClosed)
+}
+
+// staleDialer takes the port of a closed exit whenever there is one.
+type staleDialer struct {
+	N.Dialer
+	server *detourServer
+}
+
+func (d *staleDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	d.server.access.Lock()
+	var exits []string
+	for address := range d.server.exits {
+		exits = append(exits, address)
+	}
+	d.server.access.Unlock()
+	for _, address := range exits {
+		conn, err := (&net.Dialer{LocalAddr: M.ParseSocksaddr(address).UDPAddr()}).DialContext(ctx, "udp", destination.String())
+		if err == nil {
+			return conn, nil
+		}
+	}
+	return d.Dialer.DialContext(ctx, network, destination)
 }
