@@ -264,27 +264,26 @@ regard to the content, so with an unlucky range the whole name goes into one
 chunk. Tuning for a specific network is trial and error.
 
 sing-box cuts by content. The upstream package `common/tlsfragment` parses the
-first packet as a ClientHello and finds the SNI in it. The server name is
-split into labels without the public suffix: for `www.example.com` these are
-`www` and `example`. A random cut point is chosen in each label. It can also
-fall on the first letter; then the label stays whole but is cut off from the
-start of the ClientHello. There are no manual lengths: the structure of the
-ClientHello defines the boundaries.
+first packet as a ClientHello and finds the SNI in it. The packet is cut in
+two at a random position inside the first label of the server name (for
+`www.example.com` that is `www`), so the first chunk never contains the whole
+name. There are no manual lengths: the structure of the ClientHello defines the
+boundary.
 
 There are two modes. They can be enabled separately or together:
 
 - **`tls.fragment`**: each chunk goes out as a separate TCP segment with
-  Nagle's algorithm disabled. After each segment the core waits for the
+  Nagle's algorithm disabled. After the first segment the core waits for the
   ACK from the server by reading the socket state (`TCP_INFO` on Linux,
-  equivalents on Apple and Windows), and only then sends the next one. This
+  equivalents on Apple and Windows), and only then sends the second one. This
   way the chunks are not merged either in the OS kernel or on the path, and
   the network itself sets the length of the pause. If the ACK arrives within
   20 ms, the target is considered local or a transparent proxy, and the core
   adds the `fragment_fallback_delay` pause (500 ms by default). The same pause
-  applies where the socket state cannot be read. The cost is one round trip
-  per chunk except the last.
-- **`tls.record_fragment`**: the same cut points, but each chunk gets its own
-  TLS record header, and all records go out in a single socket write. There
+  applies where the socket state cannot be read. The cost is one round
+  trip.
+- **`tls.record_fragment`**: the same cut point, but each chunk gets its own
+  TLS record header, and both records go out in a single socket write. There
   are no pauses and no delay. The mode works against a classifier that parses
   TLS records one at a time and expects the SNI in the first one. It does not
   work against one that reassembles the stream. Start with this mode.

@@ -99,7 +99,7 @@ without them the client sends the session id and the packet number in the path a
 | `host` | `Host` from `headers`, else SNI or server address | the `Host` header |
 | `path` | `""` | the path prefix; the session id and packet number are appended as segments |
 | `headers` | — | extra headers on every request; names are case-insensitive |
-| `x_padding_bytes` | `"100-1000"` | padding length in bytes, `"min-max"` or `"n"` |
+| `x_padding_bytes` | `"100-1000"` | padding length in bytes, a string `"min-max"` or `"n"` |
 | `no_grpc_header` | `false` | do not send `Content-Type: application/grpc` in `stream-one` and `stream-up` |
 | `session_placement` | `path` | where the session id goes: `path`, `query`, `header`, `cookie` |
 | `session_key` | `X-Session` / `x_session` | the field name carrying the session id when it is not in the path |

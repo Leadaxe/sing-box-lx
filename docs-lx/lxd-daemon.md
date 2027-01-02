@@ -394,7 +394,8 @@ Rules for the address list:
   needed. Under a service manager an address that does not exist yet (a bridge or
   a tunnel configured after boot) or a held port is tried every 2 s for up to an
   hour, with one `WARN` naming the address; after that, and in a terminal at
-  once, the daemon exits with the error. To shorten the wait, order the service
+  once, the daemon exits with the error. Any other bind error ends the start at
+  once. To shorten the wait, order the service
   after that interface.
 - **Loopback goes first.** The `client` commands dial the first address, and from
   a LAN address the daemon refuses them. The same address goes into invites, so
@@ -1306,7 +1307,8 @@ Platform specifics:
   persistent: `/etc/sing-box-lxd/state` (overlay) or extroot (`/root/…`).
 - A log beside the state dir writes into the NAND overlay and wears the
   flash. Set `"daemon": {"log": {"file": "/tmp/lxd.log"}}` in daemon.json; the
-  [OpenWrt installer](../scripts-lx/openwrt/README.md) does it itself. The log
+  [OpenWrt installer](../scripts-lx/openwrt/README.md) does it itself, the
+  `--service=install` recipe does not. The log
   then lives on tmpfs and is lost on reboot. The rotation limits (1 MB × 2 files)
   bound the RAM it takes.
 
@@ -1819,7 +1821,7 @@ removes unused ones by itself after `tailscale.state_retention_days`
 | Route | What it does |
 |---|---|
 | `GET /admin/tailscale-state` | `root`, `retention_seconds` and `directories`: per directory `name`, `in_use`, `used_by` (tags of the active and last-good config), `tags` (tags the daemon saw it under), `expires_in_seconds` (daemon running time left before removal) |
-| `DELETE /admin/tailscale-state/{name}` | remove one directory at once, together with the node's folder under `taildrop_dir` and the files received in it; the name is one path segment, symlinks are refused |
+| `DELETE /admin/tailscale-state/{name}` | remove one directory at once, together with the node's folder under `taildrop_dir` and the files received in it, when the daemon has a record of the directory and no node of the active or last-good config uses the folder; the name is one path segment, symlinks are refused |
 | `DELETE /admin/tailscale-state?tag=<tag>` | the same by a node's tag: the daemon finds the directory from its own records, else by the name it computes from the tag |
 | `POST /admin/tailscale-state/touch` | body `{"tags": [...]}`: restarts the term of the directories of nodes the client keeps disabled; answers `touched` (tag → name) and `missing` |
 

@@ -1174,7 +1174,7 @@ Xray ≥ v26.9.8 принимает только ClientHello с гибридны
 | Ключ | Тип | По умолчанию | Смысл |
 |------|-----|--------|-------|
 | `fragment` | bool | `false` | Разрез первого пакета по SNI на TCP-сегменты с ожиданием ACK ([апстрим](../docs/configuration/shared/tls.md#fragment)) |
-| `record_fragment` | bool | `false` | Те же точки разреза, каждая — своя TLS-запись, один пакет ([апстрим](../docs/configuration/shared/tls.md#record_fragment)) |
+| `record_fragment` | bool | `false` | Та же точка разреза, каждый кусок — своя TLS-запись, один пакет ([апстрим](../docs/configuration/shared/tls.md#record_fragment)) |
 | `fragment_fallback_delay` | duration | `500ms` | Пауза, когда время ожидания ACK вычислить нельзя ([апстрим](../docs/configuration/shared/tls.md#fragment_fallback_delay)) |
 
 Дефолта под `detour` нет: без блока `lx.sniff_guard` ClientHello режется только там, где у узла

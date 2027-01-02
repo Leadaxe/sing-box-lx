@@ -98,7 +98,7 @@ HTTP/2, без TLS — HTTP/1.1. Поля размещения и паддинг
 | `host` | `Host` из `headers`, иначе SNI или адрес сервера | заголовок `Host` |
 | `path` | `""` | префикс пути; id сессии и номер пакета дописываются сегментами |
 | `headers` | — | дополнительные заголовки на каждом запросе; регистр букв в именах не важен |
-| `x_padding_bytes` | `"100-1000"` | длина паддинга в байтах, `"min-max"` или `"n"` |
+| `x_padding_bytes` | `"100-1000"` | длина паддинга в байтах, строка `"min-max"` или `"n"` |
 | `no_grpc_header` | `false` | не слать `Content-Type: application/grpc` в `stream-one` и `stream-up` |
 | `session_placement` | `path` | где id сессии: `path`, `query`, `header`, `cookie` |
 | `session_key` | `X-Session` / `x_session` | имя поля с id сессии, если он не в пути |
