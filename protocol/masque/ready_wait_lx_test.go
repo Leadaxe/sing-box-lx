@@ -166,16 +166,18 @@ func TestReadyWaitBeforeStart(t *testing.T) {
 }
 
 // G7: while a connection waits for the tunnel, the idle timer does not put the
-// tunnel to sleep.
+// tunnel to sleep. The timer fires at 5 s and at 10 s, and the tunnel comes up
+// between two of its decisions: at the same instant of the fake clock the order
+// of the two goroutines is not defined.
 func TestReadyWaitHoldsIdleSleep(t *testing.T) {
 	t.Parallel()
 	runIdle(t, 5*time.Second, false, func(t *testing.T, s *idleStand) {
-		s.server.set(10*time.Second, false)
+		s.server.set(12*time.Second, false)
 		s.InterfaceUpdated(t.Context())
 		start := time.Now()
 		require.NoError(t, s.waitReadyTracedLx(t.Context()))
-		require.Equal(t, 10*time.Second, time.Since(start))
-		require.False(t, s.idleLx.isPending())
+		require.Equal(t, 12*time.Second, time.Since(start))
+		s.requireAwake(t)
 	})
 }
 
