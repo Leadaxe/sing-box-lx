@@ -952,7 +952,8 @@ below bring the wait back. The log with the measurements is [HISTORY.md](HISTORY
   ([ALGORITHM 019](../019-URLTEST/ALGORITHM.md), K1–K6); their sign is the same state method of
   the node, and it answers "not ready" for as long as the tunnel is not ready.
 - **G7.** The idle sleep comes first: a tunnel that sleeps or is waking up is led by the rules R4–R6 of
-  [ALGORITHM.md](ALGORITHM.md). While a connection waits by G3, the sleep timer does not put the tunnel to sleep.
+  [ALGORITHM.md](ALGORITHM.md). While a connection waits by G3, the sleep timer does not put the tunnel to sleep;
+  a wait that ended with the tunnel up starts the idle window anew.
 - **G8.** Closing the endpoint ends the wait.
 - **G9.** The opening of the tunnel waits 3 s for HTTP/3 before it starts HTTP/2 — the value of the fork's `masque`
   outbound ([074](../074-MASQUE_VHTTP_AUTO/SPEC.md)). Upstream's is 5 s (`C.TCPConnectTimeout`); the other HTTP

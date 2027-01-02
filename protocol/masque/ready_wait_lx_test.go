@@ -181,6 +181,28 @@ func TestReadyWaitHoldsIdleSleep(t *testing.T) {
 	})
 }
 
+// G7: the window counts from the end of the wait. The timer fires at 10 s, a moment
+// after the connection that began at 0 has got its tunnel.
+func TestReadyWaitRestartsIdleWindow(t *testing.T) {
+	t.Parallel()
+	runIdle(t, 5*time.Second, false, func(t *testing.T, s *idleStand) {
+		s.server.set(9900*time.Millisecond, false)
+		s.InterfaceUpdated(t.Context())
+		require.NoError(t, s.waitReadyTracedLx(t.Context()))
+		time.Sleep(4900 * time.Millisecond)
+		s.requireAwake(t)
+		time.Sleep(200 * time.Millisecond)
+		s.requireAsleep(t)
+
+		// R5: the same for a wait for the wake.
+		require.NoError(t, s.waitReadyTracedLx(t.Context()))
+		time.Sleep(4900 * time.Millisecond)
+		s.requireAwake(t)
+		time.Sleep(200 * time.Millisecond)
+		s.requireAsleep(t)
+	})
+}
+
 // G8: closing the endpoint ends the wait.
 func TestReadyWaitClose(t *testing.T) {
 	t.Parallel()

@@ -15,9 +15,10 @@ var (
 // asleep by lx.masque.idle_timeout is woken as by a dial.
 func (c *ClientEndpoint) WaitEndpointUp(ctx context.Context) error {
 	c.idleLx.waitBegin()
-	defer c.idleLx.waitEnd()
 	c.idleLx.wake()
-	return c.client.WaitRetriesLx(ctx)
+	err := c.client.WaitRetriesLx(ctx)
+	c.idleLx.waitEnd(err == nil)
+	return err
 }
 
 // EndpointProgress implements adapter.EndpointProgressReporter. HTTP/3 and HTTP/2 go to

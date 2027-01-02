@@ -197,6 +197,7 @@ func (i *idleLx) dial(ctx context.Context) (handled bool, err error) {
 	i.access.Lock()
 	i.waiters--
 	if err == nil {
+		i.active() // T counts from the end of the wait, R5
 		i.waking = false
 		i.publishLocked()
 	}
@@ -343,7 +344,8 @@ func (i *idleLx) order(keep bool) (handled bool) {
 
 // waitBegin and waitEnd bracket a dial that waits for a tunnel that is coming
 // up (§15 of the SPEC, G7): like a dial that waits for a wake, it keeps the
-// timer from putting the tunnel to sleep.
+// timer from putting the tunnel to sleep. T counts anew from a wait that ended with
+// the tunnel up.
 func (i *idleLx) waitBegin() {
 	if i == nil {
 		return
@@ -353,11 +355,14 @@ func (i *idleLx) waitBegin() {
 	i.access.Unlock()
 }
 
-func (i *idleLx) waitEnd() {
+func (i *idleLx) waitEnd(up bool) {
 	if i == nil {
 		return
 	}
 	i.access.Lock()
 	i.waiters--
+	if up {
+		i.active()
+	}
 	i.access.Unlock()
 }
