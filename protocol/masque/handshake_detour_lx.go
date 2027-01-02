@@ -103,6 +103,10 @@ type handshakeDetourLx struct {
 	udpCause     error
 	udpCauseCuts int          // rehearsalTurnLx.cuts of the opening that left it
 	path         detourPathLx // S7
+	// opening is the one that runs, nil between two of them, and stage the step it
+	// is at (S7).
+	opening *detourOpeningLx
+	stage   string
 }
 
 // remembered tells whether the direct line is known to be narrow, and on which
@@ -245,7 +249,7 @@ func (d *handshakeDetourLx) around() func(ctx context.Context, open func(ctx con
 }
 
 // status adds to the status of the tunnel (SPEC 203) the helper, when it is up,
-// and how the last connection was opened, in any state (S7).
+// the step of the opening that runs and how the last connection was opened (S7).
 func (d *handshakeDetourLx) status(status adapter.MASQUEStatus) adapter.MASQUEStatus {
 	if d == nil {
 		return status
@@ -255,6 +259,11 @@ func (d *handshakeDetourLx) status(status adapter.MASQUEStatus) adapter.MASQUESt
 	}
 	d.access.Lock()
 	defer d.access.Unlock()
+	status.HandshakeDetourStage = d.stage
+	if status.State == adapter.EndpointStateConnecting && d.opening == nil {
+		// The opening before this one is not the one that is coming.
+		return status
+	}
 	status.HandshakeDetourUDP, status.HandshakeDetourTunnel, status.HandshakeDetourMoved = d.path.udp, d.path.tunnel, d.path.moved
 	status.HandshakeDetourFailure = d.path.failure
 	return status
@@ -275,6 +284,7 @@ type detourOpeningLx struct {
 	cuts    int // rehearsalTurnLx.cuts when it began
 	begun   time.Time
 
+	dialed      bool  // a new connection was asked for
 	overUDP     bool  // the connection goes over the UDP of the helper (O19)
 	triesTunnel bool  // through the temporary tunnel; neither until the path is chosen
 	replied     bool  // the server has opened the tunnel
@@ -293,7 +303,7 @@ func (d *handshakeDetourLx) open(ctx context.Context, open func(ctx context.Cont
 	}
 	opening.early = d.isEarly()
 	d.takeUDPCause(opening)
-	d.notePath(func(path *detourPathLx) { path.failure = "" })
+	defer d.endPath(opening, d.beginPath(opening))
 	stream, err := d.openOnce(ctx, opening, open)
 	err = d.learnPath(ctx, opening, err)
 	d.learnHelper(ctx, opening, err)
@@ -318,7 +328,7 @@ func (d *handshakeDetourLx) openOnce(outer context.Context, opening *detourOpeni
 	stream, err := open(ctx)
 	conn := opening.conn
 	if err != nil {
-		err = d.openError(ctx, opening, err)
+		err = d.learnMove(outer, opening, d.openError(ctx, opening, err))
 		if conn != nil && conn.early != nil {
 			cancel(nil)
 			<-conn.early.done
@@ -344,6 +354,7 @@ func (d *handshakeDetourLx) openOnce(outer context.Context, opening *detourOpeni
 		<-conn.early.done
 	}
 	moved, err := d.move(ctx, opening, stream)
+	err = d.learnMove(outer, opening, err)
 	d.learnRehearsal(ctx, opening, err)
 	if err != nil {
 		if conn.early == nil { // the direct line is the way of the request there
@@ -452,12 +463,8 @@ func (d *handshakeDetourLx) DialContext(ctx context.Context, network string, des
 
 // dialCarried is O1–O3, or the UDP path in their place (O19).
 func (d *handshakeDetourLx) dialCarried(ctx context.Context, opening *detourOpeningLx, destination M.Socksaddr) (*movableConnLx, error) {
-	d.notePath(func(path *detourPathLx) {
-		*path = detourPathLx{}
-		if opening.udpCause != nil {
-			path.udp = adapter.HandshakeDetourFailed // the same attempt goes on
-		}
-	})
+	opening.dialed = true
+	d.notePath(func(path *detourPathLx) { *path = d.newPath(opening) })
 	server, err := d.resolve(ctx, destination)
 	if err != nil {
 		return nil, err
@@ -487,9 +494,11 @@ func (d *handshakeDetourLx) dialCarried(ctx context.Context, opening *detourOpen
 	opening.overUDP, opening.triesTunnel = overUDP, !overUDP
 	if overUDP {
 		opening.early = false // the order of the temporary tunnel alone
+		d.setStage(opening, adapter.HandshakeDetourStageUDP)
 		d.logger.Info("handshake detour ", d.helper, ": opening over UDP")
 		return d.openUDP(ctx, opening, detourDialer, server, local)
 	}
+	d.setStage(opening, adapter.HandshakeDetourStageTunnel)
 	d.logger.Info("handshake detour ", d.helper, ": opening through a temporary tunnel over HTTP/2: ", reason)
 	var tries carrierTriesCountLx
 	for {
@@ -700,6 +709,7 @@ func (d *handshakeDetourLx) move(ctx context.Context, opening *detourOpeningLx, 
 		line = bound.Conn
 	} else {
 		d.logger.Debug("handshake through ", d.helper, " done, moving to the direct line")
+		d.setStage(opening, adapter.HandshakeDetourStageMoving)
 		line, err = d.dialDirect(moveCtx, conn)
 		if err == nil {
 			wide := conn.wide

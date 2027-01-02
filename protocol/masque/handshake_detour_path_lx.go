@@ -42,6 +42,15 @@ const (
 	udpMemoryOverLx    = "the memory of the helper without UDP is over: 1h has passed"
 	udpMemoryChangedLx = "the memory of the helper without UDP is over: the network changed"
 	udpMemoryDroppedLx = "the memory of the helper without UDP is over: the temporary tunnel has not opened either"
+	udpMemoryMovedLx   = "the memory of the helper without UDP is over: the move got no answer through the temporary tunnel either"
+)
+
+// errUDPMoveLx is the cause of a UDP path that got the tunnel and no answer to its
+// move, and errNoMoveAnswerBothLx the error when the temporary tunnel after it ends
+// the same way (O19, F8).
+var (
+	errUDPMoveLx                = E.New("move to the direct line: no answer")
+	errNoMoveAnswerBothLx error = detourErrorLx{E.New("move to the direct line: over UDP: no answer; temporary tunnel: no answer; UDP to the server may be blocked"), adapter.HandshakeDetourFailureDirectLine}
 )
 
 var errHelperNoUDPLx error = detourErrorLx{E.New("the helper carries no UDP"), adapter.HandshakeDetourFailureNoUDP}
@@ -116,6 +125,44 @@ func (d *handshakeDetourLx) learnHelper(ctx context.Context, opening *detourOpen
 	d.access.Unlock()
 	if isOver {
 		d.logger.Debug(udpMemoryDroppedLx)
+	}
+}
+
+// newPath is the path of an opening that has just begun. One that goes on after a
+// UDP path that did not work keeps the word of it: the same attempt goes on.
+func (d *handshakeDetourLx) newPath(opening *detourOpeningLx) (path detourPathLx) {
+	if opening.udpCause != nil {
+		path.udp = adapter.HandshakeDetourFailed
+	}
+	return path
+}
+
+// beginPath puts the opening in the status (S7) and returns what was there.
+func (d *handshakeDetourLx) beginPath(opening *detourOpeningLx) (before detourPathLx) {
+	d.access.Lock()
+	defer d.access.Unlock()
+	before = d.path
+	d.opening, d.path = opening, d.newPath(opening)
+	return before
+}
+
+// endPath takes the opening out of the status. One that asked for no new connection
+// was on the one before: how that was opened is still true.
+func (d *handshakeDetourLx) endPath(opening *detourOpeningLx, before detourPathLx) {
+	d.access.Lock()
+	defer d.access.Unlock()
+	d.opening, d.stage = nil, ""
+	if !opening.dialed {
+		d.path.udp, d.path.tunnel, d.path.moved = before.udp, before.tunnel, before.moved
+	}
+}
+
+// setStage names the step the opening is at, while it runs.
+func (d *handshakeDetourLx) setStage(opening *detourOpeningLx, stage string) {
+	d.access.Lock()
+	defer d.access.Unlock()
+	if d.opening == opening {
+		d.stage = stage
 	}
 }
 
@@ -202,6 +249,50 @@ func (d *handshakeDetourLx) learnPath(ctx context.Context, opening *detourOpenin
 	opening.udpCause = failed.error
 	d.endSeries() // the next opening has the whole of its time
 	d.logger.Info("handshake detour ", d.helper, ": UDP does not work: ", failed.error, "; reopening through the temporary tunnel, remembered for 1h if it opens")
+	return masque.ErrReopenLx
+}
+
+// isNoMoveAnswerLx tells the move that got no answer in its time.
+func isNoMoveAnswerLx(err error) bool {
+	coded, isCoded := err.(detourErrorLx)
+	return isCoded && coded.error == errNoMoveAnswerLx.(detourErrorLx).error
+}
+
+// learnMove takes the end of a move and returns its error (O19). Without an answer
+// after the UDP path it is the path that did not work: some of the servers behind
+// the address get nothing from the direct line, and a connection opened inside the
+// temporary tunnel comes to those that do. Without an answer there too the direct
+// line is to blame. ctx is the one the opening was given, without its own ends.
+func (d *handshakeDetourLx) learnMove(ctx context.Context, opening *detourOpeningLx, err error) error {
+	if !isNoMoveAnswerLx(err) || d.mode == option.HandshakeDetourModeH3 {
+		return err
+	}
+	isBoth := opening.triesTunnel && opening.udpCause == errUDPMoveLx
+	if !opening.overUDP && !isBoth {
+		return err
+	}
+	isCut := isCutLx(ctx)
+	d.access.Lock()
+	isCut = isCut || d.rehearsal.cuts != opening.cuts
+	switch {
+	case isCut:
+	case isBoth:
+		d.noUDPUntil = time.Time{}
+	default:
+		d.noUDPUntil, d.noUDPDoubted = d.now().Add(udpMemoryLx), true
+		d.path.udp = adapter.HandshakeDetourFailed
+	}
+	d.access.Unlock()
+	switch {
+	case isCut:
+		return err
+	case isBoth:
+		d.logger.Debug(udpMemoryMovedLx)
+		return errNoMoveAnswerBothLx
+	}
+	opening.udpCause = errUDPMoveLx
+	d.endSeries() // the next opening has the whole of its time
+	d.logger.Info("handshake detour ", d.helper, ": the move to the direct line got no answer after the opening over UDP; reopening through the temporary tunnel, remembered for 1h unless the move fails there too")
 	return masque.ErrReopenLx
 }
 

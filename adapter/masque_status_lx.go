@@ -28,10 +28,14 @@ type MASQUEStatus struct {
 	// HandshakeDetour is the tag of the node the current tunnel was opened
 	// through (lx: SPEC 204); only in EndpointStateUp.
 	HandshakeDetour string
-	// How the last connection was opened through that node (lx: SPEC 204 S7), in
-	// any State: over its UDP (empty: not tried, HandshakeDetourOK or
-	// HandshakeDetourFailed), through a temporary tunnel over HTTP/2 (empty: not
-	// opened, or any of the three), and whether it moved to the direct line.
+	// HandshakeDetourStage is the step of the opening that runs through that node
+	// (lx: SPEC 204 S7), one of the values below; empty when none runs.
+	HandshakeDetourStage string
+	// How the last connection was opened through that node (lx: SPEC 204 S7): over
+	// its UDP (empty: not tried, HandshakeDetourOK or HandshakeDetourFailed),
+	// through a temporary tunnel over HTTP/2 (empty: not opened, or any of the
+	// three), and whether it moved to the direct line. In EndpointStateConnecting
+	// they are of the opening that runs, and empty before it has begun.
 	HandshakeDetourUDP    string
 	HandshakeDetourTunnel string
 	HandshakeDetourMoved  bool
@@ -44,6 +48,13 @@ const (
 	HandshakeDetourOK     = "ok"     // the server has opened the tunnel
 	HandshakeDetourOpen   = "open"   // the temporary tunnel is open, the other one is not
 	HandshakeDetourFailed = "failed" // no tunnel over UDP, or no temporary one
+)
+
+// The values of MASQUEStatus.HandshakeDetourStage.
+const (
+	HandshakeDetourStageUDP    = "udp"    // the handshake over the UDP of the node
+	HandshakeDetourStageTunnel = "tunnel" // the temporary tunnel is being opened, or the handshake goes through it
+	HandshakeDetourStageMoving = "moving" // the move to the direct line
 )
 
 // The values of MASQUEStatus.HandshakeDetourFailure.

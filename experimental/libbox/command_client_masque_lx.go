@@ -32,11 +32,12 @@ type MasqueEndpointStatus struct {
 	// through (the key handshake.detour); empty without the key and unless
 	// State is up.
 	HandshakeDetour string
-	// How the last opening went through that node, in any State. UDP: empty (not
-	// tried), ok or failed. Tunnel, the temporary one over HTTP/2 that is opened
-	// when UDP does not work: empty (not opened), failed (did not open), open
-	// (opened, the server has not opened the main tunnel through it) or ok. Moved:
-	// the connection has moved to the direct line.
+	// How the last opening went through that node. While State is connecting
+	// these fields are of the opening that runs, and empty before it has begun.
+	// UDP: empty (not tried), ok or failed. Tunnel, the temporary one over HTTP/2
+	// that is opened when UDP does not work: empty (not opened), failed (did not
+	// open), open (opened, the server has not opened the main tunnel through it)
+	// or ok. Moved: the connection has moved to the direct line.
 	HandshakeDetourUDP    string
 	HandshakeDetourTunnel string
 	HandshakeDetourMoved  bool
@@ -44,6 +45,11 @@ type MasqueEndpointStatus struct {
 	// server_no_http2, server_no_http3, handshake or direct_line; empty while it
 	// runs and after one that succeeded.
 	HandshakeDetourFailure string
+	// HandshakeDetourStage is the step of the opening that runs: udp (the
+	// handshake over the UDP of the node), tunnel (the temporary tunnel is being
+	// opened, or the handshake goes through it) or moving (the move to the direct
+	// line); empty when no opening runs.
+	HandshakeDetourStage string
 }
 
 // GetMasqueStatus returns the status snapshot of one masque-client endpoint
@@ -71,6 +77,7 @@ func (c *CommandClient) GetMasqueStatus(tag string) (MasqueEndpointStatus, error
 			HandshakeDetourTunnel:  response.HandshakeDetourTunnel,
 			HandshakeDetourMoved:   response.HandshakeDetourMoved,
 			HandshakeDetourFailure: response.HandshakeDetourFailure,
+			HandshakeDetourStage:   response.HandshakeDetourStage,
 		}, nil
 	})
 }

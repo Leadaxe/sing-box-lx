@@ -645,6 +645,7 @@ type detourOutbound struct {
 	adapter.Outbound
 	open atomic.Int64 // connections the endpoint has not closed
 	udp  *helperUDP   // nil when it names no UDP
+	note func(at string)
 }
 
 type detourOutboundConn struct {
@@ -662,6 +663,9 @@ func (o *detourOutbound) DialContext(ctx context.Context, network string, destin
 	dial := o.Dialer.DialContext
 	if N.NetworkName(network) == N.NetworkUDP {
 		dial = o.udp.dial
+	}
+	if o.note != nil {
+		o.note(N.NetworkName(network))
 	}
 	conn, err := dial(ctx, network, destination)
 	if err != nil {
@@ -707,6 +711,7 @@ type directLines struct {
 	narrow  atomic.Bool
 	mutes   int // so many first lines bring one datagram QUIC cannot read and no more, the rehearsal apart
 	onDial  func(conn *movableConnLx)
+	note    func(at string)
 	open    atomic.Int64 // sockets the endpoint has not closed
 
 	rehearsals rehearsalIDs
@@ -720,6 +725,9 @@ func (d *directLines) DialContext(ctx context.Context, network string, destinati
 	moving := ctx.Value(detourOpeningKeyLx{}).(*detourOpeningLx).conn
 	if d.onDial != nil {
 		d.onDial(moving)
+	}
+	if d.note != nil {
+		d.note("direct")
 	}
 	conn, err := d.Dialer.DialContext(ctx, network, destination)
 	if err != nil {
@@ -825,6 +833,22 @@ type detourStand struct {
 	journal *detourJournal
 	begun   time.Time
 	slept   atomic.Int64 // how far the wall clock of the endpoint has outrun the monotonic one
+
+	stageAccess sync.Mutex
+	stages      []string // what is dialed and the step the status names then (S7)
+}
+
+func (s *detourStand) noteStage(at string) {
+	stage := s.endpoint.MASQUEStatus().HandshakeDetourStage
+	s.stageAccess.Lock()
+	defer s.stageAccess.Unlock()
+	s.stages = append(s.stages, at+" "+stage)
+}
+
+func (s *detourStand) stageLog() []string {
+	s.stageAccess.Lock()
+	defer s.stageAccess.Unlock()
+	return slices.Clone(s.stages)
 }
 
 type detourOptions struct {
@@ -862,7 +886,7 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	stand.server.access.Lock()
 	stand.server.detoured = true
 	stand.server.access.Unlock()
-	stand.direct = &directLines{}
+	stand.direct = &directLines{note: stand.noteStage}
 	if options.prepare != nil {
 		options.prepare(stand)
 	}
@@ -870,7 +894,7 @@ func newDetourStand(t *testing.T, options detourOptions) *detourStand {
 	if stand.udp != nil {
 		stand.udp.server = stand.server
 	}
-	stand.through = &detourOutbound{udp: stand.udp, Dialer: socks.NewClient(N.SystemDialer, M.SocksaddrFromNet(stand.helper.listener.Addr()), socks.Version5, "", "")}
+	stand.through = &detourOutbound{udp: stand.udp, note: stand.noteStage, Dialer: socks.NewClient(N.SystemDialer, M.SocksaddrFromNet(stand.helper.listener.Addr()), socks.Version5, "", "")}
 	ctx = service.ContextWith[adapter.OutboundManager](ctx, &detourOutbounds{helper: stand.through})
 	if options.guard != nil {
 		ctx = lxsniffguard.ContextWith(ctx, options.guard)

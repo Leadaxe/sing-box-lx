@@ -184,6 +184,7 @@ func (d *handshakeDetourLx) moveEarly(ctx context.Context, opening *detourOpenin
 		return
 	}
 	d.logger.Debug("handshake through ", d.helper, " done, moving to the direct line before the request of the tunnel")
+	d.setStage(opening, adapter.HandshakeDetourStageMoving)
 	ctx, cancel := context.WithTimeout(ctx, moveTimeLx)
 	defer cancel()
 	line, err := d.dialDirect(ctx, conn)

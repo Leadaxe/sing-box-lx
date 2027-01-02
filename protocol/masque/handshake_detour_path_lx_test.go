@@ -144,7 +144,18 @@ const (
 	overUDPLine    = "INFO handshake detour helper: opening over UDP"
 	overTunnelLine = "INFO handshake detour helper: opening through a temporary tunnel over HTTP/2: "
 	udpFailedLine  = "INFO handshake detour helper: UDP does not work: "
+	udpMovedLine   = "INFO handshake detour helper: the move to the direct line got no answer after the opening over UDP; reopening through the temporary tunnel, remembered for 1h unless the move fails there too"
+
+	detourMoveBothError = "move to the direct line: over UDP: no answer; temporary tunnel: no answer; UDP to the server may be blocked"
 )
+
+// openLineAfterUDP waits until so many moves from the UDP path have ended without an
+// answer and opens the direct line for the temporary tunnel that follows.
+func (s *detourStand) openLineAfterUDP(t *testing.T, count int) {
+	t.Helper()
+	require.Eventually(t, func() bool { return s.journal.count(udpMovedLine) == count }, 15*time.Second, time.Millisecond, "%s", s.journal.all())
+	s.direct.blocked.Store(false)
+}
 
 // Scenarios 28, 31: the connection is opened from the address of the helper and
 // moves, no temporary tunnel is opened.
@@ -186,21 +197,146 @@ func TestHandshakeDetourUDPRefusedOnce(t *testing.T) {
 	require.Zero(t, stand.helper.dials.Load())
 }
 
-// The path works once the server has replied: a move that fails is F3 and is not
-// remembered.
+// O19: a move from the UDP path that gets no answer is the path that did not work.
+// The temporary tunnel follows at once, in the same mode of O17, and it is
+// remembered for an hour or until the network changes. The status names every step.
 func TestHandshakeDetourUDPMoveFails(t *testing.T) {
 	t.Parallel()
 	udp := new(helperUDP)
 	stand := newPathStand(t, "", detourOptions{probe: true, prepare: blockedLine}, udp)
-	require.Equal(t, detourMoveError, stand.requireFailed(t))
-	stand.requirePath(t, "ok", "", false)
+	stand.openLineAfterUDP(t, 1)
+	require.InDelta(t, moveTimeLx.Seconds(), time.Since(stand.begun).Seconds(), 1.5)
+	require.Empty(t, stand.endpoint.MASQUEStatus().LastError)
+	stand.waitConns(t, 2)
+	stand.requireUp(t)
+	stand.requirePath(t, "failed", "ok", true)
+	stand.requireReleased(t)
+	status := stand.endpoint.MASQUEStatus()
+	require.Empty(t, status.LastError)
+	require.Empty(t, status.HandshakeDetourFailure)
+	require.Empty(t, status.HandshakeDetourStage)
+	require.True(t, stand.endpoint.handshakeDetour.remembersNoUDP())
+	require.Equal(t, int64(1), udp.dials.Load())
+	require.Equal(t, int64(1), stand.helper.dials.Load())
+	require.Equal(t, 1, stand.journal.count(overTunnelLine+"UDP through the helper has failed within the last hour"))
+	require.Zero(t, stand.journal.count("ERROR connection closed"))
+	stand.requireRehearsals(t, 2, 0, 0)
+	require.Equal(t, []string{"udp udp", "direct moving", "tcp tunnel", "direct moving"}, stand.stageLog())
+
+	stand.breakConn(t) // within the hour: the temporary tunnel at once
+	stand.waitConns(t, 3)
+	stand.requireUp(t)
+	stand.requirePath(t, "", "ok", true)
+	require.Equal(t, int64(1), udp.dials.Load())
+	stand.advance(udpMemoryLx)
+	stand.breakConn(t)
+	stand.waitConns(t, 4)
+	stand.requireUp(t)
+	stand.requirePath(t, "ok", "", true)
+	require.Equal(t, int64(2), udp.dials.Load())
+	require.Equal(t, 1, stand.journal.count("DEBUG "+udpMemoryOverLx))
+
+	stand.direct.blocked.Store(true)
+	stand.breakConn(t)
+	stand.openLineAfterUDP(t, 2)
+	stand.waitConns(t, 6)
+	stand.requireUp(t)
+	require.True(t, stand.endpoint.handshakeDetour.remembersNoUDP())
+	stand.endpoint.InterfaceUpdated(t.Context())
+	stand.waitConns(t, 7)
+	stand.requireUp(t)
+	stand.requirePath(t, "ok", "", true)
+	require.Equal(t, int64(4), udp.dials.Load())
+	require.Equal(t, 1, stand.journal.count("DEBUG "+udpMemoryChangedLx))
+}
+
+// O19, F8: no answer to the move on both paths is the direct line. The error names
+// both, the memory ends, and the attempt after the pause begins with UDP again.
+func TestHandshakeDetourUDPMoveFailsBoth(t *testing.T) {
+	t.Parallel()
+	udp := new(helperUDP)
+	stand := newPathStand(t, "", detourOptions{probe: true, prepare: blockedLine}, udp)
+	require.Equal(t, detourMoveBothError, stand.requireFailed(t))
+	stand.requirePath(t, "failed", "ok", false)
 	stand.requireFailure(t, "direct_line")
+	require.Empty(t, stand.endpoint.MASQUEStatus().HandshakeDetourStage)
+	require.False(t, stand.endpoint.handshakeDetour.remembersNoUDP())
+	require.Equal(t, 1, stand.journal.count(udpMovedLine))
+	require.Equal(t, 1, stand.journal.count("DEBUG "+udpMemoryMovedLx))
+	require.Equal(t, int64(1), udp.dials.Load())
+	require.Equal(t, int64(1), stand.helper.dials.Load())
 	stand.direct.blocked.Store(false)
 	stand.requireUp(t)
 	stand.requirePath(t, "ok", "", true)
-	require.Empty(t, stand.endpoint.MASQUEStatus().HandshakeDetourFailure)
+	require.Equal(t, int64(2), udp.dials.Load())
+	require.Equal(t, int64(1), stand.helper.dials.Load())
+}
+
+// C9: with h3 a move that gets no answer is F3 at once, and nothing is remembered.
+func TestHandshakeDetourUDPMoveFailsAlone(t *testing.T) {
+	t.Parallel()
+	udp := new(helperUDP)
+	stand := newPathStand(t, "h3", detourOptions{probe: true, prepare: blockedLine}, udp)
+	require.Equal(t, detourMoveError, stand.requireFailed(t))
+	require.InDelta(t, moveTimeLx.Seconds(), time.Since(stand.begun).Seconds(), 1.5)
+	stand.requirePath(t, "ok", "", false)
+	stand.requireFailure(t, "direct_line")
+	require.False(t, stand.endpoint.handshakeDetour.remembersNoUDP())
+	require.Zero(t, stand.journal.count(udpMovedLine))
+	stand.direct.blocked.Store(false)
+	stand.requireUp(t)
+	stand.requirePath(t, "ok", "", true)
 	require.Equal(t, int64(2), udp.dials.Load())
 	require.Zero(t, stand.helper.dials.Load())
+}
+
+// F8: the temporary tunnel that does not open after such a move names it, and the
+// memory ends as after any UDP path that did not work.
+func TestHandshakeDetourUDPMoveFailsHelperDown(t *testing.T) {
+	t.Parallel()
+	stand := newPathStand(t, "", detourOptions{probe: true, prepare: func(stand *detourStand) {
+		blockedLine(stand)
+		stand.helper.stop()
+	}}, new(helperUDP))
+	message := stand.requireFailed(t)
+	require.True(t, strings.HasPrefix(message, "handshake detour helper: over UDP: move to the direct line: no answer; temporary tunnel: "), message)
+	stand.requirePath(t, "failed", "failed", false)
+	stand.requireFailure(t, "helper")
+	require.False(t, stand.endpoint.handshakeDetour.remembersNoUDP())
+	require.Equal(t, 1, stand.journal.count("DEBUG "+udpMemoryDroppedLx))
+}
+
+// S7: while the tunnel is coming up the status tells of the opening that runs, not
+// of the one before it; an opening on the old connection leaves what was there.
+func TestHandshakeDetourStatusOfOpening(t *testing.T) {
+	t.Parallel()
+	detour := &handshakeDetourLx{helper: detourHelperTag}
+	past := detourPathLx{udp: adapter.HandshakeDetourOK, moved: true}
+	detour.path = past
+	fields := func(state string) []any {
+		status := detour.status(adapter.MASQUEStatus{State: state})
+		return []any{status.HandshakeDetourStage, status.HandshakeDetourUDP, status.HandshakeDetourTunnel, status.HandshakeDetourMoved, status.HandshakeDetourFailure}
+	}
+	require.Equal(t, []any{"", "ok", "", true, ""}, fields(adapter.EndpointStateDown))
+	require.Equal(t, []any{"", "ok", "", true, ""}, fields(adapter.EndpointStateAsleep))
+	require.Equal(t, []any{"", "", "", false, ""}, fields(adapter.EndpointStateConnecting))
+
+	opening := new(detourOpeningLx)
+	before := detour.beginPath(opening)
+	require.Equal(t, []any{"", "", "", false, ""}, fields(adapter.EndpointStateConnecting))
+	detour.setStage(new(detourOpeningLx), adapter.HandshakeDetourStageMoving) // of an opening that is over
+	detour.setStage(opening, adapter.HandshakeDetourStageTunnel)
+	detour.notePath(func(path *detourPathLx) { path.tunnel = adapter.HandshakeDetourOpen })
+	require.Equal(t, []any{"tunnel", "", "open", false, ""}, fields(adapter.EndpointStateConnecting))
+	opening.dialed = true
+	detour.endPath(opening, before)
+	require.Equal(t, []any{"", "", "open", false, ""}, fields(adapter.EndpointStateDown))
+
+	opening = &detourOpeningLx{udpCause: errUDPMoveLx}
+	before = detour.beginPath(opening)
+	require.Equal(t, []any{"", "failed", "", false, ""}, fields(adapter.EndpointStateConnecting))
+	detour.endPath(opening, before) // no new connection
+	require.Equal(t, []any{"", "", "open", false, ""}, fields(adapter.EndpointStateUp))
 }
 
 // Scenario 30, the memory: two seconds of silence, then the temporary tunnel at

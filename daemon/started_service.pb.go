@@ -11741,9 +11741,12 @@ type MasqueEndpointStatus struct {
 	// SPEC 204 — tag of the node the current tunnel was opened through
 	// (handshake.detour); empty without the key and unless state is up.
 	HandshakeDetour string `protobuf:"bytes,9,opt,name=handshakeDetour,proto3" json:"handshakeDetour,omitempty"`
-	// SPEC 204 — how the last opening went through that node, in any state; an
-	// opening that goes on at once after UDP has failed keeps its "failed".
-	// Over its UDP: empty (not tried), ok (the server opened the tunnel), failed.
+	// SPEC 204 — how the last opening went through that node; an opening that goes
+	// on at once after UDP has failed keeps its "failed". While state is connecting
+	// these four fields are of the opening that runs, and empty before it has begun.
+	// Over its UDP: empty (not tried), ok (the server opened the tunnel), failed (it
+	// did not, or the move from it got no answer and the opening went on through
+	// the temporary tunnel).
 	HandshakeDetourUDP string `protobuf:"bytes,10,opt,name=handshakeDetourUDP,proto3" json:"handshakeDetourUDP,omitempty"`
 	// Through a temporary tunnel over HTTP/2: empty (not opened), failed (did not
 	// open), open (opened, the server has not opened the main tunnel through it), ok.
@@ -11757,8 +11760,13 @@ type MasqueEndpointStatus struct {
 	// not opened the tunnel for another reason. direct_line: the move to the direct
 	// line.
 	HandshakeDetourFailure string `protobuf:"bytes,13,opt,name=handshakeDetourFailure,proto3" json:"handshakeDetourFailure,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// SPEC 204 — the step of the opening that runs. udp: the handshake over the UDP
+	// of the node. tunnel: the temporary tunnel is being opened, or the handshake
+	// goes through it. moving: the move to the direct line. Empty when
+	// no opening runs: it has ended, well or not, or the key is absent.
+	HandshakeDetourStage string `protobuf:"bytes,14,opt,name=handshakeDetourStage,proto3" json:"handshakeDetourStage,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *MasqueEndpointStatus) Reset() {
@@ -11878,6 +11886,13 @@ func (x *MasqueEndpointStatus) GetHandshakeDetourMoved() bool {
 func (x *MasqueEndpointStatus) GetHandshakeDetourFailure() string {
 	if x != nil {
 		return x.HandshakeDetourFailure
+	}
+	return ""
+}
+
+func (x *MasqueEndpointStatus) GetHandshakeDetourStage() string {
+	if x != nil {
+		return x.HandshakeDetourStage
 	}
 	return ""
 }
@@ -14524,7 +14539,7 @@ const file_daemon_started_service_proto_rawDesc = "" +
 	"\x10idleSinceSeconds\x18\x03 \x01(\x03R\x10idleSinceSeconds\x12(\n" +
 	"\x05peers\x18\x04 \x03(\v2\x12.daemon.PeerStatusR\x05peers\"'\n" +
 	"\x13MasqueStatusRequest\x12\x10\n" +
-	"\x03tag\x18\x01 \x01(\tR\x03tag\"\xa4\x04\n" +
+	"\x03tag\x18\x01 \x01(\tR\x03tag\"\xd8\x04\n" +
 	"\x14MasqueEndpointStatus\x12 \n" +
 	"\vendpointTag\x18\x01 \x01(\tR\vendpointTag\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1c\n" +
@@ -14541,7 +14556,8 @@ const file_daemon_started_service_proto_rawDesc = "" +
 	" \x01(\tR\x12handshakeDetourUDP\x124\n" +
 	"\x15handshakeDetourTunnel\x18\v \x01(\tR\x15handshakeDetourTunnel\x122\n" +
 	"\x14handshakeDetourMoved\x18\f \x01(\bR\x14handshakeDetourMoved\x126\n" +
-	"\x16handshakeDetourFailure\x18\r \x01(\tR\x16handshakeDetourFailure\":\n" +
+	"\x16handshakeDetourFailure\x18\r \x01(\tR\x16handshakeDetourFailure\x122\n" +
+	"\x14handshakeDetourStage\x18\x0e \x01(\tR\x14handshakeDetourStage\":\n" +
 	"\x16TailscaleStatusRequest\x12 \n" +
 	"\vendpointTag\x18\x01 \x01(\tR\vendpointTag\"J\n" +
 	"\x10SetImpairRequest\x12 \n" +

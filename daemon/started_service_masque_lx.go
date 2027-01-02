@@ -49,6 +49,7 @@ func (s *StartedService) GetMasqueStatus(ctx context.Context, request *MasqueSta
 		HandshakeDetourTunnel:  masqueStatus.HandshakeDetourTunnel,
 		HandshakeDetourMoved:   masqueStatus.HandshakeDetourMoved,
 		HandshakeDetourFailure: masqueStatus.HandshakeDetourFailure,
+		HandshakeDetourStage:   masqueStatus.HandshakeDetourStage,
 	}, nil
 }
 
