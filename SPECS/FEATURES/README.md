@@ -411,6 +411,7 @@ The register of what we fix in upstream code; every patch carries the condition 
 - [230 six small defects](../TASKS/230-SMALL_DEFECTS/SPEC.md) — a ClientHello cut at the start of the server name, `tls.certificate` and `disable_sni` of a MASQUE server of one's own, the sleep of a node selected for UDP alone, and two wrong texts. Checked by tests; not on live networks.
 - [215 VMess cipher under TLS](../TASKS/215-VMESS_AUTO_CIPHER/SPEC.md) — `auto` turned into `zero` under TLS, and Xray servers since v26.7.11 do not accept it; now `auto` stays a real cipher. Checked against live servers.
 - [224 Windows Firewall rule](../TASKS/224-WINDOWS_FIREWALL_REAL_PATH/SPEC.md) — on Windows, a core started by a short path, a link or a bare name carried no TCP with the `system` and `mixed` stacks; its firewall rule now names the real file, and a failure is written to the log. Checked on Windows with the firewall on.
+- [228 stale Windows Firewall rules](../TASKS/228-WINDOWS_FIREWALL_STALE_RULES/SPEC.md) — on Windows, every folder the core was started from left a rule in the firewall; now a start removes the rules of files that no longer exist. Checked on Windows with the firewall on.
 - [225 a connection from a port just closed](../TASKS/225-TCP_TIME_WAIT_REUSE/SPEC.md) — a WireGuard server and the `gvisor` stack of `tun` dropped a new TCP connection without an answer if the same one had closed less than a minute before; now it is accepted at once. Checked on a stand with two cores.
 
 ### [005 UPSTREAM_SYNC](005-UPSTREAM_SYNC/FEATURE.md)

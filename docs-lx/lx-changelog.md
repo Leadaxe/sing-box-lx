@@ -39,6 +39,9 @@ in Russian: `lx-release.yml` takes the pre-release body from this path. The note
 - 🔧 **Точнее тексты `lxd` и скрипта сноса OpenWrt** ([тексты `lxd`](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/230-SMALL_DEFECTS/SPEC.ru.md#5-отказы-lxd-на-linux)).
   - Было: на Linux `lxd` называл `--service=copy`, `--service=status`, `--exec-dir` и `--keep-copy` «macOS-only», а скрипт сноса обещал загрузку 21 МБ, хотя архив больше.
   - Стало: `lxd` называет macOS и Windows, скрипт размера не называет.
+- 🐛 **Windows: старые правила брандмауэра `sing-tun (…)` больше не копятся** ([устаревшие правила](https://github.com/Leadaxe/sing-box-lx/blob/lx/SPECS/TASKS/228-WINDOWS_FIREWALL_STALE_RULES/SPEC.ru.md)). Для TUN со стеком `system` или `mixed`; `mixed` на 1.14 стоит по умолчанию.
+  - Было: каждая папка, из которой запускали ядро, оставляла в брандмауэре Windows своё правило. Если программа после обновления запускает ядро из новой папки, правил становилось всё больше.
+  - Стало: после запуска ядро удаляет правила `sing-tun (<путь>)`, если файла по этому пути больше нет, и перечисляет их в журнале. Правила существующих файлов, отключённых и сетевых дисков, отключённые и запрещающие правила остаются.
 
 #### v1.14.13-lx.66
 
