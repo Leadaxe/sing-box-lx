@@ -24,7 +24,7 @@ and waits for the response headers. The site is silent, and the application clos
 by its own timeout. While the proxy waits for the site, nobody reads the application's socket,
 and the wait is not bounded by anything.
 
-With a hung node such connections pile up. In `round_robin` they are removed by the
+With a hung node such connections pile up. In `balancer` they are removed by the
 "node is dead" verdict ([SPEC 138](../019-URLTEST/HISTORY.md#task-138)), in the other modes they stay.
 
 `https://` goes through CONNECT, SOCKS — its own way: in both cases the connection

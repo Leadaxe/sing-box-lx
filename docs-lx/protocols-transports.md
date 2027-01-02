@@ -1194,7 +1194,7 @@ Upstream `tls` keys; in the fork they also apply to REALITY.
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `fragment` | bool | `false` | Cut the first packet by SNI into TCP segments, waiting for the ACK ([upstream](../docs/configuration/shared/tls.md#fragment)) |
-| `record_fragment` | bool | `false` | The same cut points, each its own TLS record, one packet ([upstream](../docs/configuration/shared/tls.md#record_fragment)) |
+| `record_fragment` | bool | `false` | The same cut point, each chunk its own TLS record, one packet ([upstream](../docs/configuration/shared/tls.md#record_fragment)) |
 | `fragment_fallback_delay` | duration | `500ms` | The pause used when the ACK wait time cannot be computed ([upstream](../docs/configuration/shared/tls.md#fragment_fallback_delay)) |
 
 There is no default under `detour`: without the `lx.sniff_guard` block the ClientHello is split only

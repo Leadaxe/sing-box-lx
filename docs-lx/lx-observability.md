@@ -102,8 +102,6 @@ is `{field, from, to, by}`:
 | `to` | the new value; absent when the field was removed |
 | `by` | the cause: `type` (`chain`, `chain_rewrite`, `lx.detour`, `mtu_align`) and, where they apply, `chain`, `position`, `node_type`, `mode`, `below`, `overhead`, `reason` |
 
-Changes go in the order they were made; applied to `original` they give `effective`.
-
 ```json
 {
   "tag": "NL-FREE#114",

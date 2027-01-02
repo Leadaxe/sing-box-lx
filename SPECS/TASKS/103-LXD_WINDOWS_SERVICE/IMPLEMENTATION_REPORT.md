@@ -1,7 +1,7 @@
 # IMPLEMENTATION_REPORT: 103 — LXD_WINDOWS_SERVICE
 
-Ветка `spec103-lxd-windows-service` от `lx` (база `85c19039f`, после `v1.14.2-lx.1`), запушена
-в `origin`, в `lx` не влита. Цель — `v1.14.2-lx.2`; тег режет ведущая сессия.
+Ветка `spec103-lxd-windows-service` от `lx` (база `85c19039f`, после `v1.14.2-lx.1`).
+Влита в `lx`, выпущена в `v1.14.2-lx.2`.
 
 ## Коммиты
 

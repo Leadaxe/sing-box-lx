@@ -7,7 +7,7 @@
 | Field | Value |
 |------|----------|
 | Type | B (bug) — closing a `tailscale` endpoint hangs forever inside the netstack of tsnet, and with it the close of the box |
-| Status | I (implemented) — approved by the owner 2026-12-10; unit tests on a local netstack; not run on a router. Released in `v1.14.8-lx.53` (2026-12-11). **Removed 2026-12-14** ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)): the pinned tailscale closes the queue itself since the sync of 2026-12-13, see §7 |
+| Status | C (complete) — approved by the owner 2026-12-10; unit tests on a local netstack; not run on a router. Released in `v1.14.8-lx.53` (2026-12-11). **Removed 2026-12-14** ([`d5b7200f0`](https://github.com/Leadaxe/sing-box-lx/commit/d5b7200f0eb148c8f95fcbd407c0fdff77c36e98)): the pinned tailscale closes the queue itself since the sync of 2026-12-13, see §7 |
 | Branch | `lx` |
 | Build tag | `with_tailscale` (the package); the file itself is `with_gvisor`, like `endpoint.go` |
 | Source | A router with lxd, core `v1.14.6-lx.43`, 2026-12-10: a config apply hung, the goroutine dump of the close watchdog |
@@ -52,9 +52,9 @@ The endpoint closes its tsnet server; `tsnet.Server.close` calls
    `Impl.inject`, started by `Impl.Start`. A write into the queue
    (`queue.Write`) waits until there is a free slot or the queue is closed.
 2. `Impl.Close` cancels the reader first, then calls `Stack.Close` of gVisor.
-   [`Stack.Close`](../../../submodules/gvisor/pkg/tcpip/stack/stack.go) aborts
+   [`Stack.Close`](https://github.com/Leadaxe/gvisor-lx/blob/8cb0d09d4fe01868ed6dfdb36403b5b409075bcc/pkg/tcpip/stack/stack.go) aborts
    every registered endpoint; aborting a connected TCP endpoint
-   ([`Endpoint.Abort`](../../../submodules/gvisor/pkg/tcpip/transport/tcp/endpoint.go))
+   ([`Endpoint.Abort`](https://github.com/Leadaxe/gvisor-lx/blob/8cb0d09d4fe01868ed6dfdb36403b5b409075bcc/pkg/tcpip/transport/tcp/endpoint.go))
    writes an RST into the queue while holding the lock of that endpoint.
 3. The queue is closed only by the next step, `Stack.Wait`, when it removes
    the NICs. Once the RSTs plus the packets already queued exceed 512, the

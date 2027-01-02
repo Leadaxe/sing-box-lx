@@ -97,8 +97,6 @@ outbound или DNS-сервер финала. Туда считаются со�
 | `to` | новое значение; нет, если поле удалено |
 | `by` | причина: `type` (`chain`, `chain_rewrite`, `lx.detour`, `mtu_align`) и, где применимо, `chain`, `position`, `node_type`, `mode`, `below`, `overhead`, `reason` |
 
-Изменения идут в порядке применения; применённые к `original`, они дают `effective`.
-
 ```json
 {
   "tag": "NL-FREE#114",

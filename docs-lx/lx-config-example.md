@@ -7,9 +7,9 @@ One config carries every field of five features: the root `lx` block, the XHTTP 
 `balancer` mode of `urltest`. Each comment gives the default and the allowed values. It is a
 reference for those who write a config generator.
 
-> ⚠️ The core does not load this config as a whole: some fields are mutually exclusive (`id`/`ip`/`ib`
-> and a hand-written `i1`), and keys and addresses are placeholders. For a working setup, copy the
-> block you need and read its document.
+> ⚠️ The core does not load this config as is: keys and addresses are placeholders. The `id`/`ip`/`ib`
+> keys are commented out, because they and a hand-written `i1` exclude each other. For a working
+> setup, copy the block you need and read its document.
 
 ## Contents
 
@@ -147,10 +147,10 @@ semantics, errors and limits of each field.
       "i5": "",                                  // default: "". CPS packet 5
 
       // ── masquerade keys id/ip/ib (§2) — the core builds i1 from them.
-      //    With an explicit i1 above the config does not load. ──
-      "id": "www.google.com",                   // default: "". Masquerade domain (SNI/QNAME/SIP host). Required for ip=quic
-      "ip": "quic",                             // default: "". quic | dns | stun | sip
-      "ib": "chrome",                           // default: "". chrome | chrome-full | firefox | curl. Only meaningful with ip=quic
+      //    With an explicit i1 above the config does not load, so they are commented out here. ──
+      // "id": "www.google.com",                // default: "". Masquerade domain (SNI/QNAME/SIP host). Required for ip=quic
+      // "ip": "quic",                          // default: "". quic | dns | stun | sip
+      // "ib": "chrome",                        // default: "". chrome | chrome-full | firefox | curl. Only meaningful with ip=quic
 
       // ── AmneziaWG 3.x (amnezia-awg2 container, protocol_version 3.x) ──
       // header_protection_key must equal the server's; with it on,

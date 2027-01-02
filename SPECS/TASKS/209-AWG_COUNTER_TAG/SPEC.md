@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — the tag `<c>` in the templates `i1`–`i5` of AmneziaWG |
-| Status | I (implemented) — on `lx` (1.14) and `lx-1.15`, not released; tests on loopback, no run against a live AmneziaWG server |
+| Status | I (implemented) — in releases since `v1.14.11-lx.62` and `v1.15.0-lx.1-rc.13`; tests on loopback, no run against a live AmneziaWG server |
 | Source | the owner's side, 2026-12-25: `<c>` occurs in live subscriptions, and a node with it does not load |
 | Related | [207](../207-AWG_CHECK_AT_BUILD/SPEC.md) (the check of the templates, line 1.14), [009](../009-WIRESOCK_MASQUERADE_PROFILES/SPEC.md) |
 

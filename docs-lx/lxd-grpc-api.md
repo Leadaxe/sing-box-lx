@@ -530,7 +530,7 @@ gives:
 | `body` | bytes | response body; bytes rather than string, because an arbitrary endpoint is not guaranteed to return valid UTF-8 |
 | `truncated` | bool | body hit `maxBytes` and was cut |
 | `contentType` | string | response `Content-Type` |
-| `remoteAddr` | string | the address of the target the request reached through the node, after redirects; not the exit IP of the node, which the body tells |
+| `remoteAddr` | string | the address the final request was sent to, as the node dialed it; empty when the node does not report it. Not the exit IP of the node, which the body tells |
 | `elapsedMs` | uint32 | the whole exchange in ms, redirects and body included; not a latency figure |
 | `error` | string | set when the fetch never completed (unknown tag, dial/TLS failure, timeout); a status like 403 is a result, not an error |
 | `responseHeaders` | repeated `{key, value}` | headers of the final response |
@@ -538,6 +538,27 @@ gives:
 | `redirects` | repeated `GetURLRedirect` | the redirects before the final response: `link`, `httpStatus`, `location`, `remoteAddr`, `responseHeaders`; 10 at most |
 
 The method is always `GET`.
+
+**`StartConnectionTest`** (**lx**) — a connection test by stages
+([connection test](../SPECS/TASKS/139-CONNECTION_TEST/SPEC.md)):
+
+| Request field | Type | Meaning |
+|---|---|---|
+| `link` | string | http or https URL |
+| `outboundTag` | string | empty — through the router; a tag — directly through that node or endpoint |
+| `source` | `ConnectionTestSource` | on whose behalf the test runs, for the rules: `inbound`, `packageName`, `uid`, `processPath`, `sourceIP`, `sourceMAC`, `authUser` |
+| `appDNS` | bool | first issue the DNS queries the app would issue |
+| `connectIP` | string | connect to this address instead of the DNS answer |
+| `fresh` | bool | `true` — no caches and no live connections |
+| `depth` | enum | `DEPTH_HTTP` (0, the full path) \| `DEPTH_DNS` \| `DEPTH_ROUTE` \| `DEPTH_CONNECT` |
+| `network` | string | `tcp` (default) / `udp` |
+| `timeout` | uint32 | ms; `0` → 15000, ceiling 60000 |
+| `maxBytes`, `headers` | uint32, repeated `{key, value}` | as in `GetURLViaOutbound` |
+
+Each `ConnectionTestProgress` carries either `stage` (a new stage, or the end of one
+with the same `id`) or `result`, the last message of the stream: `rootCause` is the `id`
+of the stage that broke the path (`0` — the path was completed), `findings` are the
+conclusions, the rest is the HTTP response as in `GetURLViaOutbound`.
 
 **`MatchRoute`** (**lx**) — which route rule the running core applies to a connection
 you describe. Nothing is connected to
@@ -550,7 +571,7 @@ you describe. Nothing is connected to
 | `appDNS` | bool | first ask DNS as an app does and match the address it gets |
 | `domain` | string | the name of the connection when `target` is an address |
 | `protocol`, `client` | string | what the sniffer would find: `quic`, `chromium`; the sniffer does not run then. Known from the first rule, while a real connection learns them at the `sniff` rule: set them only when you need them. To check a site over QUIC, set `network` = `udp` and `protocol` = `quic` |
-| `source` | `ConnectionTestSource` | on whose behalf the connection goes: `inbound`, `packageName`, `uid`, `processPath`, `sourceIP`, `sourceMAC`, `authUser` |
+| `source` | `ConnectionTestSource` | as in `StartConnectionTest` |
 | `sourcePort`, `sourceHostname`, `user` | uint32, string, string | the source port, the name of the device, the system user of the program |
 
 > [!IMPORTANT]

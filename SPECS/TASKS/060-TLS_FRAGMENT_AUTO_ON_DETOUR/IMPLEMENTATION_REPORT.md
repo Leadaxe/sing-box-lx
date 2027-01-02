@@ -1,7 +1,7 @@
 # IMPLEMENTATION_REPORT — SPEC 060 `lx.sniff_guard`
 
 Состояние на 2026-11-13: код закоммичен в `lx` (`c2c0b5aff` lx-код, `9eea56364` вставки в
-апстримные файлы, `a28594a58` docs-lx; правка таймера hysteria2/tuic — в первом), не запушен. Спека — [SPEC.md](SPEC.md), контракты —
+апстримные файлы, `a28594a58` docs-lx; правка таймера hysteria2/tuic — в первом). Выпущено в `v1.14.4-lx.34`. Спека — [SPEC.md](SPEC.md), контракты —
 [PLAN.md](PLAN.md), шаги — [TASKS.md](TASKS.md).
 
 ## 1. Файлы

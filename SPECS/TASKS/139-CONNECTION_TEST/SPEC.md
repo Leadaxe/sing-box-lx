@@ -609,7 +609,7 @@ actual path, not the expected one.
    TrustTunnel), the
    stage carries `reuse=uncontrolled` under `fresh`.
 7. **The test does not change group state:** selector choice, urltest
-   history, failover penalties and degradation, `round_robin` stickiness.
+   history, failover penalties and degradation, `balancer` stickiness.
 8. **Through the router the test connection is visible** in the connection
    list and is told apart from production ones by its inbound type.
    Through a node (`outboundTag`) it is not tracked, as with

@@ -529,7 +529,7 @@ warp-статус даёт этот узел:
 | `body` | bytes | тело ответа; bytes, а не string, потому что произвольный endpoint не гарантирует UTF-8 |
 | `truncated` | bool | тело упёрлось в `maxBytes` и обрезано |
 | `contentType` | string | `Content-Type` ответа |
-| `remoteAddr` | string | адрес цели, к которому запрос подключился через узел, после редиректов; это не exit-IP узла, его называет тело ответа |
+| `remoteAddr` | string | адрес, на который ушёл последний запрос, как его набрал узел; пусто, если узел его не сообщает. Это не exit-IP узла, его называет тело ответа |
 | `elapsedMs` | uint32 | весь обмен в мс, с редиректами и телом; это не задержка узла |
 | `error` | string | заполнен, когда запрос не завершился (неизвестный тег, сбой дозвона или TLS, таймаут); код вроде 403 — результат, а не ошибка |
 | `responseHeaders` | repeated `{key, value}` | заголовки итогового ответа |
@@ -537,6 +537,27 @@ warp-статус даёт этот узел:
 | `redirects` | repeated `GetURLRedirect` | редиректы до итогового ответа: `link`, `httpStatus`, `location`, `remoteAddr`, `responseHeaders`; не больше 10 |
 
 Метод запроса всегда `GET`.
+
+**`StartConnectionTest`** (**lx**) — проверка соединения по стадиям
+([проверка соединения](../SPECS/TASKS/139-CONNECTION_TEST/SPEC.ru.md)):
+
+| Поле запроса | Тип | Смысл |
+|---|---|---|
+| `link` | string | URL http или https |
+| `outboundTag` | string | пусто — через роутер; тег — напрямую через этот узел или endpoint |
+| `source` | `ConnectionTestSource` | от чьего имени идёт проверка, для правил: `inbound`, `packageName`, `uid`, `processPath`, `sourceIP`, `sourceMAC`, `authUser` |
+| `appDNS` | bool | сначала послать DNS-запросы, которые послало бы приложение |
+| `connectIP` | string | подключаться к этому адресу вместо ответа DNS |
+| `fresh` | bool | `true` — без кешей и живых соединений |
+| `depth` | enum | `DEPTH_HTTP` (0, весь путь) \| `DEPTH_DNS` \| `DEPTH_ROUTE` \| `DEPTH_CONNECT` |
+| `network` | string | `tcp` (по умолчанию) / `udp` |
+| `timeout` | uint32 | мс; `0` → 15000, потолок 60000 |
+| `maxBytes`, `headers` | uint32, repeated `{key, value}` | как в `GetURLViaOutbound` |
+
+Каждый `ConnectionTestProgress` несёт либо `stage` (новая стадия или конец стадии с тем
+же `id`), либо `result` — последнее сообщение стрима: `rootCause` — `id` стадии, на
+которой оборвался путь (`0` — путь пройден), `findings` — выводы, остальное — HTTP-ответ,
+как в `GetURLViaOutbound`.
 
 **`MatchRoute`** (**lx**) — какое правило маршрутизации запущенное ядро применит к
 соединению, которое вы описали. Само соединение не открывается
@@ -549,7 +570,7 @@ warp-статус даёт этот узел:
 | `appDNS` | bool | сначала спросить DNS, как приложение, и подобрать правило для полученного адреса |
 | `domain` | string | имя соединения, когда `target` — адрес |
 | `protocol`, `client` | string | то, что нашёл бы сниффер: `quic`, `chromium`; сниффер тогда не работает. Известны с первого правила, а настоящее соединение узнаёт их на правиле `sniff`: задавайте, только когда нужно. Чтобы проверить сайт по QUIC, задайте `network` = `udp` и `protocol` = `quic` |
-| `source` | `ConnectionTestSource` | от чьего имени идёт соединение: `inbound`, `packageName`, `uid`, `processPath`, `sourceIP`, `sourceMAC`, `authUser` |
+| `source` | `ConnectionTestSource` | как в `StartConnectionTest` |
 | `sourcePort`, `sourceHostname`, `user` | uint32, string, string | порт источника, имя устройства, системный пользователь программы |
 
 > [!IMPORTANT]

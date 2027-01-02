@@ -1,7 +1,7 @@
 # IMPLEMENTATION_REPORT: 100 — LXD_ROOT_OWNED_BINARY
 
-Ветка `spec100-lxd-root-owned-binary` от `lx` (`4146bc8ce`), не запушена. Тег
-`v1.14.1-lx.11` режет другая сессия.
+Ветка `spec100-lxd-root-owned-binary` от `lx` (`4146bc8ce`). Выпущено в
+`v1.14.1-lx.11`.
 
 ## Коммиты
 

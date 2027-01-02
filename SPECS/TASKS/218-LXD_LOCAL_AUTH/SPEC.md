@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | F (feature) — stricter checks between the daemon and the programs of its host |
-| Status | I (implemented) — on branches of `lx` and `lx-1.15`, not released; checked on Linux and Windows runners ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — in releases since `v1.14.12-lx.65` and `v1.15.0-lx.1-rc.18`; checked on Linux and Windows runners ([HISTORY.md](HISTORY.md)) |
 | Build tag | `with_lxd` |
 | Related | [057](../057-LXD_MTLS_SERVICE/SPEC.md) (certificates and the operator secret), [129](../129-LXD_UPDATE/SPEC.md) (`lxd update`), [180](../180-LXD_DAEMON_JSON_SECTIONS/SPEC.md) (the forms of `daemon.json`) |
 

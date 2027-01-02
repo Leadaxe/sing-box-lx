@@ -217,7 +217,7 @@ exist — the same state as on a host with no v6 stack, and WireGuard works with
   and `go test ./transport/wireguard/` green via the local `replace`.
 - **Pending (field):** a build on the reporting client's machine — expect
   the error pair gone and the handshake leaving on IPv4 with no adapter
-  changes. Until shipped, the client-side workaround is: re-enable the
+  changes. In a core before `v1.14.0-lx.27-rc.1` the client-side workaround is: re-enable the
   IPv6 protocol checkbox on the default adapter (puts it back into the v6
   stack, making `IPV6_UNICAST_IF` valid); with no external v6 on that
   network, `"strategy": "ipv4_only"` in DNS is the correct configuration

@@ -7,7 +7,7 @@
 | Field | Value |
 |-------|-------|
 | Type | B (bug) — our own: a site that answers in the middle of an upload and closes loses its answer over XHTTP |
-| Status | I (implemented) — on branches of `lx` and `lx-1.15`, not released; checked against a live Xray and a server that answers `409` ([HISTORY.md](HISTORY.md)) |
+| Status | I (implemented) — in releases since `v1.14.12-lx.64` and `v1.15.0-lx.1-rc.17`; checked against a live Xray and a server that answers `409` ([HISTORY.md](HISTORY.md)) |
 | Build tag | `with_xhttp` |
 | Related | [141](../141-XHTTP_PACKET_UP_PIPELINE/SPEC.md) (the packet-up uplink), [142](../142-XHTTP_CLIENT_AUDIT/SPEC.md) (the end of the stream-up uplink), [076](../076-XHTTP_XMUX_BREAKER/SPEC.md) (the breaker of the pool) |
 
