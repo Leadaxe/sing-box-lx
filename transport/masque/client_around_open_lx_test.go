@@ -157,7 +157,7 @@ func TestAroundOpenReopenPaced(t *testing.T) {
 	requirePauses(0.1, 0, 1, 0, 2, 0)
 	require.Zero(t, slept.Load())
 	time.Sleep(100 * time.Millisecond)
-	clock.Store(int64(wakeDriftLx))
+	clock.Store(int64(wakeDriftLx + time.Second)) // the two clocks are not read at the same instant
 	requirePauses(4, 0)
 	require.EqualValues(t, 1, slept.Load())
 	requirePauses(1, 0, 2, 0)
