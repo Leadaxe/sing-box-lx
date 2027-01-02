@@ -11,6 +11,9 @@ build against a live Cloudflare Zero Trust on 2026-12-30 (section 8).
 The rules M8, C9, C10, O19, F8, F9, F10 and S7 (the opening over UDP through the helper) were checked on the board with a trial build on
 2027-01-02 (section 8), the code on the loopback stand alone.
 
+The change to the carrier when the move from the UDP path got no answer (O19, F8) and the field `handshakeDetourStage` (S7) are
+in the code and were checked on the loopback stand; the ground is a measurement on the board on 2027-01-02 (section 8).
+
 ## 1. Model
 
 - **M1.** The endpoint is a `masque-client` with `profile: cloudflare` and the key
@@ -75,6 +78,7 @@ The rules M8, C9, C10, O19, F8, F9, F10 and S7 (the opening over UDP through the
 | Time for UDP through the helper to open (O19) | 5 s, the dial up to the first datagram sent | a helper that takes the dial and says nothing would spend the 15 s of the opening, and the requests that wait with them |
 | Wait for the first datagram of the server on the UDP path (O19) | 2 s from the first one sent | board: the handshake through a helper in Amsterdam takes about 0.3 s; not checked with a distant helper |
 | Memory "the helper carries no UDP" (O19) | 1 hour or until the network changes | as O14 |
+| The move from the UDP path got no answer (O19) | after the time of the move, 5 s, the carrier and the same memory | board, a helper in Dallas: a fifth to a third of the openings over UDP ended so, through the carrier 0 of 36 |
 
 ## 3. Config
 
@@ -270,7 +274,7 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
     - After an attempt that has failed the next one goes the other way: with the handshake, without it, with it again.
     - After a pause of the endpoint without a sleep of the device, and after its close, the next attempt goes by the default. A tunnel good by then has set it.
     - No attempts, the turn stays: F1, F2, a direct line that could not be bound, a refusal of the registration. An opening that goes on
-      by O8, O9 or O16 is the same attempt. After O8 and O9 it keeps the mode, after O16 it goes the other way, and the mode of the attempt is the one of
+      by O8, O9 or O16, or goes over to the carrier after a move without an answer (O19), is the same attempt. After O8, O9 and O19 it keeps the mode, after O16 it goes the other way, and the mode of the attempt is the one of
       its last opening.
     - The default and the turn live in memory until the core restarts. The number of attempts, the pauses (F5) and the times are the same.
     - Known limits. In the second kind of network every change of the network and every sleep costs one attempt that fails, about 6.5 s. So does every
@@ -325,13 +329,26 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
     starts the next opening at once, through the carrier: with no pause and with its own 15 s. In the status this is not a
     failure: `state` stays `connecting`, `lastError` does not change.
   - Not counted: an opening cut by O10 and a registration refused by WARP (110, G13): they say nothing of the path.
-  - After the 2xx reply the path works. A failed move (F3) says nothing of the path, and no memory is set.
+  - After the 2xx reply the path works, but for the case below. Any other failed move (F3) says nothing of the path, and no memory is set.
+  - **The move from the UDP path got no answer** in the time of the move (the text `no answer` of F3; not a broken connection, not
+    an opening cut by O10 and not the other texts of F3): this is a path that does not work too. The endpoint sets the same memory,
+    writes one INFO line and starts the next opening at once, through the carrier: with no pause and with its own 15 s. In the
+    status this is not a failure. The cause is on the side of Cloudflare (section 8): a connection opened over UDP through the
+    helper comes to any of the servers behind the address, and some of them get no packets from the direct line, which arrives at
+    another data centre; a connection opened inside the carrier comes only to those that do. The endpoint decides nothing by the
+    connection ID: its format is not ours and is not promised. With `handshake.mode: "h3"` it is F3 at once, as before.
+  - For O17 this is the same attempt: the opening through the carrier keeps the mode of the handshake. The failure does not depend
+    on the handshake (section 8).
+  - When the move gets no answer in the opening through the carrier that follows too, at once or after it went on by O8, O9, O16
+    and O18, the memory ends: the direct line is to blame, not the UDP path. This is F3 with both causes (F8), and the attempt
+    after the pause begins with the UDP path again. On a line where UDP to the server is blocked an attempt so costs two moves,
+    about 11 s.
   - The **memory** "the helper carries no UDP" lasts 1 hour or until the network changes, whichever comes first; sleep does
     not end it. Then the next opening starts with the UDP path again. It belongs to the endpoint, not to the helper: a group
     as the helper may pick another member.
   - The memory ends when the opening that follows the failure of UDP at once ends with F1 and without a 2xx reply: a helper that is down or not
     up yet says nothing of its UDP. The attempt after the pause begins with the UDP path again. F2 and F3 there leave the memory as it
-    is: the temporary tunnel has opened, so the helper is up and its UDP alone did not work.
+    is, but for a move without an answer after the same on the UDP path (above): the temporary tunnel has opened, so the helper is up and its UDP alone did not work.
   - The **early order (O18)** belongs to the carrier alone. On the UDP path the server has nothing to close, and the opening
     takes the usual order, with the wait of O5; the memory of O18 is neither read nor changed on this path.
   - `lx.sniff_guard` does not act on the UDP path: there is no decoy datagram. A jump server that reads the server name from
@@ -346,6 +363,8 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
   `handshake through <tag>: <cause>`.
 - **F3.** Move. The main connection is closed, the opening fails with
   `move to the direct line: no answer; UDP to the server may be blocked`, with
+  `move to the direct line: over UDP: no answer; temporary tunnel: no answer; UDP to the server may be blocked` when there was no
+  answer on both paths in a row (O19), with
   `move to the direct line: the server went silent after the first answer` (the silence of O8), with
   `move to the direct line: the server has not verified the address, smallest datagram N bytes` (O16), or with
   `move to the direct line: <cause>` when the socket could not be bound or the connection broke,
@@ -365,6 +384,9 @@ change, after the endpoint woke from sleep, after a rotation of the connection.
 - **F8.** When the UDP path did not work and the carrier did not open after it, the text of F1 names both causes, and so does that of
   F10 after a UDP path that did not work:
   `handshake detour <tag>: over UDP: <cause>; temporary tunnel: <cause>`. When UDP was not tried, the text is as before.
+  The cause of a UDP path whose move got no answer (O19) is `move to the direct line: no answer`. When the move from the carrier
+  after it got no answer either, the text of F3 names both causes, the code is `direct_line`:
+  `move to the direct line: over UDP: no answer; temporary tunnel: no answer; UDP to the server may be blocked`.
 - **F9.** When every try of the carrier ended with a server that is not WARP (O2), the cause gets
   `; the server address may not serve WARP over HTTP/2`: this is how the addresses that take HTTP/3 only answer, such as
   `162.159.198.1` and `162.159.199.1`.
@@ -413,9 +435,25 @@ more, of 1403), on a narrow line none did (0 of 276 sent). So for a connection o
   ([187](../187-FAST_FAIL/ALGORITHM.md)) reads the addresses of the endpoint and never dials:
   it does not apply to the dial through the helper.
 - **S7.** **What is seen from outside.** Every opening writes at INFO which path it takes, and the change to the carrier, with
-  its cause, as a line of its own. The status (203) gets four fields about the last opening; they stay until the next
-  opening, in any `state`:
-  - `handshakeDetourUDP` — the UDP path: empty (not tried), `ok` (the 2xx reply came) or `failed`;
+  its cause, as a line of its own. The status (203) gets five fields. `handshakeDetourStage` is the step of the opening that
+  runs now:
+
+    | Value | When |
+    |---|---|
+    | `udp` | the handshake over UDP through the helper: up to the 2xx reply and the wait of O5 |
+    | `tunnel` | the carrier is being opened, or the handshake goes through it: up to the same place |
+    | `moving` | the move to the direct line: from O17 and O6 to the end of the opening, with O16 and O9 |
+    | empty | no opening runs: it has ended, well or with a failure; the path is not chosen yet; there is no key |
+
+  The value is set when the step begins and cleared when the opening ends, whatever its end. An opening that goes on by itself
+  takes the steps anew. In the early order (O18) `moving` comes before the 2xx reply.
+
+  The other four fields are about the last opening; they stay until the next opening. While `state` is `connecting` they tell of
+  the opening that runs alone: it begins with empty fields, and before it begins the fields are empty, so that the end of the
+  opening before it is not taken for the current one. An opening that asked for no new connection (one more tunnel on a
+  connection that has moved already) leaves the former values when it ends.
+  - `handshakeDetourUDP` — the UDP path: empty (not tried), `ok` (the 2xx reply came) or `failed` (no 2xx reply, or the move
+    from it got no answer and the opening went over to the carrier);
   - `handshakeDetourTunnel` — the carrier over HTTP/2: empty (not opened), `failed` (did not open), `open` (opened, no 2xx reply
     through it) or `ok` (the 2xx reply came);
   - `handshakeDetourMoved` — the connection has moved to the direct line (O7);
@@ -429,7 +467,7 @@ more, of 1403), on a narrow line none did (0 of 276 sent). So for a connection o
     | `server_no_http2` | F9 |
     | `server_no_http3` | F10 |
     | `handshake` | any other F2, a refused registration among them |
-    | `direct_line` | F3, any of its texts |
+    | `direct_line` | F3, any of its texts, the one with both causes among them (F8) |
 
   An opening that goes on by itself (O8, O9, O16, O18, O19) sets no code. The openings that follow a UDP path that did not work at
   once keep its `failed` in `handshakeDetourUDP`: otherwise it would be seen for a moment only. The field `handshakeDetour` is as before.
@@ -659,6 +697,22 @@ builds, more than 100 openings; the build with the rules as they are now is at t
     large datagram came in 3 of 3.
   - Not checked on the UDP path: other helpers, a narrow line, losses, a server on IPv6, networks with a filter, a jump server
     that follows the name. The trial build could not go over to the carrier.
+- **The move from the UDP path through a distant helper**, board, 2027-01-02, the helper is AdGuard (TrustTunnel) in Dallas, server
+  `162.159.198.2:443`, the client in Israel.
+  - The UDP path: the handshake always passes, and the move got an answer in 11 openings of 15, 8 of 10, 9 of 12 and 19 of 24;
+    with `handshake.warmup: false` in 8 of 12. The carrier (`handshake.mode: "h2"`): 36 of 36, `rc.18`: 10 of 10, the whole tunnel
+    through the helper without a move: 10 of 10. Through a helper in Amsterdam the UDP path did not fail once, about 20 openings.
+  - In a failure our packets leave from the direct line, the write gives no error, and not one datagram comes to the direct line
+    in 5 s. The server repeats its packets through the helper 0.23, 0.98 and 2.48 s after the move began, so it does not get our
+    packets from the direct line. The handshake of O17 on the same socket before that takes 0.13 s.
+  - The connection ID the server gave, 20 bytes: bytes 1–4 XOR bytes 9–12 give a number whose first byte was `05` in all 5
+    failures of 24 and `00`, `02`, `03` or `04` in all 19 that worked; the 10 openings through the carrier had `00` and `02`
+    alone.
+  - The conclusion: the cause is on the side of Cloudflare. A connection opened over UDP through the helper comes to any of the
+    servers behind the address, and some of them get no packets that arrive at another data centre: the direct line from Israel
+    does not arrive where the helper in Dallas does. A connection opened inside the carrier comes only to the servers that do.
+    The ID is a record of the measurement alone: its format is not ours and is not promised, and the core decides nothing by it.
+  - The change to the carrier (O19) was checked on the loopback stand, not yet on the board.
 - **A mobile network that spoils some flows**, a phone, 2027-01-02, IPv4, `rc.15`, a tunnel opened again and again by hand.
   - With the handshake 7 moves of 62 got nothing from the direct line in 5 s; on Wi-Fi 0 of 17. It does not depend on the handshake: 3 of 32 where it was
     done, 4 of 30 where it did not end in 0.4 s. A live line answered in 64–272 ms.
@@ -678,7 +732,7 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 |---|---|---|
 | 1 | Helper abroad | tunnel open, traffic direct, exit country of the helper |
 | 2 | Helper down | F1, no tunnel, nothing leaves the direct line; retries by F5 |
-| 3 | Helper up, UDP to the server blocked on the direct line | F3, no tunnel |
+| 3 | Helper up, UDP to the server blocked on the direct line | F3, no tunnel. When the opening went over UDP through the helper and `handshake.mode` is `auto`, an attempt is two openings and two moves, about 11 s, and the text names both paths (O19, F8) |
 | 4 | The helper lands on a server that is not WARP | the carrier is opened again, up to 6 tries (O2) |
 | 4a | The jump server goes by the server name of the ClientHello, `lx.sniff_guard` is on | the second try or a later one, with a cut ClientHello, reaches WARP; the next openings begin with a cut one (O15) |
 | 5 | The endpoint slept and woke | a whole opening through the helper again |
@@ -719,3 +773,6 @@ builds, more than 100 openings; the build with the rules as they are now is at t
 | 38 | The server address takes HTTP/2 only, the helper carries no UDP or its UDP path did not work | the carrier opens, the main connection inside it gets nothing or is answered by a server that is not WARP: F2 with the hint about HTTP/3 (F10), after such a UDP path with both causes (F8) |
 | 39 | The helper is down or not up yet, and comes up later | UDP does not open, then the carrier does not: F1 with both causes (F8), nothing is remembered; the attempt after the pause begins with UDP again (O19) |
 | 40 | The helper takes the dial of UDP and says nothing | after 5 s the next opening goes through the carrier with its own 15 s; with `handshake.mode: "h3"` it is F1, code `no_udp` (O19) |
+| 41 | The move from the UDP path got no answer: the connection came to a server the direct line does not reach | after 5 s the next opening goes through the carrier and opens the tunnel; for the next hour the openings start with it (O19) |
+| 42 | The same, `handshake.mode: "h3"` | F3 after 5 s, the pause of F5, the next attempt over UDP again (C9) |
+| 43 | An application shows how the opening goes | `handshakeDetourStage`: `udp`, then `moving`; after the change `tunnel` and `moving` again; empty when the tunnel is open or the attempt has failed (S7) |
