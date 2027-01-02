@@ -1,0 +1,27 @@
+name: tmp-flaky
+on: { push: { branches: [tmp-flaky2-after] } }
+permissions: { contents: read }
+jobs:
+  detour:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { shard: [1, 2] } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - run: git submodule update --init --depth 1 submodules/*
+      - id: go_pin
+        run: echo "version=$(tr -d '[:space:]' < go.version | sed 's/^go//')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v6
+        with: { go-version: '${{ steps.go_pin.outputs.version }}' }
+      - shell: bash
+        run: |
+          T="$RUNNER_TEMP/t.test"; L="$RUNNER_TEMP/log"; mkdir -p "$L"; export T L
+          go test -race -c -ldflags "-checklinkname=0" -tags "with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,with_naive_outbound,with_purego,badlinkname,tfogo_checklinkname0,grpcnotrace,with_openvpn,with_openconnect,with_ikev2,with_tailscale,with_netbird,with_xhttp,with_awg,with_lx_command,with_lxd,with_lx_chain" -o "$T" ./protocol/masque/
+          cd protocol/masque
+          "$T" -test.v -test.run TestForcedDeafLeak | sed 's/^/FORCED /' || true
+          seq 1000 | timeout 45m xargs -P 12 -I{} bash -c '"$T" -test.v -test.count=1 -test.timeout=5m -test.run "^TestHandshakeDetourUnverified" > "$L/{}.txt" 2>&1; echo $? > "$L/{}.rc"' || true
+          echo "RESULT: runs $(ls "$L"/*.rc | wc -l), failed $(grep -L '^0$' "$L"/*.rc | wc -l), runs with a leak $(grep -l LEAK "$L"/*.txt | wc -l)"
+          cat "$L"/*.txt | grep -oE '^ *--- FAIL: [^ ]+' | sort | uniq -c | sed 's/^/RESULT /' || true
+          cat "$L"/*.txt | grep -ohE 'LEAK to a deaf line: [0-9]+ padded to [0-9]+' | sort | uniq -c | sed 's/^/RESULT /' || true
+          for rc in $(grep -L '^0$' "$L"/*.rc | head -30); do f="${rc%.rc}.txt"; echo "#### $f leaks: $(grep -c LEAK "$f")"; grep -vE '^=== (RUN|PAUSE|CONT)|^ *--- PASS|^PASS|TLS handshake' "$f" | head -80; done
